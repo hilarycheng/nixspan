@@ -1,0 +1,34 @@
+#pragma once
+#include <stddef.h>
+#include <stdarg.h>
+#define EOF (-1)
+#ifndef SEEK_SET
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+#endif
+typedef struct nx_stream FILE;
+extern FILE *const stdin;
+extern FILE *const stdout;
+extern FILE *const stderr;
+FILE *fopen(const char *restrict,const char *restrict);
+FILE *fdopen(int,const char *);
+int fileno(FILE *);
+int fclose(FILE *);
+int fflush(FILE *);
+int feof(FILE *);
+int ferror(FILE *);
+void clearerr(FILE *);
+int fseek(FILE *,long,int);
+long ftell(FILE *);
+void rewind(FILE *);
+size_t fread(void *restrict,size_t,size_t,FILE *restrict);
+size_t fwrite(const void *restrict,size_t,size_t,FILE *restrict);
+int fgetc(FILE *);
+int fputc(int,FILE *);
+int getchar(void);
+int putchar(int);
+char *fgets(char *restrict,int,FILE *restrict);
+int fputs(const char *restrict,FILE *restrict);
+int puts(const char *);
+int rename(const char *,const char *);

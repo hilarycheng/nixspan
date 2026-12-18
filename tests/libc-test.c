@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
+#include <stdio.h>
 #include <sys/mman.h>
 #include "metrics.h"
 #define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
@@ -77,6 +78,66 @@ static int numbers(int which)
     return 0;
 }
 
+static FILE *stream;
+static unsigned char payload[4096],received[4096];
+
+static int streams(void)
+{
+    FILE *f=fopen("line.dat","w+b");
+    CHECK(f);
+    size_t zero=fwrite("x",0,10,f);
+#if defined(__MSYS__) || defined(__CYGWIN__)
+    if(zero) fprintf(stderr,"zero-size fwrite returned %zu\n",zero);
+    CHECK(zero==0 || zero==10);
+#else
+    CHECK(!zero);
+#endif
+    CHECK(ftell(f)==0);
+    CHECK(fputs("abc\n",f)>=0 && fputc(255,f)==255 && ftell(f)==5);
+    rewind(f);
+    char line[6];
+    CHECK(fgets(line,sizeof line,f)==line && !strcmp(line,"abc\n"));
+    CHECK(fgetc(f)==255 && fgetc(f)==EOF && feof(f) && !ferror(f));
+    clearerr(f);
+    CHECK(!feof(f) && !fseek(f,0,SEEK_SET));
+    CHECK(fread(line,2,3,f)==2 && feof(f));
+    CHECK(!fclose(f));
+    f=fopen("line.dat","ab");
+    CHECK(f && fputc('!',f)=='!' && !fclose(f));
+    f=fopen("line.dat","rb");
+    CHECK(f && !fseek(f,-1,SEEK_END) && fgetc(f)=='!');
+    CHECK(fputc('x',f)==EOF && ferror(f));
+    clearerr(f);
+    CHECK(!ferror(f));
+    CHECK(!fclose(f));
+#ifdef NATIVE
+    errno=0;
+    CHECK(!fopen("line.dat","r++") && errno==EINVAL);
+    f=fopen("line.dat","r+b");
+    CHECK(f);
+    volatile size_t huge=SIZE_MAX;
+    CHECK(!fwrite(line,huge,2,f) && errno==EOVERFLOW && ferror(f));
+    clearerr(f);
+    CHECK(!fread(line,2,huge,f) && errno==EOVERFLOW && ferror(f) && ftell(f)==0);
+    CHECK(!fclose(f));
+#endif
+    for(size_t i=0;i<sizeof payload;i++) payload[i]=(unsigned char)i;
+    stream=fopen("bulk.dat","w+b");
+    CHECK(stream && fwrite(payload,1,sizeof payload,stream)==sizeof payload && !fflush(stream));
+    return 0;
+}
+
+static int bulk(int which)
+{
+    CHECK(!fseek(stream,0,SEEK_SET));
+    if(which){
+        CHECK(fwrite(payload,1,sizeof payload,stream)==sizeof payload && !fflush(stream));
+    }else{
+        CHECK(fread(received,1,sizeof received,stream)==sizeof received);
+    }
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     (void)argc;(void)argv;
@@ -84,17 +145,22 @@ int main(int argc,char **argv)
     if(!rc) rc=batch(0);
     if(!rc) rc=batch(1);
     if(!rc) rc=conversions();
+    if(!rc) rc=numbers(0);
+    if(!rc) rc=numbers(1);
+    if(!rc) rc=streams();
     if(rc) return rc;
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;
             uint64_t start=now_ns();
-            rc=numbers(which);
+            rc=bulk(which);
             if(rc) return rc;
             uint64_t end=now_ns();
             CHECK(start && end>start);
+            if(!which) CHECK(!memcmp(received,payload,sizeof payload));
             if(i>=0) samples.ns[which][i]=end-start;
         }
     }
+    CHECK(!fclose(stream));
     return publish(&samples);
 }

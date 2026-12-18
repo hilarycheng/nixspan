@@ -16,7 +16,7 @@ static void summarize(Samples *data,int alloc)
             v[j]=x;
         }
         printf("%s warmup=%d n=%d p50=%.3f us p95=%.3f us\n",
-               alloc==5?(k?"strtoull-hex-x256":"strtoll-dec-x256"):
+               alloc==5?(k?"seek+write+flush-4KiB":"seek+read-4KiB"):
                alloc==4?(k?"nsh-line-pipe":"nsh-line-external"):
                alloc==3?(k?"fork+execvp+wait":"fork+execve+wait"):
                alloc==2?(k?"open+read-4KiB+close":"stat"):

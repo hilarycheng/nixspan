@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
+#include <unistd.h>
 #include <sys/mman.h>
 #include "metrics.h"
 #define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
@@ -138,6 +139,70 @@ static int bulk(int which)
     return 0;
 }
 
+static int formatting(void)
+{
+    char buf[128],guard[7];
+    int (*volatile format)(char *restrict,size_t,const char *restrict,...)=snprintf;
+    CHECK(format(NULL,0,"%s:%d","abc",42)==6);
+    const char expected[]="[-00042] test 000000ff";
+    for(size_t cap=0;cap<sizeof buf-1;cap++){
+        memset(buf,'!',sizeof buf);
+        CHECK(format(buf+1,cap,"[%+06d] %.4s %08x",-42,"testing",255u)==(int)sizeof expected-1);
+        CHECK(buf[0]=='!' && buf[cap+1]=='!');
+        if(cap){
+            size_t n=cap<sizeof expected?cap-1:sizeof expected-1;
+            CHECK(!memcmp(buf+1,expected,n) && !buf[n+1]);
+        }
+    }
+    memset(guard,'!',sizeof guard);
+    CHECK(format(guard+1,5,"%s","abcdef")==6 && !strcmp(guard+1,"abcd"));
+    CHECK(guard[0]=='!' && guard[6]=='!');
+    CHECK(format(guard+1,1,"x")==1 && guard[1]==0);
+    CHECK(format(buf,sizeof buf,"%+06d %.3s %#x %zu",-42,"abcdef",42u,(size_t)8)==17);
+    CHECK(!strcmp(buf,"-00042 abc 0x2a 8"));
+    CHECK(format(buf,sizeof buf,"%lld %llu",LLONG_MIN,ULLONG_MAX)==41);
+    CHECK(!strcmp(buf,"-9223372036854775808 18446744073709551615"));
+    CHECK(format(buf,sizeof buf,"%*.*s|%#.0o|%.0u|%%",-5,2,"xyz",0u,0u)==10);
+    CHECK(!strcmp(buf,"xy   |0||%"));
+    CHECK(format(buf,sizeof buf,"%c%c",0,'!')==2 && !buf[0] && buf[1]=='!' && !buf[2]);
+#ifdef NATIVE
+    int unchanged=27;
+    CHECK(format(buf,sizeof buf,"%n",&unchanged)<0 && unchanged==27 && errno==EINVAL);
+    CHECK(format(buf,sizeof buf,"%2147483648d",1)<0 && errno==EOVERFLOW);
+    CHECK(format(NULL,0,"%*s!",INT_MAX,"x")<0 && errno==EOVERFLOW);
+    CHECK(format(buf,sizeof buf,"%*s",INT_MIN,"x")<0 && errno==EOVERFLOW);
+    CHECK(format(buf,sizeof buf,"%")<0 && !*buf);
+    CHECK(format(buf,sizeof buf,"%q")<0 && errno==EINVAL);
+#endif
+    FILE *f=fopen("format.dat","w+b");
+    CHECK(f && fprintf(f,"%0600d",42)==600 && ftell(f)==600);
+    CHECK(!fseek(f,-3,SEEK_END) && fread(buf,1,3,f)==3 && !memcmp(buf,"042",3));
+    CHECK(!fclose(f));
+    int saved=dup(1);
+    f=fopen("print.dat","w+b");
+    CHECK(saved>=0 && f && dup2(fileno(f),1)==1);
+    CHECK(printf("%s %d\n","value",42)==9 && !fflush(stdout));
+    CHECK(dup2(saved,1)==1 && !close(saved));
+    rewind(f);
+    CHECK(fgets(buf,sizeof buf,f) && !strcmp(buf,"value 42\n"));
+    CHECK(!fclose(f));
+    return 0;
+}
+
+static int formatted(int which)
+{
+    char buf[64];
+    int (*volatile format)(char *restrict,size_t,const char *restrict,...)=snprintf;
+    if(which){
+        for(unsigned i=0;i<256;i++) CHECK(format(buf,sizeof buf,"%s:%08x","id",i)==11);
+        CHECK(!strcmp(buf,"id:000000ff"));
+    }else{
+        for(int i=0;i<256;i++) CHECK(format(buf,sizeof buf,"%d",100000+i)==6);
+        CHECK(!strcmp(buf,"100255"));
+    }
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     (void)argc;(void)argv;
@@ -148,19 +213,22 @@ int main(int argc,char **argv)
     if(!rc) rc=numbers(0);
     if(!rc) rc=numbers(1);
     if(!rc) rc=streams();
+    if(!rc) rc=bulk(1);
+    if(!rc) rc=bulk(0);
+    if(rc) return rc;
+    CHECK(!memcmp(received,payload,sizeof payload) && !fclose(stream));
+    rc=formatting();
     if(rc) return rc;
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;
             uint64_t start=now_ns();
-            rc=bulk(which);
+            rc=formatted(which);
             if(rc) return rc;
             uint64_t end=now_ns();
             CHECK(start && end>start);
-            if(!which) CHECK(!memcmp(received,payload,sizeof payload));
             if(i>=0) samples.ns[which][i]=end-start;
         }
     }
-    CHECK(!fclose(stream));
     return publish(&samples);
 }

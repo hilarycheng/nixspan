@@ -4,8 +4,11 @@
 #include <wchar.h>
 #include "nt-launch.h"
 #include "summary.h"
+#include "phase-summary.h"
 
-static int run(const WCHAR *image,BOOL bench)
+enum Mode { CHECK, BENCH, PHASES, PHASES_CSV };
+
+static int run(const WCHAR *image,enum Mode mode)
 {
     WCHAR path[MAX_PATH],root[MAX_PATH],env[768]={0},name[96];
     DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH),session;
@@ -30,13 +33,14 @@ static int run(const WCHAR *image,BOOL bench)
     if(!GetFileInformationByHandle(lock,&file) ||
        (file.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
        !job || !SetInformationJobObject(job,JobObjectExtendedLimitInformation,&lim,sizeof(lim))) goto done;
-    if(bench){
+    if(mode!=CHECK){
+        DWORD bytes=mode==BENCH?sizeof(Report):sizeof(PhaseReport);
         ULONGLONG rnd[2];
         if(BCryptGenRandom(NULL,(BYTE *)rnd,sizeof(rnd),BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
            swprintf_s(name,96,L"Local\\Renew%016llX%016llX",rnd[0],rnd[1])<0) goto done;
-        section=CreateFileMappingW(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,sizeof(Report),name);
+        section=CreateFileMappingW(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,bytes,name);
         if(!section || GetLastError()==ERROR_ALREADY_EXISTS) goto done;
-        report=MapViewOfFile(section,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(Report));
+        report=MapViewOfFile(section,FILE_MAP_READ|FILE_MAP_WRITE,0,0,bytes);
         if(!report || swprintf_s(env,768,L"SystemRoot=%ls%cTEST_REPORT=\\Sessions\\%lu\\BaseNamedObjects\\%ls",
                                 root,0,session,name+6)<0) goto done;
     } else if(swprintf_s(env,768,L"SystemRoot=%ls",root)<0) goto done;
@@ -65,9 +69,13 @@ static int run(const WCHAR *image,BOOL bench)
         rc=108;
         if(report->owner!=GetCurrentProcessId() || report->worker!=pi.dwProcessId ||
            report->complete!=SAMPLES) goto done;
-        summarize(&report->data);
+        if(mode==BENCH) summarize(&report->data);
+        else {
+            rc=phase_results((const PhaseReport *)report,mode==PHASES_CSV);
+            if(rc) goto done;
+        }
     }
-    printf("%ls PASS\n",image);
+    fprintf(mode==PHASES_CSV?stderr:stdout,"%ls PASS\n",image);
     rc=0;
 done:
     if(rc) fprintf(stderr,"%ls step=%d error=%lu\n",image,rc,GetLastError());
@@ -85,11 +93,14 @@ done:
 int wmain(int argc,WCHAR **argv)
 {
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
-    if(argc!=1 && !bench) return 2;
+    BOOL phases=argc==2 && !wcscmp(argv[1],L"--phases");
+    BOOL csv=argc==2 && !wcscmp(argv[1],L"--phases-csv");
+    if(argc!=1 && !bench && !phases && !csv) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
-    printf("Windows Native RID=%lu\n",level);
-    int rc=run(L"fork.exe",FALSE);
-    if(!rc) rc=run(L"check.exe",FALSE);
-    if(!rc && bench) rc=run(L"bench.exe",TRUE);
+    fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
+    if(phases || csv) return run(L"phases.exe",csv?PHASES_CSV:PHASES);
+    int rc=run(L"fork.exe",CHECK);
+    if(!rc) rc=run(L"check.exe",CHECK);
+    if(!rc && bench) rc=run(L"bench.exe",BENCH);
     return rc;
 }

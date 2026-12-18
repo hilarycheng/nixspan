@@ -27,17 +27,18 @@ static BOOL ordinary(HANDLE proc, BOOL parent)
     return ok;
 }
 
-static BOOL create_nt(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environment)
+static BOOL create_nt(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environment,const WCHAR *command)
 {
-    UNICODE_STRING file={0}, dos;
+    UNICODE_STRING file={0}, dos,line;
     NativeProcessInfo info={ .length=sizeof(info) };
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
     RtlInitUnicodeString(&dos,path);
+    RtlInitUnicodeString(&line,command?command:path);
     const char *where="路徑";
     NTSTATUS s=RtlDosPathNameToNtPathName_U_WithStatus(path,&file,NULL,NULL);
     if (s>=0) {
         where="參數";
-        s=RtlCreateProcessParametersEx(&params,&dos,NULL,NULL,&dos,environment,NULL,NULL,NULL,NULL,1);
+        s=RtlCreateProcessParametersEx(&params,&dos,NULL,NULL,&line,environment,NULL,NULL,NULL,NULL,1);
         if (s>=0) {
             where="RtlCreateUserProcess";
             s=RtlCreateUserProcess(&file,0,params,NULL,NULL,NULL,FALSE,NULL,NULL,&info);

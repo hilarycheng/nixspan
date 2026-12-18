@@ -1,8 +1,10 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argc;
+    (void)argv;
     pid_t pid = fork();
     if (pid < 0)
         return 1;

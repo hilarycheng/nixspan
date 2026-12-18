@@ -84,7 +84,7 @@ static int setup(int clone,int check)
     if(!sys || sys>=MAX_PATH ||
        swprintf_s(env,768,L"NSH_SESSION=\\Sessions\\%lu\\BaseNamedObjects\\%ls%cSystemRoot=%ls",
                   session,name+6,0,root)<0) return 0;
-    if(!create_nt(&pi,path,env)) return 0;
+    if(!create_nt(&pi,path,env,NULL)) return 0;
     verified=owned_image(&pi,path);
     if(!verified || !ordinary(pi.hProcess,FALSE) || !AssignProcessToJobObject(job,pi.hProcess)) return 0;
     joined=TRUE;

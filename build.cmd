@@ -19,8 +19,8 @@ if not exist build\native mkdir build\native
 if not exist build\native exit /b 1
 set "NCC=%CC% /MT /Iinclude /Isrc /Itests /DNATIVE /Fo:build\native\"
 set "NTLD=%LD% ntdll.lib /SUBSYSTEM:NATIVE /ENTRY:entry"
-%CC% /MT /Iinclude /Fo:build\native\ /c src\runtime.c src\io.c src\startup.c src\heap.c src\mapping.c src\fs.c src\env.c || exit /b 1
-lib.exe /nologo /WX /OUT:build\renew.lib build\native\runtime.obj build\native\io.obj build\native\startup.obj build\native\heap.obj build\native\mapping.obj build\native\fs.obj build\native\env.obj || exit /b 1
+%CC% /MT /Iinclude /Fo:build\native\ /c src\runtime.c src\io.c src\startup.c src\heap.c src\mapping.c src\fs.c src\env.c src\args.c || exit /b 1
+lib.exe /nologo /WX /OUT:build\renew.lib build\native\runtime.obj build\native\io.obj build\native\startup.obj build\native\heap.obj build\native\mapping.obj build\native\fs.obj build\native\env.obj build\native\args.obj || exit /b 1
 if /i "%~1"=="lib" exit /b 0
 %CC% /MT /Iinclude /Fo:build\native\fork.obj /Fe:build\native\fork.exe tests\fork.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\check.exe tests\check-main.c tests\check.c %NTLD% build\renew.lib || exit /b 1

@@ -81,8 +81,10 @@ int phase_measure(PhaseSample *row,int pause,WriteTimes *writes)
     return 0;
 }
 
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argc;
+    (void)argv;
     PhaseReport *report=open_session(L"TEST_REPORT",sizeof(PhaseReport));
     if(report->base.owner!=(DWORD)getppid() || report->base.worker!=(DWORD)getpid()) return 81;
     unsigned paired=report->paired;

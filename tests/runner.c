@@ -62,7 +62,9 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
                                 root,0,session,name+6)<0) goto done;
     } else if(swprintf_s(env,768,L"SystemRoot=%ls",root)<0) goto done;
     rc=104;
-    if(!create_nt(&pi,path,env)) goto done;
+    const WCHAR *cmd=mode==BENCH && index==3?
+        L"process-test.exe \"two words\" \"\" \"a\\\"b\" \"end\\\\\" \"測試\"":NULL;
+    if(!create_nt(&pi,path,env,cmd)) goto done;
     owned=owned_image(&pi,path);
     rc=105;
     if(!owned || !ordinary(pi.hProcess,FALSE) || !AssignProcessToJobObject(job,pi.hProcess)) goto done;

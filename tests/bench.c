@@ -42,8 +42,10 @@ static int run(int transfer)
 
 #endif
 
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argc;
+    (void)argv;
     static Samples result;
     for(int i=-WARMUP;i<SAMPLES;++i){
         for(int k=0;k<CASES;++k){

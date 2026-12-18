@@ -13,8 +13,16 @@ static int same(const char *a,const char *b)
     return *a==*b;
 }
 
-int main(void)
+static int valid_args(int argc,char **argv)
 {
+    return argc==6 && argv[0] && !argv[6] && same(argv[1],"two words") &&
+        same(argv[2],"") && same(argv[3],"a\"b") && same(argv[4],"end\\") &&
+        same(argv[5],"測試");
+}
+
+int main(int argc,char **argv)
+{
+    CHECK(valid_args(argc,argv));
     CHECK(!setenv("NX_TEST","one",1) && !setenv("NX_TEST","two",0));
     CHECK(same(getenv("NX_TEST"),"one"));
     CHECK(setenv("bad=name","x",1)<0 && errno==EINVAL);
@@ -30,7 +38,7 @@ int main(void)
         for(int k=0;k<CASES;k++){
             uint64_t start=now_ns();
             for(int j=0;j<256;j++){
-                if(k) CHECK(!setenv("NX_TEST",j%2?"one":"two",1));
+                if(k) CHECK(valid_args(argc,argv));
                 else CHECK(same(getenv("NX_TEST"),"one"));
             }
             uint64_t end=now_ns();

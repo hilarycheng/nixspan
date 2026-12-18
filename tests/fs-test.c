@@ -14,8 +14,10 @@ static const char file[]="phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin";
 static char data[4096];
 static Samples samples;
 
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argc;
+    (void)argv;
     static char cwd[4096];
     struct stat st;
     CHECK(getcwd(cwd,sizeof cwd)==cwd);

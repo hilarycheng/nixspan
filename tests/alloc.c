@@ -30,8 +30,10 @@ static int state(void *p,ULONG expected,ULONG prot)
 #define ANON (MAP_PRIVATE|MAP_ANONYMOUS)
 #define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
 
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argc;
+    (void)argv;
     volatile size_t huge=SIZE_MAX;
     errno=0;
     CHECK(!calloc(huge,2));

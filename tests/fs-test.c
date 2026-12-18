@@ -108,6 +108,15 @@ int main(void)
     CHECK(stat("scratch/a",&entry)<0 && errno==ENOENT);
     CHECK(!stat("scratch/b",&entry) && entry.st_size==3);
     CHECK(!rename("scratch/b","moved") && !unlink("moved"));
+    fd=open("scratch/item",O_CREAT|O_EXCL|O_WRONLY,0600);
+    CHECK(fd>=0 && write(fd,"abc",3)==3 && !close(fd));
+    CHECK(!stat("scratch/item",&entry) && entry.st_size==3);
+    CHECK(!unlink("scratch/item") && stat("scratch/item",&entry)<0 && errno==ENOENT);
+    CHECK(!mkdir("scratch/item",0700));
+    CHECK(!stat("scratch/item",&entry) && S_ISDIR(entry.st_mode));
+    CHECK(!chdir("scratch") && !stat("item",&entry) && S_ISDIR(entry.st_mode));
+    CHECK(!chdir("..") && stat("item",&entry)<0 && errno==ENOENT);
+    CHECK(!rmdir("scratch/item"));
     CHECK(!rmdir("scratch"));
     CHECK(stat("scratch",&entry)<0 && errno==ENOENT);
     for(int i=-WARMUP;i<SAMPLES;i++){

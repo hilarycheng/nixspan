@@ -105,14 +105,45 @@ static int check_parent(size_t len)
     return 0;
 }
 
+typedef struct {
+    char key[CAP];
+    WCHAR units[CAP];
+    ULONG bytes,count;
+} Conversion;
+static Conversion conversions[4];
+static unsigned replacement;
+
+static int convert(const char *name,ULONG bytes,ULONG *count)
+{
+    for(unsigned i=0;i<4;i++){
+        Conversion *c=&conversions[i];
+        if(c->bytes!=bytes) continue;
+        ULONG j=0;
+        while(j<bytes && c->key[j]==name[j]) j++;
+        if(j!=bytes) continue;
+        copy_units(input,c->units,c->count);
+        *count=c->count;
+        return 0;
+    }
+    ULONG size;
+    if(RtlUTF8ToUnicodeN(input,sizeof input,&size,name,bytes)!=0) return fail(EILSEQ);
+    Conversion *c=&conversions[replacement++%4];
+    volatile char *key=c->key;
+    for(ULONG j=0;j<bytes;j++) key[j]=name[j];
+    c->bytes=bytes;
+    c->count=size/2;
+    copy_units(c->units,input,c->count);
+    *count=c->count;
+    return 0;
+}
+
 static int resolve(const char *name,UNICODE_STRING *out)
 {
     if(!name) return fail(EFAULT);
     if(!*name) return fail(ENOENT);
     ULONG bytes=0,n;
     while(name[bytes]) if(++bytes>=CAP) return fail(ENAMETOOLONG);
-    if(RtlUTF8ToUnicodeN(input,sizeof input,&n,name,bytes)!=0) return fail(EILSEQ);
-    n/=2;
+    if(convert(name,bytes,&n)) return -1;
     input[n]=0;
     for(ULONG i=0;i<n;i++) if(input[i]=='/') input[i]='\\';
     if(init_dir()) return -1;

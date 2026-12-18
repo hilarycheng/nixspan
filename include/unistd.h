@@ -14,6 +14,7 @@ _Noreturn void _exit(int status);
 #endif
 int setenv(const char *,const char *,int);
 int unsetenv(const char *);
+int execve(const char *,char *const [],char *const []);
 int pipe(int ends[2]);
 ssize_t read(int fd,void *buf,size_t count);
 ssize_t write(int fd,const void *buf,size_t count);

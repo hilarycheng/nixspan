@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <errno.h>
+#ifndef NATIVE
+#include <stdio.h>
+#endif
 #include <sys/wait.h>
 #include "metrics.h"
 #define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
@@ -20,9 +23,41 @@ static int valid_args(int argc,char **argv)
         same(argv[5],"測試");
 }
 
+static int launch(int run,char **argv)
+{
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        if(!run) _exit(42);
+        char *env[]={"NX_PROBE=ok","PATH=/usr/bin:/bin",NULL};
+        argv[0]="target.exe";
+        execve("./bin/target.exe",argv,env);
+#ifndef NATIVE
+        int e=errno;
+        fprintf(stderr,"execve errno=%d\n",e);
+#endif
+        _exit(127);
+    }
+    int status;
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status));
+#ifndef NATIVE
+    if(WEXITSTATUS(status)!=42) fprintf(stderr,"run=%d rc=%d\n",run,WEXITSTATUS(status));
+#endif
+    return WEXITSTATUS(status)==42?0:WEXITSTATUS(status)+1;
+}
+
 int main(int argc,char **argv)
 {
     CHECK(valid_args(argc,argv));
+    if(getenv("NX_PROBE") || same(argv[0],"target.exe"))
+        return same(getenv("NX_PROBE"),"ok") && !getenv("NX_TEST")?42:99;
+    char *empty[]={NULL};
+    CHECK(execve("./bin/missing.exe",argv,empty)<0 && errno==ENOENT);
+#ifdef NATIVE
+    char *bad[]={"MALFORMED",NULL};
+    CHECK(execve("./bin/target.exe",argv,bad)<0 && errno==EINVAL);
+    CHECK(execve("../target.exe",argv,empty)<0 && errno==EACCES);
+#endif
     CHECK(!setenv("NX_TEST","one",1) && !setenv("NX_TEST","two",0));
     CHECK(same(getenv("NX_TEST"),"one"));
     CHECK(setenv("bad=name","x",1)<0 && errno==EINVAL);
@@ -37,10 +72,8 @@ int main(int argc,char **argv)
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             uint64_t start=now_ns();
-            for(int j=0;j<256;j++){
-                if(k) CHECK(valid_args(argc,argv));
-                else CHECK(same(getenv("NX_TEST"),"one"));
-            }
+            int rc=launch(k,argv);
+            if(rc) return rc;
             uint64_t end=now_ns();
             CHECK(start && end>start);
             if(i>=0) samples.ns[k][i]=end-start;

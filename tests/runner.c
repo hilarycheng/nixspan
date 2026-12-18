@@ -14,6 +14,17 @@
 enum Mode { CHECK, BENCH, PHASES, PHASES_CSV, SUSPENDED, SUSPENDED_CSV,
             MEMORY, MEMORY_CSV, HANDLES, HANDLES_CSV, SCHEDULE, SCHEDULE_CSV, FUNCTIONS };
 
+static BOOL identical(HANDLE a,HANDLE b)
+{
+    static BYTE left[16384],right[16384];
+    for(;;){
+        DWORD m,n;
+        if(!ReadFile(a,left,sizeof left,&m,NULL) || !ReadFile(b,right,sizeof right,&n,NULL) ||
+           m!=n || memcmp(left,right,m)) return FALSE;
+        if(!m) return TRUE;
+    }
+}
+
 static int run(const WCHAR *image,enum Mode mode,unsigned index)
 {
     BOOL paired=mode==SUSPENDED || mode==SUSPENDED_CSV;
@@ -39,6 +50,7 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
                             FILE_FLAG_OPEN_REPARSE_POINT,NULL);
     if(lock==INVALID_HANDLE_VALUE) return 102;
     BY_HANDLE_FILE_INFORMATION file;
+    HANDLE target=INVALID_HANDLE_VALUE;
     HANDLE job=CreateJobObjectW(NULL,NULL),section=NULL;
     PROCESS_INFORMATION pi={0};
     Report *report=NULL;
@@ -50,6 +62,22 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
     if(!GetFileInformationByHandle(lock,&file) ||
        (file.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
        !job || !SetInformationJobObject(job,JobObjectExtendedLimitInformation,&lim,sizeof(lim))) goto done;
+    if(mode==BENCH && index==3){
+        WCHAR dir[MAX_PATH];
+        ULONGLONG nonce[2];
+        size_t prefix=(size_t)(leaf-path);
+        if(BCryptGenRandom(NULL,(BYTE *)nonce,sizeof nonce,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
+           swprintf_s(dir,MAX_PATH,L"%.*lsproc-%016llX%016llX",(int)prefix,path,nonce[0],nonce[1])<0 ||
+           !CreateDirectoryW(dir,NULL) || !SetCurrentDirectoryW(dir) ||
+           !CreateDirectoryW(L"bin",NULL) || !CopyFileW(path,L"bin\\target.exe",TRUE)) goto done;
+        target=CreateFileW(L"bin\\target.exe",GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,
+                           FILE_FLAG_OPEN_REPARSE_POINT,NULL);
+        BY_HANDLE_FILE_INFORMATION child;
+        if(target==INVALID_HANDLE_VALUE || !GetFileInformationByHandle(target,&child) ||
+           child.nNumberOfLinks!=1 || child.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY) ||
+           child.nFileSizeLow!=file.nFileSizeLow || child.nFileSizeHigh!=file.nFileSizeHigh ||
+           !identical(lock,target)) goto done;
+    }
     if(mode!=CHECK){
         DWORD bytes=mode==BENCH?sizeof(Report):sizeof(PhaseReport);
         ULONGLONG rnd[2];
@@ -118,6 +146,7 @@ done:
     if(pi.hProcess) CloseHandle(pi.hProcess);
     if(report) UnmapViewOfFile(report);
     if(section) CloseHandle(section);
+    if(target!=INVALID_HANDLE_VALUE) CloseHandle(target);
     CloseHandle(lock);
     return rc;
 }

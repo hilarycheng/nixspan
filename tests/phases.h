@@ -12,7 +12,18 @@ typedef struct {
     uint64_t clock_pair;
     int child;
     unsigned previous_count;
+    unsigned child_handles;
 } PhaseSample;
+
+#define HANDLE_SAMPLES 21
+enum { HANDLE_WARMUP=3, MAX_TEST_HANDLES=16384 };
+static const unsigned handle_counts[]={0,16,64,256,1024,4096,MAX_TEST_HANDLES};
+#define HANDLE_LEVELS (sizeof(handle_counts)/sizeof(handle_counts[0]))
+_Static_assert(HANDLE_SAMPLES<=SAMPLES,"handle sample storage");
+
+typedef struct {
+    uint64_t enable,restore;
+} InheritTimes;
 
 #define MEMORY_SAMPLES 21
 enum { MEMORY_WARMUP=3, PAGE_BYTES=4096, MIB=1048576 };
@@ -28,6 +39,8 @@ typedef struct {
     Report base;
     unsigned paired;
     unsigned memory_case;
+    unsigned handle_case,parent_base,child_base;
+    InheritTimes changes[HANDLE_SAMPLES];
     WriteTimes writes[MEMORY_SAMPLES];
     PhaseSample rows[2][SAMPLES];
 } PhaseReport;
@@ -40,4 +53,6 @@ void phase_resume(const NativeProcessInfo *info);
 int phase_measure(PhaseSample *row,int pause,WriteTimes *writes);
 int memory_scale(PhaseReport *report,unsigned level);
 int memory_write(WriteTimes *writes);
+int handle_scale(PhaseReport *report,unsigned index);
+unsigned handle_child_count(void);
 #endif

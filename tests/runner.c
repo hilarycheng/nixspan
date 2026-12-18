@@ -6,14 +6,18 @@
 #include "summary.h"
 #include "phase-summary.h"
 #include "memory-summary.h"
+#include "handle-summary.h"
 
-enum Mode { CHECK, BENCH, PHASES, PHASES_CSV, SUSPENDED, SUSPENDED_CSV, MEMORY, MEMORY_CSV };
+enum Mode { CHECK, BENCH, PHASES, PHASES_CSV, SUSPENDED, SUSPENDED_CSV,
+            MEMORY, MEMORY_CSV, HANDLES, HANDLES_CSV };
 
 static int run(const WCHAR *image,enum Mode mode,unsigned index)
 {
     BOOL paired=mode==SUSPENDED || mode==SUSPENDED_CSV;
     BOOL memory=mode==MEMORY || mode==MEMORY_CSV;
-    BOOL csv=mode==PHASES_CSV || mode==SUSPENDED_CSV || mode==MEMORY_CSV;
+    BOOL handles=mode==HANDLES || mode==HANDLES_CSV;
+    BOOL csv=mode==PHASES_CSV || mode==SUSPENDED_CSV || mode==MEMORY_CSV || mode==HANDLES_CSV;
+    if(handles && index>=HANDLE_LEVELS) return 2;
     if(memory && (index>=MEMORY_LEVELS || !memory_ready(index))){
         fprintf(stderr,"Memory test requires 4 KiB pages and space for both copies plus 512 MiB\n");
         return 113;
@@ -65,6 +69,7 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
         report->worker=pi.dwProcessId;
         if(mode!=BENCH) ((PhaseReport *)report)->paired=(unsigned)paired;
         if(memory) ((PhaseReport *)report)->memory_case=index+1;
+        if(handles) ((PhaseReport *)report)->handle_case=index+1;
     }
     DWORD code;
     rc=106;
@@ -77,13 +82,17 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
     }
     if(report){
         rc=108;
+        unsigned expected=handles?HANDLE_SAMPLES:(memory?MEMORY_SAMPLES:SAMPLES);
         if(report->owner!=GetCurrentProcessId() || report->worker!=pi.dwProcessId ||
-           report->complete!=(memory?(unsigned)MEMORY_SAMPLES:(unsigned)SAMPLES)) goto done;
+           report->complete!=expected) goto done;
         if(mode==BENCH) summarize(&report->data);
         else {
             const PhaseReport *phases=(const PhaseReport *)report;
-            if(phases->paired!=(unsigned)paired || phases->memory_case!=(memory?index+1:0)) goto done;
-            rc=memory?memory_results(phases,index,csv):phase_results(phases,csv,0);
+            if(phases->paired!=(unsigned)paired || phases->memory_case!=(memory?index+1:0) ||
+               phases->handle_case!=(handles?index+1:0)) goto done;
+            if(handles) rc=handle_results(phases,index,csv);
+            else if(memory) rc=memory_results(phases,index,csv);
+            else rc=phase_results(phases,csv,0);
             if(!rc && paired) rc=phase_results(phases,csv,1);
             if(rc) goto done;
         }
@@ -105,6 +114,8 @@ done:
 
 int wmain(int argc,WCHAR **argv)
 {
+    BOOL handles=(argc==2 || argc==3) &&
+        (!wcscmp(argv[1],L"--handles") || !wcscmp(argv[1],L"--handles-csv"));
     BOOL memory=(argc==2 || argc==3) &&
         (!wcscmp(argv[1],L"--memory") || !wcscmp(argv[1],L"--memory-csv"));
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
@@ -112,23 +123,27 @@ int wmain(int argc,WCHAR **argv)
     BOOL suspended=argc==2 && (!wcscmp(argv[1],L"--suspended") || !wcscmp(argv[1],L"--suspended-csv"));
     BOOL csv=argc==2 && (!wcscmp(argv[1],L"--phases-csv") || !wcscmp(argv[1],L"--suspended-csv"));
     if(memory) csv=!wcscmp(argv[1],L"--memory-csv");
-    if(argc!=1 && !bench && !phases && !csv && !suspended && !memory) return 2;
+    if(handles) csv=!wcscmp(argv[1],L"--handles-csv");
+    if(argc!=1 && !bench && !phases && !csv && !suspended && !memory && !handles) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
-    if(memory){
-        unsigned start=0,end=MEMORY_LEVELS;
+    if(memory || handles){
+        const unsigned *levels=handles?handle_counts:memory_mib;
+        unsigned start=0,end=handles?HANDLE_LEVELS:MEMORY_LEVELS;
+        enum Mode mode=handles?(csv?HANDLES_CSV:HANDLES):(csv?MEMORY_CSV:MEMORY);
         if(argc==3){
             WCHAR size[16];
             for(;start<end;++start){
-                swprintf_s(size,16,L"%u",memory_mib[start]);
+                swprintf_s(size,16,L"%u",levels[start]);
                 if(!wcscmp(argv[2],size)) break;
             }
             if(start==end) return 2;
             end=start+1;
         }
-        if(csv) puts("mib,pages,mode,sample,clone_ns,child_ready_ns,wait_before_child_ns,first_write_ns,repeat_write_ns,total_ns");
+        if(csv && handles) handle_header();
+        if(csv && memory) puts("mib,pages,mode,sample,clone_ns,child_ready_ns,wait_before_child_ns,first_write_ns,repeat_write_ns,total_ns");
         for(unsigned i=start;i<end;++i){
-            int rc=run(L"phases.exe",csv?MEMORY_CSV:MEMORY,i);
+            int rc=run(L"phases.exe",mode,i);
             if(rc) return rc;
         }
         return 0;

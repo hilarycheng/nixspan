@@ -34,5 +34,5 @@ for %%a in (0:empty 1:true 2:send 3:recv) do for /f "tokens=1,2 delims=:" %%i in
 )
 dumpbin /dependents build\native\fork.exe build\native\check.exe build\native\bench.exe build\native\core.exe build\native\phases.exe
 %CC% /MT /Isrc /Itests /Fo:build\native\broker.obj /Fe:build\nsh.exe tests\nsh\broker.c %LD% advapi32.lib ntdll.lib bcrypt.lib || exit /b 1
-%CC% /MT /Isrc /Fo:build\native\runner.obj /Fe:build\runner.exe tests\runner.c %LD% advapi32.lib ntdll.lib bcrypt.lib || exit /b 1
+%CC% /MT /Isrc /Fo:build\native\runner.obj /Fe:build\runner.exe tests\runner.c %LD% advapi32.lib ntdll.lib bcrypt.lib dbghelp.lib || exit /b 1
 exit /b 0

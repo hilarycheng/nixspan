@@ -91,7 +91,7 @@ int main(void)
     unsigned handle_case=report->handle_case;
     unsigned schedule=report->schedule;
     if(schedule){
-        if(schedule!=1 || paired || memory_case || handle_case) return 108;
+        if(schedule>2 || paired || memory_case || handle_case) return 108;
         scheduling=1;
         return schedule_test(report);
     }

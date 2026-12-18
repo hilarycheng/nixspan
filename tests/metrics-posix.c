@@ -11,7 +11,9 @@ uint64_t now_ns(void)
 int publish(const Samples *data)
 {
     Samples result=*data;
-#ifdef PROCESS_BENCH
+#ifdef FD_BENCH
+    summarize(&result,4);
+#elif defined(PROCESS_BENCH)
     summarize(&result,3);
 #elif defined(FS_BENCH)
     summarize(&result,2);

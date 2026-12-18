@@ -1,0 +1,13 @@
+# Local build outputs, toolchains and traces
+/build/
+*.etl
+*.etl.*
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.nativecodeanalysis.xml
+
+# Local development environment
+/.vs/
+*.vcxproj.user

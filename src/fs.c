@@ -211,7 +211,103 @@ static int error(NTSTATUS s)
     }
 }
 
-static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options)
+API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
+API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
+
+static struct {
+    char cookie[10];
+    WCHAR bom;
+    WCHAR target[CAP];
+} link_data;
+static const char magic[]="!<symlink>";
+static char target_text[CAP],expanded[CAP];
+
+static int system_file(HANDLE h)
+{
+    struct { LONGLONG time[4]; ULONG attrs; } basic;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryInformationFile(h,&io,&basic,sizeof basic,(FILE_INFORMATION_CLASS)4);
+    if(s<0) return error(s);
+    return (basic.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_DIRECTORY))==FILE_ATTRIBUTE_SYSTEM;
+}
+
+static int decode_link(UNICODE_STRING *u)
+{
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    oa.RootDirectory=rt_root;
+    oa.ObjectName=u;
+    IO_STATUS_BLOCK io;
+    HANDLE h;
+    NTSTATUS s=NtOpenFile(&h,FILE_READ_DATA|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+        FILE_SHARE_READ,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
+    if(s<0) return error(s);
+    int marked=system_file(h);
+    if(marked!=1){NtClose(h);return fail(EINVAL);}
+    s=NtReadFile(h,NULL,NULL,NULL,&io,&link_data,sizeof link_data,NULL,NULL);
+    NtClose(h);
+    if(s<0 || io.Information<16 || io.Information>=sizeof link_data ||
+       io.Information%2 || link_data.bom!=0xfeff) return fail(EINVAL);
+    for(int j=0;j<10;j++) if(link_data.cookie[j]!=magic[j]) return fail(EINVAL);
+    ULONG n=((ULONG)io.Information-14)/2;
+    if(link_data.target[n]) return fail(EINVAL);
+    for(ULONG i=0;i<n;i++) if(!link_data.target[i]) return fail(EINVAL);
+    ULONG bytes;
+    if(RtlUnicodeToUTF8N(target_text,CAP-1,&bytes,link_data.target,n*2)!=0) return fail(EILSEQ);
+    target_text[bytes]=0;
+    return (int)bytes;
+}
+
+static int expand_link(UNICODE_STRING *u,size_t end)
+{
+    size_t start=end;
+    while(start && u->Buffer[start-1]!='\\') --start;
+    ULONG offset=0;
+    if(target_text[0]!='/' && target_text[0]!='\\' && target_text[1]!=':'){
+        size_t prefix=(size_t)(u->Buffer+start-(path+4));
+        if(RtlUnicodeToUTF8N(expanded,CAP-1,&offset,path+4,(ULONG)prefix*2)!=0)
+            return fail(ENAMETOOLONG);
+    }
+    for(size_t i=0;target_text[i];i++){
+        if(offset>=CAP-1) return fail(ENAMETOOLONG);
+        expanded[offset++]=target_text[i];
+    }
+    ULONG tail;
+    if(RtlUnicodeToUTF8N(expanded+offset,CAP-1-offset,&tail,u->Buffer+end,
+        (ULONG)(u->Length-end*2))!=0) return fail(ENAMETOOLONG);
+    expanded[offset+tail]=0;
+    return resolve(expanded,u);
+}
+
+static int follow_prefix(UNICODE_STRING *u)
+{
+    for(size_t j=0;j<u->Length/2;j++){
+        if(u->Buffer[j]!='\\') continue;
+        UNICODE_STRING part=*u;
+        part.Length=(USHORT)(j*2);
+        part.MaximumLength=part.Length;
+        OBJECT_ATTRIBUTES oa={0};
+        oa.Length=sizeof oa;
+        oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+        oa.RootDirectory=rt_root;
+        oa.ObjectName=&part;
+        IO_STATUS_BLOCK io;
+        HANDLE h;
+        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES,&oa,&io,7,0);
+        if(s<0) return error(s);
+        int marked=system_file(h);
+        NtClose(h);
+        if(marked<0) return -1;
+        if(marked){
+            if(decode_link(&part)<0 || expand_link(u,j)) return -1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int acquire_mode(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,int follow)
 {
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
@@ -228,10 +324,34 @@ static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG optio
     oa.ObjectName=&u;
     oa.RootDirectory=rt_root;
     IO_STATUS_BLOCK io;
-    NTSTATUS s=NtCreateFile(h,rights|SYNCHRONIZE,&oa,&io,NULL,FILE_ATTRIBUTE_NORMAL,
-        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
-        options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
-    return s<0?error(s):0;
+    for(int depth=0;depth<=32;depth++){
+        NTSTATUS s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
+            FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
+            options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+        if(s<0){
+            if(!follow) return error(s);
+            int retry=follow_prefix(&u);
+            if(retry<0) return -1;
+            if(retry) continue;
+            if((options&FILE_DIRECTORY_FILE) && s==(NTSTATUS)0xc0000103 &&
+               decode_link(&u)>0){
+                if(expand_link(&u,u.Length/2)) return -1;
+                continue;
+            }
+            return error(s);
+        }
+        if(!follow || how==FILE_CREATE) return 0;
+        int marked=system_file(*h);
+        if(!marked) return 0;
+        NtClose(*h);
+        if(marked<0 || decode_link(&u)<0 || expand_link(&u,u.Length/2)) return -1;
+    }
+    return fail(ELOOP);
+}
+
+static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options)
+{
+    return acquire_mode(name,h,rights,how,options,!(rights&DELETE) && how!=FILE_CREATE);
 }
 
 static int info(HANDLE h,FILE_STANDARD_INFORMATION *data);
@@ -332,7 +452,33 @@ int stat(const char *name,struct stat *st)
 
 int lstat(const char *name,struct stat *st)
 {
-    return stat(name,st);
+    if(!st) return fail(EFAULT);
+    HANDLE h;
+    if(acquire_mode(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
+    int rc=metadata(h,st);
+    int marked=rc?-1:system_file(h);
+    NtClose(h);
+    if(marked<=0) return marked;
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    int n=decode_link(&u);
+    if(n<0) return -1;
+    st->st_mode=S_IFLNK;
+    st->st_size=n;
+    return 0;
+}
+
+ssize_t readlink(const char *name,char *buf,size_t cap)
+{
+    if(!buf || !cap) return fail(EINVAL);
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    int n=decode_link(&u);
+    if(n<0) return -1;
+    size_t count=min(cap,(size_t)n);
+    volatile char *dst=buf;
+    for(size_t i=0;i<count;i++) dst[i]=target_text[i];
+    return (ssize_t)count;
 }
 
 API NtQueryDirectoryFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,
@@ -403,6 +549,46 @@ static int mutable_name(const char *name)
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
     return u.Length?0:fail(EACCES);
+}
+
+int symlink(const char *target,const char *name)
+{
+    if(!target || !*target) return fail(EINVAL);
+    if(mutable_name(name)) return -1;
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    ULONG bytes=0,units;
+    while(target[bytes]){
+        if(bytes>=CAP-2) return fail(ENAMETOOLONG);
+        target_text[bytes]=target[bytes];
+        bytes++;
+    }
+    target_text[bytes]=0;
+    if(expand_link(&u,u.Length/2) || resolve(name,&u)) return -1;
+    if(RtlUTF8ToUnicodeN(link_data.target,sizeof link_data.target-2,&units,target,bytes)!=0)
+        return fail(EILSEQ);
+    link_data.target[units/2]=0;
+    link_data.bom=0xfeff;
+    for(int i=0;i<10;i++) link_data.cookie[i]=magic[i];
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    oa.RootDirectory=rt_root;
+    oa.ObjectName=&u;
+    HANDLE h;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtCreateFile(&h,FILE_WRITE_DATA|DELETE|SYNCHRONIZE,&oa,&io,NULL,
+        FILE_ATTRIBUTE_SYSTEM,0,FILE_CREATE,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+    if(s<0) return error(s);
+    s=NtWriteFile(h,NULL,NULL,NULL,&io,&link_data,units+14,NULL,NULL);
+    if(s<0 || io.Information!=units+14){
+        BOOLEAN remove=TRUE;
+        NtSetInformationFile(h,&io,&remove,sizeof remove,(FILE_INFORMATION_CLASS)13);
+        NtClose(h);
+        return fail(EIO);
+    }
+    NtClose(h);
+    return 0;
 }
 
 int mkdir(const char *name,unsigned mode)

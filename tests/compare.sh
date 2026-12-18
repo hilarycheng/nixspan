@@ -3,7 +3,7 @@ export PATH=/usr/bin:/bin
 cd "$(dirname "$0")/.."
 if [[ $EUID == 0 || $(id -u) == 0 ]]; then exit 3; fi
 mode=${1:-check}
-case "$mode" in check|bench|alloc) ;; *) exit 2 ;; esac
+case "$mode" in check|bench|alloc|fs) ;; *) exit 2 ;; esac
 flags=(-std=c17 -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror -fstack-protector-strong)
 case "$OSTYPE" in
     linux*)
@@ -21,6 +21,13 @@ case "$OSTYPE" in
     *) exit 2 ;;
 esac
 printf '%s uid=%s gcc=%s dir=%s\n' "$(uname -sr)" "$(id -u)" "$(gcc -dumpfullversion)" "$dest"
+if [[ $mode == fs ]]; then
+    gcc "${flags[@]}" -DFS_BENCH tests/fs-test.c tests/metrics-posix.c -o "$dest/fs-test.exe"
+    mkdir "$dest/work"
+    cd "$dest"
+    ./fs-test.exe
+    exit 0
+fi
 gcc "${flags[@]}" tests/fork.c -o "$dest/fork.exe"
 gcc "${flags[@]}" tests/check-main.c tests/check.c -o "$dest/check.exe"
 gcc "${flags[@]}" tests/bench.c tests/metrics-posix.c -o "$dest/bench.exe"

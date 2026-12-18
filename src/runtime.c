@@ -47,7 +47,7 @@ pid_t fork(void)
     int slot=rt_vacancy();
     if(slot<0) return -1;
     int owner=getpid();
-    if(rt_inherit_pipes(TRUE)) return fail(EAGAIN);
+    if(rt_inherit_fds(TRUE)) return fail(EAGAIN);
     v.length=sizeof(v);
     ULONG flags=2;
 #ifdef RENEW_PROFILE
@@ -56,7 +56,7 @@ pid_t fork(void)
     MARK(CLONE_BEGIN);
     NTSTATUS s=RtlCloneUserProcess(flags,NULL,NULL,NULL,&v);
     MARK(s==0x129?CHILD_RETURN:CLONE_RETURN);
-    if(rt_inherit_pipes(FALSE)) _exit(118);
+    if(rt_inherit_fds(FALSE)) _exit(118);
     if(s==0x129){
         if(getpid()==owner || getppid()!=owner) _exit(119);
         for(int j=0;j<KIDS;++j) children[j].h=NULL;

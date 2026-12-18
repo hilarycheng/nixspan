@@ -12,3 +12,11 @@ int pipe(int ends[2]);
 ssize_t read(int fd,void *buf,size_t count);
 ssize_t write(int fd,const void *buf,size_t count);
 int close(int fd);
+#ifndef SEEK_SET
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+#endif
+off_t lseek(int,off_t,int);
+char *getcwd(char *,size_t);
+int chdir(const char *);

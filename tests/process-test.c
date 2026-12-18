@@ -1,5 +1,9 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdlib.h>
+#include <fcntl.h>
+#ifndef NATIVE
+extern char **environ;
+#endif
 #include <unistd.h>
 #include <errno.h>
 #ifndef NATIVE
@@ -28,10 +32,10 @@ static int launch(int run,char **argv)
     pid_t child=fork();
     CHECK(child>=0);
     if(!child){
-        if(!run) _exit(42);
-        char *env[]={"NX_PROBE=ok","PATH=/usr/bin:/bin",NULL};
         argv[0]="target.exe";
-        execve("./bin/target.exe",argv,env);
+        if(run==2) execvp("target",argv);
+        else if(run) execvp("target.exe",argv);
+        else execve("./bin/target.exe",argv,environ);
 #ifndef NATIVE
         int e=errno;
         fprintf(stderr,"execve errno=%d\n",e);
@@ -49,8 +53,8 @@ static int launch(int run,char **argv)
 int main(int argc,char **argv)
 {
     CHECK(valid_args(argc,argv));
-    if(getenv("NX_PROBE") || same(argv[0],"target.exe"))
-        return same(getenv("NX_PROBE"),"ok") && !getenv("NX_TEST")?42:99;
+    if(same(argv[0],"target.exe") || same(getenv("NX_PROBE"),"path-child"))
+        return same(getenv("NX_PROBE"),"path-child") && same(getenv("NX_TEST"),"one")?42:99;
     char *empty[]={NULL};
     CHECK(execve("./bin/missing.exe",argv,empty)<0 && errno==ENOENT);
 #ifdef NATIVE
@@ -69,14 +73,43 @@ int main(int argc,char **argv)
     int status;
     CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
     CHECK(same(getenv("NX_TEST"),"one"));
+    static char path[4096];
+    CHECK(getcwd(path,sizeof path));
+    size_t len=0;
+    while(path[len]) ++len;
+#ifdef NATIVE
+    int fd=open("target.exe",O_CREAT|O_EXCL|O_WRONLY,0600);
+    CHECK(fd>=0 && write(fd,"decoy",5)==5 && !close(fd));
+    CHECK(!unsetenv("PATH") && execvp("target.exe",argv)<0 && errno==ENOENT);
+    CHECK(!setenv("PATH",":.:bin:",1));
+    CHECK(execvp("target.exe",argv)<0 && errno==EACCES);
+    CHECK(!symlink("bin/target.exe","alias.exe"));
+    CHECK(!setenv("PATH",path,1));
+    CHECK(execvp("alias.exe",argv)<0 && errno==EACCES);
+    CHECK(execvp("target.exe",argv)<0 && errno==ENOEXEC);
+    CHECK(!unlink("alias.exe"));
+#endif
+#if defined(__MSYS__) || defined(__CYGWIN__)
+    const char suffix[]="/bin:/usr/bin:/bin";
+#else
+    const char suffix[]="/bin";
+#endif
+    CHECK(len+sizeof suffix<sizeof path);
+    for(size_t j=0;j<sizeof suffix;j++) path[len+j]=suffix[j];
+    CHECK(!setenv("PATH",path,1) && !setenv("NX_PROBE","path-child",1));
+#ifdef NATIVE
+    CHECK(!launch(2,argv));
+    CHECK(!unlink("target.exe"));
+#endif
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
+            int which=(i+WARMUP+k)%CASES;
             uint64_t start=now_ns();
-            int rc=launch(k,argv);
+            int rc=launch(which,argv);
             if(rc) return rc;
             uint64_t end=now_ns();
             CHECK(start && end>start);
-            if(i>=0) samples.ns[k][i]=end-start;
+            if(i>=0) samples.ns[which][i]=end-start;
         }
     }
     return publish(&samples);

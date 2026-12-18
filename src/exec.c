@@ -1,3 +1,4 @@
+#define _CRT_SECURE_NO_WARNINGS
 #include "internal.h"
 API NtResumeThread(HANDLE,PULONG);
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
@@ -43,4 +44,60 @@ int execve(const char *name,char *const argv[],char *const envp[])
     int status;
     if(waitpid(id,&status,0)!=id || !WIFEXITED(status)) _exit(126);
     _exit(WEXITSTATUS(status));
+}
+
+int execvp(const char *file,char *const argv[])
+{
+    if(!file || !*file) return fail(ENOENT);
+    size_t n=0;
+    for(;file[n];n++){
+        if(n>=4095) return fail(ENAMETOOLONG);
+        if(file[n]=='/' || file[n]=='\\') return execve(file,argv,environ);
+    }
+    int suffix=1;
+    for(size_t i=0;i<n;i++){
+        if(file[i]==':') return fail(EINVAL);
+        if(file[i]=='.') suffix=0;
+    }
+    const char *list=getenv("PATH");
+    if(!list) return fail(ENOENT);
+    static char candidate[4096];
+    int denied=0;
+    while(*list){
+        const char *dir=list;
+        if(((dir[0]>='A' && dir[0]<='Z') || (dir[0]>='a' && dir[0]<='z')) &&
+           dir[1]==':' && (dir[2]=='/' || dir[2]=='\\')) list+=2;
+        while(*list && *list!=':') ++list;
+        size_t len=(size_t)(list-dir);
+        if(*list) list++;
+        if(!len || !(dir[0]=='/' || (len>=3 && dir[1]==':' && (dir[2]=='/' || dir[2]=='\\')))){
+            denied=1;
+            continue;
+        }
+        int unsafe=0;
+        for(size_t i=0;i<len;){
+            size_t start=i;
+            while(i<len && dir[i]!='/' && dir[i]!='\\') ++i;
+            if((i-start==1 && dir[start]=='.') ||
+               (i-start==2 && dir[start]=='.' && dir[start+1]=='.')) unsafe=1;
+            if(i<len) ++i;
+        }
+        if(unsafe){denied=1;continue;}
+        if(len+n+2+(suffix?4:0)>sizeof candidate) return fail(ENAMETOOLONG);
+        volatile char *dst=candidate;
+        for(size_t i=0;i<len;i++) dst[i]=dir[i];
+        dst[len++]='/';
+        for(size_t i=0;i<=n;i++) dst[len+i]=file[i];
+        if(suffix){
+            dst[len+n]='.';
+            dst[len+n+1]='e';
+            dst[len+n+2]='x';
+            dst[len+n+3]='e';
+            dst[len+n+4]=0;
+        }
+        execve(candidate,argv,environ);
+        if(errno==EACCES) denied=1;
+        else if(errno!=ENOENT && errno!=ENOTDIR) return -1;
+    }
+    return fail(denied?EACCES:ENOENT);
 }

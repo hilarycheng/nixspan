@@ -16,6 +16,7 @@ static void summarize(Samples *data,int alloc)
             v[j]=x;
         }
         printf("%s warmup=%d n=%d p50=%.3f us p95=%.3f us\n",
+               alloc==3?(k?"setenv-x256":"getenv-x256"):
                alloc==2?(k?"open+read-4KiB+close":"stat"):
                alloc?(k?"map+touch+unmap-64KiB":"malloc+touch+free-256Bx256"):
                      (k?"pipe+fork+byte+wait":"fork+wait"),WARMUP,SAMPLES,

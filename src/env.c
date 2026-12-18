@@ -1,0 +1,95 @@
+#include "internal.h"
+#include <stdlib.h>
+
+API RtlUnicodeToUTF8N(char *,ULONG,PULONG,PCWSTR,ULONG);
+enum { LIMIT=1024, CAP=131072 };
+static char initial[CAP];
+static char *items[LIMIT+1];
+static char *owned[LIMIT];
+static size_t count;
+char ***__cdecl __p__environ(void)
+{
+    static char **base=items;
+    return &base;
+}
+
+int rt_env_init(void)
+{
+    typedef struct { RTL_USER_PROCESS_PARAMETERS params; PVOID env; } Parameters;
+    _Static_assert(sizeof(RTL_USER_PROCESS_PARAMETERS)==128,"x64 parameters");
+    Parameters *p=(Parameters *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
+    const WCHAR *w=p->env;
+    ULONG pos=0;
+    while(w && *w){
+        ULONG n=0,bytes;
+        while(w[n]) if(++n>=32767) return fail(E2BIG);
+        if(*w!='='){
+            if(count==LIMIT || pos>=CAP ||
+               RtlUnicodeToUTF8N(initial+pos,CAP-pos-1,&bytes,w,n*2)!=0) return fail(E2BIG);
+            items[count++]=initial+pos;
+            pos+=bytes+1;
+        }
+        w+=n+1;
+    }
+    return 0;
+}
+
+static int lookup(const char *name,size_t *len)
+{
+    size_t n=0;
+    if(!name || !*name) return fail(EINVAL);
+    while(name[n]){
+        if(name[n]=='=') return fail(EINVAL);
+        if(++n>=32767) return fail(E2BIG);
+    }
+    *len=n;
+    for(size_t i=0;i<count;i++){
+        size_t j=0;
+        while(j<n && name[j]==items[i][j]) ++j;
+        if(j==n && items[i][j]=='=') return (int)i;
+    }
+    return (int)count;
+}
+
+char *getenv(const char *name)
+{
+    size_t n;
+    int i=lookup(name,&n);
+    return i<0 || (size_t)i==count?NULL:items[i]+n+1;
+}
+
+int setenv(const char *name,const char *value,int overwrite)
+{
+    size_t n,m=0;
+    int i=lookup(name,&n);
+    if(i<0) return -1;
+    if(!value) return fail(EINVAL);
+    if((size_t)i<count && !overwrite) return 0;
+    if(i==LIMIT) return fail(E2BIG);
+    while(value[m]) if(++m+n>=32766) return fail(E2BIG);
+    char *entry=malloc(n+m+2);
+    if(!entry) return -1;
+    volatile char *dst=entry;
+    for(size_t j=0;j<n;j++) dst[j]=name[j];
+    dst[n]='=';
+    for(size_t j=0;j<=m;j++) dst[n+1+j]=value[j];
+    free(owned[i]);
+    items[i]=owned[i]=entry;
+    if((size_t)i==count) count++;
+    return 0;
+}
+
+int unsetenv(const char *name)
+{
+    size_t n;
+    int i=lookup(name,&n);
+    if(i<0) return -1;
+    if((size_t)i<count){
+        free(owned[i]);
+        count--;
+        items[i]=items[count];
+        owned[i]=owned[count];
+        items[count]=owned[count]=NULL;
+    }
+    return 0;
+}

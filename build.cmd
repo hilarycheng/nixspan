@@ -19,11 +19,12 @@ if not exist build\native mkdir build\native
 if not exist build\native exit /b 1
 set "NCC=%CC% /MT /Iinclude /Isrc /Itests /DNATIVE /Fo:build\native\"
 set "NTLD=%LD% ntdll.lib /SUBSYSTEM:NATIVE /ENTRY:entry"
-%CC% /MT /Iinclude /Fo:build\native\ /c src\runtime.c src\io.c src\startup.c src\heap.c src\mapping.c src\fs.c || exit /b 1
-lib.exe /nologo /WX /OUT:build\renew.lib build\native\runtime.obj build\native\io.obj build\native\startup.obj build\native\heap.obj build\native\mapping.obj build\native\fs.obj || exit /b 1
+%CC% /MT /Iinclude /Fo:build\native\ /c src\runtime.c src\io.c src\startup.c src\heap.c src\mapping.c src\fs.c src\env.c || exit /b 1
+lib.exe /nologo /WX /OUT:build\renew.lib build\native\runtime.obj build\native\io.obj build\native\startup.obj build\native\heap.obj build\native\mapping.obj build\native\fs.obj build\native\env.obj || exit /b 1
 if /i "%~1"=="lib" exit /b 0
 %CC% /MT /Iinclude /Fo:build\native\fork.obj /Fe:build\native\fork.exe tests\fork.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\check.exe tests\check-main.c tests\check.c %NTLD% build\renew.lib || exit /b 1
+%NCC% /Fe:build\native\process-test.exe tests\process-test.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\fs-test.exe tests\fs-test.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\alloc.exe tests\alloc.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /DALLOC_BENCH /Fe:build\native\alloc-bench.exe tests\bench.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
@@ -35,7 +36,7 @@ if not exist build\profile exit /b 1
 for %%a in (0:empty 1:true 2:send 3:recv) do for /f "tokens=1,2 delims=:" %%i in ("%%a") do (
 %CC% /DNATIVE /MT /DOP=%%i /Fo:build\native\%%j.obj /Fe:build\native\%%j.exe tests\nsh\helper.c %NTLD% || exit /b 1
 )
-dumpbin /dependents build\native\fs-test.exe build\native\alloc.exe build\native\alloc-bench.exe build\native\fork.exe build\native\check.exe build\native\bench.exe build\native\core.exe build\native\phases.exe
+dumpbin /dependents build\native\process-test.exe build\native\fs-test.exe build\native\alloc.exe build\native\alloc-bench.exe build\native\fork.exe build\native\check.exe build\native\bench.exe build\native\core.exe build\native\phases.exe
 %CC% /MT /Isrc /Itests /Fo:build\native\broker.obj /Fe:build\nsh.exe tests\nsh\broker.c %LD% advapi32.lib ntdll.lib bcrypt.lib || exit /b 1
 %CC% /MT /Isrc /Fo:build\native\runner.obj /Fe:build\runner.exe tests\runner.c %LD% advapi32.lib ntdll.lib bcrypt.lib dbghelp.lib || exit /b 1
 exit /b 0

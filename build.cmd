@@ -37,11 +37,11 @@ goto runner
 if not exist build\profile mkdir build\profile
 if not exist build\profile exit /b 1
 %CC% /MT /Iinclude /Isrc /Itests /DRENEW_PROFILE /Fo:build\profile\ /Fe:build\native\phases.exe src\runtime.c tests\phases.c tests\memory.c tests\handles.c tests\schedule.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
-%NCC% /Fe:build\native\core.exe tests\nsh\core.c tests\nsh\launch.c tests\nsh\shell.c tests\check.c %NTLD% build\renew.lib || exit /b 1
+%NCC% /Fe:build\native\core.exe tests\nsh\core.c tests\nsh\launch.c tests\nsh\shell.c tests\nsh\jobs.c tests\check.c %NTLD% build\renew.lib || exit /b 1
 for %%a in (0:empty 1:true 2:send 3:recv) do for /f "tokens=1,2 delims=:" %%i in ("%%a") do (
 %CC% /DNATIVE /MT /DOP=%%i /Fo:build\native\%%j.obj /Fe:build\native\%%j.exe tests\nsh\helper.c %NTLD% || exit /b 1
 )
-dumpbin /dependents build\native\process-test.exe build\native\fs-test.exe build\native\alloc.exe build\native\alloc-bench.exe build\native\fork.exe build\native\check.exe build\native\bench.exe build\native\core.exe build\native\phases.exe
+dumpbin /dependents build\native\fd-test.exe build\native\process-test.exe build\native\fs-test.exe build\native\alloc.exe build\native\alloc-bench.exe build\native\fork.exe build\native\check.exe build\native\bench.exe build\native\core.exe build\native\phases.exe
 %CC% /MT /Isrc /Itests /Fo:build\native\broker.obj /Fe:build\nsh.exe tests\nsh\broker.c %LD% advapi32.lib ntdll.lib bcrypt.lib || exit /b 1
 :runner
 %CC% /MT /Isrc /Fo:build\native\runner.obj /Fe:build\runner.exe tests\runner.c %LD% advapi32.lib ntdll.lib bcrypt.lib dbghelp.lib || exit /b 1

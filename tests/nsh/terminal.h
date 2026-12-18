@@ -7,7 +7,7 @@ typedef struct {
     HANDLE request,reply;
     int clone,check,exit_now,status;
     DWORD len,used[2];
-    char cwd[LINE],line[LINE],out[2][CAP];
+    char cwd[LINE],search[LINE],line[LINE],out[2][CAP];
 } Terminal;
 enum { EMPTY,TRUE_EXE,SEND,RECV,COMMANDS };
 extern const char *const names[COMMANDS];

@@ -1,4 +1,4 @@
-param([ValidateRange(1,3)][int]$Phase=1,[switch]$ClangFirst)
+param([ValidateRange(1,4)][int]$Phase=1,[switch]$ClangFirst)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if(-not (whoami.exe /groups | Select-String 'S-1-16-8192\b')){throw 'Medium integrity required'}
@@ -10,6 +10,7 @@ $cases=@{
     1=@('--bench','fork','check','alloc','bench')
     2=@('--alloc-bench','fork','check','alloc','alloc-bench')
     3=@('--fs-bench','fs-test')
+    4=@('--process-bench','process-test')
 }
 $case=$cases[$Phase]
 $locks=@()

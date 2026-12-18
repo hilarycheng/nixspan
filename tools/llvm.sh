@@ -59,11 +59,16 @@ filesystem(){
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/fs-test.obj" tests/fs-test.c
     link_native fs-test "$obj/fs-test.obj" "$obj/metrics-nt.obj"
 }
+process(){
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/process-test.obj" tests/process-test.c
+    link_native process-test "$obj/process-test.obj" "$obj/metrics-nt.obj"
+}
 case ${1:-all} in
     sdk) runtime ;;
     core) core ;;
     memory) memory ;;
     filesystem) filesystem ;;
-    all) runtime; core; memory; filesystem ;;
+    process) process ;;
+    all) runtime; core; memory; filesystem; process ;;
     *) exit 2 ;;
 esac

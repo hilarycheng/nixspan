@@ -2,6 +2,8 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <stdint.h>
+#include <dirent.h>
+#include <stdlib.h>
 
 NTSYSAPI ULONG NTAPI RtlGetCurrentDirectory_U(ULONG,PWSTR);
 API RtlUTF8ToUnicodeN(PWSTR,ULONG,PULONG,const char *,ULONG);
@@ -299,6 +301,63 @@ int stat(const char *name,struct stat *st)
 int lstat(const char *name,struct stat *st)
 {
     return stat(name,st);
+}
+
+API NtQueryDirectoryFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,
+                         FILE_INFORMATION_CLASS,BOOLEAN,PUNICODE_STRING,BOOLEAN);
+
+struct rt_dir {
+    HANDLE handle;
+    BOOLEAN started;
+    struct dirent entry;
+    struct {
+        ULONG next,index;
+        LONGLONG times[4],size,allocation;
+        ULONG attrs,length,ea;
+        BYTE shortlen,pad;
+        WCHAR shortname[12];
+        LONGLONG id;
+        WCHAR name[256];
+    } record;
+};
+
+DIR *opendir(const char *name)
+{
+    DIR *d=calloc(1,sizeof *d);
+    if(!d) return NULL;
+    if(acquire(name,&d->handle,FILE_LIST_DIRECTORY,FILE_OPEN,FILE_DIRECTORY_FILE)){
+        free(d);
+        return NULL;
+    }
+    return d;
+}
+
+struct dirent *readdir(DIR *d)
+{
+    if(!d){fail(EBADF);return NULL;}
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryDirectoryFile(d->handle,NULL,NULL,NULL,&io,&d->record,sizeof d->record,
+        (FILE_INFORMATION_CLASS)37,TRUE,NULL,(BOOLEAN)!d->started);
+    if((ULONG)s==0x80000006 || (ULONG)s==0xc000000f) return NULL;
+    if(s<0){error(s);return NULL;}
+    d->started=TRUE;
+    ULONG bytes,len=d->record.length;
+    if(!len || len>sizeof d->record.name || len%2 || io.Information<104+len ||
+       RtlUnicodeToUTF8N(d->entry.d_name,sizeof d->entry.d_name-1,&bytes,d->record.name,len)!=0){
+        fail(EILSEQ);
+        return NULL;
+    }
+    d->entry.d_name[bytes]=0;
+    d->entry.d_ino=(unsigned long long)d->record.id;
+    return &d->entry;
+}
+
+int closedir(DIR *d)
+{
+    if(!d) return fail(EBADF);
+    NTSTATUS s=NtClose(d->handle);
+    free(d);
+    return s<0?error(s):0;
 }
 
 int chdir(const char *name)

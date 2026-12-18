@@ -45,3 +45,63 @@ int rt_arguments(char ***result)
     *result=args;
     return count;
 }
+
+static WCHAR command[LINE_CAP+1],environment[LINE_CAP+1];
+
+static int emit(ULONG *pos,WCHAR c)
+{
+    if(*pos>=LINE_CAP-1) return fail(E2BIG);
+    command[(*pos)++]=c;
+    return 0;
+}
+
+static int wide(const char *s,WCHAR *dst,ULONG capacity,ULONG *size)
+{
+    ULONG len=0,bytes=0;
+    while(s[len]) if(++len>=LINE_CAP) return fail(E2BIG);
+    if(len){
+        NTSTATUS result=RtlUTF8ToUnicodeN(dst,capacity*2,&bytes,s,len);
+        if(result!=0) return fail(result<0?E2BIG:EILSEQ);
+    }
+    *size=bytes/2;
+    return 0;
+}
+
+int rt_pack(char *const argv[],char *const envp[],UNICODE_STRING *line,WCHAR **env)
+{
+    if(!argv || !argv[0] || !envp) return fail(EINVAL);
+    ULONG pos=0;
+    for(int i=0;argv[i];i++){
+        ULONG n;
+        if(i==MAX_ARGS) return fail(E2BIG);
+        if(wide(argv[i],word,LINE_CAP,&n)) return -1;
+        if((i && emit(&pos,' ')) || emit(&pos,'"')) return -1;
+        ULONG slashes=0;
+        for(ULONG j=0;j<=n;j++){
+            if(j<n && word[j]=='\\'){slashes++;continue;}
+            if(j==n || word[j]=='"') slashes*=2;
+            if(j<n && word[j]=='"') slashes++;
+            for(ULONG k=0;k<slashes;k++) if(emit(&pos,'\\')) return -1;
+            slashes=0;
+            if(j<n && emit(&pos,word[j])) return -1;
+        }
+        if(emit(&pos,'"')) return -1;
+    }
+    command[pos]=0;
+    RtlInitUnicodeString(line,command);
+    pos=0;
+    for(int i=0;envp[i];i++){
+        if(i==MAX_ARGS || pos>=LINE_CAP-2) return fail(E2BIG);
+        ULONG n;
+        if(wide(envp[i],environment+pos,LINE_CAP-pos-2,&n)) return -1;
+        ULONG key=0;
+        while(key<n && environment[pos+key]!='=') key++;
+        if(!key || key==n) return fail(EINVAL);
+        pos+=n;
+        environment[pos++]=0;
+    }
+    if(!pos) environment[pos++]=0;
+    environment[pos]=0;
+    *env=environment;
+    return 0;
+}

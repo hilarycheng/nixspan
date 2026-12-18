@@ -693,3 +693,69 @@ off_t lseek(int fd,off_t offset,int origin)
     s=NtSetInformationFile(h,&io,&pos,sizeof pos,FilePositionInformation);
     return s<0?error(s):pos.QuadPart;
 }
+
+static HANDLE image_locks[65];
+static int lock_count;
+
+void rt_unlock_image(void)
+{
+    while(lock_count) NtClose(image_locks[--lock_count]);
+}
+
+int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNICODE_STRING *dir)
+{
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    size_t n=u.Length/2;
+    if(n<5 || u.Buffer[n-4]!='.' || (u.Buffer[n-3]|32)!='e' ||
+       (u.Buffer[n-2]|32)!='x' || (u.Buffer[n-1]|32)!='e') return fail(ENOEXEC);
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    oa.RootDirectory=rt_root;
+    size_t start=0;
+    IO_STATUS_BLOCK io;
+    for(size_t i=0;i<=n;i++){
+        if(i<n && u.Buffer[i]!='\\') continue;
+        if(lock_count>=65){rt_unlock_image();return fail(ENAMETOOLONG);}
+        UNICODE_STRING part;
+        part.Buffer=u.Buffer+start;
+        part.MaximumLength=part.Length=(USHORT)((i-start)*2);
+        oa.ObjectName=&part;
+        HANDLE h;
+        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|
+            (i==n?FILE_EXECUTE|FILE_READ_DATA:FILE_TRAVERSE),&oa,&io,
+            i==n?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
+            FILE_SYNCHRONOUS_IO_NONALERT|(i==n?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
+        if(s<0){rt_unlock_image();return error(s);}
+        image_locks[lock_count++]=h;
+        if(i==n){
+            FILE_STANDARD_INFORMATION data;
+            if(info(h,&data) || data.links!=1 || system_file(h)!=0){
+                rt_unlock_image();
+                return fail(EACCES);
+            }
+            static IMAGE_DOS_HEADER mz;
+            static IMAGE_NT_HEADERS64 pe;
+            LARGE_INTEGER off={0};
+            if(NtReadFile(h,NULL,NULL,NULL,&io,&mz,sizeof mz,&off,NULL)!=0 ||
+               io.Information!=sizeof mz || mz.e_magic!=IMAGE_DOS_SIGNATURE ||
+               mz.e_lfanew<0 || (off.QuadPart=mz.e_lfanew,
+               NtReadFile(h,NULL,NULL,NULL,&io,&pe,sizeof pe,&off,NULL))!=0 ||
+               io.Information!=sizeof pe || pe.Signature!=IMAGE_NT_SIGNATURE ||
+               pe.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
+               (pe.FileHeader.Characteristics&IMAGE_FILE_DLL) ||
+               pe.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+               pe.OptionalHeader.Subsystem!=IMAGE_SUBSYSTEM_NATIVE){
+                rt_unlock_image();
+                return fail(ENOEXEC);
+            }
+        }
+        oa.RootDirectory=h;
+        start=i+1;
+    }
+    RtlInitUnicodeString(image,path);
+    RtlInitUnicodeString(dos,path+4);
+    RtlInitUnicodeString(dir,cwd);
+    return 0;
+}

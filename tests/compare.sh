@@ -24,6 +24,8 @@ printf '%s uid=%s gcc=%s dir=%s\n' "$(uname -sr)" "$(id -u)" "$(gcc -dumpfullver
 if [[ $mode == process ]]; then
     gcc "${flags[@]}" -DPROCESS_BENCH tests/process-test.c tests/metrics-posix.c -o "$dest/process-test.exe"
     cd "$dest"
+    mkdir bin
+    cp -- process-test.exe bin/target.exe
     ./process-test.exe "two words" "" 'a"b' 'end\' ''$'\xe6\xb8\xac\xe8\xa9\xa6'''
     exit 0
 fi

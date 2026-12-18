@@ -1,0 +1,13 @@
+# 本機編譯產物、工具鏈及追蹤資料
+/build/
+*.etl
+*.etl.*
+*.obj
+*.pdb
+*.ilk
+*.exp
+*.nativecodeanalysis.xml
+
+# 本機開發環境
+/.vs/
+*.vcxproj.user

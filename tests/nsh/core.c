@@ -23,8 +23,10 @@ static ssize_t terminal_write(int f,const void *buf,size_t count)
     return (ssize_t)count;
 }
 
-int main(void)
+int main(int argc,char **argv)
 {
+    (void)argc;
+    (void)argv;
     term=open_session(L"NSH_SESSION",sizeof(Terminal));
     rt_set_io(terminal_read,terminal_write);
     if(term->signature!=SIGNATURE || term->owner!=(DWORD)getppid() ||

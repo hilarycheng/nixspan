@@ -63,12 +63,26 @@ process(){
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/process-test.obj" tests/process-test.c
     link_native process-test "$obj/process-test.obj" "$obj/metrics-nt.obj"
 }
+shell(){
+    "${cc[@]}" "${platform[@]}" /Fo"$obj/" tests/fd-test.c tests/nsh/core.c tests/nsh/shell.c tests/nsh/launch.c
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/jobs.obj" tests/nsh/jobs.c
+    link_native fd-test "$obj/fd-test.obj" "$obj/jobs.obj" "$obj/metrics-nt.obj"
+    link_native core "$obj/core.obj" "$obj/shell.obj" "$obj/launch.obj" "$obj/check.obj" "$obj/jobs.obj"
+    local helpers=(empty true send recv) op name
+    for op in "${!helpers[@]}"; do
+        name=${helpers[$op]}
+        "${cc[@]}" "${platform[@]}" /DOP="$op" /Fo"$obj/$name.obj" tests/nsh/helper.c
+        "${ld[@]}" /out:"$native/$name.exe" "$obj/$name.obj" ntdll.lib libcmt.lib libvcruntime.lib
+    done
+    cp build/nsh.exe "$out/nsh.exe"
+}
 case ${1:-all} in
     sdk) runtime ;;
     core) core ;;
     memory) memory ;;
     filesystem) filesystem ;;
     process) process ;;
-    all) runtime; core; memory; filesystem; process ;;
+    shell) shell ;;
+    all) runtime; core; memory; filesystem; process; shell ;;
     *) exit 2 ;;
 esac

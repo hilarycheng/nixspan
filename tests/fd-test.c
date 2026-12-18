@@ -23,12 +23,22 @@ int main(int argc,char **argv)
     CHECK(!pipe(ends) && dup2(fd,ends[1])==ends[1]);
     CHECK(read(ends[0],&c,1)==0 && read(ends[1],&c,1)==1 && c=='c');
     CHECK(!close(ends[0]) && !close(ends[1]));
+    CHECK((fcntl(fd,F_GETFL)&O_ACCMODE)==O_RDWR);
+    CHECK(!fcntl(fd,F_SETFD,FD_CLOEXEC) && dup2(fd,fd)==fd && fcntl(fd,F_GETFD)==FD_CLOEXEC);
+    copy=fcntl(fd,F_DUPFD,10);
+    CHECK(copy>=10 && !fcntl(copy,F_GETFD) && !close(copy));
+    copy=fcntl(fd,F_DUPFD_CLOEXEC,10);
+    CHECK(copy>=10 && fcntl(copy,F_GETFD)==FD_CLOEXEC);
+    CHECK(dup2(fd,copy)==copy && !fcntl(copy,F_GETFD) && !close(copy));
+    CHECK(!fcntl(fd,F_SETFD,0));
+    copy=open("data",O_RDONLY|O_CLOEXEC);
+    CHECK(copy>=0 && fcntl(copy,F_GETFD)==FD_CLOEXEC && !close(copy));
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;
             uint64_t start=now_ns();
             for(int j=0;j<32;j++){
-                int out=which?dup2(fd,12):dup(fd);
+                int out=fcntl(fd,which?F_DUPFD_CLOEXEC:F_DUPFD,10);
                 CHECK(out>=0 && !close(out));
             }
             uint64_t end=now_ns();

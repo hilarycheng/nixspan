@@ -10,7 +10,7 @@ HANDLE rt_pipe_handle(int fd);
 int rt_inherit(HANDLE h,BOOLEAN enable);
 extern HANDLE rt_root;
 int rt_available(void);
-int rt_attach(HANDLE h);
+int rt_attach(HANDLE h,int flags);
 HANDLE rt_file(int fd);
 int rt_inherit_fds(BOOLEAN enable);
 int rt_vacancy(void);

@@ -16,7 +16,7 @@ static void summarize(Samples *data,int alloc)
             v[j]=x;
         }
         printf("%s warmup=%d n=%d p50=%.3f us p95=%.3f us\n",
-               alloc==4?(k?"dup2+close-x32":"dup+close-x32"):
+               alloc==4?(k?"dupfd-cloexec+close-x32":"dupfd+close-x32"):
                alloc==3?(k?"fork+execvp+wait":"fork+execve+wait"):
                alloc==2?(k?"open+read-4KiB+close":"stat"):
                alloc?(k?"map+touch+unmap-64KiB":"malloc+touch+free-256Bx256"):

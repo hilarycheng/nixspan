@@ -359,7 +359,7 @@ static int info(HANDLE h,FILE_STANDARD_INFORMATION *data);
 int open(const char *name,int flags,...)
 {
     int acc=flags&3;
-    if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND) ||
+    if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC) ||
        ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
     ULONG rights=FILE_READ_ATTRIBUTES|(acc==O_WRONLY?0:FILE_READ_DATA);
     if(acc) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
@@ -387,7 +387,7 @@ int open(const char *name,int flags,...)
             }
         }
     }
-    return rt_attach(h);
+    return rt_attach(h,flags);
 }
 
 static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)

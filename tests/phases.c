@@ -4,6 +4,7 @@
 
 static volatile PhaseSample *current;
 static int suspended;
+static int tracking_handles;
 NTSYSAPI NTSTATUS NTAPI NtResumeThread(HANDLE,PULONG);
 
 int phase_suspended(void)
@@ -46,6 +47,7 @@ int phase_measure(PhaseSample *row,int pause,WriteTimes *writes)
     suspended=pause;
     current->child=0;
     current->previous_count=0;
+    current->child_handles=0;
     for(int j=0;j<PHASE_COUNT;++j) current->stamp[j]=0;
     uint64_t before=now_ns();
     current->clock_pair=now_ns()-before;
@@ -54,6 +56,7 @@ int phase_measure(PhaseSample *row,int pause,WriteTimes *writes)
     if(child<0) return 82;
     if(!child){
         current->child=getpid();
+        if(tracking_handles) current->child_handles=handle_child_count();
         if(writes && memory_write(writes)) _exit(43);
         phase_mark(CHILD_EXIT);
         _exit(42);
@@ -81,6 +84,12 @@ int main(void)
     unsigned paired=report->paired;
     if(paired>1) return 90;
     unsigned memory_case=report->memory_case;
+    unsigned handle_case=report->handle_case;
+    if(handle_case){
+        if(paired || memory_case || handle_case>HANDLE_LEVELS) return 96;
+        tracking_handles=1;
+        return handle_scale(report,handle_case-1);
+    }
     if(memory_case){
         if(paired || memory_case>MEMORY_LEVELS) return 91;
         return memory_scale(report,memory_case-1);

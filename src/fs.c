@@ -174,6 +174,7 @@ static int error(NTSTATUS s)
     case 0xc0000103: return fail(ENOTDIR);
     case 0xc00000ba: return fail(EISDIR);
     case 0xc0000022: case 0xc0000043: case 0xc000050b: return fail(EACCES);
+    case 0xc0000101: return fail(ENOTEMPTY);
     case 0xc000007f: return fail(ENOSPC);
     default:return fail(EIO);
     }
@@ -358,6 +359,88 @@ int closedir(DIR *d)
     NTSTATUS s=NtClose(d->handle);
     free(d);
     return s<0?error(s):0;
+}
+
+static int mutable_name(const char *name)
+{
+    if(!name) return fail(EFAULT);
+    size_t start=0,i=0;
+    for(;name[i];++i) if(name[i]=='/' || name[i]=='\\') start=i+1;
+    if(!i) return fail(ENOENT);
+    if(i==start || (name[start]=='.' && (i==start+1 ||
+       (name[start+1]=='.' && i==start+2)))) return fail(EINVAL);
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    return u.Length?0:fail(EACCES);
+}
+
+int mkdir(const char *name,unsigned mode)
+{
+    (void)mode;
+    if(mutable_name(name)) return -1;
+    HANDLE h;
+    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_CREATE,FILE_DIRECTORY_FILE)) return -1;
+    NtClose(h);
+    return 0;
+}
+
+static int remove_entry(const char *name,ULONG options)
+{
+    if(mutable_name(name)) return -1;
+    HANDLE h;
+    if(acquire(name,&h,DELETE,FILE_OPEN,options)) return -1;
+    IO_STATUS_BLOCK io;
+    ULONG disposition=3;
+    NTSTATUS s=NtSetInformationFile(h,&io,&disposition,sizeof disposition,(FILE_INFORMATION_CLASS)64);
+    NtClose(h);
+    return s<0?error(s):0;
+}
+
+int unlink(const char *name){return remove_entry(name,FILE_NON_DIRECTORY_FILE);}
+int rmdir(const char *name){return remove_entry(name,FILE_DIRECTORY_FILE);}
+
+static int rename_handle(HANDLE h,const char *dest)
+{
+    static struct {
+        BOOLEAN replace;
+        HANDLE parent;
+        ULONG bytes;
+        WCHAR leaf[256];
+    } change;
+    UNICODE_STRING u;
+    if(mutable_name(dest) || resolve(dest,&u)) return -1;
+    size_t n=u.Length/2,start=n;
+    while(start && u.Buffer[start-1]!='\\') --start;
+    if(n==start || n-start>255) return fail(EINVAL);
+    change.replace=TRUE;
+    change.bytes=(ULONG)(n-start)*2;
+    copy_units(change.leaf,u.Buffer+start,n-start);
+    change.parent=rt_root;
+    IO_STATUS_BLOCK io;
+    if(start){
+        u.Length=(USHORT)((start-1)*2);
+        u.MaximumLength=u.Length;
+        OBJECT_ATTRIBUTES oa={0};
+        oa.Length=sizeof oa;
+        oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+        oa.RootDirectory=rt_root;
+        oa.ObjectName=&u;
+        NTSTATUS s=NtOpenFile(&change.parent,FILE_TRAVERSE,&oa,&io,FILE_SHARE_READ|FILE_SHARE_WRITE,FILE_DIRECTORY_FILE);
+        if(s<0) return error(s);
+    }
+    NTSTATUS s=NtSetInformationFile(h,&io,&change,sizeof change,(FILE_INFORMATION_CLASS)10);
+    if(start) NtClose(change.parent);
+    return s<0?error(s):0;
+}
+
+int rename(const char *source,const char *dest)
+{
+    if(mutable_name(source)) return -1;
+    HANDLE h;
+    if(acquire(source,&h,DELETE,FILE_OPEN,0)) return -1;
+    int rc=rename_handle(h,dest);
+    NtClose(h);
+    return rc;
 }
 
 int chdir(const char *name)

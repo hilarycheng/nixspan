@@ -1,5 +1,8 @@
 #include <fcntl.h>
 #include <dirent.h>
+#ifndef NATIVE
+#include <stdio.h>
+#endif
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -92,6 +95,21 @@ int main(void)
     CHECK(write(fd,data,sizeof data)==sizeof data && !close(fd));
     fd=open(file,O_RDONLY);
     CHECK(fd>=0 && write(fd,data,1)<0 && errno==EBADF && !close(fd));
+    CHECK(!mkdir("scratch",0700));
+    CHECK(mkdir("scratch",0700)<0 && errno==EEXIST);
+    fd=open("scratch/a",O_CREAT|O_EXCL|O_RDWR,0600);
+    CHECK(fd>=0 && write(fd,"one",3)==3 && !close(fd));
+    CHECK(rmdir("scratch")<0);
+#ifdef NATIVE
+    CHECK(rename("scratch/a","junction/other")<0);
+    CHECK(rmdir(".")<0);
+#endif
+    CHECK(!rename("scratch/a","scratch/b"));
+    CHECK(stat("scratch/a",&entry)<0 && errno==ENOENT);
+    CHECK(!stat("scratch/b",&entry) && entry.st_size==3);
+    CHECK(!rename("scratch/b","moved") && !unlink("moved"));
+    CHECK(!rmdir("scratch"));
+    CHECK(stat("scratch",&entry)<0 && errno==ENOENT);
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;

@@ -32,7 +32,12 @@ void *memmove(void *dest,const void *src,size_t n)
 
 void *memset(void *dest,int c,size_t n)
 {
+#ifdef __clang__
+    unsigned char *p=dest;
+    for(size_t i=0;i<n;i++) p[i]=(unsigned char)c;
+#else
     if(n) __stosb(dest,(unsigned char)c,n);
+#endif
     return dest;
 }
 

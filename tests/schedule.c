@@ -4,6 +4,10 @@
 
 API NtCreateEvent(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES,ULONG,BOOLEAN);
 API NtSetEvent(HANDLE,PLONG);
+API NtSuspendThread(HANDLE,PULONG);
+API NtResumeThread(HANDLE,PULONG);
+API NtGetContextThread(HANDLE,PCONTEXT);
+API NtQueryVirtualMemory(HANDLE,PVOID,ULONG,PVOID,SIZE_T,PSIZE_T);
 
 enum { POLL_NS=25000, LIMIT_NS=100000000, REASONS=64 };
 enum { READY=1, RUNNING=2, STANDBY=3, WAITING=5, DEFERRED=7 };
@@ -11,6 +15,42 @@ static HANDLE gate;
 static volatile ScheduleSample *result;
 static ULONG before_switches;
 static uint64_t reasons[REASONS];
+
+static void sample_pc(const NativeProcessInfo *info,const volatile PhaseSample *sample)
+{
+    static CONTEXT context;
+    static struct { UNICODE_STRING name; WCHAR path[1024]; } file;
+    ULONG old=0;
+    context.ContextFlags=CONTEXT_CONTROL;
+    uint64_t begin=now_ns();
+    if(begin-sample->stamp[RESUME_END]>=5000000 || sample->stamp[CHILD_RETURN]) return;
+    if(NtSuspendThread(info->thread,&old)!=0) _exit(143);
+    NTSTATUS status=NtGetContextThread(info->thread,&context);
+    int late=sample->stamp[CHILD_RETURN]!=0;
+    ULONG count=0;
+    if(NtResumeThread(info->thread,&count)!=0 || old!=0 || count!=1) _exit(144);
+    if(status!=0) _exit(145);
+    uint64_t end=now_ns();
+    result->offset_ns=(unsigned)(begin-sample->stamp[RESUME_END]);
+    result->pause_ns=(unsigned)(end-begin);
+    if(late || end-sample->stamp[RESUME_END]>5000000) return;
+    MEMORY_BASIC_INFORMATION region;
+    PVOID pc=(PVOID)context.Rip;
+    if(NtQueryVirtualMemory(info->process,pc,0,&region,sizeof(region),NULL)!=0 ||
+       region.Type!=MEM_IMAGE || !region.AllocationBase ||
+       NtQueryVirtualMemory(info->process,pc,2,&file,sizeof(file),NULL)!=0) return;
+    unsigned n=file.name.Length/sizeof(WCHAR);
+    if(!n || n>ARRAYSIZE(file.path) || file.name.Buffer!=file.path) return;
+    unsigned start=n;
+    while(start && file.path[start-1]!=L'\\') --start;
+    if(n-start>=sizeof(result->image)) return;
+    for(unsigned i=start;i<n;++i){
+        WCHAR c=file.path[i];
+        result->image[i-start]=(c>=33 && c<=126 && c!=',')?(char)c:'_';
+    }
+    result->image[n-start]=0;
+    result->rva=(unsigned)(context.Rip-(ULONG_PTR)region.AllocationBase);
+}
 
 typedef struct {
     LARGE_INTEGER created,exited,kernel,user;
@@ -85,6 +125,9 @@ void schedule_after(const NativeProcessInfo *info,const volatile PhaseSample *sa
         uint64_t end=now_ns();
         if(sample->stamp[CHILD_RETURN]) break;
         if(end<begin) _exit(132);
+        if(result->target_ns && !result->offset_ns && !result->first_wait &&
+           state.ThreadState==RUNNING && end-start>=result->target_ns && end-start<5000000)
+            sample_pc(info,sample);
         ++result->probes;
         result->switches=state.Reserved3-before_switches;
         if(!result->first_active_by && (result->switches || state.ThreadState==RUNNING ||
@@ -143,6 +186,8 @@ static void reset_sample(ScheduleSample *row)
     result->first_active_by=result->first_wait=result->last_wait=0;
     result->running=result->ready=result->waiting=result->dominant_ns=0;
     result->signal=result->woke=0;
+    result->target_ns=result->offset_ns=result->pause_ns=result->rva=0;
+    result->image[0]=0;
     result->user=result->kernel=result->cycles=0;
     result->reason=REASONS;
     result->switches=result->probes=0;
@@ -159,6 +204,8 @@ int schedule_test(PhaseReport *report)
             int observe=(i+WARMUP+j)%2;
             result=NULL;
             if(observe) reset_sample(&report->scheduling[slot]);
+            if(observe && report->schedule==2)
+                result->target_ns=(unsigned)((slot*37)%SAMPLES)*5000000u/SAMPLES+1000u;
             PhaseSample *sample=&report->rows[observe][slot];
             int rc=phase_measure(sample,1,NULL);
             if(rc) return rc;

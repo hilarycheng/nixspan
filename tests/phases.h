@@ -40,6 +40,8 @@ typedef struct {
     uint64_t running,ready,waiting,dominant_ns;
     uint64_t signal,woke,kernel,user,cycles;
     unsigned reason,switches,probes;
+    unsigned target_ns,offset_ns,pause_ns,rva;
+    char image[64];
 } ScheduleSample;
 
 typedef struct {

@@ -44,7 +44,7 @@ static int response(DWORD limit)
     else print_utf8(stderr,"nsh: 核心等候逾時或失敗 %lu\n",r);
     return 0;
 }
-static int setup(int clone,int check)
+static int setup(int clone,int check,const WCHAR *search)
 {
     DWORD session,n=GetModuleFileNameW(NULL,path,MAX_PATH);
     if(!n || n>=MAX_PATH-32 || !wcsrchr(path,L'\\') ||
@@ -90,6 +90,8 @@ static int setup(int clone,int check)
     joined=TRUE;
     BOOL inside=FALSE;
     if(!IsProcessInJob(pi.hProcess,job,&inside) || !inside) return 0;
+    if(search && !WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,search,-1,
+        term->search,LINE,NULL,NULL)) return 0;
     term->signature=SIGNATURE;term->owner=GetCurrentProcessId();term->worker=pi.dwProcessId;
     term->clone=clone;term->check=check;
     if(!DuplicateHandle(GetCurrentProcess(),request,pi.hProcess,&term->request,SYNCHRONIZE,FALSE,0) ||
@@ -157,16 +159,18 @@ static int execute(void)
 }
 int wmain(int argc,WCHAR **argv)
 {
+    const WCHAR *search=NULL;
     int clone=0,check=0,k=1;
     for(;k<argc;++k){
         if(!wcscmp(argv[k],L"--fork")) clone=1;
+        else if(!wcscmp(argv[k],L"--path") && k+1<argc && !search) search=argv[++k];
         else if(!wcscmp(argv[k],L"--verbose")) verbose=1;
         else break;
     }
     int once=k+2==argc && !wcscmp(argv[k],L"-c");
     check=k+1==argc && !wcscmp(argv[k],L"--check");
     if(!once && !check && k!=argc) {
-        print_utf8(stderr,"用法  nsh [--fork] [--verbose] [-c \"指令\" | --check]\n");
+        print_utf8(stderr,"用法  nsh [--fork] [--verbose] [--path 目錄] [-c \"指令\" | --check]\n");
         return 2;
     }
     if(once && !wide_input(argv[k+1])) return 2;
@@ -175,7 +179,7 @@ int wmain(int argc,WCHAR **argv)
     }
     SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX|SEM_NOOPENFILEERRORBOX);
     QueryPerformanceFrequency(&freq);
-    if(atexit(cleanup)!=0 || !setup(clone,check)){
+    if(atexit(cleanup)!=0 || !setup(clone,check,search)){
         print_utf8(stderr,"nsh: 初始化失敗 %lu\n",GetLastError());return 125;
     }
     DWORD mode;

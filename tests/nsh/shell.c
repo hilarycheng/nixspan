@@ -1,5 +1,6 @@
 #include "terminal.h"
 #include "posix.h"
+#include "jobs.h"
 
 const char *const names[COMMANDS]={"./empty.exe","./true.exe","./send.exe","./recv.exe"};
 static char line[LINE];
@@ -88,7 +89,7 @@ static int command(char *s)
         term->exit_now=1;return code;
     }
     int i=image(s);
-    if(i<0) return 127;
+    if(i<0) return nsh_line(s,1);
     if(i==SEND || i==RECV) return 2;
     return collect(launch(i,-1,-1));
 }
@@ -102,22 +103,32 @@ void serve(void)
     line[n]=0;
     char *p=line;
     while(*p && !term->exit_now){
-        char *s=p,*right=NULL,*out=p,quote=0;
-        int bad=0;
+        char *s=p,quote=0;
+        int complex=0;
         while(*p){
             char c=*p++;
-            if(quote){if(c==quote) quote=0;else *out++=c;}
-            else if(c==39 || c==34) quote=c;
-            else if(c==';') break;
-            else if(c=='|'){if(right) bad=1;*out++=0;right=out;}
-            else *out++=c;
+            if(quote){if(c==quote) quote=0;}
+            else if(c==39 || c==34){quote=c;complex=1;}
+            else if(c==';'){p[-1]=0;break;}
+            else if(c=='|' || c=='<' || c=='>' || c=='&') complex=1;
         }
-        *out=0;
         s=trim(s);
-        if(bad || quote) last=2;
-        else if(right) last=pipeline(s,right);
-        else if(*s) last=command(s);
-        else continue;
+        if(!*s) continue;
+        if(quote) last=2;
+        else if(!complex) last=command(s);
+        else{
+            static char legacy[LINE];
+            char *right=NULL;
+            size_t i=0;
+            for(;s[i];i++){
+                legacy[i]=s[i];
+                if(s[i]=='|' && !right){legacy[i]=0;right=legacy+i+1;}
+            }
+            legacy[i]=0;
+            if(right && image(trim(legacy))>=0 && image(trim(right))>=0)
+                last=pipeline(legacy,right);
+            else last=nsh_line(s,1);
+        }
         if(term->exit_now) break;
         if(last==127) show(2,"nsh: 找不到指令");
         if(last==2) show(2,"nsh: 指令語法錯誤");

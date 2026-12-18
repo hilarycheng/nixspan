@@ -82,6 +82,25 @@ static int pump(char mode)
 
 int main(int argc,char **argv)
 {
+    if(argc==3 && argv[1][0]=='p'){
+        size_t len=0;
+        while(argv[2][len]) len++;
+        CHECK(write(1,argv[2],len)==(ssize_t)len && write(1,"\n",1)==1);
+        return 0;
+    }
+    if(argc==2 && argv[1][0]=='w'){
+        CHECK(write(2,"warning\n",8)==8);
+        return 17;
+    }
+    if(argc==2 && argv[1][0]=='r'){
+        char buf[256];
+        for(;;){
+            ssize_t n=read(0,buf,sizeof buf);
+            CHECK(n>=0);
+            if(!n) return 0;
+            CHECK(write(1,buf,(size_t)n)==n);
+        }
+    }
     if(argc==2 && (argv[1][0]=='g' || argv[1][0]=='c' || argv[1][0]=='s'))
         return pump(argv[1][0]);
     if(argc==2 && argv[1][0]=='f'){
@@ -135,15 +154,19 @@ int main(int argc,char **argv)
     job.redirs[1].append=0;
     job.redirs[2].path=NULL;
     CHECK(!run_jobs(&job,1) && !check_bytes("out","abc!"));
+    CHECK(!run_jobs(chain,3));
+    CHECK(nsh_line("echo x |",0)==2 && nsh_line("echo > ",0)==2);
+    CHECK(nsh_line("./bin/target.exe warn 2>err",0)==17 && !check_bytes("err","warning\n"));
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;
             uint64_t start=now_ns();
-            chain[1].args[1]=which?"copy":"sink";
-            int rc=run_jobs(chain,which?3:2);
+            int rc=nsh_line(which?"echo 'two words' | ./bin/target.exe relay > out":
+                "./bin/target.exe print 'two words' > out",0);
             if(rc) return rc;
             uint64_t end=now_ns();
             CHECK(start && end>start);
+            CHECK(!check_bytes("out","two words\n"));
             if(i>=0) samples.ns[which][i]=end-start;
         }
     }

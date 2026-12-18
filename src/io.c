@@ -1,4 +1,6 @@
 #include "internal.h"
+#include <stdarg.h>
+#include <fcntl.h>
 API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULONG,ULONG,
                           ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,PLARGE_INTEGER);
 API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
@@ -8,6 +10,8 @@ HANDLE rt_root;
 enum { FDS=32 };
 static HANDLE files[FDS];
 static int regular[FDS];
+static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
+static int descriptor_flags[FDS];
 static int terminal[FDS]={1,2,3};
 API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 #define SELF ((HANDLE)(LONG_PTR)-1)
@@ -25,6 +29,7 @@ int close(int f)
     if(!valid(f)) return fail(EBADF);
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
     files[f]=NULL;
+    access_flags[f]=descriptor_flags[f]=0;
     terminal[f]=regular[f]=0;
     return 0;
 }
@@ -48,6 +53,8 @@ int dup2(int fd,int to)
     files[to]=h;
     terminal[to]=terminal[fd];
     regular[to]=regular[fd];
+    access_flags[to]=access_flags[fd];
+    descriptor_flags[to]=0;
     return to;
 }
 
@@ -56,6 +63,29 @@ int dup(int fd)
     if(!valid(fd)) return fail(EBADF);
     int to=vacant(0);
     return to==FDS?fail(EMFILE):dup2(fd,to);
+}
+
+int fcntl(int fd,int cmd,...)
+{
+    if(!valid(fd)) return fail(EBADF);
+    if(cmd==F_GETFD) return descriptor_flags[fd];
+    if(cmd==F_GETFL) return access_flags[fd];
+    if(cmd!=F_SETFD && cmd!=F_DUPFD && cmd!=F_DUPFD_CLOEXEC) return fail(EINVAL);
+    va_list args;
+    va_start(args,cmd);
+    int arg=va_arg(args,int);
+    va_end(args);
+    if(cmd==F_SETFD){
+        if(arg&~FD_CLOEXEC) return fail(EINVAL);
+        descriptor_flags[fd]=arg;
+        return 0;
+    }
+    if(arg<0 || arg>=FDS) return fail(EINVAL);
+    int to=vacant(arg);
+    if(to==FDS) return fail(EMFILE);
+    if(dup2(fd,to)<0) return -1;
+    if(cmd==F_DUPFD_CLOEXEC) descriptor_flags[to]=FD_CLOEXEC;
+    return to;
 }
 
 int rt_inherit(HANDLE h,BOOLEAN yes)
@@ -75,11 +105,13 @@ int rt_available(void)
     return vacant(0)<FDS;
 }
 
-int rt_attach(HANDLE h)
+int rt_attach(HANDLE h,int flags)
 {
     int i=vacant(0);
     if(i<FDS){
         regular[i]=1;
+        access_flags[i]=flags&(O_ACCMODE|O_APPEND);
+        descriptor_flags[i]=flags&O_CLOEXEC?FD_CLOEXEC:0;
         files[i]=h;
         return i;
     }
@@ -134,6 +166,8 @@ int pipe(int f[2])
     oa.RootDirectory=r;
     s=NtOpenFile(&w,GENERIC_WRITE|SYNCHRONIZE,&oa,&io,3,FILE_SYNCHRONOUS_IO_NONALERT);
     if(s<0) {NtClose(r);return fail(EIO);}
+    access_flags[a]=O_RDONLY;
+    access_flags[b]=O_WRONLY;
     files[a]=r;files[b]=w;f[0]=a;f[1]=b;
     return 0;
 }

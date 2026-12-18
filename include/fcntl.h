@@ -1,4 +1,13 @@
 #pragma once
+#define FD_CLOEXEC 1
+#define F_DUPFD 0
+#define F_GETFD 1
+#define F_SETFD 2
+#define F_GETFL 3
+#define F_DUPFD_CLOEXEC 1030
+#define O_CLOEXEC 0x80000
+#define O_ACCMODE 3
+int fcntl(int,int,...);
 #define O_RDONLY 0
 #define O_WRONLY 1
 #define O_RDWR 2

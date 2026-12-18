@@ -119,6 +119,38 @@ int main(void)
     CHECK(!rmdir("scratch/item"));
     CHECK(!rmdir("scratch"));
     CHECK(stat("scratch",&entry)<0 && errno==ENOENT);
+    CHECK(!symlink(file,"link"));
+    CHECK(!lstat("link",&entry) && S_ISLNK(entry.st_mode));
+    CHECK(!stat("link",&entry) && S_ISREG(entry.st_mode) && entry.st_ino==handle.st_ino);
+    char text[128];
+    CHECK(readlink("link",text,sizeof text)==sizeof file-1);
+    for(size_t i=0;i<sizeof file-1;i++) CHECK(text[i]==file[i]);
+    CHECK(readlink("link",text,2)==2);
+    fd=open("link",O_RDONLY);
+    CHECK(fd>=0 && read(fd,data,1)==1 && data[0]=='x' && !close(fd));
+    CHECK(!unlink("link"));
+    CHECK(!symlink("absent","link"));
+    CHECK(stat("link",&entry)<0 && errno==ENOENT);
+    CHECK(!unlink("link"));
+    CHECK(!symlink("cycle-b","cycle-a") && !symlink("cycle-a","cycle-b"));
+    CHECK(stat("cycle-a",&entry)<0 && errno==ELOOP);
+    CHECK(!unlink("cycle-a") && !unlink("cycle-b"));
+    CHECK(!symlink(".","here"));
+    CHECK(!stat("here/.",&entry) && S_ISDIR(entry.st_mode));
+    CHECK(!stat("here/phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin",&entry) && entry.st_ino==handle.st_ino);
+    CHECK(!unlink("here"));
+    CHECK(!symlink(file,"switch"));
+    CHECK(!stat("switch",&entry) && S_ISREG(entry.st_mode));
+    CHECK(!unlink("switch") && !symlink(".","switch"));
+    CHECK(!stat("switch",&entry) && S_ISDIR(entry.st_mode));
+    CHECK(!unlink("switch"));
+#ifdef NATIVE
+    CHECK(symlink("../../escape","escape")<0 && errno==EACCES);
+    CHECK(symlink("alias.bin:stream","stream")<0);
+    CHECK(!symlink("junction/guard.bin","indirect"));
+    CHECK(open("indirect",O_RDONLY)<0 && errno==EACCES);
+    CHECK(!unlink("indirect"));
+#endif
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;

@@ -1,0 +1,102 @@
+#include <string.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <errno.h>
+
+void __movsb(unsigned char *,const unsigned char *,size_t);
+void __stosb(unsigned char *,unsigned char,size_t);
+#pragma intrinsic(__movsb,__stosb)
+
+void *memcpy(void *restrict dest,const void *restrict src,size_t n)
+{
+    if(n) __movsb(dest,src,n);
+    return dest;
+}
+
+void *memmove(void *dest,const void *src,size_t n)
+{
+    volatile unsigned char *d=dest;
+    const unsigned char *s=src;
+    if(d==s || !n) return dest;
+    if((uintptr_t)d-(uintptr_t)s<n){
+        while(n){--n;d[n]=s[n];}
+    }else{
+        __movsb(dest,src,n);
+    }
+    return dest;
+}
+
+void *memset(void *dest,int c,size_t n)
+{
+    if(n) __stosb(dest,(unsigned char)c,n);
+    return dest;
+}
+
+int memcmp(const void *a,const void *b,size_t n)
+{
+    const unsigned char *x=a,*y=b;
+    for(size_t i=0;i<n;i++) if(x[i]!=y[i]) return x[i]-y[i];
+    return 0;
+}
+
+void *memchr(const void *p,int c,size_t n)
+{
+    const unsigned char *s=p;
+    for(size_t i=0;i<n;i++) if(s[i]==(unsigned char)c) return (void *)(s+i);
+    return NULL;
+}
+
+size_t strnlen(const char *s,size_t n)
+{
+    size_t i=0;
+    while(i<n && s[i]) ++i;
+    return i;
+}
+
+size_t strlen(const char *s){return strnlen(s,SIZE_MAX);}
+
+int strncmp(const char *a,const char *b,size_t n)
+{
+    for(size_t i=0;i<n;i++){
+        int d=(unsigned char)a[i]-(unsigned char)b[i];
+        if(d || !a[i]) return d;
+    }
+    return 0;
+}
+
+int strcmp(const char *a,const char *b){return strncmp(a,b,SIZE_MAX);}
+
+char *strchr(const char *s,int c)
+{
+    do{if(*s==(char)c) return (char *)s;}while(*s++);
+    return NULL;
+}
+
+char *strrchr(const char *s,int c)
+{
+    char *last=NULL;
+    do{if(*s==(char)c) last=(char *)s;}while(*s++);
+    return last;
+}
+
+char *strstr(const char *s,const char *part)
+{
+    size_t n=strlen(part);
+    if(!n) return (char *)s;
+    while(*s){
+        if(!strncmp(s,part,n)) return (char *)s;
+        ++s;
+    }
+    return NULL;
+}
+
+char *strndup(const char *s,size_t n)
+{
+    size_t len=strnlen(s,n);
+    if(len==SIZE_MAX){errno=ENOMEM;return NULL;}
+    char *copy=malloc(len+1);
+    if(copy){memcpy(copy,s,len);copy[len]=0;}
+    return copy;
+}
+
+char *strdup(const char *s){return strndup(s,SIZE_MAX);}

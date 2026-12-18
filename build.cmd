@@ -2,7 +2,7 @@
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
 if not "%~2"=="" exit /b 2
-if not "%~1"=="" if /i not "%~1"=="nsh" if /i not "%~1"=="process" if /i not "%~1"=="lib" exit /b 2
+if not "%~1"=="" if /i not "%~1"=="nsh" if /i not "%~1"=="process" if /i not "%~1"=="libc" if /i not "%~1"=="lib" exit /b 2
 if /i "%VSCMD_ARG_TGT_ARCH%"=="x64" goto compile
 set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%vswhere%" exit /b 2
@@ -20,8 +20,14 @@ if not exist build\native exit /b 1
 set "NCC=%CC% /MT /Iinclude /Isrc /Itests /DNATIVE /Fo:build\native\"
 set "NTLD=%LD% ntdll.lib /SUBSYSTEM:NATIVE /ENTRY:entry"
 %CC% /MT /Iinclude /Fo:build\native\ /c src\runtime.c src\io.c src\startup.c src\heap.c src\mapping.c src\fs.c src\env.c src\args.c src\exec.c || exit /b 1
-lib.exe /nologo /WX /OUT:build\renew.lib build\native\runtime.obj build\native\io.obj build\native\startup.obj build\native\heap.obj build\native\mapping.obj build\native\fs.obj build\native\env.obj build\native\args.obj build\native\exec.obj || exit /b 1
+set "LCC=%CC% /MT /Oi- /Iinclude\libc /Iinclude /Itests /Fo:build\native\ /DNATIVE"
+%LCC% /c src\string.c || exit /b 1
+lib.exe /nologo /WX /OUT:build\renew.lib build\native\runtime.obj build\native\io.obj build\native\startup.obj build\native\heap.obj build\native\mapping.obj build\native\fs.obj build\native\env.obj build\native\args.obj build\native\exec.obj build\native\string.obj || exit /b 1
 if /i "%~1"=="lib" exit /b 0
+%NCC% /c tests\metrics-nt.c || exit /b 1
+%LCC% /Fe:build\native\libc-test.exe tests\libc-test.c %LD% build\native\metrics-nt.obj build\renew.lib ntdll.lib /SUBSYSTEM:NATIVE /ENTRY:entry || exit /b 1
+dumpbin /dependents build\native\libc-test.exe
+if /i "%~1"=="libc" goto runner
 %CC% /MT /Iinclude /Fo:build\native\fork.obj /Fe:build\native\fork.exe tests\fork.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\check.exe tests\check-main.c tests\check.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\fd-test.exe tests\fd-test.c tests\nsh\jobs.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1

@@ -3,7 +3,7 @@ export PATH=/usr/bin:/bin
 cd "$(dirname "$0")/.."
 if [[ $EUID == 0 || $(id -u) == 0 ]]; then exit 3; fi
 mode=${1:-check}
-case "$mode" in check|bench|alloc|fs|process|fd) ;; *) exit 2 ;; esac
+case "$mode" in check|bench|alloc|fs|process|fd|libc) ;; *) exit 2 ;; esac
 flags=(-std=c17 -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror -fstack-protector-strong)
 case "$OSTYPE" in
     linux*)
@@ -21,6 +21,12 @@ case "$OSTYPE" in
     *) exit 2 ;;
 esac
 printf '%s uid=%s gcc=%s dir=%s\n' "$(uname -sr)" "$(id -u)" "$(gcc -dumpfullversion)" "$dest"
+if [[ $mode == libc ]]; then
+    gcc "${flags[@]}" -fno-builtin -DLIBC_BENCH tests/libc-test.c tests/metrics-posix.c -o "$dest/libc-test.exe"
+    cd "$dest"
+    ./libc-test.exe
+    exit 0
+fi
 if [[ $mode == fd ]]; then
     gcc "${flags[@]}" -DFD_BENCH tests/fd-test.c tests/nsh/jobs.c tests/metrics-posix.c -o "$dest/fd-test.exe"
     cd "$dest"

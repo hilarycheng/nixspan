@@ -40,7 +40,7 @@ void phase_resume(const NativeProcessInfo *info)
     current->previous_count=previous;
 }
 
-static int measure(PhaseSample *row,int pause)
+int phase_measure(PhaseSample *row,int pause,WriteTimes *writes)
 {
     current=row;
     suspended=pause;
@@ -54,6 +54,7 @@ static int measure(PhaseSample *row,int pause)
     if(child<0) return 82;
     if(!child){
         current->child=getpid();
+        if(writes && memory_write(writes)) _exit(43);
         phase_mark(CHILD_EXIT);
         _exit(42);
     }
@@ -79,10 +80,15 @@ int main(void)
     if(report->base.owner!=(DWORD)getppid() || report->base.worker!=(DWORD)getpid()) return 81;
     unsigned paired=report->paired;
     if(paired>1) return 90;
+    unsigned memory_case=report->memory_case;
+    if(memory_case){
+        if(paired || memory_case>MEMORY_LEVELS) return 91;
+        return memory_scale(report,memory_case-1);
+    }
     for(int i=-WARMUP;i<SAMPLES;++i){
         for(unsigned k=0;k<=paired;++k){
             int pause=paired?((i+WARMUP+(int)k)%2):0;
-            int rc=measure(&report->rows[pause][i<0?0:i],pause);
+            int rc=phase_measure(&report->rows[pause][i<0?0:i],pause,NULL);
             if(rc) return rc;
         }
     }

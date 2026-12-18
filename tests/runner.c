@@ -5,13 +5,19 @@
 #include "nt-launch.h"
 #include "summary.h"
 #include "phase-summary.h"
+#include "memory-summary.h"
 
-enum Mode { CHECK, BENCH, PHASES, PHASES_CSV, SUSPENDED, SUSPENDED_CSV };
+enum Mode { CHECK, BENCH, PHASES, PHASES_CSV, SUSPENDED, SUSPENDED_CSV, MEMORY, MEMORY_CSV };
 
-static int run(const WCHAR *image,enum Mode mode)
+static int run(const WCHAR *image,enum Mode mode,unsigned index)
 {
     BOOL paired=mode==SUSPENDED || mode==SUSPENDED_CSV;
-    BOOL csv=mode==PHASES_CSV || mode==SUSPENDED_CSV;
+    BOOL memory=mode==MEMORY || mode==MEMORY_CSV;
+    BOOL csv=mode==PHASES_CSV || mode==SUSPENDED_CSV || mode==MEMORY_CSV;
+    if(memory && (index>=MEMORY_LEVELS || !memory_ready(index))){
+        fprintf(stderr,"Memory test requires 4 KiB pages and space for both copies plus 512 MiB\n");
+        return 113;
+    }
     WCHAR path[MAX_PATH],root[MAX_PATH],env[768]={0},name[96];
     DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH),session;
     UINT len=GetSystemWindowsDirectoryW(root,MAX_PATH);
@@ -58,10 +64,11 @@ static int run(const WCHAR *image,enum Mode mode)
         report->owner=GetCurrentProcessId();
         report->worker=pi.dwProcessId;
         if(mode!=BENCH) ((PhaseReport *)report)->paired=(unsigned)paired;
+        if(memory) ((PhaseReport *)report)->memory_case=index+1;
     }
     DWORD code;
     rc=106;
-    if(ResumeThread(pi.hThread)!=1 || WaitForSingleObject(pi.hProcess,60000)!=WAIT_OBJECT_0 ||
+    if(ResumeThread(pi.hThread)!=1 || WaitForSingleObject(pi.hProcess,memory?180000:60000)!=WAIT_OBJECT_0 ||
        !GetExitCodeProcess(pi.hProcess,&code)) goto done;
     if(code){
         fprintf(stderr,"%ls exit=0x%08lX\n",image,code);
@@ -71,12 +78,12 @@ static int run(const WCHAR *image,enum Mode mode)
     if(report){
         rc=108;
         if(report->owner!=GetCurrentProcessId() || report->worker!=pi.dwProcessId ||
-           report->complete!=SAMPLES) goto done;
+           report->complete!=(memory?(unsigned)MEMORY_SAMPLES:(unsigned)SAMPLES)) goto done;
         if(mode==BENCH) summarize(&report->data);
         else {
             const PhaseReport *phases=(const PhaseReport *)report;
-            if(phases->paired!=(unsigned)paired) goto done;
-            rc=phase_results(phases,csv,0);
+            if(phases->paired!=(unsigned)paired || phases->memory_case!=(memory?index+1:0)) goto done;
+            rc=memory?memory_results(phases,index,csv):phase_results(phases,csv,0);
             if(!rc && paired) rc=phase_results(phases,csv,1);
             if(rc) goto done;
         }
@@ -98,17 +105,38 @@ done:
 
 int wmain(int argc,WCHAR **argv)
 {
+    BOOL memory=(argc==2 || argc==3) &&
+        (!wcscmp(argv[1],L"--memory") || !wcscmp(argv[1],L"--memory-csv"));
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
     BOOL phases=argc==2 && !wcscmp(argv[1],L"--phases");
     BOOL suspended=argc==2 && (!wcscmp(argv[1],L"--suspended") || !wcscmp(argv[1],L"--suspended-csv"));
     BOOL csv=argc==2 && (!wcscmp(argv[1],L"--phases-csv") || !wcscmp(argv[1],L"--suspended-csv"));
-    if(argc!=1 && !bench && !phases && !csv && !suspended) return 2;
+    if(memory) csv=!wcscmp(argv[1],L"--memory-csv");
+    if(argc!=1 && !bench && !phases && !csv && !suspended && !memory) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
-    if(suspended) return run(L"phases.exe",csv?SUSPENDED_CSV:SUSPENDED);
-    if(phases || csv) return run(L"phases.exe",csv?PHASES_CSV:PHASES);
-    int rc=run(L"fork.exe",CHECK);
-    if(!rc) rc=run(L"check.exe",CHECK);
-    if(!rc && bench) rc=run(L"bench.exe",BENCH);
+    if(memory){
+        unsigned start=0,end=MEMORY_LEVELS;
+        if(argc==3){
+            WCHAR size[16];
+            for(;start<end;++start){
+                swprintf_s(size,16,L"%u",memory_mib[start]);
+                if(!wcscmp(argv[2],size)) break;
+            }
+            if(start==end) return 2;
+            end=start+1;
+        }
+        if(csv) puts("mib,pages,mode,sample,clone_ns,child_ready_ns,wait_before_child_ns,first_write_ns,repeat_write_ns,total_ns");
+        for(unsigned i=start;i<end;++i){
+            int rc=run(L"phases.exe",csv?MEMORY_CSV:MEMORY,i);
+            if(rc) return rc;
+        }
+        return 0;
+    }
+    if(suspended) return run(L"phases.exe",csv?SUSPENDED_CSV:SUSPENDED,0);
+    if(phases || csv) return run(L"phases.exe",csv?PHASES_CSV:PHASES,0);
+    int rc=run(L"fork.exe",CHECK,0);
+    if(!rc) rc=run(L"check.exe",CHECK,0);
+    if(!rc && bench) rc=run(L"bench.exe",BENCH,0);
     return rc;
 }

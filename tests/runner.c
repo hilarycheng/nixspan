@@ -6,10 +6,12 @@
 #include "summary.h"
 #include "phase-summary.h"
 
-enum Mode { CHECK, BENCH, PHASES, PHASES_CSV };
+enum Mode { CHECK, BENCH, PHASES, PHASES_CSV, SUSPENDED, SUSPENDED_CSV };
 
 static int run(const WCHAR *image,enum Mode mode)
 {
+    BOOL paired=mode==SUSPENDED || mode==SUSPENDED_CSV;
+    BOOL csv=mode==PHASES_CSV || mode==SUSPENDED_CSV;
     WCHAR path[MAX_PATH],root[MAX_PATH],env[768]={0},name[96];
     DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH),session;
     UINT len=GetSystemWindowsDirectoryW(root,MAX_PATH);
@@ -55,6 +57,7 @@ static int run(const WCHAR *image,enum Mode mode)
     if(report){
         report->owner=GetCurrentProcessId();
         report->worker=pi.dwProcessId;
+        if(mode!=BENCH) ((PhaseReport *)report)->paired=(unsigned)paired;
     }
     DWORD code;
     rc=106;
@@ -71,11 +74,14 @@ static int run(const WCHAR *image,enum Mode mode)
            report->complete!=SAMPLES) goto done;
         if(mode==BENCH) summarize(&report->data);
         else {
-            rc=phase_results((const PhaseReport *)report,mode==PHASES_CSV);
+            const PhaseReport *phases=(const PhaseReport *)report;
+            if(phases->paired!=(unsigned)paired) goto done;
+            rc=phase_results(phases,csv,0);
+            if(!rc && paired) rc=phase_results(phases,csv,1);
             if(rc) goto done;
         }
     }
-    fprintf(mode==PHASES_CSV?stderr:stdout,"%ls PASS\n",image);
+    fprintf(csv?stderr:stdout,"%ls PASS\n",image);
     rc=0;
 done:
     if(rc) fprintf(stderr,"%ls step=%d error=%lu\n",image,rc,GetLastError());
@@ -94,10 +100,12 @@ int wmain(int argc,WCHAR **argv)
 {
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
     BOOL phases=argc==2 && !wcscmp(argv[1],L"--phases");
-    BOOL csv=argc==2 && !wcscmp(argv[1],L"--phases-csv");
-    if(argc!=1 && !bench && !phases && !csv) return 2;
+    BOOL suspended=argc==2 && (!wcscmp(argv[1],L"--suspended") || !wcscmp(argv[1],L"--suspended-csv"));
+    BOOL csv=argc==2 && (!wcscmp(argv[1],L"--phases-csv") || !wcscmp(argv[1],L"--suspended-csv"));
+    if(argc!=1 && !bench && !phases && !csv && !suspended) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
+    if(suspended) return run(L"phases.exe",csv?SUSPENDED_CSV:SUSPENDED);
     if(phases || csv) return run(L"phases.exe",csv?PHASES_CSV:PHASES);
     int rc=run(L"fork.exe",CHECK);
     if(!rc) rc=run(L"check.exe",CHECK);

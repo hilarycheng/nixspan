@@ -14,9 +14,21 @@ typedef struct {
     unsigned previous_count;
 } PhaseSample;
 
+#define MEMORY_SAMPLES 21
+enum { MEMORY_WARMUP=3, PAGE_BYTES=4096, MIB=1048576 };
+static const unsigned memory_mib[]={0,1,16,64,256,512};
+#define MEMORY_LEVELS (sizeof(memory_mib)/sizeof(memory_mib[0]))
+_Static_assert(MEMORY_SAMPLES<=SAMPLES,"sample storage");
+
+typedef struct {
+    uint64_t first,repeat;
+} WriteTimes;
+
 typedef struct {
     Report base;
     unsigned paired;
+    unsigned memory_case;
+    WriteTimes writes[MEMORY_SAMPLES];
     PhaseSample rows[2][SAMPLES];
 } PhaseReport;
 
@@ -25,4 +37,7 @@ void phase_mark(enum Phase point);
 #include "nt-process.h"
 int phase_suspended(void);
 void phase_resume(const NativeProcessInfo *info);
+int phase_measure(PhaseSample *row,int pause,WriteTimes *writes);
+int memory_scale(PhaseReport *report,unsigned level);
+int memory_write(WriteTimes *writes);
 #endif

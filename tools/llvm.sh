@@ -1,0 +1,59 @@
+set -euo pipefail
+export PATH=/usr/bin:/bin:$PATH
+cd "$(dirname "$0")/.."
+[[ $(uname -s) == MSYS_NT* && $EUID != 0 ]]
+tools=build/llvm-host/clang64/bin
+export PATH="$PWD/$tools:/clang64/bin:/usr/bin:/bin:$PATH"
+export MSYS2_ARG_CONV_EXCL='*'
+export MSYS2_ENV_CONV_EXCL='INCLUDE;LIB;LIBPATH'
+unset CL _CL_ LINK _LINK_ CPATH C_INCLUDE_PATH
+out=build/clang
+obj=$out/obj
+sys=$out/sysroot
+native=$out/native
+for dir in build "$out" "$obj" "$sys" "$sys/include" "$sys/lib" "$native"; do
+    [[ ! -L $dir ]]
+    mkdir -p "$dir"
+done
+cc=("$tools/clang.exe" --driver-mode=cl --target=x86_64-pc-windows-msvc /nologo /TC /std:c17 /O2 /W4 /WX /utf-8 /GS /guard:cf /sdl /MT /clang:-fno-builtin /DNATIVE /D_WIN32_WINNT=0x0A00 /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /c)
+ld=("$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat /guard:cf /cetcompat /subsystem:native /entry:entry /nodefaultlib)
+platform=(/Iinclude /Isrc /Itests)
+sdk=(/I"$sys/include" /Itests)
+link_native(){
+    local name=$1
+    shift
+    "${ld[@]}" /out:"$native/$name.exe" "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
+}
+runtime(){
+    cp include/*.h include/libc/*.h "$sys/include/"
+    mkdir -p "$sys/include/sys"
+    cp include/sys/*.h "$sys/include/sys/"
+    local base=(runtime io heap mapping fs env args exec)
+    local libc=(string convert stream format)
+    local members=() unit
+    local sources=()
+    for unit in "${base[@]}"; do sources+=("src/$unit.c"); done
+    "${cc[@]}" "${platform[@]}" /Fo"$obj/" "${sources[@]}"
+    "${cc[@]}" "${platform[@]}" /Fo"$sys/lib/crt0.obj" src/startup.c
+    sources=()
+    for unit in "${libc[@]}"; do sources+=("src/$unit.c"); done
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/" "${sources[@]}"
+    for unit in "${base[@]}" "${libc[@]}"; do members+=("$obj/$unit.obj"); done
+    "$tools/llvm-lib.exe" /out:"$sys/lib/libc.lib" "${members[@]}"
+    "${cc[@]}" "${platform[@]}" /Fo"$obj/" tests/metrics-nt.c
+}
+core(){
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/" tests/fork.c tests/check.c tests/check-main.c tests/bench.c
+    "${cc[@]}" "${platform[@]}" /Fo"$obj/alloc.obj" tests/alloc.c
+    link_native alloc "$obj/alloc.obj"
+    cp build/runner.exe "$out/runner.exe"
+    link_native fork "$obj/fork.obj"
+    link_native check "$obj/check-main.obj" "$obj/check.obj"
+    link_native bench "$obj/bench.obj" "$obj/metrics-nt.obj"
+}
+case ${1:-all} in
+    sdk) runtime ;;
+    core) core ;;
+    all) runtime; core ;;
+    *) exit 2 ;;
+esac

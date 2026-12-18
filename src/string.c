@@ -3,9 +3,13 @@
 #include <stdlib.h>
 #include <errno.h>
 
+#ifdef __clang__
+#include <intrin.h>
+#else
 void __movsb(unsigned char *,const unsigned char *,size_t);
 void __stosb(unsigned char *,unsigned char,size_t);
 #pragma intrinsic(__movsb,__stosb)
+#endif
 
 void *memcpy(void *restrict dest,const void *restrict src,size_t n)
 {

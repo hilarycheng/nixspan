@@ -1,6 +1,6 @@
 set -euo pipefail
-cd "$(dirname "$0")/.."
 export PATH=/usr/bin:/bin
+cd "$(dirname "$0")/.."
 [[ $(uname -s) == MSYS_NT* && $EUID != 0 && ! -L build ]]
 mkdir -p build
 root=$PWD/build/llvm-host

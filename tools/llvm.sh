@@ -55,10 +55,15 @@ memory(){
     "${cc[@]}" "${sdk[@]}" /DALLOC_BENCH /Fo"$obj/alloc-bench.obj" tests/bench.c
     link_native alloc-bench "$obj/alloc-bench.obj" "$obj/metrics-nt.obj"
 }
+filesystem(){
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/fs-test.obj" tests/fs-test.c
+    link_native fs-test "$obj/fs-test.obj" "$obj/metrics-nt.obj"
+}
 case ${1:-all} in
     sdk) runtime ;;
     core) core ;;
     memory) memory ;;
-    all) runtime; core; memory ;;
+    filesystem) filesystem ;;
+    all) runtime; core; memory; filesystem ;;
     *) exit 2 ;;
 esac

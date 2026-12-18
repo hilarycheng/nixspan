@@ -36,13 +36,22 @@ typedef struct {
 } WriteTimes;
 
 typedef struct {
+    uint64_t first_active_by,first_wait,last_wait;
+    uint64_t running,ready,waiting,dominant_ns;
+    uint64_t signal,woke,kernel,user,cycles;
+    unsigned reason,switches,probes;
+} ScheduleSample;
+
+typedef struct {
     Report base;
     unsigned paired;
     unsigned memory_case;
     unsigned handle_case,parent_base,child_base;
+    unsigned schedule;
     InheritTimes changes[HANDLE_SAMPLES];
     WriteTimes writes[MEMORY_SAMPLES];
     PhaseSample rows[2][SAMPLES];
+    ScheduleSample scheduling[SAMPLES];
 } PhaseReport;
 
 void phase_mark(enum Phase point);
@@ -55,4 +64,8 @@ int memory_scale(PhaseReport *report,unsigned level);
 int memory_write(WriteTimes *writes);
 int handle_scale(PhaseReport *report,unsigned index);
 unsigned handle_child_count(void);
+int schedule_test(PhaseReport *report);
+void schedule_before(const NativeProcessInfo *info);
+void schedule_after(const NativeProcessInfo *info,const volatile PhaseSample *sample);
+void schedule_child(void);
 #endif

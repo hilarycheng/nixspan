@@ -7,16 +7,19 @@
 #include "phase-summary.h"
 #include "memory-summary.h"
 #include "handle-summary.h"
+#include "schedule-summary.h"
 
 enum Mode { CHECK, BENCH, PHASES, PHASES_CSV, SUSPENDED, SUSPENDED_CSV,
-            MEMORY, MEMORY_CSV, HANDLES, HANDLES_CSV };
+            MEMORY, MEMORY_CSV, HANDLES, HANDLES_CSV, SCHEDULE, SCHEDULE_CSV };
 
 static int run(const WCHAR *image,enum Mode mode,unsigned index)
 {
     BOOL paired=mode==SUSPENDED || mode==SUSPENDED_CSV;
     BOOL memory=mode==MEMORY || mode==MEMORY_CSV;
     BOOL handles=mode==HANDLES || mode==HANDLES_CSV;
-    BOOL csv=mode==PHASES_CSV || mode==SUSPENDED_CSV || mode==MEMORY_CSV || mode==HANDLES_CSV;
+    BOOL schedule=mode==SCHEDULE || mode==SCHEDULE_CSV;
+    BOOL csv=mode==PHASES_CSV || mode==SUSPENDED_CSV || mode==MEMORY_CSV ||
+             mode==HANDLES_CSV || mode==SCHEDULE_CSV;
     if(handles && index>=HANDLE_LEVELS) return 2;
     if(memory && (index>=MEMORY_LEVELS || !memory_ready(index))){
         fprintf(stderr,"Memory test requires 4 KiB pages and space for both copies plus 512 MiB\n");
@@ -70,6 +73,7 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
         if(mode!=BENCH) ((PhaseReport *)report)->paired=(unsigned)paired;
         if(memory) ((PhaseReport *)report)->memory_case=index+1;
         if(handles) ((PhaseReport *)report)->handle_case=index+1;
+        if(schedule) ((PhaseReport *)report)->schedule=1;
     }
     DWORD code;
     rc=106;
@@ -89,8 +93,9 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
         else {
             const PhaseReport *phases=(const PhaseReport *)report;
             if(phases->paired!=(unsigned)paired || phases->memory_case!=(memory?index+1:0) ||
-               phases->handle_case!=(handles?index+1:0)) goto done;
-            if(handles) rc=handle_results(phases,index,csv);
+               phases->handle_case!=(handles?index+1:0) || phases->schedule!=(unsigned)schedule) goto done;
+            if(schedule) rc=schedule_results(phases,csv);
+            else if(handles) rc=handle_results(phases,index,csv);
             else if(memory) rc=memory_results(phases,index,csv);
             else rc=phase_results(phases,csv,0);
             if(!rc && paired) rc=phase_results(phases,csv,1);
@@ -114,6 +119,7 @@ done:
 
 int wmain(int argc,WCHAR **argv)
 {
+    BOOL schedule=argc==2 && (!wcscmp(argv[1],L"--schedule") || !wcscmp(argv[1],L"--schedule-csv"));
     BOOL handles=(argc==2 || argc==3) &&
         (!wcscmp(argv[1],L"--handles") || !wcscmp(argv[1],L"--handles-csv"));
     BOOL memory=(argc==2 || argc==3) &&
@@ -124,9 +130,11 @@ int wmain(int argc,WCHAR **argv)
     BOOL csv=argc==2 && (!wcscmp(argv[1],L"--phases-csv") || !wcscmp(argv[1],L"--suspended-csv"));
     if(memory) csv=!wcscmp(argv[1],L"--memory-csv");
     if(handles) csv=!wcscmp(argv[1],L"--handles-csv");
-    if(argc!=1 && !bench && !phases && !csv && !suspended && !memory && !handles) return 2;
+    if(schedule) csv=!wcscmp(argv[1],L"--schedule-csv");
+    if(argc!=1 && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
+    if(schedule) return run(L"phases.exe",csv?SCHEDULE_CSV:SCHEDULE,0);
     if(memory || handles){
         const unsigned *levels=handles?handle_counts:memory_mib;
         unsigned start=0,end=handles?HANDLE_LEVELS:MEMORY_LEVELS;

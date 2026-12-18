@@ -1,4 +1,5 @@
 #include <fcntl.h>
+#include <dirent.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -52,6 +53,21 @@ int main(void)
     CHECK(entry.st_nlink==1 && handle.st_size==3 && S_ISREG(handle.st_mode));
     CHECK(handle.st_mtime>0 && handle.st_ctime>0 && handle.st_atime>0);
     CHECK(handle.st_mtim.tv_nsec>=0 && handle.st_mtim.tv_nsec<1000000000);
+    DIR *dir=opendir(".");
+    CHECK(dir);
+    int found=0;
+    struct dirent *item;
+    errno=0;
+    while((item=readdir(dir))!=NULL){
+        size_t j=0;
+        while(file[j] && item->d_name[j]==file[j]) ++j;
+        if(!file[j] && !item->d_name[j]){
+            CHECK(item->d_ino==handle.st_ino);
+            ++found;
+        }
+    }
+    CHECK(!errno && found==1 && !closedir(dir));
+    CHECK(!opendir(file) && errno==ENOTDIR);
     CHECK(fstat(-1,&entry)<0 && errno==EBADF);
     CHECK(lseek(fd,-1,SEEK_SET)<0 && errno==EINVAL);
     CHECK(lseek(fd,0,SEEK_SET)==0);

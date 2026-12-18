@@ -207,7 +207,7 @@ int open(const char *name,int flags,...)
     int acc=flags&3;
     if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND) ||
        ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
-    ULONG rights=acc==O_WRONLY?0:FILE_READ_DATA;
+    ULONG rights=FILE_READ_ATTRIBUTES|(acc==O_WRONLY?0:FILE_READ_DATA);
     if(acc) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
     ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
     HANDLE h;
@@ -243,18 +243,62 @@ static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)
     return s<0?error(s):0;
 }
 
+API NtQueryVolumeInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,ULONG);
+
+static struct timespec stamp(LONGLONG t)
+{
+    struct timespec value;
+    value.tv_sec=t/10000000-11644473600LL;
+    value.tv_nsec=(long)(t%10000000)*100;
+    return value;
+}
+
+static int metadata(HANDLE h,struct stat *st)
+{
+    struct {
+        LONGLONG id,created,accessed,written,changed,allocated,size;
+        ULONG attrs,tag,links,access;
+    } d;
+    static struct { LONGLONG created; ULONG serial,length; WCHAR label[256]; } volume;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryInformationFile(h,&io,&d,sizeof d,(FILE_INFORMATION_CLASS)68);
+    if(s<0) return error(s);
+    s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
+    if(s<0) return error(s);
+    st->st_dev=volume.serial;
+    st->st_ino=(unsigned long long)d.id;
+    st->st_mode=d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG;
+    st->st_nlink=d.links;
+    st->st_size=d.size;
+    st->st_blocks=d.allocated/512;
+    st->st_blksize=4096;
+    st->st_birthtim=stamp(d.created);
+    st->st_atim=stamp(d.accessed);
+    st->st_mtim=stamp(d.written);
+    st->st_ctim=stamp(d.changed);
+    return 0;
+}
+
+int fstat(int fd,struct stat *st)
+{
+    if(!st) return fail(EFAULT);
+    HANDLE h=rt_file(fd);
+    return h?metadata(h,st):-1;
+}
+
 int stat(const char *name,struct stat *st)
 {
     HANDLE h;
     if(!st) return fail(EFAULT);
     if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
-    FILE_STANDARD_INFORMATION data;
-    int rc=info(h,&data);
+    int rc=metadata(h,st);
     NtClose(h);
-    if(rc) return -1;
-    st->st_mode=data.Directory?S_IFDIR:S_IFREG;
-    st->st_size=data.EndOfFile.QuadPart;
-    return 0;
+    return rc;
+}
+
+int lstat(const char *name,struct stat *st)
+{
+    return stat(name,st);
 }
 
 int chdir(const char *name)

@@ -46,6 +46,13 @@ int main(void)
     CHECK(fd>=0);
     CHECK(open(file,O_CREAT|O_EXCL|O_RDWR,0600)<0 && errno==EEXIST);
     CHECK(write(fd,"abc",3)==3);
+    struct stat handle,entry;
+    CHECK(!fstat(fd,&handle) && !lstat(file,&entry));
+    CHECK(handle.st_ino==entry.st_ino && handle.st_dev==entry.st_dev);
+    CHECK(entry.st_nlink==1 && handle.st_size==3 && S_ISREG(handle.st_mode));
+    CHECK(handle.st_mtime>0 && handle.st_ctime>0 && handle.st_atime>0);
+    CHECK(handle.st_mtim.tv_nsec>=0 && handle.st_mtim.tv_nsec<1000000000);
+    CHECK(fstat(-1,&entry)<0 && errno==EBADF);
     CHECK(lseek(fd,-1,SEEK_SET)<0 && errno==EINVAL);
     CHECK(lseek(fd,0,SEEK_SET)==0);
     pid_t child=fork();

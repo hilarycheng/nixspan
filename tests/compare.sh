@@ -22,7 +22,7 @@ case "$OSTYPE" in
 esac
 printf '%s uid=%s gcc=%s dir=%s\n' "$(uname -sr)" "$(id -u)" "$(gcc -dumpfullversion)" "$dest"
 if [[ $mode == fd ]]; then
-    gcc "${flags[@]}" -DFD_BENCH tests/fd-test.c tests/metrics-posix.c -o "$dest/fd-test.exe"
+    gcc "${flags[@]}" -DFD_BENCH tests/fd-test.c tests/nsh/jobs.c tests/metrics-posix.c -o "$dest/fd-test.exe"
     cd "$dest"
     mkdir bin
     cp -- fd-test.exe bin/target.exe

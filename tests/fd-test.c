@@ -9,6 +9,7 @@ extern char **environ;
 #include <errno.h>
 #include <sys/wait.h>
 #include "metrics.h"
+#include "nsh/jobs.h"
 #define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
 
 static Samples samples;
@@ -33,8 +34,30 @@ static int launch(int fd,int keep)
     return collect(pid);
 }
 
+static int check_bytes(const char *name,const char *expected)
+{
+    int fd=open(name,O_RDONLY);
+    CHECK(fd>=0);
+    char buf[16];
+    ssize_t n=read(fd,buf,sizeof buf);
+    CHECK(n>=0 && n<(ssize_t)sizeof buf && !close(fd));
+    for(ssize_t i=0;i<n;i++) CHECK(expected[i] && buf[i]==expected[i]);
+    CHECK(!expected[n]);
+    return 0;
+}
+
+static Job job={
+    {"./bin/target.exe","filter",NULL},
+    {{0,0,0,"data"},{1,0,0,"out"},{2,1,0,"err"}},3
+};
+
 int main(int argc,char **argv)
 {
+    if(argc==2 && argv[1][0]=='f'){
+        char buf[3];
+        CHECK(read(0,buf,3)==3 && write(1,buf,3)==3 && write(2,"!",1)==1);
+        return 0;
+    }
     if(argc==2){
         CHECK(fcntl(15,F_GETFD)<0 && errno==EBADF);
         if(argv[1][0]=='k'){
@@ -72,19 +95,25 @@ int main(int argc,char **argv)
     CHECK(execve("./bin/target.exe",argv,environ)<0 && errno==EACCES);
     CHECK(!rt_inherit(sentinel,FALSE) && NtClose(sentinel)>=0);
 #endif
+    CHECK(!launch(fd,0) && lseek(fd,0,SEEK_SET)==0 && !launch(fd,1));
+    CHECK(lseek(fd,0,SEEK_CUR)==1 && !close(fd));
+    CHECK(!run_jobs(&job,1));
+    CHECK(!check_bytes("out","abc") && !check_bytes("err","!"));
+    job.redirs[1].append=1;
+    CHECK(!run_jobs(&job,1) && !check_bytes("out","abcabc"));
+    job.redirs[1].append=0;
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;
             uint64_t start=now_ns();
-            CHECK(lseek(fd,0,SEEK_SET)==0);
-            int rc=launch(fd,which);
+            job.redirs[2].path=which?NULL:"err";
+            int rc=run_jobs(&job,1);
             if(rc) return rc;
-            CHECK(lseek(fd,0,SEEK_CUR)==which);
             uint64_t end=now_ns();
             CHECK(start && end>start);
+            CHECK(!check_bytes("out",which?"abc!":"abc"));
             if(i>=0) samples.ns[which][i]=end-start;
         }
     }
-    CHECK(!close(fd));
     return publish(&samples);
 }

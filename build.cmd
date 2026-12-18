@@ -24,7 +24,7 @@ lib.exe /nologo /WX /OUT:build\renew.lib build\native\runtime.obj build\native\i
 if /i "%~1"=="lib" exit /b 0
 %CC% /MT /Iinclude /Fo:build\native\fork.obj /Fe:build\native\fork.exe tests\fork.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\check.exe tests\check-main.c tests\check.c %NTLD% build\renew.lib || exit /b 1
-%NCC% /Fe:build\native\fd-test.exe tests\fd-test.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
+%NCC% /Fe:build\native\fd-test.exe tests\fd-test.c tests\nsh\jobs.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\process-test.exe tests\process-test.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
 if /i "%~1"=="process" (
 dumpbin /dependents build\native\fd-test.exe build\native\process-test.exe

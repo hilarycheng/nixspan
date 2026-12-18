@@ -1,6 +1,6 @@
 # reNewMsys
 
-reNewMsys implements a small subset of POSIX process and pipe operations in C17 on Windows x64. The current runtime uses a single thread and runs inside the `nsh` test harness. Running upstream Bash and Fish remains a [project goal](DESIGN.md).
+reNewMsys is a single-threaded C17 runtime for Windows x64 Native programs. It provides a small subset of POSIX process and pipe operations as a static library. A program can link the library and run without the `nsh` test shell. Running upstream Bash and Fish remains a [project goal](DESIGN.md).
 
 ## Build
 
@@ -10,20 +10,38 @@ Install the Visual Studio C++ x64 build tools and the Windows SDK. From the proj
 .\build.cmd
 ```
 
-The build produces `build\nsh.exe` and its companion executables in `build\native\`. Keep them together. The build does not run tests.
+Use `.\build.cmd lib` to build only `build\renew.lib`. The full build also creates `build\runner.exe`, `build\nsh.exe`, and their companion executables in `build\native\`. Keep these relative paths intact. Neither command runs tests.
+
+## Run the standalone example
+
+[fork.c](tests/fork.c) uses `main(void)`, `<unistd.h>`, and `<sys/wait.h>`. It forks a child, waits for that child, and checks exit status 42. After a full build, run the example and the API checks together.
+
+```powershell
+.\build\runner.exe
+```
+
+The Win32 runner starts the Native test executables directly. It checks the process and thread handles, IDs, image path, account, and integrity level before resuming each program in a private job. It accepts only the built-in test targets. See [runtime checks](tests/README.md) for benchmarking and shell regression tests.
+
+To compile the same example after a library-only build, run this command from an x64 Developer PowerShell session. The Native subsystem uses the library's `entry` startup routine. Use the runner from a full build to execute the resulting image.
+
+```powershell
+cl.exe /nologo /TC /std:c17 /utf-8 /W4 /WX /O2 /GS /sdl /guard:cf /MT /Iinclude /Fo:build\native\fork.obj /Fe:build\native\fork.exe tests\fork.c /link /INCREMENTAL:NO /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /CETCOMPAT /WX ntdll.lib /SUBSYSTEM:NATIVE /ENTRY:entry build\renew.lib
+```
 
 ## Source layout
 
 | Path | Purpose |
 | --- | --- |
-| [include/posix.h](include/posix.h) | Process, descriptor, and pipe API |
-| [src/runtime.c](src/runtime.c) | Native process creation, fork, waiting, and I/O |
+| [unistd.h](include/unistd.h), [sys/wait.h](include/sys/wait.h), [sys/types.h](include/sys/types.h) | Public process, descriptor, pipe, and wait declarations |
+| [src/startup.c](src/startup.c) | Native entry point and return from main |
+| [src/runtime.c](src/runtime.c) | Process IDs, fork, wait, exit, and errno |
+| [src/io.c](src/io.c) | Pipe descriptors, handle inheritance, and optional terminal callbacks |
 | [src/nt-process.h](src/nt-process.h) | Private x64 NT process declarations shared by the runtime and launcher |
-| [src/terminal.h](src/terminal.h) | Shared request and reply format for the test harness |
+| [tests/nsh/terminal.h](tests/nsh/terminal.h) | Request and reply format used only by nsh |
 | [tests/](tests/README.md) | API checks, the nsh test shell, and helper programs |
 
 ## Scope
 
-The runtime depends on private NT interfaces. Compatibility across Windows versions remains unverified. It supports direct children, synchronous pipes, and a fixed set of test executables. It does not implement general `execve()`, signals, or job control.
+The library targets single-threaded Native images with `int main(void)`. It tracks up to eight direct children and 32 descriptor slots, including the three standard streams. Job limits can reduce concurrency further. Pipes work independently. Standard streams return `EBADF` unless the host supplies callbacks, as nsh does. The library uses private NT interfaces and does not provide a general C library, `execve()`, signals, or job control. Compatibility across Windows versions remains unverified.
 
 Use a standard account and keep Windows security features enabled. Limit process management to verified children created by the test harness.

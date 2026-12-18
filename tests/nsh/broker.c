@@ -85,12 +85,7 @@ static int setup(int clone,int check)
        swprintf_s(env,768,L"NSH_SESSION=\\Sessions\\%lu\\BaseNamedObjects\\%ls%cSystemRoot=%ls",
                   session,name+6,0,root)<0) return 0;
     if(!create_nt(&pi,path,env)) return 0;
-    WCHAR actual[MAX_PATH];
-    DWORD cap=MAX_PATH;
-    verified=pi.dwProcessId && pi.dwProcessId!=GetCurrentProcessId() &&
-        GetProcessId(pi.hProcess)==pi.dwProcessId && GetThreadId(pi.hThread)==pi.dwThreadId &&
-        GetProcessIdOfThread(pi.hThread)==pi.dwProcessId &&
-        QueryFullProcessImageNameW(pi.hProcess,0,actual,&cap) && !_wcsicmp(path,actual);
+    verified=owned_image(&pi,path);
     if(!verified || !ordinary(pi.hProcess,FALSE) || !AssignProcessToJobObject(job,pi.hProcess)) return 0;
     joined=TRUE;
     BOOL inside=FALSE;

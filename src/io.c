@@ -1,0 +1,107 @@
+#include "internal.h"
+API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULONG,ULONG,
+                          ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,PLARGE_INTEGER);
+API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
+API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
+API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
+enum { FDS=32 };
+static HANDLE files[FDS];
+static int closed[3];
+static rt_input_fn input;
+static rt_output_fn output;
+
+void rt_set_io(rt_input_fn in,rt_output_fn out)
+{
+    input=in;
+    output=out;
+}
+static int valid(int f){return f>=0 && f<FDS && (f<3?!closed[f]:files[f]!=NULL);}
+int close(int f)
+{
+    if(!valid(f)) return fail(EBADF);
+    if(f<3) closed[f]=1;
+    else {
+        if(NtClose(files[f])<0) return fail(EIO);
+        files[f]=NULL;
+    }
+    return 0;
+}
+int rt_inherit(HANDLE h,BOOLEAN yes)
+{
+    static struct { BOOLEAN inherit,protect; } attr;
+    attr.inherit=yes;
+    return NtSetInformationObject(h,4,&attr,sizeof(attr))<0;
+}
+
+HANDLE rt_pipe_handle(int fd)
+{
+    return fd>=3 && valid(fd)?files[fd]:NULL;
+}
+
+int rt_inherit_pipes(BOOLEAN enable)
+{
+    for(int i=3;i<FDS;++i){
+        if(!files[i] || !rt_inherit(files[i],enable)) continue;
+        if(!enable) _exit(118);
+        for(int j=3;j<i;++j) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
+        return -1;
+    }
+    return 0;
+}
+int pipe(int f[2])
+{
+    static UNICODE_STRING path;
+    static OBJECT_ATTRIBUTES oa;
+    static HANDLE directory,r,w;
+    static IO_STATUS_BLOCK io;
+    static LARGE_INTEGER timeout={.QuadPart=-50000000};
+    if(!f) return fail(EFAULT);
+    int a=3;
+    while(a<FDS && files[a]) ++a;
+    int b=a+1;
+    while(b<FDS && files[b]) ++b;
+    if(b>=FDS) return fail(EMFILE);
+    RtlInitUnicodeString(&path,L"\\Device\\NamedPipe\\");
+    oa.Length=sizeof(oa);oa.ObjectName=&path;oa.RootDirectory=NULL;
+    NTSTATUS s=NtOpenFile(&directory,GENERIC_READ|SYNCHRONIZE,&oa,&io,3,FILE_SYNCHRONOUS_IO_NONALERT);
+    if(s<0) return fail(EIO);
+    oa.RootDirectory=directory;
+    RtlInitUnicodeString(&path,L"");
+    s=NtCreateNamedPipeFile(&r,GENERIC_READ|SYNCHRONIZE,&oa,&io,3,FILE_CREATE,
+        FILE_SYNCHRONOUS_IO_NONALERT,0,0,0,1,4096,4096,&timeout);
+    NtClose(directory);
+    if(s<0) return fail(EIO);
+    oa.RootDirectory=r;
+    s=NtOpenFile(&w,GENERIC_WRITE|SYNCHRONIZE,&oa,&io,3,FILE_SYNCHRONOUS_IO_NONALERT);
+    if(s<0) {NtClose(r);return fail(EIO);}
+    files[a]=r;files[b]=w;f[0]=a;f[1]=b;
+    return 0;
+}
+static int broken(NTSTATUS s)
+{
+    return (ULONG)s==0xc000014b || (ULONG)s==0xc00000b0 || (ULONG)s==0xc00000b1;
+}
+ssize_t read(int f,void *buf,size_t count)
+{
+    static IO_STATUS_BLOCK io;
+    if(!valid(f)||f==1||f==2) return fail(EBADF);
+    if(!count) return 0;
+    if(!buf) return fail(EFAULT);
+    if(f==0) return input?input(buf,count):fail(EBADF);
+    NTSTATUS s=NtReadFile(files[f],NULL,NULL,NULL,&io,buf,(ULONG)min(count,MAXLONG),NULL,NULL);
+    if(broken(s)||(ULONG)s==0xc0000011) return 0;
+    if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
+    return (ssize_t)io.Information;
+}
+ssize_t write(int f,const void *buf,size_t count)
+{
+    static IO_STATUS_BLOCK io;
+    if(!valid(f)||f==0) return fail(EBADF);
+    if(!count) return 0;
+    if(!buf) return fail(EFAULT);
+    if(f<3) return output?output(f,buf,count):fail(EBADF);
+    NTSTATUS s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,(ULONG)min(count,MAXLONG),NULL,NULL);
+    if(broken(s)) return fail(EPIPE);
+    if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
+    return (ssize_t)io.Information;
+}

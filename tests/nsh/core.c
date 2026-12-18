@@ -1,0 +1,42 @@
+#include "terminal.h"
+#include "internal.h"
+#include "session.h"
+API NtSetEvent(HANDLE,PLONG);
+Terminal *term;
+static DWORD cursor;
+
+static ssize_t terminal_read(void *buf,size_t count)
+{
+    size_t n=term->len;
+    if(n>=LINE || cursor>=n) return 0;
+    n=min(n-cursor,count);
+    for(size_t i=0;i<n;++i) ((volatile char *)buf)[i]=term->line[cursor++];
+    return (ssize_t)n;
+}
+
+static ssize_t terminal_write(int f,const void *buf,size_t count)
+{
+    DWORD used=term->used[f-1];
+    if(used>=CAP || count>=CAP-used) return fail(EIO);
+    for(size_t i=0;i<count;++i) term->out[f-1][used+i]=((volatile const char *)buf)[i];
+    term->used[f-1]=used+(DWORD)count;
+    return (ssize_t)count;
+}
+
+int main(void)
+{
+    term=open_session(L"NSH_SESSION",sizeof(Terminal));
+    rt_set_io(terminal_read,terminal_write);
+    if(term->signature!=SIGNATURE || term->owner!=(DWORD)getppid() ||
+       term->worker!=(DWORD)getpid()) _exit(124);
+    HANDLE request=term->request,reply=term->reply;
+    if(NtSetEvent(reply,NULL)<0) _exit(125);
+    for(;;){
+        if(NtWaitForSingleObject(request,FALSE,NULL)!=0 || term->len>=LINE) _exit(126);
+        cursor=0;
+        serve();
+        int done=term->exit_now, status=term->status;
+        if(NtSetEvent(reply,NULL)<0) _exit(125);
+        if(done) _exit(status);
+    }
+}

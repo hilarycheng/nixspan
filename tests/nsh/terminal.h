@@ -14,5 +14,4 @@ extern const char *const names[COMMANDS];
 extern Terminal *term;
 void serve(void);
 int start_image(int index,int endpoint);
-void reset_input(void);
 int api_test(void);

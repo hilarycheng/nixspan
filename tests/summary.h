@@ -2,7 +2,7 @@
 #include <stdio.h>
 #include "metrics.h"
 
-static void summarize(Samples *data)
+static void summarize(Samples *data,int alloc)
 {
     for(int k=0;k<CASES;++k){
         uint64_t *v=data->ns[k];
@@ -16,7 +16,8 @@ static void summarize(Samples *data)
             v[j]=x;
         }
         printf("%s warmup=%d n=%d p50=%.3f us p95=%.3f us\n",
-               k?"pipe+fork+byte+wait":"fork+wait",WARMUP,SAMPLES,
+               alloc?(k?"map+touch+unmap-64KiB":"malloc+touch+free-256Bx256"):
+                     (k?"pipe+fork+byte+wait":"fork+wait"),WARMUP,SAMPLES,
                v[(50*SAMPLES-1)/100]/1000.0,v[(95*SAMPLES-1)/100]/1000.0);
     }
 }

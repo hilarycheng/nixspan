@@ -3,8 +3,8 @@ export PATH=/usr/bin:/bin
 cd "$(dirname "$0")/.."
 if [[ $EUID == 0 || $(id -u) == 0 ]]; then exit 3; fi
 mode=${1:-check}
-case "$mode" in check|bench) ;; *) exit 2 ;; esac
-flags=(-std=c17 -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror -fstack-protector-strong)
+case "$mode" in check|bench|alloc) ;; *) exit 2 ;; esac
+flags=(-std=c17 -D_DEFAULT_SOURCE -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror -fstack-protector-strong)
 case "$OSTYPE" in
     linux*)
         dest=$(mktemp -d /tmp/renew.XXXXXXXX)
@@ -15,7 +15,7 @@ case "$OSTYPE" in
         sdk="$PWD/build/msys-sdk/usr"
         if [[ -x "$sdk/bin/gcc.exe" ]]; then
             export PATH="$sdk/bin:/usr/bin"
-            flags+=("-B$sdk/bin/" "-B$sdk/lib/" "-I$sdk/include" "-I$sdk/include/w32api" "-L$sdk/lib" "-L$sdk/lib/w32api")
+            flags+=("-B$sdk/bin/" "-B$sdk/lib/" -isystem "$sdk/include" -isystem "$sdk/include/w32api" "-L$sdk/lib" "-L$sdk/lib/w32api")
         fi
         ;;
     *) exit 2 ;;
@@ -28,6 +28,13 @@ gcc "${flags[@]}" tests/bench.c tests/metrics-posix.c -o "$dest/bench.exe"
 echo "fork: PASS"
 "$dest/check.exe"
 echo "check: PASS"
+gcc "${flags[@]}" tests/alloc.c -o "$dest/alloc.exe"
+"$dest/alloc.exe"
+echo "alloc: PASS"
+if [[ $mode == alloc ]]; then
+    gcc "${flags[@]}" -DALLOC_BENCH tests/bench.c tests/metrics-posix.c -o "$dest/alloc-bench.exe"
+    "$dest/alloc-bench.exe"
+fi
 if [[ $mode == bench ]]; then
     "$dest/bench.exe"
 fi

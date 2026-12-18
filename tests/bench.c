@@ -2,6 +2,27 @@
 #include <sys/wait.h>
 #include "metrics.h"
 
+#ifdef ALLOC_BENCH
+#include <stdlib.h>
+#include <sys/mman.h>
+
+static int run(int mapping)
+{
+    if(mapping){
+        volatile unsigned char *m=mmap(NULL,65536,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+        if(m==MAP_FAILED) return 1;
+        for(int i=0;i<65536;i+=4096) m[i]=1;
+        return munmap((void *)m,65536);
+    }
+    for(int i=0;i<256;i++){
+        volatile unsigned char *p=malloc(256);
+        if(!p) return 2;
+        *p=1;
+        free((void *)p);
+    }
+    return 0;
+}
+#else
 static int run(int transfer)
 {
     int f[2]={-1,-1};
@@ -18,6 +39,8 @@ static int run(int transfer)
     if(waitpid(child,&status,0)!=child || !WIFEXITED(status) || WEXITSTATUS(status)!=42) return 4;
     return bad?5:0;
 }
+
+#endif
 
 int main(void)
 {

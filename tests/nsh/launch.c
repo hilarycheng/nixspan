@@ -4,7 +4,7 @@ API NtResumeThread(HANDLE,PULONG);
 int start_image(int which,int endpoint)
 {
     int slot=rt_vacancy();
-    if(slot<0) return -1;
+    if(slot<0 || (endpoint>=0 && rt_clean_handles())) return -1;
     HANDLE h=rt_pipe_handle(endpoint);
     if(endpoint!=-1 && !h) return fail(EBADF);
     static WCHAR path[MAX_PATH],arg[17];

@@ -128,8 +128,95 @@ HANDLE rt_file(int fd)
     return files[fd];
 }
 
+
+typedef struct {
+    ULONG magic,parent;
+    struct { HANDLE h; int access,file; } fd[FDS];
+} FdMap;
+
+static FdMap transfer;
+
+int rt_clean_handles(void)
+{
+    static struct {
+        ULONG_PTR count,reserved;
+        struct {
+            HANDLE value;
+            ULONG_PTR handles,pointers;
+            ULONG access,type,attributes,reserved;
+        } entry[512];
+    } snapshot;
+    if(NtQueryInformationProcess(SELF,(PROCESSINFOCLASS)51,&snapshot,sizeof snapshot,NULL)<0 ||
+       snapshot.count>512) return fail(EACCES);
+    for(ULONG_PTR j=0;j<snapshot.count;j++)
+        if(snapshot.entry[j].attributes&OBJ_INHERIT) return fail(EACCES);
+    return 0;
+}
+
+void rt_end_transfer(void)
+{
+    for(int i=0;i<FDS;i++){
+        HANDLE h=transfer.fd[i].h;
+        if(h && rt_inherit(h,FALSE)) _exit(118);
+        transfer.fd[i].h=NULL;
+    }
+}
+
+int rt_begin_transfer(UNICODE_STRING *data)
+{
+    transfer.magic=0x3544464e;
+    transfer.parent=(ULONG)getpid();
+    if(rt_clean_handles()) return -1;
+    int any=0;
+    for(int i=0;i<FDS;i++){
+        if(!files[i] || (descriptor_flags[i]&FD_CLOEXEC)) continue;
+        if(rt_inherit(files[i],TRUE)){
+            rt_end_transfer();
+            return fail(EIO);
+        }
+        transfer.fd[i].h=files[i];
+        transfer.fd[i].access=access_flags[i];
+        transfer.fd[i].file=regular[i];
+        any=1;
+    }
+    data->Buffer=(PWSTR)&transfer;
+    data->MaximumLength=data->Length=sizeof transfer;
+    return any;
+}
+
+void rt_drop_fds(void)
+{
+    for(int i=0;i<FDS;i++) if(valid(i) && close(i)) _exit(118);
+}
+
+int rt_import_fds(void)
+{
+    typedef struct { BYTE prefix[0xe0]; UNICODE_STRING data; } Params;
+    Params *p=(Params *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
+    if(!p->data.Length) return 0;
+    if(p->data.Length!=sizeof(FdMap) || !p->data.Buffer) return -1;
+    FdMap *map=(FdMap *)p->data.Buffer;
+    if(map->magic!=0x3544464e || map->parent!=(ULONG)getppid()) return -1;
+    rt_drop_fds();
+    for(int i=0;i<FDS;i++){
+        HANDLE h=map->fd[i].h;
+        if(!h) continue;
+        if((LONG_PTR)h<=0 || ((ULONG_PTR)h&3) || (unsigned)map->fd[i].file>1 ||
+           (map->fd[i].access&~(O_ACCMODE|O_APPEND))) return -1;
+        for(int j=0;j<i;j++) if(files[j]==h) return -1;
+        struct { BOOLEAN inherit,protect; } attr;
+        if(NtQueryObject(h,(OBJECT_INFORMATION_CLASS)4,&attr,sizeof attr,NULL)<0 ||
+           !attr.inherit || attr.protect || rt_inherit(h,FALSE)) return -1;
+        files[i]=h;
+        regular[i]=map->fd[i].file;
+        access_flags[i]=map->fd[i].access;
+    }
+    return rt_clean_handles();
+}
+
 int rt_inherit_fds(BOOLEAN enable)
 {
+    if(enable && rt_clean_handles()) return -1;
     for(int i=0;i<FDS;++i){
         if(!files[i] || !rt_inherit(files[i],enable)) continue;
         if(!enable) _exit(118);

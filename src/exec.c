@@ -14,12 +14,16 @@ int execve(const char *name,char *const argv[],char *const envp[])
     if(slot<0 || rt_pack(argv,envp,&line,&env) || rt_lock_image(name,&image,&dos,&dir)) return -1;
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
     static NativeProcessInfo child;
-    NTSTATUS s=RtlCreateProcessParametersEx(&params,&dos,NULL,&dir,&line,env,NULL,NULL,NULL,NULL,1);
+    UNICODE_STRING data;
+    int inherit=rt_begin_transfer(&data);
+    if(inherit<0){rt_unlock_image();return -1;}
+    NTSTATUS s=RtlCreateProcessParametersEx(&params,&dos,NULL,&dir,&line,env,NULL,NULL,NULL,&data,1);
     if(s>=0){
         child.length=sizeof child;
-        s=RtlCreateUserProcess(&image,OBJ_CASE_INSENSITIVE,params,NULL,NULL,NULL,FALSE,NULL,NULL,&child);
+        s=RtlCreateUserProcess(&image,OBJ_CASE_INSENSITIVE,params,NULL,NULL,NULL,(BOOLEAN)inherit,NULL,NULL,&child);
         RtlDestroyProcessParameters(params);
     }
+    rt_end_transfer();
     if(s<0){
         rt_unlock_image();
         return fail((ULONG)s==0xc0000022?EACCES:ENOEXEC);
@@ -37,6 +41,7 @@ int execve(const char *name,char *const argv[],char *const envp[])
        thread.pid!=child.pid || thread.tid!=child.tid ||
        NtQueryInformationProcess(child.process,(PROCESSINFOCLASS)43,&actual,sizeof actual,NULL)<0 ||
        !RtlEqualUnicodeString(&actual.value,&dos,TRUE)) _exit(115);
+    rt_drop_fds();
     ULONG old;
     if(NtResumeThread(child.thread,&old)!=0 || old!=1) _exit(116);
     NtClose(child.thread);

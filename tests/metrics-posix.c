@@ -11,6 +11,10 @@ uint64_t now_ns(void)
 int publish(const Samples *data)
 {
     Samples result=*data;
-    summarize(&result);
+#ifdef ALLOC_BENCH
+    summarize(&result,1);
+#else
+    summarize(&result,0);
+#endif
     return fflush(stdout)!=0;
 }

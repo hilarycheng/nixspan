@@ -90,7 +90,7 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
         unsigned expected=handles?HANDLE_SAMPLES:(memory?MEMORY_SAMPLES:SAMPLES);
         if(report->owner!=GetCurrentProcessId() || report->worker!=pi.dwProcessId ||
            report->complete!=expected) goto done;
-        if(mode==BENCH) summarize(&report->data);
+        if(mode==BENCH) summarize(&report->data,index!=0);
         else {
             const PhaseReport *phases=(const PhaseReport *)report;
             if(phases->paired!=(unsigned)paired || phases->memory_case!=(memory?index+1:0) ||
@@ -127,6 +127,7 @@ int wmain(int argc,WCHAR **argv)
         (!wcscmp(argv[1],L"--handles") || !wcscmp(argv[1],L"--handles-csv"));
     BOOL memory=(argc==2 || argc==3) &&
         (!wcscmp(argv[1],L"--memory") || !wcscmp(argv[1],L"--memory-csv"));
+    BOOL alloc=argc==2 && !wcscmp(argv[1],L"--alloc-bench");
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
     BOOL phases=argc==2 && !wcscmp(argv[1],L"--phases");
     BOOL suspended=argc==2 && (!wcscmp(argv[1],L"--suspended") || !wcscmp(argv[1],L"--suspended-csv"));
@@ -135,7 +136,7 @@ int wmain(int argc,WCHAR **argv)
     if(handles) csv=!wcscmp(argv[1],L"--handles-csv");
     if(schedule) csv=!wcscmp(argv[1],L"--schedule-csv");
     if(functions) csv=TRUE;
-    if(argc!=1 && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
+    if(argc!=1 && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
     if(functions) return run(L"phases.exe",FUNCTIONS,0);
@@ -165,6 +166,8 @@ int wmain(int argc,WCHAR **argv)
     if(phases || csv) return run(L"phases.exe",csv?PHASES_CSV:PHASES,0);
     int rc=run(L"fork.exe",CHECK,0);
     if(!rc) rc=run(L"check.exe",CHECK,0);
+    if(!rc) rc=run(L"alloc.exe",CHECK,0);
+    if(!rc && alloc) rc=run(L"alloc-bench.exe",BENCH,1);
     if(!rc && bench) rc=run(L"bench.exe",BENCH,0);
     return rc;
 }

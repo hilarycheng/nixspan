@@ -17,7 +17,9 @@ int main(void)
     CHECK(getcwd(cwd,sizeof cwd)==cwd);
     CHECK(!getcwd(data,1) && errno==ERANGE);
     CHECK(!stat("work",&st) && S_ISDIR(st.st_mode));
-    CHECK(!chdir("./work"));
+    CHECK(!chdir("./work//."));
+    CHECK(!stat("../work//.",&st) && S_ISDIR(st.st_mode));
+    CHECK(stat("absent/../.",&st)<0);
     CHECK(!chdir("..") && !chdir("work") && !chdir(cwd) && !chdir("work"));
 #ifdef NATIVE
     CHECK(stat("junction/guard.bin",&st)<0 && errno==EACCES);
@@ -28,6 +30,10 @@ int main(void)
     CHECK(open("test:stream",O_RDONLY)<0 && errno==EINVAL);
     CHECK(open("\\\\?\\C:\\test",O_RDONLY)<0);
     CHECK(open("\\\\server\\share",O_RDONLY)<0);
+    CHECK(open("CON.txt",O_RDONLY)<0 && errno==EINVAL);
+    CHECK(open("com1",O_RDONLY)<0 && errno==EINVAL);
+    CHECK(open("a?b",O_RDONLY)<0 && errno==EINVAL);
+    CHECK(stat("junction/../alias.bin",&st)<0);
     CHECK(open("bad. ",O_RDONLY)<0);
     CHECK(open("\xff",O_RDONLY)<0 && errno==EILSEQ);
     CHECK(cwd[0]=='/' && cwd[2]=='/');

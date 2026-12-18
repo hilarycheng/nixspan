@@ -69,6 +69,40 @@ char *getcwd(char *buf,size_t size)
     return buf;
 }
 
+static int reserved(const WCHAR *s,size_t n)
+{
+    size_t k=0;
+    while(k<n && s[k]!='.') ++k;
+    while(k && s[k-1]==' ') --k;
+    if(k!=3 && k!=4) return 0;
+    ULONG word=((s[0]|32u)<<16)|((s[1]|32u)<<8)|(s[2]|32u);
+    if(k==3) return word==0x636f6e || word==0x6e756c || word==0x70726e || word==0x617578;
+    return (word==0x636f6d || word==0x6c7074) &&
+        ((s[3]>='0' && s[3]<='9') || s[3]==0xb9 || s[3]==0xb2 || s[3]==0xb3);
+}
+
+static int error(NTSTATUS s);
+
+static int check_parent(size_t len)
+{
+    if(len<rootlen || (rootlen>7 && len>rootlen && path[rootlen]!='\\')) return fail(EACCES);
+    for(size_t j=0;j<rootlen;j++) if(path[j]!=root[j]) return fail(EACCES);
+    path[len]=0;
+    UNICODE_STRING u;
+    RtlInitUnicodeString(&u,path+rootlen+(rootlen>7 && len>rootlen));
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    oa.RootDirectory=rt_root;
+    oa.ObjectName=&u;
+    IO_STATUS_BLOCK io;
+    HANDLE h;
+    NTSTATUS s=NtOpenFile(&h,FILE_TRAVERSE,&oa,&io,7,FILE_DIRECTORY_FILE);
+    if(s<0) return error(s);
+    NtClose(h);
+    return 0;
+}
+
 static int resolve(const char *name,UNICODE_STRING *out)
 {
     if(!name) return fail(EFAULT);
@@ -94,7 +128,7 @@ static int resolve(const char *name,UNICODE_STRING *out)
         i=3;
     }else{
         if(input[0]=='\\') return fail(EACCES);
-        size_t count=input[0]=='\\'?3:used;
+        size_t count=used;
         if(count>CAP-5) return fail(ENAMETOOLONG);
         copy_units(path+len,cwd,count);
         len+=count;
@@ -103,16 +137,20 @@ static int resolve(const char *name,UNICODE_STRING *out)
         if(input[i]=='\\'){i++;continue;}
         size_t start=i;
         while(i<n && input[i]!='\\'){
-            if(input[i]==':') return fail(EINVAL);
+            if(input[i]<32 || input[i]==':' || input[i]=='?' || input[i]=='*' ||
+               input[i]=='"' || input[i]=='<' || input[i]=='>' || input[i]=='|') return fail(EINVAL);
             i++;
         }
         if(i-start==1 && input[start]=='.') continue;
         if(i-start==2 && input[start]=='.' && input[start+1]=='.'){
             if(len<=rootlen) return fail(EACCES);
+            if(check_parent(len)) return -1;
             while(len>7 && path[len-1]!='\\') --len;
             if(len>7) --len;
             continue;
         }
+        if(i-start>255) return fail(ENAMETOOLONG);
+        if(reserved(input+start,i-start)) return fail(EINVAL);
         if(input[i-1]==' ' || input[i-1]=='.') return fail(EINVAL);
         if(len+1+i-start>=CAP) return fail(ENAMETOOLONG);
         if(len>7) path[len++]='\\';
@@ -143,10 +181,12 @@ static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG optio
 {
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
-    if(options&FILE_NON_DIRECTORY_FILE){
-        size_t n=0;
-        while(name[n]) ++n;
-        if(name[n-1]=='/' || name[n-1]=='\\') return fail(ENOTDIR);
+    size_t n=0;
+    while(name[n]) ++n;
+    if(name[n-1]=='/' || name[n-1]=='\\' ||
+       (n>=2 && name[n-1]=='.' && (name[n-2]=='/' || name[n-2]=='\\'))){
+        if(options&FILE_NON_DIRECTORY_FILE) return fail(ENOTDIR);
+        options|=FILE_DIRECTORY_FILE;
     }
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;

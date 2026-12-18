@@ -8,6 +8,12 @@ pid_t fork(void);
 pid_t getpid(void);
 pid_t getppid(void);
 _Noreturn void _exit(int status);
+#include <stdlib.h>
+#ifndef environ
+#define environ (*__p__environ())
+#endif
+int setenv(const char *,const char *,int);
+int unsetenv(const char *);
 int pipe(int ends[2]);
 ssize_t read(int fd,void *buf,size_t count);
 ssize_t write(int fd,const void *buf,size_t count);

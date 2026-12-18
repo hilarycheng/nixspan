@@ -157,6 +157,7 @@ int wmain(int argc,WCHAR **argv)
         (!wcscmp(argv[1],L"--handles") || !wcscmp(argv[1],L"--handles-csv"));
     BOOL memory=(argc==2 || argc==3) &&
         (!wcscmp(argv[1],L"--memory") || !wcscmp(argv[1],L"--memory-csv"));
+    BOOL process=argc==2 && !wcscmp(argv[1],L"--process-bench");
     BOOL fs=argc==2 && !wcscmp(argv[1],L"--fs-bench");
     BOOL alloc=argc==2 && !wcscmp(argv[1],L"--alloc-bench");
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
@@ -167,9 +168,10 @@ int wmain(int argc,WCHAR **argv)
     if(handles) csv=!wcscmp(argv[1],L"--handles-csv");
     if(schedule) csv=!wcscmp(argv[1],L"--schedule-csv");
     if(functions) csv=TRUE;
-    if(argc!=1 && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
+    if(argc!=1 && !process && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
+    if(process) return run(L"process-test.exe",BENCH,3);
     if(fs){
         WCHAR dir[MAX_PATH];
         ULONGLONG random[2];

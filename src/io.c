@@ -8,7 +8,9 @@ HANDLE rt_root;
 enum { FDS=32 };
 static HANDLE files[FDS];
 static int regular[FDS];
-static int closed[3];
+static int terminal[FDS]={1,2,3};
+API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
+#define SELF ((HANDLE)(LONG_PTR)-1)
 static rt_input_fn input;
 static rt_output_fn output;
 
@@ -17,18 +19,45 @@ void rt_set_io(rt_input_fn in,rt_output_fn out)
     input=in;
     output=out;
 }
-static int valid(int f){return f>=0 && f<FDS && (f<3?!closed[f]:files[f]!=NULL);}
+static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL);}
 int close(int f)
 {
     if(!valid(f)) return fail(EBADF);
-    if(f<3) closed[f]=1;
-    else {
-        if(NtClose(files[f])<0) return fail(EIO);
-        files[f]=NULL;
-        regular[f]=0;
-    }
+    if(files[f] && NtClose(files[f])<0) return fail(EIO);
+    files[f]=NULL;
+    terminal[f]=regular[f]=0;
     return 0;
 }
+static int vacant(int start)
+{
+    while(start<FDS && valid(start)) ++start;
+    return start;
+}
+
+int dup2(int fd,int to)
+{
+    if(!valid(fd) || to<0 || to>=FDS) return fail(EBADF);
+    if(fd==to) return fd;
+    HANDLE h=NULL;
+    if(files[fd] && NtDuplicateObject(SELF,files[fd],SELF,&h,0,0,DUPLICATE_SAME_ACCESS)<0)
+        return fail(EMFILE);
+    if(valid(to) && close(to)){
+        if(h) NtClose(h);
+        return -1;
+    }
+    files[to]=h;
+    terminal[to]=terminal[fd];
+    regular[to]=regular[fd];
+    return to;
+}
+
+int dup(int fd)
+{
+    if(!valid(fd)) return fail(EBADF);
+    int to=vacant(0);
+    return to==FDS?fail(EMFILE):dup2(fd,to);
+}
+
 int rt_inherit(HANDLE h,BOOLEAN yes)
 {
     static struct { BOOLEAN inherit,protect; } attr;
@@ -38,19 +67,18 @@ int rt_inherit(HANDLE h,BOOLEAN yes)
 
 HANDLE rt_pipe_handle(int fd)
 {
-    return fd>=3 && valid(fd) && !regular[fd]?files[fd]:NULL;
+    return valid(fd) && !regular[fd]?files[fd]:NULL;
 }
 
 int rt_available(void)
 {
-    for(int i=3;i<FDS;i++) if(!files[i]) return 1;
-    return 0;
+    return vacant(0)<FDS;
 }
 
 int rt_attach(HANDLE h)
 {
-    for(int i=3;i<FDS;i++){
-        if(files[i]) continue;
+    int i=vacant(0);
+    if(i<FDS){
         regular[i]=1;
         files[i]=h;
         return i;
@@ -70,15 +98,15 @@ HANDLE rt_file(int fd)
 
 int rt_inherit_fds(BOOLEAN enable)
 {
-    for(int i=3;i<FDS;++i){
+    for(int i=0;i<FDS;++i){
         if(!files[i] || !rt_inherit(files[i],enable)) continue;
         if(!enable) _exit(118);
-        for(int j=3;j<i;++j) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
+        for(int j=0;j<i;++j) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }
     if(rt_root && rt_inherit(rt_root,enable)){
         if(!enable) _exit(118);
-        for(int j=3;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
+        for(int j=0;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }
     return 0;
@@ -91,10 +119,7 @@ int pipe(int f[2])
     static IO_STATUS_BLOCK io;
     static LARGE_INTEGER timeout={.QuadPart=-50000000};
     if(!f) return fail(EFAULT);
-    int a=3;
-    while(a<FDS && files[a]) ++a;
-    int b=a+1;
-    while(b<FDS && files[b]) ++b;
+    int a=vacant(0),b=vacant(a+1);
     if(b>=FDS) return fail(EMFILE);
     RtlInitUnicodeString(&path,L"\\Device\\NamedPipe\\");
     oa.Length=sizeof(oa);oa.ObjectName=&path;oa.RootDirectory=NULL;
@@ -119,10 +144,10 @@ static int broken(NTSTATUS s)
 ssize_t read(int f,void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
-    if(!valid(f)||f==1||f==2) return fail(EBADF);
+    if(!valid(f)||terminal[f]>1) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
-    if(f==0) return input?input(buf,count):fail(EBADF);
+    if(terminal[f]==1) return input?input(buf,count):fail(EBADF);
     NTSTATUS s=NtReadFile(files[f],NULL,NULL,NULL,&io,buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if(broken(s)||(ULONG)s==0xc0000011) return 0;
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
@@ -131,10 +156,10 @@ ssize_t read(int f,void *buf,size_t count)
 ssize_t write(int f,const void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
-    if(!valid(f)||f==0) return fail(EBADF);
+    if(!valid(f)||terminal[f]==1) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
-    if(f<3) return output?output(f,buf,count):fail(EBADF);
+    if(terminal[f]) return output?output(terminal[f]-1,buf,count):fail(EBADF);
     NTSTATUS s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if(broken(s)) return fail(EPIPE);
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);

@@ -19,6 +19,8 @@ int execve(const char *,char *const [],char *const []);
 int pipe(int ends[2]);
 ssize_t read(int fd,void *buf,size_t count);
 ssize_t write(int fd,const void *buf,size_t count);
+int dup(int);
+int dup2(int,int);
 int close(int fd);
 #ifndef SEEK_SET
 #define SEEK_SET 0

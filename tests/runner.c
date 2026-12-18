@@ -62,7 +62,7 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
     if(!GetFileInformationByHandle(lock,&file) ||
        (file.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
        !job || !SetInformationJobObject(job,JobObjectExtendedLimitInformation,&lim,sizeof(lim))) goto done;
-    if(mode==BENCH && index==3){
+    if(mode==BENCH && (index==3 || index==4)){
         WCHAR dir[MAX_PATH];
         ULONGLONG nonce[2];
         size_t prefix=(size_t)(leaf-path);
@@ -188,6 +188,7 @@ int wmain(int argc,WCHAR **argv)
         (!wcscmp(argv[1],L"--handles") || !wcscmp(argv[1],L"--handles-csv"));
     BOOL memory=(argc==2 || argc==3) &&
         (!wcscmp(argv[1],L"--memory") || !wcscmp(argv[1],L"--memory-csv"));
+    BOOL fd=argc==2 && !wcscmp(argv[1],L"--fd-bench");
     BOOL process=argc==2 && !wcscmp(argv[1],L"--process-bench");
     BOOL fs=argc==2 && !wcscmp(argv[1],L"--fs-bench");
     BOOL alloc=argc==2 && !wcscmp(argv[1],L"--alloc-bench");
@@ -199,9 +200,10 @@ int wmain(int argc,WCHAR **argv)
     if(handles) csv=!wcscmp(argv[1],L"--handles-csv");
     if(schedule) csv=!wcscmp(argv[1],L"--schedule-csv");
     if(functions) csv=TRUE;
-    if(argc!=1 && !process && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
+    if(argc!=1 && !fd && !process && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
+    if(fd) return run(L"fd-test.exe",BENCH,4);
     if(process) return run(L"process-test.exe",BENCH,3);
     if(fs){
         WCHAR dir[MAX_PATH];

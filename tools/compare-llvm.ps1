@@ -1,4 +1,4 @@
-param([ValidateRange(1,1)][int]$Phase=1)
+param([ValidateRange(1,2)][int]$Phase=1,[switch]$ClangFirst)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if(-not (whoami.exe /groups | Select-String 'S-1-16-8192\b')){throw 'Medium integrity required'}
@@ -8,6 +8,7 @@ $clang=Join-Path $build 'clang'
 $tools=Join-Path $build 'llvm-host\clang64\bin'
 $cases=@{
     1=@('--bench','fork','check','alloc','bench')
+    2=@('--alloc-bench','fork','check','alloc','alloc-bench')
 }
 $case=$cases[$Phase]
 $locks=@()
@@ -38,7 +39,8 @@ try {
     if((Get-FileHash "$build\runner.exe").Hash -ne (Get-FileHash "$clang\runner.exe").Hash){
         throw 'Rebuild the Clang targets with the current runner'
     }
-    foreach($base in @($build,$clang)){
+    $order=if($ClangFirst){@($clang,$build)}else{@($build,$clang)}
+    foreach($base in $order){
         if($base -eq $build){'MSVC'}else{'Clang + LLD'}
         & "$base\runner.exe" $case[0]
         if($LASTEXITCODE){throw "Phase $Phase failed in $base"}

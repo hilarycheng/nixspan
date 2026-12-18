@@ -22,7 +22,7 @@ sdk=(/I"$sys/include" /Itests)
 link_native(){
     local name=$1
     shift
-    "${ld[@]}" /out:"$native/$name.exe" "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
+    "${ld[@]}" /map:"$obj/$name.map" /out:"$native/$name.exe" "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
 }
 runtime(){
     cp include/*.h include/libc/*.h "$sys/include/"
@@ -51,9 +51,14 @@ core(){
     link_native check "$obj/check-main.obj" "$obj/check.obj"
     link_native bench "$obj/bench.obj" "$obj/metrics-nt.obj"
 }
+memory(){
+    "${cc[@]}" "${sdk[@]}" /DALLOC_BENCH /Fo"$obj/alloc-bench.obj" tests/bench.c
+    link_native alloc-bench "$obj/alloc-bench.obj" "$obj/metrics-nt.obj"
+}
 case ${1:-all} in
     sdk) runtime ;;
     core) core ;;
-    all) runtime; core ;;
+    memory) memory ;;
+    all) runtime; core; memory ;;
     *) exit 2 ;;
 esac

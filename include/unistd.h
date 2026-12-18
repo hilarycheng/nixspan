@@ -19,4 +19,7 @@ int close(int fd);
 #endif
 off_t lseek(int,off_t,int);
 char *getcwd(char *,size_t);
+int rmdir(const char *);
+int unlink(const char *);
+int rename(const char *,const char *);
 int chdir(const char *);

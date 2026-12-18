@@ -30,7 +30,7 @@ static BOOL ordinary(HANDLE proc, BOOL parent)
 static BOOL create_nt(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environment)
 {
     UNICODE_STRING file={0}, dos;
-    NshProcessInfo info={ .length=sizeof(info) };
+    NativeProcessInfo info={ .length=sizeof(info) };
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
     RtlInitUnicodeString(&dos,path);
     const char *where="路徑";
@@ -52,4 +52,14 @@ static BOOL create_nt(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environ
     pi->hProcess=info.process; pi->hThread=info.thread;
     pi->dwProcessId=HandleToULong(info.pid); pi->dwThreadId=HandleToULong(info.tid);
     return TRUE;
+}
+
+static BOOL owned_image(const PROCESS_INFORMATION *pi,const WCHAR *path)
+{
+    WCHAR actual[MAX_PATH];
+    DWORD cap=MAX_PATH;
+    return pi->dwProcessId && pi->dwProcessId!=GetCurrentProcessId() &&
+        GetProcessId(pi->hProcess)==pi->dwProcessId && GetThreadId(pi->hThread)==pi->dwThreadId &&
+        GetProcessIdOfThread(pi->hThread)==pi->dwProcessId &&
+        QueryFullProcessImageNameW(pi->hProcess,0,actual,&cap) && !_wcsicmp(path,actual);
 }

@@ -1,0 +1,33 @@
+set -euo pipefail
+export PATH=/usr/bin:/bin
+cd "$(dirname "$0")/.."
+if [[ $EUID == 0 || $(id -u) == 0 ]]; then exit 3; fi
+mode=${1:-check}
+case "$mode" in check|bench) ;; *) exit 2 ;; esac
+flags=(-std=c17 -D_POSIX_C_SOURCE=200809L -O2 -Wall -Wextra -Werror -fstack-protector-strong)
+case "$OSTYPE" in
+    linux*)
+        dest=$(mktemp -d /tmp/renew.XXXXXXXX)
+        ;;
+    msys*|cygwin*)
+        mkdir -p build
+        dest=$(mktemp -d "$PWD/build/msys.XXXXXXXX")
+        sdk="$PWD/build/msys-sdk/usr"
+        if [[ -x "$sdk/bin/gcc.exe" ]]; then
+            export PATH="$sdk/bin:/usr/bin"
+            flags+=("-B$sdk/bin/" "-B$sdk/lib/" "-I$sdk/include" "-I$sdk/include/w32api" "-L$sdk/lib" "-L$sdk/lib/w32api")
+        fi
+        ;;
+    *) exit 2 ;;
+esac
+printf '%s uid=%s gcc=%s dir=%s\n' "$(uname -sr)" "$(id -u)" "$(gcc -dumpfullversion)" "$dest"
+gcc "${flags[@]}" tests/fork.c -o "$dest/fork.exe"
+gcc "${flags[@]}" tests/check-main.c tests/check.c -o "$dest/check.exe"
+gcc "${flags[@]}" tests/bench.c tests/metrics-posix.c -o "$dest/bench.exe"
+"$dest/fork.exe"
+echo "fork: PASS"
+"$dest/check.exe"
+echo "check: PASS"
+if [[ $mode == bench ]]; then
+    "$dest/bench.exe"
+fi

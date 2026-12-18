@@ -1,5 +1,6 @@
-#include "terminal.h"
-#include "posix.h"
+#include <errno.h>
+#include <unistd.h>
+#include <sys/wait.h>
 
 #define TEST(x) do {if(!(x)) return __LINE__;} while(0)
 int api_test(void)

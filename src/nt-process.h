@@ -1,4 +1,6 @@
 #pragma once
+#include <windows.h>
+#include <winternl.h>
 #ifndef _M_X64
 #error x64 only
 #endif
@@ -8,8 +10,8 @@ typedef struct {
     HANDLE process, thread;
     HANDLE pid, tid;
     ULONGLONG image[8];
-} NshProcessInfo;
-_Static_assert(sizeof(NshProcessInfo)==104, "x64");
+} NativeProcessInfo;
+_Static_assert(sizeof(NativeProcessInfo)==104, "x64");
 NTSYSAPI NTSTATUS NTAPI RtlDosPathNameToNtPathName_U_WithStatus(
     PCWSTR, PUNICODE_STRING, PWSTR *, PVOID);
 NTSYSAPI NTSTATUS NTAPI RtlCreateProcessParametersEx(
@@ -19,4 +21,4 @@ NTSYSAPI NTSTATUS NTAPI RtlCreateProcessParametersEx(
 NTSYSAPI NTSTATUS NTAPI RtlDestroyProcessParameters(PRTL_USER_PROCESS_PARAMETERS);
 NTSYSAPI NTSTATUS NTAPI RtlCreateUserProcess(
     PUNICODE_STRING, ULONG, PRTL_USER_PROCESS_PARAMETERS, PSECURITY_DESCRIPTOR,
-    PSECURITY_DESCRIPTOR, HANDLE, BOOLEAN, HANDLE, HANDLE, NshProcessInfo *);
+    PSECURITY_DESCRIPTOR, HANDLE, BOOLEAN, HANDLE, HANDLE, NativeProcessInfo *);

@@ -1,0 +1,252 @@
+#include "internal.h"
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <stdint.h>
+
+NTSYSAPI ULONG NTAPI RtlGetCurrentDirectory_U(ULONG,PWSTR);
+API RtlUTF8ToUnicodeN(PWSTR,ULONG,PULONG,const char *,ULONG);
+API RtlUnicodeToUTF8N(char *,ULONG,PULONG,PCWSTR,ULONG);
+API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
+API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
+
+typedef struct {
+    LARGE_INTEGER allocation,EndOfFile;
+    ULONG links;
+    BOOLEAN deleting,Directory;
+} FILE_STANDARD_INFORMATION;
+#define FilePositionInformation ((FILE_INFORMATION_CLASS)14)
+#define FileStandardInformation ((FILE_INFORMATION_CLASS)5)
+enum { CAP=4096 };
+static WCHAR cwd[CAP],path[CAP],input[CAP];
+static size_t used,rootlen;
+static WCHAR root[CAP];
+
+static void copy_units(volatile WCHAR *dst,const WCHAR *src,size_t n)
+{
+    for(size_t j=0;j<n;j++) dst[j]=src[j];
+}
+
+static int init_dir(void)
+{
+    if(used) return 0;
+    ULONG n=RtlGetCurrentDirectory_U(sizeof cwd,cwd);
+    if(n<6 || n>=sizeof cwd || cwd[1]!=':') return fail(EIO);
+    if(n/2>CAP-6) return fail(ENAMETOOLONG);
+    used=n/2;
+    while(used>3 && cwd[used-1]=='\\') --used;
+    root[0]='\\';root[1]='?';root[2]='?';root[3]='\\';
+    rootlen=used+4;
+    copy_units(root+4,cwd,used);
+    root[rootlen]=0;
+    UNICODE_STRING u;
+    RtlInitUnicodeString(&u,root);
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    oa.ObjectName=&u;
+    IO_STATUS_BLOCK io;
+    if(NtOpenFile(&rt_root,FILE_TRAVERSE|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+        FILE_SHARE_READ|FILE_SHARE_WRITE,FILE_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT)<0){
+        used=0;
+        return fail(EACCES);
+    }
+    return 0;
+}
+
+char *getcwd(char *buf,size_t size)
+{
+    if(!buf || !size){fail(EINVAL);return NULL;}
+    if(init_dir()) return NULL;
+    ULONG bytes;
+    if(RtlUnicodeToUTF8N(buf,(ULONG)min(size-1,MAXLONG),&bytes,cwd,(ULONG)used*2)!=0){
+        fail(ERANGE);
+        return NULL;
+    }
+    for(ULONG i=0;i<bytes;i++) if(buf[i]=='\\') buf[i]='/';
+    buf[1]=(char)(buf[0]|32);
+    buf[0]='/';
+    buf[bytes]=0;
+    return buf;
+}
+
+static int resolve(const char *name,UNICODE_STRING *out)
+{
+    if(!name) return fail(EFAULT);
+    if(!*name) return fail(ENOENT);
+    ULONG bytes=0,n;
+    while(name[bytes]) if(++bytes>=CAP) return fail(ENAMETOOLONG);
+    if(RtlUTF8ToUnicodeN(input,sizeof input,&n,name,bytes)!=0) return fail(EILSEQ);
+    n/=2;
+    input[n]=0;
+    for(ULONG i=0;i<n;i++) if(input[i]=='/') input[i]='\\';
+    if(init_dir()) return -1;
+    path[0]='\\';path[1]='?';path[2]='?';path[3]='\\';
+    size_t len=4,i=0;
+    if(input[0]=='\\' && n>=2 && (n==2 || input[2]=='\\')){
+        input[0]=input[1];
+        input[1]=':';
+        if(n==2){input[2]='\\';n=3;}
+    }
+    if(n>=3 && input[1]==':' && input[2]=='\\'){
+        WCHAR drive=input[0]|32;
+        if(drive<'a' || drive>'z') return fail(EINVAL);
+        path[len++]=(WCHAR)(drive-32);path[len++]=':';path[len++]='\\';
+        i=3;
+    }else{
+        if(input[0]=='\\') return fail(EACCES);
+        size_t count=input[0]=='\\'?3:used;
+        if(count>CAP-5) return fail(ENAMETOOLONG);
+        copy_units(path+len,cwd,count);
+        len+=count;
+    }
+    while(i<n){
+        if(input[i]=='\\'){i++;continue;}
+        size_t start=i;
+        while(i<n && input[i]!='\\'){
+            if(input[i]==':') return fail(EINVAL);
+            i++;
+        }
+        if(i-start==1 && input[start]=='.') continue;
+        if(i-start==2 && input[start]=='.' && input[start+1]=='.'){
+            if(len<=rootlen) return fail(EACCES);
+            while(len>7 && path[len-1]!='\\') --len;
+            if(len>7) --len;
+            continue;
+        }
+        if(input[i-1]==' ' || input[i-1]=='.') return fail(EINVAL);
+        if(len+1+i-start>=CAP) return fail(ENAMETOOLONG);
+        if(len>7) path[len++]='\\';
+        copy_units(path+len,input+start,i-start);
+        len+=i-start;
+    }
+    path[len]=0;
+    if(len<rootlen || (rootlen>7 && len>rootlen && path[rootlen]!='\\')) return fail(EACCES);
+    for(size_t j=0;j<rootlen;j++) if(path[j]!=root[j]) return fail(EACCES);
+    RtlInitUnicodeString(out,path+rootlen+(rootlen>7 && len>rootlen));
+    return 0;
+}
+
+static int error(NTSTATUS s)
+{
+    switch((ULONG)s){
+    case 0xc0000034: case 0xc000003a: return fail(ENOENT);
+    case 0xc0000035: return fail(EEXIST);
+    case 0xc0000103: return fail(ENOTDIR);
+    case 0xc00000ba: return fail(EISDIR);
+    case 0xc0000022: case 0xc0000043: case 0xc000050b: return fail(EACCES);
+    case 0xc000007f: return fail(ENOSPC);
+    default:return fail(EIO);
+    }
+}
+
+static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options)
+{
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    if(options&FILE_NON_DIRECTORY_FILE){
+        size_t n=0;
+        while(name[n]) ++n;
+        if(name[n-1]=='/' || name[n-1]=='\\') return fail(ENOTDIR);
+    }
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    oa.ObjectName=&u;
+    oa.RootDirectory=rt_root;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtCreateFile(h,rights|SYNCHRONIZE,&oa,&io,NULL,FILE_ATTRIBUTE_NORMAL,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
+        options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+    return s<0?error(s):0;
+}
+
+static int info(HANDLE h,FILE_STANDARD_INFORMATION *data);
+
+int open(const char *name,int flags,...)
+{
+    int acc=flags&3;
+    if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND) ||
+       ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
+    ULONG rights=acc==O_WRONLY?0:FILE_READ_DATA;
+    if(acc) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
+    ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
+    HANDLE h;
+    if(!rt_available()) return fail(EMFILE);
+    if(acquire(name,&h,rights,how,FILE_NON_DIRECTORY_FILE)) return -1;
+    if(acc){
+        FILE_STANDARD_INFORMATION data;
+        if(info(h,&data)){
+            NtClose(h);
+            return -1;
+        }
+        if(data.links!=1){
+            NtClose(h);
+            return fail(EACCES);
+        }
+        if(flags&O_TRUNC){
+            IO_STATUS_BLOCK io;
+            LARGE_INTEGER zero={0};
+            NTSTATUS s=NtSetInformationFile(h,&io,&zero,sizeof zero,(FILE_INFORMATION_CLASS)20);
+            if(s<0){
+                NtClose(h);
+                return error(s);
+            }
+        }
+    }
+    return rt_attach(h);
+}
+
+static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)
+{
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryInformationFile(h,&io,data,sizeof *data,FileStandardInformation);
+    return s<0?error(s):0;
+}
+
+int stat(const char *name,struct stat *st)
+{
+    HANDLE h;
+    if(!st) return fail(EFAULT);
+    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
+    FILE_STANDARD_INFORMATION data;
+    int rc=info(h,&data);
+    NtClose(h);
+    if(rc) return -1;
+    st->st_mode=data.Directory?S_IFDIR:S_IFREG;
+    st->st_size=data.EndOfFile.QuadPart;
+    return 0;
+}
+
+int chdir(const char *name)
+{
+    HANDLE h;
+    if(acquire(name,&h,FILE_TRAVERSE,FILE_OPEN,FILE_DIRECTORY_FILE)) return -1;
+    NtClose(h);
+    used=0;
+    while(path[4+used]) used++;
+    copy_units(cwd,path+4,used);
+    cwd[used]=0;
+    return 0;
+}
+
+off_t lseek(int fd,off_t offset,int origin)
+{
+    HANDLE h=rt_file(fd);
+    if(!h) return -1;
+    IO_STATUS_BLOCK io;
+    LARGE_INTEGER pos={0};
+    NTSTATUS s;
+    if(origin==SEEK_CUR){
+        s=NtQueryInformationFile(h,&io,&pos,sizeof pos,FilePositionInformation);
+        if(s<0) return error(s);
+    }else if(origin==SEEK_END){
+        FILE_STANDARD_INFORMATION data;
+        if(info(h,&data)) return -1;
+        pos=data.EndOfFile;
+    }else if(origin!=SEEK_SET) return fail(EINVAL);
+    if(offset< -pos.QuadPart) return fail(EINVAL);
+    if(offset>INT64_MAX-pos.QuadPart) return fail(EOVERFLOW);
+    pos.QuadPart+=offset;
+    s=NtSetInformationFile(h,&io,&pos,sizeof pos,FilePositionInformation);
+    return s<0?error(s):pos.QuadPart;
+}

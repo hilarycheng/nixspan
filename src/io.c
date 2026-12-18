@@ -4,8 +4,10 @@ API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULON
 API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
 API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
+HANDLE rt_root;
 enum { FDS=32 };
 static HANDLE files[FDS];
+static int regular[FDS];
 static int closed[3];
 static rt_input_fn input;
 static rt_output_fn output;
@@ -23,6 +25,7 @@ int close(int f)
     else {
         if(NtClose(files[f])<0) return fail(EIO);
         files[f]=NULL;
+        regular[f]=0;
     }
     return 0;
 }
@@ -35,15 +38,47 @@ int rt_inherit(HANDLE h,BOOLEAN yes)
 
 HANDLE rt_pipe_handle(int fd)
 {
-    return fd>=3 && valid(fd)?files[fd]:NULL;
+    return fd>=3 && valid(fd) && !regular[fd]?files[fd]:NULL;
 }
 
-int rt_inherit_pipes(BOOLEAN enable)
+int rt_available(void)
+{
+    for(int i=3;i<FDS;i++) if(!files[i]) return 1;
+    return 0;
+}
+
+int rt_attach(HANDLE h)
+{
+    for(int i=3;i<FDS;i++){
+        if(files[i]) continue;
+        regular[i]=1;
+        files[i]=h;
+        return i;
+    }
+    NtClose(h);
+    return fail(EMFILE);
+}
+
+HANDLE rt_file(int fd)
+{
+    if(!valid(fd) || !regular[fd]){
+        errno=valid(fd)?ESPIPE:EBADF;
+        return NULL;
+    }
+    return files[fd];
+}
+
+int rt_inherit_fds(BOOLEAN enable)
 {
     for(int i=3;i<FDS;++i){
         if(!files[i] || !rt_inherit(files[i],enable)) continue;
         if(!enable) _exit(118);
         for(int j=3;j<i;++j) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
+        return -1;
+    }
+    if(rt_root && rt_inherit(rt_root,enable)){
+        if(!enable) _exit(118);
+        for(int j=3;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }
     return 0;

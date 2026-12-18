@@ -1,0 +1,81 @@
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <errno.h>
+#include "metrics.h"
+
+#define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
+static const char file[]="phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin";
+static char data[4096];
+static Samples samples;
+
+int main(void)
+{
+    static char cwd[4096];
+    struct stat st;
+    CHECK(getcwd(cwd,sizeof cwd)==cwd);
+    CHECK(!getcwd(data,1) && errno==ERANGE);
+    CHECK(!stat("work",&st) && S_ISDIR(st.st_mode));
+    CHECK(!chdir("./work"));
+    CHECK(!chdir("..") && !chdir("work") && !chdir(cwd) && !chdir("work"));
+#ifdef NATIVE
+    CHECK(stat("junction/guard.bin",&st)<0 && errno==EACCES);
+    CHECK(open("alias.bin",O_WRONLY|O_TRUNC)<0 && errno==EACCES);
+    CHECK(!stat("../target/guard.bin",&st) && st.st_size==4);
+    CHECK(open("../../escape",O_RDONLY)<0 && errno==EACCES);
+    CHECK(open("C:relative",O_RDONLY)<0 && errno==EINVAL);
+    CHECK(open("test:stream",O_RDONLY)<0 && errno==EINVAL);
+    CHECK(open("\\\\?\\C:\\test",O_RDONLY)<0);
+    CHECK(open("\\\\server\\share",O_RDONLY)<0);
+    CHECK(open("bad. ",O_RDONLY)<0);
+    CHECK(open("\xff",O_RDONLY)<0 && errno==EILSEQ);
+    CHECK(cwd[0]=='/' && cwd[2]=='/');
+    cwd[0]=(char)(cwd[1]-32);
+    cwd[1]=':';
+    CHECK(!chdir(cwd) && !chdir("work"));
+#endif
+    CHECK(stat(file,&st)<0 && errno==ENOENT);
+    int fd=open(file,O_CREAT|O_EXCL|O_RDWR,0600);
+    CHECK(fd>=0);
+    CHECK(open(file,O_CREAT|O_EXCL|O_RDWR,0600)<0 && errno==EEXIST);
+    CHECK(write(fd,"abc",3)==3);
+    CHECK(lseek(fd,-1,SEEK_SET)<0 && errno==EINVAL);
+    CHECK(lseek(fd,0,SEEK_SET)==0);
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        if(read(fd,data,1)!=1 || data[0]!='a' || close(fd) || chdir("..")) _exit(1);
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+    CHECK(lseek(fd,0,SEEK_CUR)==1);
+    CHECK(read(fd,data,3)==2 && data[0]=='b' && data[1]=='c');
+    CHECK(read(fd,data,1)==0 && !close(fd));
+    CHECK(close(fd)<0 && errno==EBADF);
+    fd=open(file,O_WRONLY|O_APPEND);
+    CHECK(fd>=0 && lseek(fd,0,SEEK_SET)==0 && write(fd,"d",1)==1 && !close(fd));
+    CHECK(!stat(file,&st) && S_ISREG(st.st_mode) && st.st_size==4);
+    fd=open(file,O_RDWR|O_TRUNC);
+    CHECK(fd>=0 && lseek(fd,0,SEEK_END)==0);
+    data[0]='x';
+    CHECK(write(fd,data,sizeof data)==sizeof data && !close(fd));
+    fd=open(file,O_RDONLY);
+    CHECK(fd>=0 && write(fd,data,1)<0 && errno==EBADF && !close(fd));
+    for(int i=-WARMUP;i<SAMPLES;i++){
+        for(int k=0;k<CASES;k++){
+            int which=(i+WARMUP+k)%CASES;
+            uint64_t start=now_ns();
+            if(which){
+                fd=open(file,O_RDONLY);
+                CHECK(fd>=0 && read(fd,data,sizeof data)==sizeof data && !close(fd));
+            }else CHECK(!stat(file,&st));
+            uint64_t end=now_ns();
+            CHECK(start && end>start);
+            if(i>=0) samples.ns[which][i]=end-start;
+        }
+    }
+    CHECK(data[0]=='x' && st.st_size==sizeof data);
+    return publish(&samples);
+}

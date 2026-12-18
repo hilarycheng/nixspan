@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <winternl.h>
 #include <bcrypt.h>
+#include <winioctl.h>
 #include <wchar.h>
 #include "nt-launch.h"
 #include "summary.h"
@@ -90,7 +91,7 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
         unsigned expected=handles?HANDLE_SAMPLES:(memory?MEMORY_SAMPLES:SAMPLES);
         if(report->owner!=GetCurrentProcessId() || report->worker!=pi.dwProcessId ||
            report->complete!=expected) goto done;
-        if(mode==BENCH) summarize(&report->data,index!=0);
+        if(mode==BENCH) summarize(&report->data,(int)index);
         else {
             const PhaseReport *phases=(const PhaseReport *)report;
             if(phases->paired!=(unsigned)paired || phases->memory_case!=(memory?index+1:0) ||
@@ -119,6 +120,35 @@ done:
     return rc;
 }
 
+static BOOL path_fixtures(const WCHAR *dir)
+{
+    if(!CreateDirectoryW(L"target",NULL)) return FALSE;
+    HANDLE h=CreateFileW(L"target\\guard.bin",GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(h==INVALID_HANDLE_VALUE) return FALSE;
+    DWORD bytes=0;
+    BOOL ok=WriteFile(h,"safe",4,&bytes,NULL) && bytes==4;
+    CloseHandle(h);
+    if(!ok || !CreateHardLinkW(L"work\\alias.bin",L"target\\guard.bin",NULL) ||
+       !CreateDirectoryW(L"work\\junction",NULL)) return FALSE;
+    struct {
+        DWORD tag;
+        USHORT length,reserved,offset,size,print,printSize;
+        WCHAR path[MAX_PATH+8];
+    } point={0};
+    int n=swprintf_s(point.path,MAX_PATH+8,L"\\??\\%ls\\target",dir);
+    if(n<=0) return FALSE;
+    point.tag=IO_REPARSE_TAG_MOUNT_POINT;
+    point.size=(USHORT)(2*n);
+    point.print=(USHORT)(point.size+2);
+    point.length=(USHORT)(point.size+12);
+    h=CreateFileW(L"work\\junction",GENERIC_WRITE,0,NULL,OPEN_EXISTING,
+                  FILE_FLAG_OPEN_REPARSE_POINT|FILE_FLAG_BACKUP_SEMANTICS,NULL);
+    if(h==INVALID_HANDLE_VALUE) return FALSE;
+    ok=DeviceIoControl(h,FSCTL_SET_REPARSE_POINT,&point,8u+point.length,NULL,0,&bytes,NULL);
+    CloseHandle(h);
+    return ok;
+}
+
 int wmain(int argc,WCHAR **argv)
 {
     BOOL functions=argc==2 && !wcscmp(argv[1],L"--functions-csv");
@@ -127,6 +157,7 @@ int wmain(int argc,WCHAR **argv)
         (!wcscmp(argv[1],L"--handles") || !wcscmp(argv[1],L"--handles-csv"));
     BOOL memory=(argc==2 || argc==3) &&
         (!wcscmp(argv[1],L"--memory") || !wcscmp(argv[1],L"--memory-csv"));
+    BOOL fs=argc==2 && !wcscmp(argv[1],L"--fs-bench");
     BOOL alloc=argc==2 && !wcscmp(argv[1],L"--alloc-bench");
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
     BOOL phases=argc==2 && !wcscmp(argv[1],L"--phases");
@@ -136,9 +167,21 @@ int wmain(int argc,WCHAR **argv)
     if(handles) csv=!wcscmp(argv[1],L"--handles-csv");
     if(schedule) csv=!wcscmp(argv[1],L"--schedule-csv");
     if(functions) csv=TRUE;
-    if(argc!=1 && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
+    if(argc!=1 && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
+    if(fs){
+        WCHAR dir[MAX_PATH];
+        ULONGLONG random[2];
+        DWORD n=GetModuleFileNameW(NULL,dir,MAX_PATH);
+        if(!n || n>=MAX_PATH) return 114;
+        WCHAR *leaf=wcsrchr(dir,L'\\');
+        if(!leaf || BCryptGenRandom(NULL,(BYTE *)random,sizeof random,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
+           swprintf_s(leaf,MAX_PATH-(size_t)(leaf-dir),L"\\fs-%016llX%016llX",random[0],random[1])<0 ||
+           !CreateDirectoryW(dir,NULL) || !SetCurrentDirectoryW(dir) || !CreateDirectoryW(L"work",NULL)) return 115;
+        if(!path_fixtures(dir)) return 116;
+        return run(L"fs-test.exe",BENCH,2);
+    }
     if(functions) return run(L"phases.exe",FUNCTIONS,0);
     if(schedule) return run(L"phases.exe",csv?SCHEDULE_CSV:SCHEDULE,0);
     if(memory || handles){

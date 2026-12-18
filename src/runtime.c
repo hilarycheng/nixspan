@@ -1,4 +1,10 @@
 #include "internal.h"
+#ifdef RENEW_PROFILE
+#include "phases.h"
+#define MARK(point) phase_mark(point)
+#else
+#define MARK(point) ((void)0)
+#endif
 #define SELF ((HANDLE)(LONG_PTR)-1)
 API RtlCloneUserProcess(ULONG,PVOID,PVOID,HANDLE,NativeProcessInfo *);
 __declspec(dllimport) __declspec(noreturn) void NTAPI RtlExitUserProcess(NTSTATUS);
@@ -43,7 +49,9 @@ pid_t fork(void)
     int owner=getpid();
     if(rt_inherit_pipes(TRUE)) return fail(EAGAIN);
     v.length=sizeof(v);
+    MARK(CLONE_BEGIN);
     NTSTATUS s=RtlCloneUserProcess(2,NULL,NULL,NULL,&v);
+    MARK(s==0x129?CHILD_RETURN:CLONE_RETURN);
     if(rt_inherit_pipes(FALSE)) _exit(118);
     if(s==0x129){
         if(getpid()==owner || getppid()!=owner) _exit(119);
@@ -52,7 +60,9 @@ pid_t fork(void)
     }
     if(s) return fail(EAGAIN);
     pid_t id=rt_record(slot,&v);
+    MARK(CHILD_RECORDED);
     NtClose(v.thread);
+    MARK(THREAD_CLOSED);
     return id;
 }
 API NtWaitForMultipleObjects(ULONG,HANDLE *,ULONG,BOOLEAN,PLARGE_INTEGER);
@@ -67,13 +77,17 @@ pid_t waitpid(pid_t pid,int *status,int options)
         waits[n]=children[i].h;slots[n++]=i;
     }
     if(!n) return fail(ECHILD);
+    MARK(WAIT_BEGIN);
     NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,waits,1,FALSE,options?&now:NULL);
+    MARK(WAIT_RETURN);
     if(r==0x102 && options) return 0;
     if(r<0 || r>=n) return fail(EIO);
     int j=slots[r];
     Id x=who(children[j].h);
     if(x.id!=(ULONG_PTR)children[j].id || x.ppid!=(ULONG_PTR)getpid()) _exit(114);
+    MARK(EXIT_VERIFIED);
     NtClose(children[j].h);children[j].h=NULL;
+    MARK(PROCESS_CLOSED);
     if(status) *status=(ULONG)x.code<=255?x.code<<8:0xffff;
     return children[j].id;
 }

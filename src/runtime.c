@@ -49,8 +49,12 @@ pid_t fork(void)
     int owner=getpid();
     if(rt_inherit_pipes(TRUE)) return fail(EAGAIN);
     v.length=sizeof(v);
+    ULONG flags=2;
+#ifdef RENEW_PROFILE
+    if(phase_suspended()) flags|=1;
+#endif
     MARK(CLONE_BEGIN);
-    NTSTATUS s=RtlCloneUserProcess(2,NULL,NULL,NULL,&v);
+    NTSTATUS s=RtlCloneUserProcess(flags,NULL,NULL,NULL,&v);
     MARK(s==0x129?CHILD_RETURN:CLONE_RETURN);
     if(rt_inherit_pipes(FALSE)) _exit(118);
     if(s==0x129){
@@ -61,6 +65,9 @@ pid_t fork(void)
     if(s) return fail(EAGAIN);
     pid_t id=rt_record(slot,&v);
     MARK(CHILD_RECORDED);
+#ifdef RENEW_PROFILE
+    if(phase_suspended()) phase_resume(&v);
+#endif
     NtClose(v.thread);
     MARK(THREAD_CLOSED);
     return id;

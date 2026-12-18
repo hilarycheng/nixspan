@@ -76,6 +76,29 @@ shell(){
     done
     cp build/nsh.exe "$out/nsh.exe"
 }
+libc(){
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/libc-test.obj" tests/libc-test.c
+    link_native libc-test "$obj/libc-test.obj" "$obj/metrics-nt.obj"
+    awk '
+        BEGIN {
+            expected["entry"]="crt0.obj"
+            expected["malloc"]="libc:heap.obj"
+            expected["mmap"]="libc:mapping.obj"
+            expected["memcpy"]="libc:string.obj"
+            expected["strtol"]="libc:convert.obj"
+            expected["fopen"]="libc:stream.obj"
+            expected["snprintf"]="libc:format.obj"
+        }
+        $2 in expected && $4 == expected[$2] { delete expected[$2] }
+        END {
+            for (name in expected) {
+                print "Expected", name, "from", expected[name] > "/dev/stderr"
+                failed=1
+            }
+            exit failed
+        }
+    ' "$obj/libc-test.map"
+}
 case ${1:-all} in
     sdk) runtime ;;
     core) core ;;
@@ -83,6 +106,7 @@ case ${1:-all} in
     filesystem) filesystem ;;
     process) process ;;
     shell) shell ;;
-    all) runtime; core; memory; filesystem; process; shell ;;
+    libc) libc ;;
+    all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;
 esac

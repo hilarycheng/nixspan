@@ -5,6 +5,7 @@
 static volatile PhaseSample *current;
 static int suspended;
 static int tracking_handles;
+static int scheduling;
 NTSYSAPI NTSTATUS NTAPI NtResumeThread(HANDLE,PULONG);
 
 int phase_suspended(void)
@@ -34,11 +35,13 @@ void phase_resume(const NativeProcessInfo *info)
        thread.pid!=info->pid || thread.tid!=info->tid ||
        current->stamp[CHILD_RETURN] || current->child) _exit(87);
     ULONG previous=0;
+    if(scheduling) schedule_before(info);
     phase_mark(RESUME_BEGIN);
     NTSTATUS status=NtResumeThread(info->thread,&previous);
     phase_mark(RESUME_END);
     if(status!=0 || previous!=1) _exit(88);
     current->previous_count=previous;
+    if(scheduling) schedule_after(info,current);
 }
 
 int phase_measure(PhaseSample *row,int pause,WriteTimes *writes)
@@ -56,6 +59,7 @@ int phase_measure(PhaseSample *row,int pause,WriteTimes *writes)
     if(child<0) return 82;
     if(!child){
         current->child=getpid();
+        if(scheduling) schedule_child();
         if(tracking_handles) current->child_handles=handle_child_count();
         if(writes && memory_write(writes)) _exit(43);
         phase_mark(CHILD_EXIT);
@@ -85,6 +89,12 @@ int main(void)
     if(paired>1) return 90;
     unsigned memory_case=report->memory_case;
     unsigned handle_case=report->handle_case;
+    unsigned schedule=report->schedule;
+    if(schedule){
+        if(schedule!=1 || paired || memory_case || handle_case) return 108;
+        scheduling=1;
+        return schedule_test(report);
+    }
     if(handle_case){
         if(paired || memory_case || handle_case>HANDLE_LEVELS) return 96;
         tracking_handles=1;

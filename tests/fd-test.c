@@ -51,8 +51,39 @@ static Job job={
     {{0,0,0,"data"},{1,0,0,"out"},{2,1,0,"err"}},3
 };
 
+static Job chain[3]={
+    {{"./bin/target.exe","generate",NULL},{{0}},0},
+    {{"./bin/target.exe","copy",NULL},{{0}},0},
+    {{"./bin/target.exe","sink",NULL},{{0}},0}
+};
+
+static int pump(char mode)
+{
+    static char block[1024];
+    if(mode=='g'){
+        for(int i=0;i<64;i++){
+            block[0]=(char)i;
+            CHECK(write(1,block,sizeof block)==sizeof block);
+        }
+    }else{
+        size_t total=0;
+        for(;;){
+            ssize_t n=read(0,block,sizeof block);
+            CHECK(n>=0);
+            if(!n) break;
+            for(ssize_t j=0;j<n;j++,total++)
+                CHECK(block[j]==(total%1024?0:(char)(total/1024)));
+            if(mode=='c') CHECK(write(1,block,(size_t)n)==n);
+        }
+        CHECK(total==65536);
+    }
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
+    if(argc==2 && (argv[1][0]=='g' || argv[1][0]=='c' || argv[1][0]=='s'))
+        return pump(argv[1][0]);
     if(argc==2 && argv[1][0]=='f'){
         char buf[3];
         CHECK(read(0,buf,3)==3 && write(1,buf,3)==3 && write(2,"!",1)==1);
@@ -102,16 +133,17 @@ int main(int argc,char **argv)
     job.redirs[1].append=1;
     CHECK(!run_jobs(&job,1) && !check_bytes("out","abcabc"));
     job.redirs[1].append=0;
+    job.redirs[2].path=NULL;
+    CHECK(!run_jobs(&job,1) && !check_bytes("out","abc!"));
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;
             uint64_t start=now_ns();
-            job.redirs[2].path=which?NULL:"err";
-            int rc=run_jobs(&job,1);
+            chain[1].args[1]=which?"copy":"sink";
+            int rc=run_jobs(chain,which?3:2);
             if(rc) return rc;
             uint64_t end=now_ns();
             CHECK(start && end>start);
-            CHECK(!check_bytes("out",which?"abc!":"abc"));
             if(i>=0) samples.ns[which][i]=end-start;
         }
     }

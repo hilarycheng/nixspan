@@ -144,11 +144,22 @@ It compiles these upstream commands directly from the archive.
 | Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq`, `grep` |
 | Sorting and fields | `sort`, `tsort`, `comm`, `join`, `cut`, `paste` |
 | Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
-| Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir`, `find` |
+| Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir`, `find`, `mkdir`, `ls`, `rm` |
 
-It stages the Windows ports of `mkdir`, `rm` and `ls` under `build/clang/obj/sbase`.
+No upstream source is rewritten by the build script.
+The [SDK allocator](../src/heap.c) supplies checked `reallocarray` on Win64.
+The [sbase helpers](../tools/sbase/util-nt.c) supply its error wrappers, human-readable sizes and an explicit failure for Unix modes.
+The [rm adapter](../tools/sbase/rm-nt.c) validates every operand before calling upstream main.
+The [ls adapter](../tools/sbase/ls-nt.c) bounds recursive descent and hides the parent of the confined root.
 The build checks the linker maps and requires each utility to import only `ntdll.dll`.
 The regular `llvm.cmd all` target skips sbase.
+
+### Temporary POSIX identity
+
+The [identity stub](../src/identity.c) reports a single synthetic user and group named `nixspan` with ID 65534.
+The SDK uses this placeholder for both process identity and file metadata. It does not map Windows account ownership.
+Never authorize operations with these values. Windows checks access with the actual token and ACLs.
+The runtime reports `ENOTSUP` for `umask`. It does not implement Unix permission bits.
 
 ### Native find
 
@@ -157,7 +168,8 @@ The [matcher](../src/fnmatch.c) consumes UTF-8 characters for `?` and bracket ra
 Named character classes use ASCII. Only flags zero are supported.
 Matching uses constant auxiliary space and an iterative retry at the latest star.
 The [find adapter](../tools/sbase/find-nt.c) limits recursion to 64 open directories.
-Traversal errors stop the search with a nonzero status. Unix user, group and mode predicates report an error.
+Traversal errors stop the search with a nonzero status. User and group predicates see the synthetic identity.
+The mode predicate reports an error.
 The build redirects directory calls and warning handling at compile time. It leaves `find.c` intact.
 
 ### Native grep
@@ -200,7 +212,7 @@ The suite creates a fresh tree for each run and verifies that recursive deletion
 | --- | --- |
 | `mkdir -p` | Creates missing parents. Directories inherit Windows ACLs. Explicit Unix modes (`-m`) return an error. |
 | `rm -r` | Traverses one child name per directory handle. Rejects final `.` and `..` operands before traversal. |
-| `ls -la` | Shows UTC timestamps. Unknown Unix permissions, owners and groups appear as `?`. The confined root omits its parent. |
+| `ls -la` | Shows UTC timestamps and the synthetic identity. Permission dashes carry no ACL information. The confined root omits its parent. |
 | `cp -r` | Checks directory identities before descending and limits nesting to 64 levels. |
 | `cp -p`, `cp -a` | Rejects Unix ownership and mode preservation before creating the destination. |
 | `mv` | Uses Native rename within the working tree on one volume. |

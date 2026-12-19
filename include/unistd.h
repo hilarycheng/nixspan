@@ -40,3 +40,8 @@ unsigned sleep(unsigned);
 #define _SC_ARG_MAX 0
 #define _POSIX_ARG_MAX 4096
 long sysconf(int);
+#define _SC_LOGIN_NAME_MAX 256
+uid_t getuid(void);
+uid_t geteuid(void);
+gid_t getgid(void);
+gid_t getegid(void);

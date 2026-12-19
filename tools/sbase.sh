@@ -20,7 +20,8 @@ sbase()(
 
     local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                     basename dirname unlink head tail rev uniq printenv sleep
-                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed)
+                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed
+                    date hostname whoami)
     # Each build uses a fresh tree. The extracted reference tree stays pristine.
     local work recipe port source
     work=$(mktemp -d "$obj/work.XXXXXXXX")
@@ -30,7 +31,7 @@ sbase()(
     bsdtar -xf "$archive" -C "$work"
     source=$work/sbase-0.1
     local change
-    for change in ls-win64 ls-metadata sed-bounds; do
+    for change in ls-win64 ls-metadata sed-bounds date-format hostname-short; do
         "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"
     done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
@@ -82,6 +83,9 @@ sbase()(
                     want["strptime"]="libc:calendar.obj"
                 }
                 if (program=="rmdir" || program=="unlink") want[program]="libc:fs.obj"
+                if (program=="date") want["clock_settime"]=want["strftime"]="libc:calendar.obj"
+                if (program=="hostname") want["gethostname"]=want["sethostname"]="libc:identity.obj"
+                if (program=="whoami") want["getpwuid"]=want["geteuid"]="libc:identity.obj"
                 if (program=="basename" || program=="dirname") want[program]="libc:string.obj"
                 if (program=="head" || program=="rev" || program=="uniq") want["getline"]="libc:stream.obj"
                 if (program=="sleep" || program=="tail") want["sleep"]="libc:calendar.obj"

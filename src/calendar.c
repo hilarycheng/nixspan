@@ -42,7 +42,7 @@ struct tm *localtime(const time_t *seconds)
     return &result;
 }
 
-time_t mktime(struct tm *t)
+static int utc_seconds(const struct tm *t,time_t *seconds)
 {
     if(!t || t->tm_year < -299 || t->tm_year > 28927 || t->tm_mon<0 || t->tm_mon>11 ||
        t->tm_mday<1 || t->tm_mday>31 || t->tm_hour<0 || t->tm_hour>23 ||
@@ -54,7 +54,14 @@ time_t mktime(struct tm *t)
         (short)t->tm_hour,(short)t->tm_min,(short)t->tm_sec,0,0};
     long long ticks;
     if(!RtlTimeFieldsToTime(&f,&ticks)){errno=EINVAL;return -1;}
-    time_t seconds=ticks/TICKS-EPOCH;
+    *seconds=ticks/TICKS-EPOCH;
+    return 0;
+}
+
+time_t mktime(struct tm *t)
+{
+    time_t seconds;
+    if(utc_seconds(t,&seconds)) return -1;
     struct tm *full=localtime(&seconds);
     if(!full) return -1;
     *t=*full;
@@ -112,20 +119,32 @@ int clock_gettime(int clock,struct timespec *out)
     return 0;
 }
 
+int clock_settime(int clock,const struct timespec *value)
+{
+    if(!value){errno=EFAULT;return -1;}
+    errno=(clock!=CLOCK_REALTIME || value->tv_nsec<0 || value->tv_nsec>=1000000000)?EINVAL:ENOTSUP;
+    return -1;
+}
+
 /* UTC calendar fields. An unsupported conversion never leaves a partial string. */
 size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const struct tm *restrict t)
 {
     static const char *const months[]={"Jan","Feb","Mar","Apr","May","Jun",
         "Jul","Aug","Sep","Oct","Nov","Dec"};
+    static const char *const weekdays[]={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
     if(!cap || !dst || !fmt || !t) return 0;
     size_t used=0;
     while(*fmt){
         if(used==cap-1) goto fail;
         if(*fmt!='%'){dst[used++]=*fmt++;continue;}
-        const char *word=NULL;
+        const char *word=NULL,*sub=NULL;
         int field=0,width=2;
         switch(*++fmt){
         case '%': word="%";break;
+        case 'a':
+            if((unsigned)t->tm_wday>=7) goto fail;
+            word=weekdays[t->tm_wday];
+            break;
         case 'b':
             if((unsigned)t->tm_mon>=12) goto fail;
             word=months[t->tm_mon];
@@ -137,15 +156,36 @@ size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const str
             if((unsigned)t->tm_mon>=12) goto fail;
             field=t->tm_mon+1;break;
         case 'd': field=t->tm_mday;break;
+        case 'e': field=t->tm_mday;break;
+        case 'F': sub="%Y-%m-%d";break;
+        case 'T': sub="%H:%M:%S";break;
+        case 'R': sub="%H:%M";break;
+        case 's': {
+            time_t seconds;
+            if(utc_seconds(t,&seconds)) goto fail;
+            int n=snprintf(dst+used,cap-used,"%lld",seconds);
+            if(n<0 || (size_t)n>=cap-used) goto fail;
+            used+=(size_t)n;
+            ++fmt;
+            continue;
+        }
         case 'H': field=t->tm_hour;break;
         case 'M': field=t->tm_min;break;
         case 'S': field=t->tm_sec;break;
         case 'Z': word="UTC";break;
+        case 'z': word="+0000";break;
         default: goto fail;
         }
         ++fmt;
+        if(sub){
+            /* Only fixed formats without further composites reach this call. */
+            size_t n=strftime(dst+used,cap-used,sub,t);
+            if(!n) goto fail;
+            used+=n;
+            continue;
+        }
         int n=word?snprintf(dst+used,cap-used,"%s",word):
-                   snprintf(dst+used,cap-used,"%0*d",width,field);
+                   snprintf(dst+used,cap-used,fmt[-1]=='e'?"%*d":"%0*d",width,field);
         if(n<0 || (size_t)n>=cap-used) goto fail;
         used+=(size_t)n;
     }

@@ -139,6 +139,8 @@ HANDLE rt_file(int fd)
 typedef struct {
     ULONG magic,parent;
     struct { HANDLE h; int access,file; } fd[FDS];
+    /* Optional suffix. Ordinary pipe and file maps keep their original ABI. */
+    TtyPort tty;
 } FdMap;
 
 static FdMap transfer;
@@ -162,24 +164,32 @@ int rt_clean_handles(void)
 
 void rt_end_transfer(void)
 {
+    if(transfer.tty.magic){
+        rt_tty_inherit(&transfer.tty,FALSE);
+        transfer.tty.magic=0;
+    }
     for(int i=0;i<FDS;i++){
         HANDLE h=transfer.fd[i].h;
         if(h && rt_inherit(h,FALSE)) _exit(118);
         transfer.fd[i].h=NULL;
+        transfer.fd[i].file=0;
     }
 }
 
 int rt_begin_transfer(UNICODE_STRING *data)
 {
-    /* The one-client channel cannot follow a second process yet. */
-    if(has_tty) for(int i=0;i<FDS;i++)
-        if(terminal[i] && !(descriptor_flags[i]&FD_CLOEXEC)) return fail(ENOSYS);
     transfer.magic=0x3544464e;
     transfer.parent=(ULONG)getpid();
     if(rt_clean_handles()) return -1;
-    int any=0;
+    int any=0,tty=0;
     for(int i=0;i<FDS;i++){
-        if(!files[i] || (descriptor_flags[i]&FD_CLOEXEC)) continue;
+        if(descriptor_flags[i]&FD_CLOEXEC) continue;
+        if(has_tty && terminal[i]){
+            transfer.fd[i].file=1+terminal[i];
+            tty=1;
+            continue;
+        }
+        if(!files[i]) continue;
         if(rt_inherit(files[i],TRUE)){
             rt_end_transfer();
             return fail(EIO);
@@ -189,8 +199,14 @@ int rt_begin_transfer(UNICODE_STRING *data)
         transfer.fd[i].file=regular[i];
         any=1;
     }
+    if(tty){
+        transfer.tty=*rt_tty_port();
+        transfer.tty.parent=transfer.parent;
+        rt_tty_inherit(&transfer.tty,TRUE);
+        any=1;
+    }
     data->Buffer=(PWSTR)&transfer;
-    data->MaximumLength=data->Length=sizeof transfer;
+    data->MaximumLength=data->Length=tty?sizeof transfer:offsetof(FdMap,tty);
     return any;
 }
 
@@ -210,13 +226,22 @@ int rt_import_fds(void)
         has_tty=1;
         return 0;
     }
-    if(p->data.Length!=sizeof(FdMap)) return -1;
+    int extended=p->data.Length==sizeof(FdMap);
+    if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
     FdMap *map=(FdMap *)p->data.Buffer;
     if(map->magic!=0x3544464e || map->parent!=(ULONG)getppid()) return -1;
     rt_drop_fds();
     for(int i=0;i<FDS;i++){
         HANDLE h=map->fd[i].h;
-        if(!h) continue;
+        if(!h){
+            int kind=map->fd[i].file;
+            if(!kind) continue;
+            if(!extended || kind<2 || kind>4) return -1;
+            terminal[i]=kind-1;
+            access_flags[i]=kind==2?O_RDONLY:O_WRONLY;
+            has_tty=1;
+            continue;
+        }
         if((LONG_PTR)h<=0 || ((ULONG_PTR)h&3) || (unsigned)map->fd[i].file>1 ||
            (map->fd[i].access&~(O_ACCMODE|O_APPEND))) return -1;
         for(int j=0;j<i;j++) if(files[j]==h) return -1;
@@ -227,12 +252,12 @@ int rt_import_fds(void)
         regular[i]=map->fd[i].file;
         access_flags[i]=map->fd[i].access;
     }
+    if(extended) return has_tty?rt_import_tty(&map->tty):-1;
     return rt_clean_handles();
 }
 
 int rt_inherit_fds(BOOLEAN enable)
 {
-    if(enable && has_tty) return fail(ENOSYS);
     if(enable && rt_clean_handles()) return -1;
     for(int i=0;i<FDS;++i){
         if(!files[i] || !rt_inherit(files[i],enable)) continue;
@@ -245,6 +270,7 @@ int rt_inherit_fds(BOOLEAN enable)
         for(int j=0;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }
+    if(has_tty) rt_tty_inherit(rt_tty_port(),enable);
     return 0;
 }
 int pipe(int f[2])

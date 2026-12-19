@@ -23,8 +23,7 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
         port=*tty;
         port.magic=TTY_MAGIC;
         port.parent=(ULONG)getpid();
-        if(rt_inherit(port.section,TRUE) || rt_inherit(port.request,TRUE) ||
-           rt_inherit(port.reply,TRUE)) _exit(118);
+        rt_tty_inherit(&port,TRUE);
         data.Buffer=(PWSTR)&port;
         data.MaximumLength=data.Length=sizeof port;
         inherit=1;
@@ -35,8 +34,7 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
         s=RtlCreateUserProcess(&image,OBJ_CASE_INSENSITIVE,params,NULL,NULL,NULL,(BOOLEAN)inherit,NULL,NULL,&child);
         RtlDestroyProcessParameters(params);
     }
-    if(tty && (rt_inherit(port.section,FALSE) || rt_inherit(port.request,FALSE) ||
-               rt_inherit(port.reply,FALSE))) _exit(118);
+    if(tty) rt_tty_inherit(&port,FALSE);
     if(!spawn) rt_end_transfer();
     if(s<0){
         rt_unlock_image();

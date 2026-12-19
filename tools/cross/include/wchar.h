@@ -20,3 +20,9 @@ size_t wcstombs(char *,const wchar_t *,size_t);
 int mblen(const char *,size_t);
 int mbtowc(wchar_t *,const char *,size_t);
 int wctomb(char *,wchar_t);
+int wcscoll(const wchar_t *,const wchar_t *);
+int wcsncmp(const wchar_t *,const wchar_t *,size_t);
+wchar_t *wmemchr(const wchar_t *,wchar_t,size_t);
+int wctob(wint_t);
+wchar_t *nx_wcscpy(wchar_t *,size_t,const wchar_t *);
+#define wcscpy(d,s) nx_wcscpy((d),__builtin_object_size((d),1),(s))

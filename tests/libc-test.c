@@ -155,6 +155,7 @@ static int strings(void)
     CHECK(ftell(view)==16 && edge[15]=='a' && !fseek(view,2,SEEK_SET));
     CHECK(ungetc('X',view)=='X' && !fseek(view,0,SEEK_CUR) && ftell(view)==1);
     CHECK(ungetc('Y',view)=='Y' && fread(record,1,3,view)==3 && !memcmp(record,"Yaa",3));
+    CHECK(ftell(view)==3 && ungetc('X',view)=='X' && !fpurge(view));
     CHECK(ftell(view)==3 && !fclose(view) && !fmemopen(edge,SIZE_MAX,"r"));
     free(record);
 #endif
@@ -285,6 +286,9 @@ static int streams(void)
     CHECK(getline(&record,&cap,f)==4 && !fseek(f,1,SEEK_CUR) && getc(f)=='!');
     rewind(f);
     CHECK(getline(&record,&cap,f)==4 && !fflush(f) && lseek(fileno(f),0,SEEK_CUR)==4);
+    rewind(f);
+    CHECK(getline(&record,&cap,f)==4 && ungetc('X',f)=='X' && !fpurge(f));
+    CHECK(ftell(f)==6 && getc(f)==EOF && !fpurge(stdout));
     free(record);
 #endif
     CHECK(f && !fseek(f,-1,SEEK_END) && fgetc(f)=='!');

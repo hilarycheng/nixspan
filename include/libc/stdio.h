@@ -19,6 +19,7 @@ FILE *fmemopen(void *restrict,size_t,const char *restrict);
 int fileno(FILE *);
 int fclose(FILE *);
 int fflush(FILE *);
+int fpurge(FILE *);
 int feof(FILE *);
 int ferror(FILE *);
 void clearerr(FILE *);

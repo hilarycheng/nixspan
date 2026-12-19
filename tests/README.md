@@ -82,7 +82,7 @@ nice -n 10 taskset -c 0 bash tools/cross/bootstrap.sh
 On Windows copy the generated probe.exe into an empty test directory under the checkout.
 From that directory run the existing `build/clang/nsh.exe -c "./probe.exe"` by its absolute path.
 The launcher's only job here is to start a Native executable. It does not run the target shell.
-Check [the test](cross-sdk.c) and require three PASS lines and exit status zero.
+Check [the test](cross-sdk.c) and require four PASS lines and exit status zero.
 The probe exercises real x64 jumps, masked signal delivery, error cases, time, snprintf truncation, fork and wait.
 The [driver](../tools/cross/nixspan-cc) uses a 32-bit Unix wchar_t and a 32-bit Windows long.
 It never searches the host's C headers. The Native NTDLL jump functions are specific to Windows x64.
@@ -95,6 +95,37 @@ The probe checks every valid scalar, split and invalid inputs, destination bound
 The [signal interface](../tools/cross/signals.c) supports synchronous raises and pending signals in a single-threaded process.
 A suspend without deliverable signals and attempts to signal other processes return ENOTSUP.
 No asynchronous delivery, terminal job control or general Windows PID authority is implied.
+
+The [checked string adapters](../tools/cross/checked.c) retain object sizes known to Clang at the call site.
+Five negative tests expect the child to abort before writing outside the destination.
+Unknown-size destinations still require a valid caller-supplied allocation.
+The formatter handles strings and integers. Unsupported conversions return an error.
+The SDK rejects identity changes, mode changes and name-only temporary file requests.
+It does not implement alarm delivery. Do not use TMOUT to enforce a timeout.
+The terminal adapter supports a fixed set of editing keys and cooperative input interrupts in raw mode.
+
+## GNU Bash
+
+Use the [cross compiler](#native-cross-compiler) above and run the matching Windows probe first.
+The [recipe](../tools/bash/5.3.20/build.sh) downloads missing files into `build/bash/upstream`.
+It checks all 21 [pinned hashes](../tools/bash/5.3.20/upstream.sha256) and applies GNU patches 001 through 020 without fuzz.
+It builds a fresh copy with upstream configure, Make, Readline, history and termcap.
+There are no Nixspan source patches. [Two object rules](../tools/bash/5.3.20/rules.mk) supply declarations and select the envp adapter.
+Host GCC builds the generators. The target uses the private Native SDK and only imports NTDLL.
+The recipe checks that the target linker refuses a duplicate getenv.
+The verified target probes cover /dev paths, sigsetjmp, allocating getcwd and wait status layout.
+Other cross checks use upstream defaults. They do not establish runtime support.
+
+```sh
+export RANLIB=llvm-ranlib-20 NM=llvm-nm-20 STRIP=llvm-strip-20
+nice -n 10 taskset -c 0 bash tools/bash/5.3.20/build.sh
+```
+
+For a script-only check, copy `build/bash/bash.exe` and [bash-core.bash](bash-core.bash) into a new, empty test directory.
+Use the absolute path to the existing Native launcher from that directory.
+Run `nsh.exe -c "./bash.exe --noprofile --norc bash-core.bash"`.
+Expect a noclobber denial, the Bash PASS line and exit 37.
+This checks the actual Bash parser and builtin pipeline. It does not exercise the interactive reader.
 
 ## Compare platforms
 

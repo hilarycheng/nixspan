@@ -1,0 +1,68 @@
+/* The Native console supports one terminal per process. Deliver an input
+   interrupt only after read has released the shared terminal guard. */
+#include <errno.h>
+#include <signal.h>
+#include <string.h>
+#include <termios.h>
+#include <unistd.h>
+#undef tcgetattr
+#undef tcsetattr
+#undef read
+
+static int input_signals;
+static const cc_t defaults[NCCS]={1,0,0,0,4,0,127,21,3};
+
+int nx_tcgetattr(int fd,struct termios *mode)
+{
+    if(!mode){errno=EFAULT;return -1;}
+    struct nx_console_mode console;
+    if(tcgetattr(fd,&console)) return -1;
+    mode->c_iflag=console.c_iflag;
+    mode->c_oflag=console.c_oflag;
+    mode->c_cflag=CS8;
+    mode->c_lflag=console.c_lflag|(input_signals?ISIG:0);
+    memcpy(mode->c_cc,defaults,sizeof defaults);
+    memcpy(mode->c_cc,console.c_cc,sizeof console.c_cc);
+    return 0;
+}
+
+int nx_tcsetattr(int fd,int action,const struct termios *mode)
+{
+    if(!mode){errno=EFAULT;return -1;}
+    struct nx_console_mode console;
+    size_t n=sizeof console.c_cc;
+    if(mode->c_cflag!=CS8 || memcmp(mode->c_cc+n,defaults+n,sizeof defaults-n) ||
+       ((mode->c_lflag&ISIG) && (mode->c_lflag&ICANON))){
+        errno=EINVAL;
+        return -1;
+    }
+    console.c_iflag=mode->c_iflag;
+    console.c_oflag=mode->c_oflag;
+    console.c_lflag=mode->c_lflag&~ISIG;
+    console.c_cflag=0;
+    memcpy(console.c_cc,mode->c_cc,n);
+    if(tcsetattr(fd,action,&console)) return -1;
+    input_signals=!!(mode->c_lflag&ISIG);
+    return 0;
+}
+
+int tcflow(int fd,int op)
+{
+    if(!isatty(fd)) return -1;
+    errno=op==TCOOFF || op==TCOON?ENOTSUP:EINVAL;
+    return -1;
+}
+
+ssize_t nx_read(int fd,void *dst,size_t n)
+{
+    if(input_signals && n && isatty(fd)){
+        ssize_t got=read(fd,dst,1);
+        if(got==1 && *(unsigned char *)dst==defaults[VINTR]){
+            raise(SIGINT);
+            errno=EINTR;
+            return -1;
+        }
+        return got;
+    }
+    return read(fd,dst,n);
+}

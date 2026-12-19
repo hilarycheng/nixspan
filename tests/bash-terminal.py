@@ -15,9 +15,13 @@ Terminal, observe = terminal.Terminal, terminal.observe
 
 
 def interrupt(tty, prompt, observer):
-    started = prompt('echo first > pulse.in; tail -f pulse.in > pulse.out & echo SHELL=$$ HEART=$!',
-                     r'\nSHELL=\d+ HEART=\d+\n')
-    shell, heart = map(int, re.search(r'SHELL=(\d+) HEART=(\d+)', started).groups())
+    # Use an explicit separator for terminal markers. Verify the actual space
+    # from a two-argument echo separately, before rendering can affect it.
+    started = prompt('echo first > pulse.in; tail -f pulse.in > pulse.out & echo "SHELL=$$,HEART=$!"',
+                     r'\nSHELL=\d+,HEART=\d+\n')
+    shell, heart = map(int, re.search(r'SHELL=(\d+),HEART=(\d+)', started).groups())
+    prompt(f'test "$(echo SHELL=$$ HEART=$!)" = "SHELL={shell} HEART={heart}"; echo SPACE=$?',
+           r'\nSPACE=0\n')
     prompt('echo second >> pulse.in; jobs -p', rf'\n{heart}\n')
     tty.send('sleep 90 | cat')
     ids = set()

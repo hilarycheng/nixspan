@@ -1,5 +1,5 @@
 # Sourced by tools/llvm.sh after building the sysroot and nsh.
-sbase(){
+sbase()(
     local src=build/upstream/sbase-0.1
     local archive=$src.tar.gz
     local hash=86f6bb67bcc7df3ba7a3f11da72eaeb2cf58c23e9a35a7dbcd316395d934c634
@@ -21,61 +21,38 @@ sbase(){
     local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                     basename dirname unlink head tail rev uniq printenv sleep
                     paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep)
-    local helpers=(libutil/{eprintf,fshut,putword,concat,writeall,mkdirp,strlcpy,ealloc,recurse}
-                   libutil/{strtonum,strlcat,strsep,memmem,linecmp,getlines,parseoffset,eregcomp,strcasestr}
-                   libutf/{rune,runetype,fgetrune,fputrune,utf,utftorunestr,lowerrune,upperrune}
-                   libutf/is{space,print,cntrl,alnum,alpha,blank,digit,graph,punct,xdigit}rune)
-    local sources=() members=() mixed_sign=("$src/libutil/enmasse.c")
-    # Compile every command directly from the verified archive.
-    sources+=(tools/sbase/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c)
-    members+=("$obj"/{find-nt,ls-nt,util-nt,remove}.obj)
-    members+=("$obj/copy-check.obj" "$obj/fnck.obj" "$obj/copy.obj" "$obj/enmasse.obj" "$obj/unescape.obj")
-    for name in "${programs[@]}"; do
-        case $name in
-            find|rm|ls) continue ;;
-            tail|paste|sort) mixed_sign+=("$src/$name.c") ;;
-            *) sources+=("$src/$name.c") ;;
-        esac
-    done
-    for name in "${helpers[@]}"; do
-        sources+=("$src/$name.c")
-        members+=("$obj/${name##*/}.obj")
-    done
-    # getcwd converts up to 4096 UTF-16 units to UTF-8.
-    # Upstream echo decrements argc and walks argv to its NULL terminator.
-    # libutil/eprintf.c always exits. Tell Clang about it before parsing touch.c.
-    printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$obj/fatal.h"
-    local compile=("${cc[@]}" /I"$sys/include" /Itools/sbase /I"$src" /I"$src/libutil"
-                   /FI"$obj/fatal.h" /DPATH_MAX=12288 /DNAME_MAX=255 /DSSIZE_MAX=LLONG_MAX
-                   /D_POSIX_NAME_MAX=14 /D_POSIX_PATH_MAX=256)
-    "${compile[@]}" /clang:-Wno-unused-but-set-parameter /Fo"$obj/" "${sources[@]}"
-    # Keep operand validation outside the upstream rm parser.
-    "${compile[@]}" /Dmain=upstream_rm /Fo"$obj/rm.obj" "$src/rm.c"
-    "${compile[@]}" /clang:-Wno-sign-compare /clang:-Wno-unused-but-set-global /Dreaddir=ls_readdir \
-        /Dgetcwd=ls_getcwd /Dchdir=ls_chdir /Fo"$obj/ls.obj" "$src/ls.c"
-    "${compile[@]}" /clang:-Wno-unused-parameter /Fo"$obj/remove.obj" "$src/libutil/rm.c"
-    "${compile[@]}" /Fo"$obj/copy.obj" "$src/libutil/cp.c"
-    "${compile[@]}" /clang:-Wno-sign-compare /Fo"$obj/" "${mixed_sign[@]}"
-    # Octal escape 377 emits the full byte 0xff.
-    "${compile[@]}" /J /Fo"$obj/unescape.obj" "$src/libutil/unescape.c"
-    "${compile[@]}" /Dfnck=upstream_fnck /Fo"$obj/fnck.obj" "$src/libutil/fnck.c"
-    # Stop on traversal errors instead of silently returning partial success.
-    "${compile[@]}" /clang:-Wno-unused-parameter /Dopendir=find_opendir /Dclosedir=find_closedir \
-        /Dweprintf=eprintf /Fo"$obj/find.obj" "$src/find.c"
-    "$tools/llvm-lib.exe" /out:"$obj/libutil.lib" "${members[@]}"
+    # Each build uses a fresh tree. The extracted reference tree stays pristine.
+    local work recipe port source
+    work=$(mktemp -d "$obj/work.XXXXXXXX")
+    trap 'rm -rf -- "$work"' EXIT
+    source tools/sbase/host.sh
+    recipe=tools/sbase/0.1
+    bsdtar -xf "$archive" -C "$work"
+    source=$work/sbase-0.1
+    "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/ls-win64.patch"
+    printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
+    port=$(cygpath -am tools/sbase)
+    # Use the upstream compile and archive rules. Native PE linking needs
+    # Nixspan's entry point, import checks and per-program linker maps.
+    "$work/usr/bin/make.exe" -s -j1 -C "$source" -f "$port/0.1/nixspan.mk" \
+        NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
+        libutf.a libutil.a "${programs[@]/%/.o}"
+    "${cc[@]}" /I"$sys/include" /Itools/sbase /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
+        /Fo"$work/" tools/sbase/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c
+    "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,ls-nt,util-nt}.obj
     for name in "${programs[@]}"; do
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
         local extra=()
-        if [[ $name == rm ]]; then extra+=("$obj/rm-nt.obj"); fi
+        if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
         if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
-        link_native "$name" "$obj/$name.obj" "$obj/libutil.lib" "${extra[@]}"
+        link_native "$name" "$source/$name.o" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
         awk -v program="$name" '
             BEGIN {
                 want["entry"]="crt0.obj"
-                want["main"]=program ".obj"
+                want["main"]=program ".o"
                 if (program=="rm") {
                     want["main"]="rm-nt.obj"
-                    want["upstream_rm"]="rm.obj"
+                    want["upstream_rm"]="rm.o"
                 }
                 if (program=="ls" || program=="find") {
                     want["getpwuid"]=want["getgrgid"]="libc:identity.obj"
@@ -142,6 +119,6 @@ sbase(){
         ' "$obj/$name.map"
         echo "$name.exe imports ntdll.dll"
     done
-}
+)
 sbase
 bash tests/sbase.sh "$out"

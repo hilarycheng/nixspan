@@ -134,9 +134,18 @@ Set `NIXSPAN_LLVM_HOST` to its project-relative path with forward slashes to ski
 ```
 
 The [sbase build](../tools/sbase.sh) downloads [sbase 0.1](https://dl.suckless.org/sbase/) on first use.
-For offline builds, put the archive in `build/upstream/sbase-0.1.tar.gz`.
-The build checks SHA-256 before extraction and uses Clang and LLD.
-It compiles these upstream commands directly from the archive.
+For offline builds, cache these files under `build/upstream` after bootstrapping LLVM.
+
+- `sbase-0.1.tar.gz`
+- `make-4.4.1-3-x86_64.pkg.tar.zst`
+- `patch-2.8.1-1-x86_64.pkg.tar.zst`
+
+The build verifies SHA-256 before extraction.
+The [host recipe](../tools/sbase/host.sh) extracts Make and Patch in a temporary directory without installing system packages.
+The [target recipe](../tools/sbase/0.1/nixspan.mk) includes the original Makefile, which reads upstream config.mk.
+GNU Make builds the selected objects, libutf.a and libutil.a with one job.
+Nixspan links each Native PE with its own startup object and SDK using LLD.
+The build selects these commands instead of invoking the upstream all target.
 
 | Group | Programs |
 | --- | --- |
@@ -146,7 +155,11 @@ It compiles these upstream commands directly from the archive.
 | Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
 | Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir`, `find`, `mkdir`, `ls`, `rm` |
 
-No upstream source is rewritten by the build script.
+The extracted reference tree stays unchanged. Each build unpacks a clean working copy and applies one versioned patch with zero fuzz.
+The [ls patch](../tools/sbase/0.1/ls-win64.patch) initializes mode fields when upstream skips stat.
+It preserves 64-bit inode and size output on Win64, where unsigned long has only 32 bits.
+It compares sizes and timestamps without narrowing their differences to int.
+All other command sources remain unchanged. Compile-time symbol overrides are listed in the target recipe.
 The [SDK allocator](../src/heap.c) supplies checked `reallocarray` on Win64.
 The [sbase helpers](../tools/sbase/util-nt.c) supply its error wrappers, human-readable sizes and an explicit failure for Unix modes.
 The [rm adapter](../tools/sbase/rm-nt.c) validates every operand before calling upstream main.

@@ -29,6 +29,15 @@ check(){
     fi
     echo "PASS $line"
 }
+if [[ -z ${2-} || ${2-} == ls ]]; then
+    # A 79-year difference overflows a signed 32-bit seconds comparison.
+    mkdir "$tmp/dates"
+    check "touch -d 1971-01-01T00:00:00Z $tmp/dates/early" 0
+    check "touch -d 2050-01-01T00:00:00Z $tmp/dates/late" 0
+    check "ls -t $tmp/dates" 0 $'late\nearly\n'
+    check "ls -tr $tmp/dates" 0 $'early\nlate\n'
+    if [[ ${2-} == ls ]]; then exit 0; fi
+fi
 if [[ -z ${2-} || ${2-} == grep ]]; then
     words=$tmp/words
     printf 'Alpha\nabc\nabc123\n香港\nalpha beta\nAlpha' > "$words"

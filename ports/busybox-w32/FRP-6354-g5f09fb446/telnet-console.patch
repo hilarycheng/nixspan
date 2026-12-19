@@ -1,0 +1,31 @@
+--- a/networking/telnet.c
++++ b/networking/telnet.c
+@@ -521,0 +522,3 @@
++#if ENABLE_PLATFORM_MINGW32
++	printf("\r\nEntering line mode\r\n");
++#else
+@@ -524,0 +528 @@
++#endif
+@@ -536,0 +541 @@
++#ifdef SIGTSTP
+@@ -537,0 +543 @@
++#endif
+@@ -562,0 +569 @@
++#ifdef SIGTSTP
+@@ -567,0 +575 @@
++#endif
+@@ -968 +976 @@
+-	if (tcgetattr(0, &G.termios_def) >= 0) {
++	if (isatty(STDIN_FILENO) && tcgetattr(0, &G.termios_def) >= 0) {
+@@ -970,0 +979,4 @@
++#if ENABLE_PLATFORM_MINGW32
++		G.termios_raw.c_lflag &= ~ECHO;
++		G.termios_raw.w_mode &= ~(ENABLE_LINE_INPUT | ENABLE_ECHO_INPUT | ENABLE_PROCESSED_INPUT);
++#else
+@@ -971,0 +984 @@
++#endif
+@@ -982,0 +996,2 @@
++#if !ENABLE_PLATFORM_MINGW32
++	/* The Windows shell interrupts the foreground job. Keep ^] in-band. */
+@@ -983,0 +999 @@
++#endif

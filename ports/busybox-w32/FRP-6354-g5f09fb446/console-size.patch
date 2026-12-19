@@ -1,0 +1,6 @@
+--- a/win32/ioctl.c
++++ b/win32/ioctl.c
+@@ -4 +3,0 @@
+-#if ENABLE_STTY || ENABLE_TTYSIZE
+@@ -30 +28,0 @@
+-#endif

@@ -11,7 +11,7 @@ Implement reusable POSIX behaviour once in the SDK. Keep program-specific change
 
 | Owner | Location and responsibilities |
 | --- | --- |
-| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. [Awk](ports/awk/20261106/prepare.py), [Bash](ports/bash/5.3.20/build.sh), [Fish](ports/fish/4.9.3/shell.py) and [sbase](ports/sbase/0.1/build.sh) use this layout. |
+| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. See [Awk](ports/awk/20261106/prepare.py), [Bash](ports/bash/5.3.20/build.sh), [Fish](ports/fish/4.9.3/shell.py), [sbase](ports/sbase/0.1/build.sh) and [BusyBox-w32](ports/busybox-w32/FRP-6354-g5f09fb446/build.sh). |
 | Public POSIX SDK | `include/posix/` overlays `include/libc/` and `include/` for the cross compiler. `src/posix/` builds into posix.lib. Shared C functions also live in `src/stream.c`, `src/identity.c` and `src/calendar.c`. The Rust SDK lives in `src/rust/posix/`. |
 | Windows core | `src/core/` owns private NT process declarations and the launcher’s token and image checks. Handle transfer and console transport still span `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Keep these internals out of public headers. |
 | Build host | `tools/cross/` contains the compiler driver, bootstrap, Unicode generator, import definition and sysroot export. Make and Patch in `tools/host/make-patch.sh` serve multiple ports. |
@@ -28,6 +28,7 @@ Apply explicit patches only to that copy. Keep generated files, build products a
 | Awk 20261106 | `parse-win64` round-trips integer tokens through intptr_t on LLP64. Only the parser knows this representation. | Share hosted streams, path checks and file policy. |
 | sbase 0.1 | `ls-win64` fixes formatting and comparisons. `ls-metadata` handles individual errors. `ls-color` controls display. `sed-bounds` protects counted copies and growth. `date-format` checks formatting failure. `hostname-short` adds -s. | Share stat errors, terminal detection, checked allocation, strftime and gethostname. Keep each program's response local. |
 | GNU Bash 5.3.20 | Control build with zero Nixspan source patches. Apply only GNU updates 001–020 and select object flags in `rules.mk`. | The SDK supplies envp, signals, descriptors and terminal operations. |
+| BusyBox-w32 FRP-6354 | `nc-input` handles read errors and rejects disabled options. `telnet-console` adapts the port's termios structure and removes unsupported suspend. `console-size` keeps its ioctl helper available without extra applets. | Share [Telnet constants](include/posix/arpa/telnet.h). This [client build](tests/README.md#cross-build-the-network-clients) uses the upstream Windows socket layer. |
 
 ## Packaging
 

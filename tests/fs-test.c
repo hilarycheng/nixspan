@@ -70,6 +70,11 @@ int main(int argc,char **argv)
     CHECK(!lstat(".",&root) && S_ISDIR(root.st_mode));
     CHECK(!chdir(cwd) && !lstat(cwd,&st) && st.st_ino==root.st_ino && st.st_dev==root.st_dev);
     CHECK(lstat("..",&st)<0 && errno==EACCES);
+    /* An ordinary Native launch never inherits command lookup or listing. */
+    CHECK(stat("/bin",&st)<0 && errno==EACCES);
+    CHECK(lstat("/bin/",&st)<0 && errno==EACCES);
+    CHECK(!opendir("/bin") && errno==EACCES);
+    CHECK(access("/bin/grep",X_OK)<0 && errno==EACCES);
     CHECK(lstat("missing",&st)<0 && errno==ENOENT);
     CHECK(lstat("work/denied",&st)<0 && errno==EACCES);
     CHECK(!eaccess("work",R_OK|W_OK|X_OK));

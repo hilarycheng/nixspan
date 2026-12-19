@@ -41,6 +41,11 @@ def check_reader(launcher):
         prompt('specword br\t', r'\nWORD=branch-ready\n')
         print('PASS GNU Bash, prompt, history, UTF-8 erase, programmable and directory Tab, cd', flush=True)
 
+        prompt('echo MATCHED | gr\tMATCH; echo TAB=$?', r'\nMATCHED\nTAB=0\n')
+        prompt('echo DIRECTORY | /bin/gr\tDIR; echo ABS=$?', r'\nDIRECTORY\nABS=0\n')
+        prompt('compgen -c gr; compgen -f /bin/gr; echo /bin/gr*',
+               r'\ngrep\n/bin/grep\n/bin/grep\n')
+        print('PASS command Tab and executable-only /bin listing', flush=True)
         prompt('echo READY | grep READY | cat; echo RC=$?', r'\nREADY\nRC=0\n')
         prompt('echo READY | grep absent; echo RC=$?', r'\nRC=1\n')
         prompt('false | true; echo OFF=$? "${PIPESTATUS[*]}"', r'\nOFF=0 1 0\n')
@@ -67,6 +72,7 @@ def check_reader(launcher):
         prompt('test -x /bin/bash; echo X=$?; test -w /bin/bash; echo W=$?; test -r /bin/bash; echo R=$?',
                r'\nX=0\nW=1\nR=1\n')
         prompt('cat /bin/bash; echo READ=$?', r'Permission denied\nREAD=1\n')
+        prompt('ls /bin; echo EXTERNAL=$?', r'Permission denied\nEXTERNAL=1\n')
         prompt('test -x /bin/../bash; echo EXEC=$?', r'\nEXEC=1\n')
         prompt("bash -c 'echo NESTED | grep NES | cat'; echo CHILD=$?", r'\nNESTED\nCHILD=0\n')
         prompt('test -x /bin/' + 'n' * 69 + '; echo LONG=$?', r'\nLONG=1\n')

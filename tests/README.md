@@ -143,6 +143,8 @@ $bash = (Resolve-Path .\build\clang\bash\bash.exe).Path
 The outer bash.exe is the fixed console launcher. The interpreter is bin/bash.exe.
 Only the named [sbase programs](../tools/sbase.sh) are staged alongside it.
 The build runs [builtin](bash-core.bash) and [integration](bash-shell.bash) checks before installation.
+The temporary bin contains a directory, a text file, a Win32 executable and a Native image with an invalid command name.
+None can appear alongside grep in command completion. The installer excludes all four and verifies the final package hashes.
 It verifies the SHA-256 of a 256 KiB binary stream through two Native cat processes.
 Use a fresh build location for a running shell. Never rebuild over its active installation.
 
@@ -162,6 +164,9 @@ nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py ./try-bash --pixels
 
 The [reader test](bash-terminal.py) checks actual Tab, history recall, UTF-8 erase, cd, pipelines and noclobber.
 It registers a completion with `complete` and checks the expanded argument after pressing Tab.
+It also types `gr<Tab>` and `/bin/gr<Tab>` after a pipe and checks the executed grep and its status.
+Command discovery accepts /bin and /bin/ for listing. It never exposes an installation descriptor for openat.
+Other Native programs receive no such directory through a normal launch.
 Script tests cover arithmetic loops, array indexing, brace ranges, case conversion, extended patterns and regex captures.
 They also cover directory stacks, `compgen` and `select` with a wide label.
 The SDK computes `wcswidth` from Unicode scalar widths with bounds and overflow checks.

@@ -29,6 +29,18 @@ test -r /bin/ls && exit 40
 test -w /bin/ls && exit 41
 test -x /bin/../ls && exit 42
 test -x /bin/cat:other && exit 43
+# The private command directory lists valid Native program names only.
+[[ -d /bin && -d /bin/ && -x /bin && -r /bin && ! -w /bin ]] || exit 75
+[[ $(compgen -c gr) == grep ]] || exit 76
+[[ $(compgen -f /bin/gr) == /bin/grep ]] || exit 77
+[[ $(echo /bin/gr*) == /bin/grep ]] || exit 78
+[[ $(command -v grep) == /bin/grep && -x /bin/grep ]] || exit 79
+[[ ! -x /bin/gr_data && ! -x /bin/gr_console && ! -x /bin/gr_directory ]] || exit 80
+[[ ! -x /bin/gr.dot && ! -d /bin/.. && ! -d /bin// ]] || exit 81
+(cd /bin) 2>/dev/null && exit 82
+(printf 'no' > /bin/gr_denied) 2>/dev/null && exit 83
+[[ ! -e /bin/gr_denied ]] || exit 84
+printf 'PASS Bash command, filename and glob discovery under /bin\n'
 # Even the process performing lookup cannot read or change an installed command.
 denied=$( (IFS= read -r value < /bin/ls) 2>&1 ) && exit 44
 case "$denied" in *'/bin/ls: Permission denied') ;; *) exit 51 ;; esac

@@ -210,7 +210,12 @@ bash_shell()(
              $1=="Subsystem:" && $2=="IMAGE_SUBSYSTEM_WINDOWS_CUI" { win=1 }
              $1=="GuardCFCheckDispatch:" && $2 ~ /^0x[1-9a-fA-F]/ { cfg=1 }
              END {exit bad || !count || !win || !cfg}'
-    mkdir "$work/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test"
+    # Completion must ignore a directory, invalid PE, Win32 image and
+    # non-command leaf alongside the real grep. Never publish the fixtures.
+    mkdir "$work/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test" "$work/bin/gr_directory.exe"
+    printf 'not a program\n' > "$work/bin/gr_data.exe"
+    cp "$work/bash.exe" "$work/bin/gr_console.exe"
+    cp "$work/bin/cat.exe" "$work/bin/gr.dot.exe"
     cp tests/bash-{core,shell}.bash "$work/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test/"
     (
         cd "$work/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test"

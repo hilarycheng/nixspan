@@ -58,6 +58,13 @@ static int init_dir(void)
     return 0;
 }
 
+int nixspan_cwd_is_root(void)
+{
+    if(init_dir()) return -1;
+    /* Every successful chdir has already verified the full root prefix. */
+    return used+4==rootlen;
+}
+
 char *getcwd(char *buf,size_t size)
 {
     if(!buf || !size){fail(EINVAL);return NULL;}
@@ -234,7 +241,7 @@ static int system_file(HANDLE h)
     return (basic.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_DIRECTORY))==FILE_ATTRIBUTE_SYSTEM;
 }
 
-static int decode_link_at(HANDLE parent,UNICODE_STRING *u)
+static int decode_link_at(HANDLE parent,UNICODE_STRING *u,const ino_t *expected)
 {
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
@@ -246,8 +253,18 @@ static int decode_link_at(HANDLE parent,UNICODE_STRING *u)
     NTSTATUS s=NtOpenFile(&h,FILE_READ_DATA|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
         FILE_SHARE_READ,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
     if(s<0) return error(s);
+    if(expected){
+        /* lstat keeps its metadata handle open. Do not combine metadata from
+           one object with the link payload from a replacement at the same name. */
+        LARGE_INTEGER id={0};
+        s=NtQueryInformationFile(h,&io,&id,sizeof id,(FILE_INFORMATION_CLASS)6);
+        if(s<0 || io.Information!=sizeof id || (ino_t)id.QuadPart!=*expected){
+            NtClose(h);
+            return s<0?error(s):fail(EAGAIN);
+        }
+    }
     int marked=system_file(h);
-    if(marked!=1){NtClose(h);return fail(EINVAL);}
+    if(marked!=1){NtClose(h);return marked<0?-1:fail(EINVAL);}
     s=NtReadFile(h,NULL,NULL,NULL,&io,&link_data,sizeof link_data,NULL,NULL);
     NtClose(h);
     if(s<0 || io.Information<16 || io.Information>=sizeof link_data ||
@@ -262,7 +279,7 @@ static int decode_link_at(HANDLE parent,UNICODE_STRING *u)
     return (int)bytes;
 }
 
-static int decode_link(UNICODE_STRING *u){return decode_link_at(rt_root,u);}
+static int decode_link(UNICODE_STRING *u){return decode_link_at(rt_root,u,NULL);}
 
 static int expand_link(UNICODE_STRING *u,size_t end)
 {
@@ -312,7 +329,10 @@ static int follow_prefix(UNICODE_STRING *u)
     return 0;
 }
 
-static int acquire_mode(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,int follow)
+/* A metadata lookup can follow a directory link in the prefix while
+   retaining the final component. Mutation paths keep their own policies. */
+static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
+                        int follow,UNICODE_STRING *resolved)
 {
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
@@ -334,7 +354,9 @@ static int acquire_mode(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
             FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
             options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
         if(s<0){
-            if(!follow) return error(s);
+            if(!follow && !resolved) return error(s);
+            if(resolved && (ULONG)s!=0xc000003a && (ULONG)s!=0xc0000103 &&
+               (ULONG)s!=0xc0000034) return error(s);
             int retry=follow_prefix(&u);
             if(retry<0) return -1;
             if(retry) continue;
@@ -345,13 +367,21 @@ static int acquire_mode(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
             }
             return error(s);
         }
-        if(!follow || how==FILE_CREATE) return 0;
+        if(!follow || how==FILE_CREATE){
+            if(resolved) *resolved=u;
+            return 0;
+        }
         int marked=system_file(*h);
         if(!marked) return 0;
         NtClose(*h);
         if(marked<0 || decode_link(&u)<0 || expand_link(&u,u.Length/2)) return -1;
     }
     return fail(ELOOP);
+}
+
+static int acquire_mode(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,int follow)
+{
+    return acquire_path(name,h,rights,how,options,follow,NULL);
 }
 
 static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options)
@@ -573,19 +603,24 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
     HANDLE h,parent;
     UNICODE_STRING u;
     if(fd==AT_FDCWD){
-        if(acquire_mode(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
+        if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&u)) return -1;
         parent=rt_root;
     }else if(child_name(fd,name,&parent,&u) || acquire_child(parent,&u,&h,0,0)) return -1;
     int rc=metadata(h,st);
-    int marked=rc?-1:system_file(h);
+    if(!rc){
+        int marked=system_file(h);
+        if(marked<0) rc=-1;
+        else if(marked){
+            int n=decode_link_at(parent,&u,&st->st_ino);
+            if(n<0) rc=-1;
+            else{
+                st->st_mode=S_IFLNK;
+                st->st_size=n;
+            }
+        }
+    }
     NtClose(h);
-    if(marked<=0) return marked;
-    if(fd==AT_FDCWD && resolve(name,&u)) return -1;
-    int n=decode_link_at(parent,&u);
-    if(n<0) return -1;
-    st->st_mode=S_IFLNK;
-    st->st_size=n;
-    return 0;
+    return rc;
 }
 
 int lstat(const char *name,struct stat *st){return fstatat(AT_FDCWD,name,st,AT_SYMLINK_NOFOLLOW);}

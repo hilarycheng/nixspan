@@ -120,7 +120,10 @@ def exercise(tty, observer):
                 r'ACTIVE=0 VERSION=4\.9\.3\n/[a-z]/')
     tty.command('cd (pwd); and ls; echo PLAIN=$status; ls .; echo DOT=$status',
                 r'PLAIN=0(?:.|\n)*DOT=0')
-    tty.command('ls .. >/dev/null 2>&1; echo PARENT=$status', r'PARENT=1')
+    details = tty.command('ls -la; echo LONG=$status', r'LONG=0')
+    if 'Permission denied' in details or re.search(r'(?m)^d[-]{9} .* \.\.$', details):
+        raise RuntimeError(f'Unexpected confined parent or error {details!r}')
+    tty.command('ls ..; echo PARENT=$status', r'ls: lstat \.\.: Permission denied\nPARENT=1')
     tty.command("printf '%s\\n' skip 香港 | cat | grep 香港; echo RESULT=$pipestatus",
                 r'\n香港\nRESULT=0 RESULT=0 RESULT=0')
     tty.command('echo fail | grep absent; echo NO_MATCH=$pipestatus',

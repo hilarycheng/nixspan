@@ -22,12 +22,27 @@ int main(int argc,char **argv)
     struct stat st;
     CHECK(getcwd(cwd,sizeof cwd)==cwd);
     CHECK(!getcwd(data,1) && errno==ERANGE);
+#ifdef NATIVE
+    CHECK(nixspan_cwd_is_root()==1);
+    struct stat root;
+    CHECK(!lstat(".",&root) && S_ISDIR(root.st_mode));
+    CHECK(!chdir(cwd) && !lstat(cwd,&st) && st.st_ino==root.st_ino && st.st_dev==root.st_dev);
+    CHECK(lstat("..",&st)<0 && errno==EACCES);
+    CHECK(lstat("missing",&st)<0 && errno==ENOENT);
+    CHECK(lstat("work/denied",&st)<0 && errno==EACCES);
+    CHECK(!lstat("work",&st) && S_ISDIR(st.st_mode));
+#endif
     CHECK(!stat("work",&st) && S_ISDIR(st.st_mode));
     CHECK(!chdir("./work//."));
     CHECK(!stat("../work//.",&st) && S_ISDIR(st.st_mode));
     CHECK(stat("absent/../.",&st)<0);
     CHECK(!chdir("..") && !chdir("work") && !chdir(cwd) && !chdir("work"));
 #ifdef NATIVE
+    CHECK(nixspan_cwd_is_root()==0);
+    CHECK(!lstat("..",&st) && st.st_ino==root.st_ino && st.st_dev==root.st_dev);
+    CHECK(lstat("denied",&st)<0 && errno==EACCES);
+    CHECK(lstat("absent",&st)<0 && errno==ENOENT);
+    CHECK(lstat("junction/guard.bin",&st)<0 && errno==EACCES);
     CHECK(stat("junction/guard.bin",&st)<0 && errno==EACCES);
     CHECK(open("alias.bin",O_WRONLY|O_TRUNC)<0 && errno==EACCES);
     CHECK(!stat("../target/guard.bin",&st) && st.st_size==4);
@@ -158,6 +173,7 @@ int main(int argc,char **argv)
     CHECK(stat("scratch",&entry)<0 && errno==ENOENT);
     CHECK(!symlink(file,"link"));
     CHECK(!lstat("link",&entry) && S_ISLNK(entry.st_mode));
+    CHECK(entry.st_size==sizeof file-1 && entry.st_ino!=handle.st_ino);
     CHECK(!stat("link",&entry) && S_ISREG(entry.st_mode) && entry.st_ino==handle.st_ino);
     char text[128];
     CHECK(readlink("link",text,sizeof text)==sizeof file-1);
@@ -167,6 +183,7 @@ int main(int argc,char **argv)
     CHECK(fd>=0 && read(fd,data,1)==1 && data[0]=='x' && !close(fd));
     CHECK(!unlink("link"));
     CHECK(!symlink("absent","link"));
+    CHECK(!lstat("link",&entry) && S_ISLNK(entry.st_mode) && entry.st_size==6);
     CHECK(stat("link",&entry)<0 && errno==ENOENT);
     CHECK(!unlink("link"));
     CHECK(!symlink("cycle-b","cycle-a") && !symlink("cycle-a","cycle-b"));
@@ -174,6 +191,16 @@ int main(int argc,char **argv)
     CHECK(!unlink("cycle-a") && !unlink("cycle-b"));
     CHECK(!symlink(".","here"));
     CHECK(!stat("here/.",&entry) && S_ISDIR(entry.st_mode));
+#ifdef NATIVE
+    CHECK(!lstat("here",&entry) && S_ISLNK(entry.st_mode));
+    CHECK(!lstat("here/",&entry) && S_ISDIR(entry.st_mode));
+    CHECK(!lstat("here/phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin",&entry) && entry.st_ino==handle.st_ino);
+    CHECK(!symlink("absent","inner-link"));
+    CHECK(!lstat("here/inner-link",&entry) && S_ISLNK(entry.st_mode) && entry.st_size==6);
+    CHECK(stat("here/inner-link",&entry)<0 && errno==ENOENT);
+    CHECK(lstat("here/denied",&entry)<0 && errno==EACCES);
+    CHECK(!unlink("inner-link"));
+#endif
     CHECK(!stat("here/phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin",&entry) && entry.st_ino==handle.st_ino);
     CHECK(!unlink("here"));
     CHECK(!symlink(file,"switch"));

@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <winternl.h>
 #include <bcrypt.h>
+#include <sddl.h>
 #include <winioctl.h>
 #include <wchar.h>
 #include "nt-launch.h"
@@ -151,6 +152,26 @@ done:
     return rc;
 }
 
+static HANDLE denied_file=INVALID_HANDLE_VALUE;
+
+static BOOL denied_fixture(void)
+{
+    /* Restrict only this disposable file. Attribute-only access can succeed
+       through the parent directory. Deny the synchronous open used by lstat.
+       Retain a private asynchronous handle for cleanup after the test. */
+    SECURITY_ATTRIBUTES sa={sizeof sa,NULL,FALSE};
+    if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        L"D:P(D;;0x00100080;;;OW)(A;;FA;;;OW)",SDDL_REVISION_1,&sa.lpSecurityDescriptor,NULL)) return FALSE;
+    denied_file=CreateFileW(L"work\\denied",FILE_WRITE_DATA|DELETE,7,&sa,CREATE_NEW,FILE_FLAG_OVERLAPPED,NULL);
+    LocalFree(sa.lpSecurityDescriptor);
+    if(denied_file==INVALID_HANDLE_VALUE) return FALSE;
+    HANDLE check=CreateFileW(L"work\\denied",FILE_READ_ATTRIBUTES|SYNCHRONIZE,7,NULL,
+        OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,NULL);
+    if(check==INVALID_HANDLE_VALUE) return GetLastError()==ERROR_ACCESS_DENIED;
+    CloseHandle(check);
+    return FALSE;
+}
+
 static BOOL path_fixtures(const WCHAR *dir)
 {
     if(!CreateDirectoryW(L"target",NULL)) return FALSE;
@@ -217,7 +238,17 @@ int wmain(int argc,WCHAR **argv)
            swprintf_s(leaf,MAX_PATH-(size_t)(leaf-dir),L"\\fs-%016llX%016llX",random[0],random[1])<0 ||
            !CreateDirectoryW(dir,NULL) || !SetCurrentDirectoryW(dir) || !CreateDirectoryW(L"work",NULL)) return 115;
         if(!path_fixtures(dir)) return 116;
-        return run(L"fs-test.exe",BENCH,2);
+        /* Repeat the cwd spelling used by Fish after cd /c/... */
+        if(dir[0]>=L'A' && dir[0]<=L'Z') dir[0]=(WCHAR)(dir[0]-L'A'+L'a');
+        if(!SetCurrentDirectoryW(dir)) return 115;
+        int rc=denied_fixture()?run(L"fs-test.exe",BENCH,2):116;
+        if(denied_file!=INVALID_HANDLE_VALUE){
+            FILE_DISPOSITION_INFO disposition={TRUE};
+            if(!SetFileInformationByHandle(denied_file,FileDispositionInfo,&disposition,sizeof disposition))
+                rc=117;
+            CloseHandle(denied_file);
+        }
+        return rc;
     }
     if(functions) return run(L"phases.exe",FUNCTIONS,0);
     if(schedule) return run(L"phases.exe",csv?SCHEDULE_CSV:SCHEDULE,0);

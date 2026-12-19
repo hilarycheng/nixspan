@@ -411,9 +411,11 @@ Use a separate test installation with no other active pipelines.
 python3 tests/fish-terminal.py ./try-fish --observer ./connect
 ```
 
-The test changes directory via `cd (pwd)`, then checks both `ls` and `ls .`.
+The test changes directory via `cd (pwd)`, then checks `ls`, `ls .` and `ls -la`.
 Native cwd initialization normalizes only the drive letter. The saved Unix path must round-trip without widening the root.
-The test also checks that `ls ..` still fails.
+The test checks the diagnostic and status of `ls ..`.
+The scripted test keeps HOME separate from cwd to isolate Fish's own dot directories.
+It checks hidden and visible entries, sizes, directory types and an ordinary subdirectory's parent.
 The test sends literal Ctrl+C through the PTY. It checks the original Fish PID and a live background heartbeat.
 The observer also checks both foreground PIDs during execution, after interruption and after shell exit.
 The launcher must not wrap Fish in an extra interactive command processor.
@@ -466,7 +468,9 @@ All other command sources remain unchanged. Compile-time symbol overrides are li
 The [SDK allocator](../src/heap.c) supplies checked `reallocarray` on Win64.
 The [sbase helpers](../tools/sbase/util-nt.c) supply its error wrappers, human-readable sizes and an explicit failure for Unix modes.
 The [rm adapter](../tools/sbase/rm-nt.c) validates every operand before calling upstream main.
-The [ls adapter](../tools/sbase/ls-nt.c) bounds recursive descent and hides the parent of the confined root.
+The [ls adapter](../tools/sbase/ls-nt.c) bounds recursive descent.
+It uses `nixspan_cwd_is_root()` to omit only the confined root's implicit `..` during directory enumeration.
+Explicit parent lookups, metadata failures and directory read errors remain visible.
 The build checks the linker maps and requires each utility to import only `ntdll.dll`.
 The regular `llvm.cmd all` target skips sbase.
 
@@ -540,6 +544,14 @@ The [calendar implementation](../src/calendar.c) supports the numeric formats us
 The shell captures output until command completion and enforces a 30-second timeout.
 Use finite commands for interactive checks. Long-running `tail -f` sessions need a streaming shell.
 
+The [filesystem test](fs-test.c) re-enters a lowercase-drive cwd and compares file identities after restoring the Unix path.
+It distinguishes a missing file (`ENOENT`), a denied open (`EACCES`) and the confined root boundary (`EACCES`).
+The Windows runner creates one disposable file with a restricted DACL and independently checks the denied open.
+It holds a private cleanup handle and leaves existing ACLs unchanged.
+
+`lstat` reports the final Nixspan system-file symlink and its UTF-8 target length, even for dangling links.
+The tests also cover intermediate directory links and a trailing slash that requires a directory.
+These fixtures use the MSYS-style `!<symlink>` format. Windows reparse points, including junctions, remain blocked.
 The runtime supports read-only directory opens with `openat` and `O_DIRECTORY`.
 For directory descriptors, `fstatat` requires `AT_SYMLINK_NOFOLLOW`.
 These descriptor-relative operations accept a single child name and reject Windows reparse points.

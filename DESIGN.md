@@ -11,6 +11,8 @@ Prefer the original build system. Keep host tools separate from the target sysro
 Run Native target tests on Windows. Keep cross-build probes unknown unless measured on the target.
 The next packaging experiment should use a utility that already ships configure.
 Use [sbase](tests/README.md#upstream-sbase-checks) as the Make example.
+The [Fish component probe](tests/README.md#native-fish-component-checks) tests Rust libraries on the Native ABI.
+Fish itself still needs Unix process, terminal and standard library support.
 
 ## Daily workflow acceptance plan
 

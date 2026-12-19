@@ -126,7 +126,29 @@ libc(){
         }
     ' "$obj/libc-test.map"
 }
+fish_probe(){
+    local native=$out/sbase
+    [[ -d $native && ! -L $native && -f build/fish/fish-probe.lib ]]
+    link_native fish-probe /include:main build/fish/fish-probe.lib
+    awk '
+        BEGIN {
+            expected["malloc"]=expected["free"]="libc:heap.obj"
+            expected["getcwd"]="libc:fs.obj"
+            expected["execvp"]="libc:exec.obj"
+            expected["write"]="libc:io.obj"
+        }
+        $2=="main" && $4 ~ /^fish-probe:/ { rust=1 }
+        $2 in expected && $4 == expected[$2] { delete expected[$2] }
+        END {
+            if (!rust) print "Missing Rust main" > "/dev/stderr"
+            for (name in expected) print "Expected", name, "from", expected[name] > "/dev/stderr"
+            exit (!rust || length(expected))
+        }
+    ' "$obj/fish-probe.map"
+    bash tests/fish-probe.sh "$out"
+}
 case ${1:-all} in
+    fish-probe) runtime; core; shell; fish_probe ;;
     sdk) runtime ;;
     core) core ;;
     memory) memory ;;

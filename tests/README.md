@@ -121,6 +121,53 @@ With `--verbose`, each command reports elapsed time and the session's peak commi
 The Windows job includes the Native shell and children. It excludes the broker.
 The peak is cumulative across the session and does not measure resident RAM.
 
+## Native Fish component checks
+
+The [recipe](../tools/fish/4.9.3/build.py) builds four libraries from [Fish 4.9.3](https://github.com/fish-shell/fish-shell/releases/tag/4.9.3).
+It verifies the release SHA-256 and crate checksums from Cargo.lock before extraction.
+Each run applies the [versioned patch](../tools/fish/4.9.3/nixspan.patch) in a new temporary directory.
+The archive cache stays under `build/fish`.
+
+On Linux, use Python 3.12+, curl, GNU patch and Rust 1.97.1 with its matching rust-src component.
+Run from the project root.
+
+```sh
+nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/build.py
+sha256sum build/fish/fish-probe.lib
+```
+
+The recipe invokes rustc directly for the component test.
+It rebuilds core, compiler_builtins and alloc for x86_64-pc-windows-msvc with panic abort, overflow checks and CFG.
+The compiler's bundled alloc otherwise brings in a Win32 exception handler.
+Only the matching rust-src builds receive crate-specific RUSTC_BOOTSTRAP settings.
+The [Native Rust adapter](../src/rust/native.rs) supports single-threaded images.
+It uses Nixspan's heap, getcwd, write and execvp.
+
+On Windows, complete the [sbase build](#upstream-sbase-checks) with the same checkout.
+Copy the library into `build\fish\fish-probe.lib` and compare the SHA-256 values.
+
+```powershell
+Get-FileHash .\build\fish\fish-probe.lib
+.\llvm.cmd fish-probe
+if ($LASTEXITCODE) { throw "Fish component checks failed" }
+$bin = (Resolve-Path .\build\clang\sbase).Path
+.\build\clang\nsh.exe --path $bin -c 'fish-probe --width 香港A'
+```
+
+The patch uses core and alloc in place of std.
+Fish's widestring conversions use the locked unix_str and unix_path crates for Unix byte strings and paths.
+The fallback width code uses widecharwidth's direct classification instead of the lazy table.
+Wgetopt parses the [probe](fish-probe.rs) options.
+The [Windows checks](fish-probe.sh) cover allocation bounds, byte round trips, NUL rejection, Unicode paths, widths and child status.
+The probe returns 126 when execvp rejects a command.
+The launcher runs the pipeline through nsh.
+
+The full upstream Cargo build still requires Unix standard library APIs.
+An unmodified Windows target check fails in fish-widestring on OsStrExt and OsStringExt.
+The patch applies to the component recipe only.
+The Fish executable also imports std::os::unix and needs terminal, signal and process group support.
+These checks cover no Fish prompt, job control or performance comparison.
+
 ## Upstream sbase checks
 
 Use the full MSVC build and the MSYS2 host under `C:\msys64`.

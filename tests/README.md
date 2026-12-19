@@ -659,6 +659,23 @@ Use `--packaged` with the [SSH test launcher](ssh-terminal.py) in its default Fi
 Windows OpenSSH can return zero for a nonzero PTY exit. The parent checks the Fish exit code before SSH closes.
 For `--light`, use the fish-git mode. The test toggles the branch display in a real repository.
 
+## Windows curl pipelines
+
+With the Windows system curl installed, run this after `llvm.cmd fish-shell`.
+The [Fish check](fish-curl.fish) works independently of Git and Oh My Fish.
+The [launcher check](client-images.c) first accepts a private, single-link console executable.
+It rejects identical copies named curl.exe and SSH.EXE outside System32, then rejects a hard-linked control image.
+
+```powershell
+.\llvm.cmd fish-curl
+```
+
+Fish resolves `/bin/curl` to System32's curl.exe. The test places conflicting names in the working directory first.
+It disables curl's configuration with `-q` and limits transfers to local file URLs.
+It checks UTF-8 through Native cat and grep, compares binary hashes and verifies each stage's exit status.
+Windows curl follows the caller's Windows permissions and accepts Windows filenames for its own file options.
+Use Fish pipes and redirection for Unix paths. This check requires no external network.
+
 ## Windows clients and Oh My Fish
 
 After building Fish, stage optional packages in a **new** directory on the build host.

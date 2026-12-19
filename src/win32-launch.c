@@ -119,14 +119,13 @@ static HANDLE lock_path(const WCHAR *path,BOOL directory)
     return lock_path_access(path,directory,0);
 }
 
-/* The inbox client has a second hard link in the Windows component store.
-   Accept only the OS-owned image at the exact System32 client path. */
-static BOOL inbox_ssh(const WCHAR *path)
+/* Serviced clients can have hard links in the Windows component store.
+   Only exact system paths qualify, and the locked image must be OS-owned. */
+static BOOL system_image(const WCHAR *path,const WCHAR *suffix)
 {
     WCHAR file[MAX_PATH];
-    static const WCHAR suffix[]=L"\\OpenSSH\\ssh.exe";
     UINT n=GetSystemDirectoryW(file,MAX_PATH);
-    return n && n<=MAX_PATH-ARRAYSIZE(suffix) && !wcscat_s(file,MAX_PATH,suffix) &&
+    return n && n<MAX_PATH && wcslen(suffix)<MAX_PATH-n && !wcscat_s(file,MAX_PATH,suffix) &&
         CompareStringOrdinal(file,-1,path,-1,TRUE)==CSTR_EQUAL;
 }
 
@@ -412,10 +411,13 @@ Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,
        !ordinary_user(&identity,GetCurrentProcess(),TRUE)) return NULL;
     WCHAR *leaf=wcsrchr(parent,L'\\');
     if(!leaf || leaf<=parent+2 || !leaf[1]) return NULL;
+    BOOL curl=CompareStringOrdinal(leaf,-1,L"\\curl.exe",-1,TRUE)==CSTR_EQUAL;
+    BOOL inbox=curl || CompareStringOrdinal(leaf,-1,L"\\ssh.exe",-1,TRUE)==CSTR_EQUAL;
+    /* Never fall back to the single-link policy on a failed system lookup. */
+    if(inbox && !system_image(path,curl?L"\\curl.exe":L"\\OpenSSH\\ssh.exe")) return NULL;
     *leaf=0;
     HANDLE directory=lock_path(parent,TRUE);
     if(!directory) return NULL;
-    BOOL inbox=inbox_ssh(path);
     HANDLE image=lock_path_access(path,FALSE,inbox?READ_CONTROL:0);
     Launch *child=NULL;
     SIZE_T bytes=0;
@@ -430,7 +432,7 @@ Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,
     /* Git can start helpers. Bound the whole client tree and close it on
        cancellation or when the shell releases the stage. */
     limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    limits.BasicLimitInformation.ActiveProcessLimit=helpers?16:1;
+    limits.BasicLimitInformation.ActiveProcessLimit=helpers && !curl?16:1;
     if(!child->job || !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,
                                                 &limits,sizeof limits)) goto done;
     InitializeProcThreadAttributeList(NULL,2,0,&bytes);

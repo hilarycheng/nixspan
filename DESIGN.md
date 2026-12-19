@@ -150,20 +150,21 @@ This affects other users of the same console during the command. File and pipe b
 
 ### Windows clients and prompt functions
 
-The [image table](src/rust/posix/interop.rs) also maps two Windows clients in the shell's virtual /bin.
-Git uses the optional MinGit tree next to Fish. SSH uses the Windows system directory.
+The [image table](src/rust/posix/interop.rs) also maps three Windows clients in the shell's virtual /bin.
+Git uses the optional MinGit tree next to Fish. SSH and curl use the Windows system directory.
 The shell never searches the Windows PATH or the working directory for these images.
 Global Git directory options and selected SSH file options accept Unix drive paths.
 Later arguments, including commit messages and remote commands, stay literal.
+Curl receives literal URLs and options. Use Fish redirection for Unix output paths.
 The client PATH contains its executable directory and the Windows system directory.
 MinGit has no bundled less. Git receives PAGER=cat when neither PAGER nor GIT_PAGER is exported.
 HOME and JAVA_HOME accept drive paths. This does not add a general Windows command dispatcher.
 
 Clients run with the caller's Windows token and file permissions.
-They use their own runtime and can start their own helpers within a 16-process job.
+Git and SSH can start helpers within a 16-process job. Curl has a single-process job.
 The client job has no Native filesystem confinement. Use trusted tools and repositories.
 The launcher checks a locked, non-reparse console image and verifies the suspended process.
-The Windows SSH client can have servicing hard links. It must match the system path and TrustedInstaller owner.
+SSH and curl can have servicing hard links. Each requires its exact system path and TrustedInstaller owner.
 Other images retain the single-link check. Only explicit copies of the three standard handles cross the client boundary.
 Windows creates the suspended process inside its job. Closing the job terminates any remaining helpers.
 The Native launcher retains its separate handle-transfer protocol and single-process limit.
@@ -183,7 +184,7 @@ These are planned checks. Record the implementation behind each command in test 
 | Nixspan port | Upstream Fish with Unix paths, history, completions, editing, pipelines, jobs, Ctrl+C and a fast Git prompt. Keep Bash as a separate compatibility goal. |
 | POSIX utilities | Exercise grep, sed, find, awk, rg, sort, uniq, ls, rm, rmdir, mkdir, cp, mv, cat, head and tail. Record which commands run on Nixspan. |
 | Process tools | Verify ps and kill with explicit scope and permissions. The current nsh builtins only manage the shell's own jobs. |
-| Windows interoperability | Invoke Git for Windows, Windows OpenSSH client, JDK and Maven from Fish. Check PATH, JAVA_HOME, mvn.cmd, Unix paths, spaces, argument boundaries and exit status. |
+| Windows interoperability | Run Git, OpenSSH and [system curl](tests/README.md#windows-curl-pipelines) from Fish. Check argument boundaries, pipes and exit status. |
 | Network clients | Exercise nc and telnet clients. Do not install or start remote login servers. |
 | MSYS2 reference | Repeat the same workflows on the existing MSYS2 installation and record versions, plugins and prompt settings. |
 
@@ -220,5 +221,5 @@ Fish runs [Native sed](tests/README.md#native-sed) and [hosted Awk](tests/README
 Keep xargs in the sbase backlog. Track rg separately.
 Keep system-wide ps and kill distinct from nsh's session-local job controls.
 The client backlog includes nc and telnet.
-Validate Git, SSH client, JDK and Maven interoperability from Fish.
+Keep JDK and Maven setup in the user's own workflow.
 Leave top and htop until last.

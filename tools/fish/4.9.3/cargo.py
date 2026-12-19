@@ -15,7 +15,7 @@ def run(work, check):
     unpack(work, archive, f'https://github.com/fish-shell/fish-shell/releases/download/{VERSION}/{archive}',
            FISH_SHA256)
     fish = work / f'fish-{VERSION}'
-    for patch in ['cargo-windows.patch', 'common.patch']:
+    for patch in ['cargo-windows.patch', 'common.patch', 'readable.patch', 'stdio.patch']:
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
                         '-i', HERE / patch], cwd=fish, check=True)
     target = work / 'target'
@@ -25,7 +25,7 @@ def run(work, check):
         flags.append('-I' + str(ROOT / directory))
     rust = ['--check-cfg=cfg(nixspan_native)', '-Cpanic=abort', '-Ccontrol-flow-guard=yes', '-Coverflow-checks=yes',
             '-Copt-level=s', '-Ccodegen-units=1', '-Cembed-bitcode=yes']
-    env = dict(os.environ, NIXSPAN_RUST_SDK=str(ROOT / 'src/rust'),
+    env = dict(os.environ, NIXSPAN_FISH_SRC=str(fish / 'src'), NIXSPAN_RUST_SDK=str(ROOT / 'src/rust'),
                CC_x86_64_pc_windows_msvc='clang-11', AR_x86_64_pc_windows_msvc='llvm-lib-20',
                CFLAGS_x86_64_pc_windows_msvc=' '.join(flags), PCRE2_SYS_STATIC='1',
                CARGO_PROFILE_DEV_DEBUG='0', CARGO_TARGET_DIR=str(target), RUSTFLAGS=' '.join(rust))
@@ -56,12 +56,13 @@ def run(work, check):
                     libraries[event['target']['name']] = file
     subprocess.run(['clang-11', '--target=' + TARGET, *flags, '-Os', '-I', header, '-c',
                     ROOT / 'tests/pcre2-test.c', '-o', work / 'pcre2-test.obj'], check=True)
-    args = ['rustc', '--edition=2024', '--crate-type=staticlib', '--target', TARGET,
+    args = ['rustc', '--edition=2024', '--check-cfg=cfg(apple)', '--crate-type=staticlib', '--target', TARGET,
             *rust, '-Clto=fat', '-L', f'native={archive.parent}', '-L', f'dependency={deps}', '--print=native-static-libs']
     for crate in crates:
         name = crate.replace('-', '_')
         args.extend(['--extern', f'{name}={libraries[name]}'])
-    subprocess.run([*args, ROOT / 'tests/fish-cargo.rs', '-o', work / 'fish-cargo.lib'], check=True)
+    subprocess.run([*args, ROOT / 'tests/fish-cargo.rs', '-o', work / 'fish-cargo.lib'],
+                   check=True, env=env)
     for path in [archive, work / 'pcre2-test.obj', work / 'fish-cargo.lib']:
         path.replace(OUT / path.name)
 

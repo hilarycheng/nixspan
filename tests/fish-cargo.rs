@@ -2,7 +2,85 @@
 use fish_widestring::{bytes2wcstring, osstr2wcstring, wcs2bytes, wcs2osstring};
 use std::{fs, io};
 
+pub mod fd_readable_set {
+    include!(concat!(env!("NIXSPAN_FISH_SRC"), "/fd_readable_set.rs"));
+}
+
+fn check_pipes() {
+    use fd_readable_set::{FdReadableSet, Timeout, is_fd_readable, poll_fd_readable};
+    use fish_common::fd::{self, AsRawFd, Error, pipes::pipe};
+    use fish_common::{read_blocked, write_loop};
+    use std::time::{Duration, Instant};
+
+    assert_eq!(fish_common::STDOUT_FD.as_raw_fd(), fd::STDOUT_FILENO);
+    assert_eq!(fish_common::STDERR_FD.as_raw_fd(), fd::STDERR_FILENO);
+    let (r, w) = pipe().unwrap();
+    let (second, sender) = pipe().unwrap();
+    let fd = r.as_raw_fd();
+    assert!(fd >= 10 && w.as_raw_fd() >= 10);
+    let mut tty = FdReadableSet::new();
+    tty.add(0);
+    assert_eq!(tty.check_readable(Timeout::ZERO), -1);
+    let mut set = FdReadableSet::new();
+    set.add(second.as_raw_fd());
+    set.add(-1);
+    set.add(fd);
+    set.add(fd);
+    assert!(!poll_fd_readable(fd));
+    let start = Instant::now();
+    assert_eq!(
+        set.check_readable(Timeout::Duration(Duration::from_millis(10))),
+        0
+    );
+    assert!(start.elapsed() >= Duration::from_millis(10));
+    assert_eq!(read_blocked(w.as_raw_fd(), &mut [0]), Err(Error::BadFd));
+    assert_eq!(write_loop(&r, b"x"), Err(Error::BadFd));
+    let worker = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(25));
+        write_loop(&w, b"abc").unwrap();
+        w
+    });
+    let timeout = Timeout::Duration(Duration::from_secs(3));
+    assert_eq!(set.check_readable(timeout), 1);
+    assert!(set.test(fd) && !set.test(second.as_raw_fd()));
+    let w = worker.join().unwrap();
+    assert!(is_fd_readable(fd, Timeout::Forever));
+    let mut buf = [0; 3];
+    assert_eq!(read_blocked(fd, &mut buf), Ok(3));
+    assert_eq!(&buf, b"abc");
+    assert!(!poll_fd_readable(fd));
+    let block = [0x5a; 1025];
+    write_loop(&w, &block).unwrap();
+    drop(w);
+    let mut data = [0; 1025];
+    let mut used = 0;
+    while used < data.len() {
+        assert!(poll_fd_readable(fd));
+        let n = read_blocked(fd, &mut data[used..]).unwrap();
+        assert!(n > 0);
+        used += n;
+    }
+    assert_eq!(data, block);
+    assert_eq!(set.check_readable(timeout), 1);
+    assert!(set.test(fd));
+    assert_eq!(read_blocked(fd, &mut buf), Ok(0));
+    drop(sender);
+    assert_eq!(set.check_readable(timeout), 2);
+    drop(r);
+    assert_eq!(read_blocked(fd, &mut buf), Err(Error::BadFd));
+    assert!(!poll_fd_readable(fd));
+    set.clear();
+    assert_eq!(set.check_readable(Timeout::ZERO), 0);
+    drop(second);
+    let all: Vec<_> = (0..11).map(|_| pipe().unwrap()).collect();
+    assert!(matches!(pipe(), Err(Error::TooManyFiles)));
+    drop(all);
+    assert!(pipe().is_ok());
+    println!("Fish FdReadableSet OK");
+}
+
 fn check() -> io::Result<()> {
+    check_pipes();
     use fish_common::{STDOUT_FD, fd, read_blocked, write_loop};
     let mut buf = [0; 3];
     let mut used = 0;

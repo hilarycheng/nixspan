@@ -291,6 +291,17 @@ It rejects invalid descriptors and reports unsupported terminal groups on standa
 The Native probe calls the SDK directly, including tcgetpgrp and tcsetpgrp during `--tty`.
 Only the Windows std path currently compiles fish-common.
 
+The [readiness patch](../tools/fish/4.9.3/readable.patch) connects upstream FdReadableSet to [private pipes](../src/rust/pipe.rs).
+The test includes the patched module from the same verified source tree.
+The [stdio patch](../tools/fish/4.9.3/stdio.patch) supplies standard descriptor numbers to Fish's output macros.
+The full shell check compiles those macro calls. The integration test checks their descriptor numbers.
+The Windows std adapter reserves descriptors 10 through 31 for its own anonymous pipes.
+It waits on writer notifications and checks readiness without consuming bytes.
+The checks cover timeouts, a worker thread, partial writes, hangups, exhaustion and descriptor cleanup.
+This wait strategy only covers readers with local writers.
+Polling the console or a write end returns an error.
+The table cannot export pipes to Native children or run inside a signal handler.
+
 The full shell diagnostic runs separately and now reaches the main fish library.
 The Windows target still lacks Unix descriptor types, nix::unistd, Unix signal delivery and process group integration.
 No target probe results are prefilled. A successful dependency build does not establish shell support.

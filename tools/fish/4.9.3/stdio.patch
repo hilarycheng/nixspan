@@ -1,0 +1,8 @@
+--- a/src/wutil/printf.rs
++++ b/src/wutil/printf.rs
+@@ -38 +38 @@
+-        $crate::fprintf!(libc::STDOUT_FILENO, $fmt $(, $arg)*)
++        $crate::fprintf!(fish_common::fd::STDOUT_FILENO, $fmt $(, $arg)*)
+@@ -46 +46 @@
+-        fprintf!(libc::STDERR_FILENO, $fmt $(, $arg)*)
++        fprintf!(fish_common::fd::STDERR_FILENO, $fmt $(, $arg)*)

@@ -1,4 +1,7 @@
 #include <errno.h>
+#include <fcntl.h>
+#include <sys/wait.h>
+#include <sys/ioctl.h>
 #include <string.h>
 #include <termios.h>
 #include <unistd.h>
@@ -37,9 +40,113 @@ static int raw_test(const char *action)
     return 0;
 }
 
+static int collect(pid_t child,int expected)
+{
+    int status;
+    return waitpid(child,&status,0)==child && WIFEXITED(status) && WEXITSTATUS(status)==expected;
+}
+
+/* Read one line across three address spaces. stdout is a pipe after exec,
+   descriptor 9 retains the original terminal, and 10 must disappear. */
+static int after_exec(void)
+{
+    char bytes[2];
+    struct termios mode;
+    CHECK(isatty(0) && !isatty(1) && isatty(2) && isatty(9));
+    CHECK(fcntl(10,F_GETFD)==-1 && errno==EBADF);
+    CHECK(!tcgetattr(9,&mode) && !mode.c_lflag);
+    CHECK(read(0,bytes,2)==2 && !memcmp(bytes,"C\n",2));
+    CHECK(write(9,"exec tty\n",9)==9);
+    CHECK(write(1,"out",3)==3);
+    return 37;
+}
+
+static int handoff(void)
+{
+    struct termios saved,mode;
+    char data[4];
+    int f[2];
+    CHECK(!tcgetattr(0,&saved) && !pipe(f));
+    CHECK(write(1,"type ABC> ",10)==10);
+    CHECK(read(0,data,1)==1 && data[0]=='A');
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        CHECK(!close(f[0]) && isatty(0) && isatty(1));
+        CHECK(read(0,data,1)==1 && data[0]=='B');
+        CHECK(dup2(1,9)==9 && dup2(2,10)==10 && !fcntl(10,F_SETFD,FD_CLOEXEC));
+        CHECK(dup2(f[1],1)==1 && !close(f[1]));
+        mode=saved;
+        mode.c_lflag=mode.c_iflag=0;
+        CHECK(!tcsetattr(0,TCSANOW,&mode));
+        char *args[]={"tty-test","after-exec",NULL};
+        execvp(args[0],args);
+        return 126;
+    }
+    CHECK(!close(f[1]));
+    CHECK(collect(child,37));
+    CHECK(read(f[0],data,sizeof data)==3 && !memcmp(data,"out",3));
+    CHECK(read(f[0],data,1)==0 && !close(f[0]));
+    CHECK(!tcgetattr(0,&mode) && !mode.c_lflag);
+    CHECK(!tcsetattr(0,TCSANOW,&saved));
+    CHECK(write(1,"handoff OK\n",11)==11);
+    return 0;
+}
+
+/* Two real sbase processes, with one pipeline end redirected on each. */
+static int pipeline(void)
+{
+    int f[2];
+    CHECK(isatty(0) && !pipe(f));
+    pid_t left=fork();
+    CHECK(left>=0);
+    if(!left){
+        CHECK(dup2(f[1],1)==1 && !close(f[0]) && !close(f[1]));
+        char *args[]={"echo.exe","香港 fish",NULL};
+        execvp(args[0],args);
+        return 126;
+    }
+    pid_t right=fork();
+    CHECK(right>=0);
+    if(!right){
+        CHECK(dup2(f[0],0)==0 && !close(f[0]) && !close(f[1]));
+        char *args[]={"grep.exe","fish",NULL};
+        execvp(args[0],args);
+        return 126;
+    }
+    CHECK(!close(f[0]) && !close(f[1]));
+    CHECK(collect(left,0) && collect(right,0));
+    CHECK(write(1,"pipeline OK\n",12)==12);
+    return 0;
+}
+
+static int contention(void)
+{
+    pid_t child=fork();
+    CHECK(child>=0);
+    for(int i=0;i<64;i++){
+        if(child){
+            struct winsize size;
+            CHECK(!ioctl(0,TIOCGWINSZ,&size) && size.ws_col && size.ws_row);
+        }else{
+            struct termios mode;
+            CHECK(!tcgetattr(1,&mode) && (mode.c_lflag&ICANON));
+        }
+    }
+    if(child){
+        CHECK(collect(child,0));
+        CHECK(write(1,"shared tty OK\n",14)==14);
+    }
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     if(argc!=2) return 2;
+    if(!strcmp(argv[1],"contention")) return contention();
+    if(!strcmp(argv[1],"handoff")) return handoff();
+    if(!strcmp(argv[1],"after-exec")) return after_exec();
+    if(!strcmp(argv[1],"pipeline")) return pipeline();
     if(!strcmp(argv[1],"pipe")){
         struct termios t={0};
         CHECK(tcgetattr(0,&t)==-1 && errno==ENOTTY);

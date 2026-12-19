@@ -17,7 +17,7 @@ static HANDLE stdinHandle;
 static BOOL consoleInput;
 static int verbose;
 static LARGE_INTEGER freq;
-static HANDLE ttySection,ttyRequest,ttyReply;
+static HANDLE ttySection,ttyRequest,ttyReply,ttyGuard;
 static volatile TtyMessage *ttyView;
 static LONG terminal_request(void);
 static DWORD cookedMode;
@@ -31,6 +31,17 @@ static int restore_input(void)
     return 1;
 }
 
+static void close_tty(void)
+{
+    if(ttyView) UnmapViewOfFile((const void *)ttyView);
+    if(ttySection) CloseHandle(ttySection);
+    if(ttyRequest) CloseHandle(ttyRequest);
+    if(ttyReply) CloseHandle(ttyReply);
+    if(ttyGuard) CloseHandle(ttyGuard);
+    ttyView=NULL;
+    ttySection=ttyRequest=ttyReply=ttyGuard=NULL;
+}
+
 static void cleanup(void)
 {
     restore_input();
@@ -42,10 +53,7 @@ static void cleanup(void)
     if(pi.hThread) CloseHandle(pi.hThread);
     if(term) UnmapViewOfFile(term);
     if(section) CloseHandle(section);
-    if(ttyView) UnmapViewOfFile((const void *)ttyView);
-    if(ttySection) CloseHandle(ttySection);
-    if(ttyRequest) CloseHandle(ttyRequest);
-    if(ttyReply) CloseHandle(ttyReply);
+    close_tty();
     if(request) CloseHandle(request);
     if(reply) CloseHandle(reply);
     for(unsigned i=0;i<ARRAYSIZE(locks);++i)
@@ -173,8 +181,10 @@ static int setup_tty(void)
     ttyView=MapViewOfFile(ttySection,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(TtyMessage));
     ttyRequest=CreateEventW(NULL,FALSE,FALSE,NULL);
     ttyReply=CreateEventW(NULL,FALSE,FALSE,NULL);
+    ttyGuard=CreateMutexW(NULL,FALSE,NULL);
     HANDLE self=GetCurrentProcess();
-    return ttyView && ttyRequest && ttyReply &&
+    return ttyView && ttyRequest && ttyReply && ttyGuard &&
+        DuplicateHandle(self,ttyGuard,pi.hProcess,&term->tty.guard,SYNCHRONIZE|MUTEX_MODIFY_STATE,FALSE,0) &&
         DuplicateHandle(self,ttySection,pi.hProcess,&term->tty.section,SECTION_MAP_READ|SECTION_MAP_WRITE,FALSE,0) &&
         DuplicateHandle(self,ttyRequest,pi.hProcess,&term->tty.request,EVENT_MODIFY_STATE,FALSE,0) &&
         DuplicateHandle(self,ttyReply,pi.hProcess,&term->tty.reply,SYNCHRONIZE,FALSE,0);
@@ -265,6 +275,9 @@ static LONG terminal_request(void)
 
 static int execute(void)
 {
+    /* A descendant of a completed command must not access the next terminal. */
+    ZeroMemory(&term->tty,sizeof term->tty);
+    if(!term->exit_now && tty_prefix(input) && !setup_tty()) return 0;
     size_t len=strlen(input);
     memcpy(term->line,input,len+1);
     term->len=(DWORD)len;term->used[0]=term->used[1]=0;
@@ -273,7 +286,10 @@ static int execute(void)
     if(!SetEvent(request) || !response(30000)) return 0;
     if(!restore_input()) return 0;
     QueryPerformanceCounter(&b);
-    if(ttyView) SecureZeroMemory((void *)ttyView,sizeof(TtyMessage));
+    if(ttyView){
+        SecureZeroMemory((void *)ttyView,sizeof(TtyMessage));
+        close_tty();
+    }
     for(int i=0;i<2;++i){
         DWORD n=term->used[i];
         if(n>=CAP) return 0;
@@ -329,7 +345,6 @@ int wmain(int argc,WCHAR **argv)
     if(!consoleInput && !once && !check) _setmode(_fileno(stdin),_O_BINARY);
     int prompt=!once && !check && consoleInput && GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE),&mode);
     int done=once||check;
-    if(!done && !setup_tty()) return 125;
     for(;;){
         if(!done){
             if(prompt) print_utf8(stderr,"nsh$ ");

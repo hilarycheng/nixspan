@@ -39,6 +39,9 @@ int main(int argc,char **argv)
         if(NtWaitForSingleObject(request,FALSE,NULL)!=0 || term->len>=LINE) _exit(126);
         cursor=0;
         serve();
+        TtyPort tty=term->tty;
+        if(tty.section && (NtClose(tty.section)<0 || NtClose(tty.request)<0 ||
+           NtClose(tty.reply)<0 || NtClose(tty.guard)<0)) _exit(118);
         int done=term->exit_now, status=term->status;
         if(NtSetEvent(reply,NULL)<0) _exit(125);
         if(done) _exit(status);

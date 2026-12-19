@@ -188,7 +188,7 @@ Try `tty-run cat` with several lines, then press Ctrl+Z and Enter on an empty li
 The probe reads two bytes at a time and runs Fish's string and width code on one line.
 It checks isatty and TIOCGWINSZ on the standard streams and a duplicate descriptor.
 
-The [broker](nsh/broker.c) gives one foreground client a separate section and two events.
+The [broker](nsh/broker.c) creates a fresh section, two events and a mutex for each foreground command.
 The [Native implementation](../src/tty.c) reads a line of up to 4095 UTF-8 bytes plus LF.
 It writes UTF-8 directly to the console and queries the visible window on each size request.
 Use complete UTF-8 sequences in writes. Pixel sizes are unknown and return zero.
@@ -197,8 +197,6 @@ Ordinary commands keep their existing capture pipes.
 The launcher rejects background jobs, redirection, pipelines and command lists on a `tty-run` line.
 The broker temporarily disables processed console input during a line read and restores the saved mode afterwards.
 Ctrl+C interrupts that read with EINTR. This does not deliver SIGINT to a process group.
-The single-client channel cannot yet follow fork or exec with live terminal descriptors.
-The API reports failure for these operations.
 The probe exercises console I/O only. Fish's interactive reader and job control still need separate validation.
 
 ### Noncanonical input
@@ -214,6 +212,33 @@ The [termios subset](../include/termios.h) supports two input modes and synchron
 Use tcgetattr and clear ICANON, ECHO and ICRNL with VMIN=1 and VTIME=0 for raw input.
 TCSANOW and TCSADRAIN apply those modes. Unsupported settings return EINVAL.
 Raw Ctrl+C delivers byte 3. No signal handler or process group is involved.
+
+### Terminal descriptor inheritance
+
+Run these [SDK checks](tty-test.c) in the same interactive session.
+
+```sh
+tty-run tty-test handoff
+tty-run tty-test contention
+tty-run tty-test pipeline
+tty-run fish-probe --exec echo.exe hello
+```
+
+Type `ABC` and Enter at the handoff prompt.
+The parent reads A, its forked child reads B, and the exec target reads C and LF.
+The target checks inherited raw mode, stdout redirection, descriptor 9 and FD_CLOEXEC on descriptor 10.
+The parent verifies pipe contents, EOF and exit status 37 before restoring line mode.
+Expect `handoff OK` and a final status of zero.
+
+The contention test runs 64 mode queries and 64 size queries across two processes.
+Expect `shared tty OK`.
+The pipeline test launches Native sbase echo and grep from C using fork, dup2, execvp and waitpid.
+Expect `香港 fish` and `pipeline OK`. The last command tests Rust exec and should print `hello`.
+
+The terminal serializes requests, including blocking reads.
+Another process cannot write to that terminal until a pending read completes.
+Each command receives a separate channel. Rebuild the launcher and all Native terminal clients together after protocol changes.
+These checks do not cover Fish pipelines, signals to foreground groups or background job isolation.
 
 ## Upstream sbase checks
 

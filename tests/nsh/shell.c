@@ -198,12 +198,9 @@ void serve(void)
     /* A terminal client owns the entire request. Never share a line with
        another client, a pipeline, a redirection or a background job. */
     char *p=trim(line);
-    const char *prefix="tty-run";
-    size_t k=0;
-    while(prefix[k] && p[k]==prefix[k]) ++k;
-    if(!prefix[k] && space(p[k])){
+    if(tty_prefix(p)){
         reap();
-        term->status=last=tty_command(p+k);
+        term->status=last=tty_command(p+sizeof("tty-run")-1);
         term->exit_now=once;
         return;
     }

@@ -14,6 +14,8 @@ int rt_available(void);
 int rt_attach(HANDLE h,int flags);
 HANDLE rt_file(int fd);
 int rt_import_tty(const TtyPort *);
+void rt_tty_inherit(const TtyPort *,BOOLEAN);
+const TtyPort *rt_tty_port(void);
 int rt_clean_handles(void);
 int rt_begin_transfer(UNICODE_STRING *);
 void rt_end_transfer(void);

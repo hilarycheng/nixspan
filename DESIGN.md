@@ -221,6 +221,8 @@ uudecode uuencode which xargs xinstall yes
 Fish runs [Native sed](tests/README.md#native-sed) and [hosted Awk](tests/README.md#one-true-awk).
 Keep xargs in the sbase backlog. Track rg separately.
 Keep system-wide ps and kill distinct from nsh's session-local job controls.
-The client backlog includes nc and telnet.
+Fish maps [nc and telnet](tests/README.md#fish-client-lookup) to the two optional BusyBox-w32 console clients.
+Both receive Unix arguments and run with Windows file permissions. They provide no Native socket API.
+Keep server applets disabled.
 Keep JDK and Maven setup in the user's own workflow.
 Leave top and htop until last.

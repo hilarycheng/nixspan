@@ -453,7 +453,7 @@ The build selects these commands instead of invoking the upstream all target.
 
 | Group | Programs |
 | --- | --- |
-| Process and environment | `true`, `false`, `printenv`, `sleep`, `uname` |
+| Process and environment | `true`, `false`, `printenv`, `sleep`, `uname`, `date`, `hostname`, `whoami` |
 | Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq`, `grep`, `sed` |
 | Sorting and fields | `sort`, `tsort`, `comm`, `join`, `cut`, `paste` |
 | Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
@@ -468,6 +468,8 @@ It reports each failed lookup on stderr, prints unknown fields as `?` for enumer
 Explicit failed operands produce diagnostics only. Other valid operands still appear.
 The [sed patch](../tools/sbase/0.1/sed-bounds.patch) bounds counted Rune copies and allocation growth.
 It avoids invalid pointer arithmetic during program resizing and substitution of an unmatched group.
+The [date patch](../tools/sbase/0.1/date-format.patch) rejects unsupported and oversized output formats.
+The [hostname patch](../tools/sbase/0.1/hostname-short.patch) implements the short name option used by Oh My Fish.
 All other command sources remain unchanged. Compile-time symbol overrides are listed in the target recipe.
 The [SDK allocator](../src/heap.c) supplies checked `reallocarray` on Win64.
 The [sbase helpers](../tools/sbase/util-nt.c) supply its error wrappers, human-readable sizes and an explicit failure for Unix modes.
@@ -484,6 +486,14 @@ The [identity stub](../src/identity.c) reports a single synthetic user and group
 The SDK uses this placeholder for both process identity and file metadata. It does not map Windows account ownership.
 Never authorize operations with these values. Windows checks access with the actual token and ACLs.
 The runtime reports `ENOTSUP` for `umask`. It does not implement Unix permission bits.
+
+### Prompt utilities
+
+The Native `whoami` command shows the synthetic user. It does not identify the Windows account.
+`hostname` and `hostname -s` use the exported COMPUTERNAME for display, falling back to `unknown` when absent.
+Native `date` uses UTC. Check `date -d 0 '+%F %T %z %s'` for `1970-01-01 00:00:00 +0000 0`.
+The [calendar](../src/calendar.c) supports a subset of strftime conversions, including the default date and prompt formats.
+Attempts to change the hostname or clock fail with `ENOTSUP`.
 
 ### Native find
 

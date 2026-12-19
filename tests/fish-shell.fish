@@ -60,6 +60,13 @@ test (string join , $pipestatus) = 0,1; or exit 85
 set sorted (printf '%s\n' second first first | sort | uniq)
 test (string join , $sorted) = first,second; or exit 49
 test (uname -s) = Windows_NT; or exit 50
+test (date -u -d 0 +%H:%M:%S) = 00:00:00; or exit 89
+test (whoami) = nixspan; or exit 90
+begin
+    set -lx COMPUTERNAME display.test
+    test (hostname -s) = display; or exit 91
+    test (hostname) = display.test; or exit 92
+end
 command echo quiet >/dev/null 2>&1; or exit 51
 cat </dev/null; or exit 52
 echo data | grep -F data >/dev/null

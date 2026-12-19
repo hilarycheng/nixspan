@@ -32,6 +32,15 @@ static int strings(void)
     CHECK(!clock_gettime(CLOCK_REALTIME,&now) && now.tv_sec>0 &&
           now.tv_nsec>=0 && now.tv_nsec<1000000000);
     CHECK(clock_gettime(-1,&now)<0 && errno==EINVAL);
+    CHECK(clock_settime(CLOCK_REALTIME,&now)<0 && errno==ENOTSUP);
+    now.tv_nsec=-1;
+    CHECK(clock_settime(CLOCK_REALTIME,&now)<0 && errno==EINVAL);
+    char host[12]="!";
+    CHECK(!setenv("COMPUTERNAME","host.local",1));
+    CHECK(gethostname(host,10)<0 && errno==ENAMETOOLONG && host[0]=='!');
+    CHECK(!gethostname(host,11) && !strcmp(host,"host.local"));
+    CHECK(sethostname("other",5)<0 && errno==ENOTSUP);
+    CHECK(!gethostname(host,11) && !strcmp(host,"host.local"));
     CHECK(sysconf(_SC_ARG_MAX)==32766 && sysconf(-1)<0 && errno==EINVAL);
     CHECK(sysconf(_SC_LOGIN_NAME_MAX)==256 && getuid()==65534 && getgid()==65534);
     CHECK(geteuid()==getuid() && getegid()==getgid());
@@ -62,6 +71,10 @@ static int strings(void)
     CHECK(strftime(stamp,sizeof stamp,"%b %d %H:%M",start)==12 && !strcmp(stamp,"Jan 01 00:00"));
     stamp[12]='!';
     CHECK(!strftime(stamp,12,"%b %d %H:%M",start) && !stamp[0] && stamp[12]=='!');
+    CHECK(strftime(stamp,20,"%F %T",start)==19 && !strcmp(stamp,"1970-01-01 00:00:00"));
+    CHECK(strftime(stamp,20,"%a %e %s %z",start)==14 && !strcmp(stamp,"Thu  1 0 +0000"));
+    CHECK(!strftime(stamp,10,"%F",start) && !stamp[0]);
+    CHECK(!strftime(stamp,20,"%Q",start) && !stamp[0]);
 #endif
     char a[]="abcdef";
     CHECK(memmove(a+1,a,5)==a+1 && !strcmp(a,"aabcde"));

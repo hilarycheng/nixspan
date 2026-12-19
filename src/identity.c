@@ -10,15 +10,32 @@
 
 int rt_nt_version(unsigned *,unsigned *,unsigned *);
 
+int gethostname(char *dst,size_t len)
+{
+    /* Same display-only source as uname. Never use this as an identity check. */
+    if(!dst){errno=EFAULT;return -1;}
+    const char *node=getenv("COMPUTERNAME");
+    if(!node || !*node) node="unknown";
+    size_t n=strnlen(node,HOST_NAME_MAX+1);
+    if(n>HOST_NAME_MAX || n>=len){errno=ENAMETOOLONG;return -1;}
+    memcpy(dst,node,n+1);
+    return 0;
+}
+
+int sethostname(const char *name,size_t size)
+{
+    (void)name;
+    (void)size;
+    errno=ENOTSUP;
+    return -1;
+}
+
 int uname(struct utsname *u)
 {
     if(!u){errno=EFAULT;return -1;}
     unsigned major,minor,build;
     if(rt_nt_version(&major,&minor,&build)) return -1;
-    /* COMPUTERNAME is display data supplied by the caller, never authority. */
-    const char *node=getenv("COMPUTERNAME");
-    if(!node || !*node || strlen(node)>=sizeof u->nodename) node="unknown";
-    memcpy(u->nodename,node,strlen(node)+1);
+    if(gethostname(u->nodename,sizeof u->nodename)) return -1;
     memcpy(u->sysname,"Windows_NT",sizeof "Windows_NT");
     memcpy(u->machine,"x86_64",sizeof "x86_64");
     if(snprintf(u->release,sizeof u->release,"%u.%u",major,minor)<0 ||

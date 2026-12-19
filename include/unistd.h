@@ -44,6 +44,9 @@ int unlink(const char *);
 int unlinkat(int,const char *,int);
 int rename(const char *,const char *);
 int chdir(const char *);
+#define HOST_NAME_MAX 255
+int gethostname(char *,size_t);
+int sethostname(const char *,size_t);
 unsigned sleep(unsigned);
 #define _SC_ARG_MAX 0
 #define _POSIX_ARG_MAX 4096

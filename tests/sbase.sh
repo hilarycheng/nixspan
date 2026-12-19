@@ -35,6 +35,16 @@ if [[ -z ${2-} || ${2-} == uname ]]; then
     check "uname -rv | grep -Eq '^[0-9]+[.][0-9]+ [0-9]+$'" 0
     if [[ ${2-} == uname ]]; then exit 0; fi
 fi
+if [[ -z ${2-} || ${2-} == prompt ]]; then
+    check "date -u -d 0" 0 $'Thu Jan  1 00:00:00 UTC 1970\n'
+    check "date -d 1709210096 '+%F %T %z %s'" 0 $'2024-02-29 12:34:56 +0000 1709210096\n'
+    check "date -d 0 +%Q" 1 '' $'date: unsupported or oversized date format\n'
+    check "date 010100002024" 1 '' $'date: clock_settime: Operation not supported\n'
+    check "whoami" 0 $'nixspan\n'
+    check "hostname -s | grep -Eq '^[^.]+$'" 0
+    check "hostname changed" 1 '' $'hostname: sethostname: Operation not supported\n'
+    if [[ ${2-} == prompt ]]; then exit 0; fi
+fi
 if [[ -z ${2-} || ${2-} == sed ]]; then
     lines=$tmp/sed-lines
     printf 'first\n香港 12\nlast 345' > "$lines"

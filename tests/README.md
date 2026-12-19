@@ -144,12 +144,22 @@ It compiles these upstream commands directly from the archive.
 | Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq` |
 | Sorting and fields | `sort`, `tsort`, `comm`, `join`, `cut`, `paste` |
 | Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
-| Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir` |
+| Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir`, `find` |
 
 It stages the Windows ports of `mkdir`, `rm` and `ls` under `build/clang/obj/sbase`.
 The private regex header only declares an opaque type for unused prototypes.
 The build checks the linker maps and requires each utility to import only `ntdll.dll`.
 The regular `llvm.cmd all` target skips sbase.
+
+### Native find
+
+`find` requires a starting path. Try `find . -type f -name '*.c' | sort` inside nsh.
+The [matcher](../src/fnmatch.c) consumes UTF-8 characters for `?` and bracket ranges.
+Named character classes use ASCII. Only flags zero are supported.
+Matching uses constant auxiliary space and an iterative retry at the latest star.
+The [find adapter](../tools/sbase/find-nt.c) limits recursion to 64 open directories.
+Traversal errors stop the search with a nonzero status. Unix user, group and mode predicates report an error.
+The build redirects directory calls and warning handling at compile time. It leaves `find.c` intact.
 
 The [integration tests](sbase.sh) check exit codes, output, diagnostics, UTF-8 word counts, pipes and redirection.
 They compare a binary copy across multiple reads.

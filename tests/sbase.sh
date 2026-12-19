@@ -29,6 +29,31 @@ check(){
     fi
     echo "PASS $line"
 }
+if [[ ${2-} != jobs ]]; then
+    tree=$tmp/search
+    mkdir -p "$tree/sub" "$tree/skip"
+    printf 'x\n' > "$tree/a1.c"
+    printf 'xyz' > "$tree/sub/香港.c"
+    touch "$tree/skip/hidden.c" "$tree/sub/two words"
+    check "find $tree -name 'a[[:digit:]].c'" 0 "$tree/a1.c"$'\n'
+    check "find $tree -type f -name '??.c' | sort" 0 "$tree/a1.c"$'\n'"$tree/sub/香港.c"$'\n'
+    check "find $tree -path '*/sub/*words'" 0 "$tree/sub/two words"$'\n'
+    check "find $tree -type f -size +2c" 0 "$tree/sub/香港.c"$'\n'
+    check "find $tree -name skip -prune -o -type f -name '*.c' -print | sort" 0 "$tree/a1.c"$'\n'"$tree/sub/香港.c"$'\n'
+    check "find $tree/sub -depth -type d" 0 "$tree/sub"$'\n'
+    check "find $tree -type f ! -name '*.c'" 0 "$tree/sub/two words"$'\n'
+    check "find $tree -name missing" 0
+    check "find $tree -user 0" 1 '' $'find: Unix users are unsupported\n'
+    check "find $tree -perm 777" 1 '' $'find: Unix modes are unsupported\n'
+    check "find .. -print" 1 '' $'find: failed to stat ..: Permission denied\n'
+    deep=$tmp/deep
+    for ((i=1;i<64;i++)); do deep+=/d; done
+    mkdir -p "$deep"
+    check "find $tmp/deep -type f" 0
+    mkdir "$deep/d"
+    check "find $tmp/deep -type f" 1 '' "find: directory nesting limit reached: $deep/d"$'\n'
+    if [[ ${2-} == find ]]; then exit 0; fi
+fi
 # Exercise only jobs launched inside this shell. Never use a host PID.
 ./nsh.exe --path "$bin" -c 'pid; sleep 20 &; ps; kill -0 $!; echo $?; kill $!; echo $?; ps' > "$tmp/jobs" 2> "$tmp/err"
 mapfile -t rows < "$tmp/jobs"

@@ -20,7 +20,7 @@ sbase(){
 
     local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                     basename dirname unlink head tail rev uniq printenv sleep
-                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort)
+                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find)
     local helpers=(libutil/{eprintf,fshut,putword,concat,writeall,mkdirp,strlcpy,ealloc,recurse}
                    libutil/{strtonum,strlcat,strsep,memmem,linecmp,getlines,parseoffset}
                    libutf/{rune,runetype,fgetrune,fputrune,utf,utftorunestr,lowerrune,upperrune}
@@ -36,11 +36,13 @@ sbase(){
     sed -f tools/sbase/ls.sed "$src/ls.c" > "$obj/ls.c"
     # long is 32 bits on Win64, so shift a size_t instead.
     sed 's/1UL <</(size_t)1 <</' "$src/libutil/reallocarray.c" > "$obj/reallocarray.c"
-    sources+=("$obj/reallocarray.c" tools/sbase/copy-check.c)
+    sources+=("$obj/reallocarray.c" tools/sbase/copy-check.c tools/sbase/find-nt.c)
+    members+=("$obj/find-nt.obj")
     members+=("$obj/reallocarray.obj" "$obj/remove.obj")
     members+=("$obj/copy-check.obj" "$obj/fnck.obj" "$obj/copy.obj" "$obj/enmasse.obj" "$obj/unescape.obj")
     for name in "${programs[@]}"; do
         case $name in
+            find) continue ;;
             mkdir|rm|ls) sources+=("$obj/$name.c") ;;
             tail|paste|sort) mixed_sign+=("$src/$name.c") ;;
             *) sources+=("$src/$name.c") ;;
@@ -65,6 +67,9 @@ sbase(){
     # Octal escape 377 emits the full byte 0xff.
     "${compile[@]}" /J /Fo"$obj/unescape.obj" "$src/libutil/unescape.c"
     "${compile[@]}" /Dfnck=upstream_fnck /Fo"$obj/fnck.obj" "$src/libutil/fnck.c"
+    # Stop on traversal errors instead of silently returning partial success.
+    "${compile[@]}" /clang:-Wno-unused-parameter /Dopendir=find_opendir /Dclosedir=find_closedir \
+        /Dweprintf=eprintf /Fo"$obj/find.obj" "$src/find.c"
     "$tools/llvm-lib.exe" /out:"$obj/libutil.lib" "${members[@]}"
     for name in "${programs[@]}"; do
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
@@ -84,6 +89,11 @@ sbase(){
                 }
                 if (program=="pwd") want["getcwd"]="libc:fs.obj"
                 if (program=="mkdir") want["mkdir"]="libc:fs.obj"
+                if (program=="find") {
+                    want["fnmatch"]="libc:fnmatch.obj"
+                    want["clock_gettime"]="libc:calendar.obj"
+                    want["opendir"]=want["lstat"]="libc:fs.obj"
+                }
                 if (program=="cp") want["creat"]="libc:fs.obj"
                 if (program=="mv") want["rename"]="libc:fs.obj"
                 if (program=="touch") {

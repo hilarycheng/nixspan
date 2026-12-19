@@ -17,3 +17,5 @@ time_t time(time_t *);
 struct tm *localtime(const time_t *);
 time_t mktime(struct tm *);
 char *strptime(const char *,const char *,struct tm *);
+#define CLOCK_REALTIME 0
+int clock_gettime(int,struct timespec *);

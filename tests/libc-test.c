@@ -6,6 +6,9 @@
 #include <time.h>
 #include <stdint.h>
 #include <ctype.h>
+#ifdef NATIVE
+#include <fnmatch.h>
+#endif
 #include <unistd.h>
 #include <sys/mman.h>
 #include "metrics.h"
@@ -20,6 +23,17 @@ static int strings(void)
     errno=EIO;
     CHECK(!strcmp(strerror(ENOENT),"No such file or directory") && errno==EIO);
     CHECK(!strcmp(strerror(-1),"Unknown error"));
+    struct timespec now;
+    CHECK(!clock_gettime(CLOCK_REALTIME,&now) && now.tv_sec>0 &&
+          now.tv_nsec>=0 && now.tv_nsec<1000000000);
+    CHECK(clock_gettime(-1,&now)<0 && errno==EINVAL);
+    CHECK(sysconf(_SC_ARG_MAX)==32766 && sysconf(-1)<0 && errno==EINVAL);
+    CHECK(!fnmatch("**/?.[a-z]","d/香.c",0));
+    CHECK(!fnmatch("[!0-9][[:digit:]]\\*","a5*",0));
+    CHECK(!fnmatch("[]a]x","]x",0) && !fnmatch("abc[","abc[",0));
+    CHECK(fnmatch("?", "香港",0)==FNM_NOMATCH);
+    CHECK(fnmatch("*a*a*a*a*b","aaaaaaaaaaaaaaaa",0)==FNM_NOMATCH);
+    CHECK(fnmatch("x","x",1)<0 && errno==EINVAL);
     struct tm date={0};
     CHECK(strptime("202402291234.56","%Y%m%d%H%M.%S",&date));
     CHECK(mktime(&date)==1709210096 && date.tm_yday==59 && date.tm_wday==4);
@@ -46,6 +60,13 @@ static int strings(void)
     CHECK(copy && strlen(copy)==17 && !memcmp(copy,edge,17));
     free(copy);
     edge[16]=0;
+#ifdef NATIVE
+    edge[15]='\xe2';
+    CHECK(!fnmatch("?",edge+15,0));
+    edge[15]='[';
+    CHECK(!fnmatch(edge+15,"[",0));
+    edge[15]='a';
+#endif
     CHECK(strspn(edge,"ba")==16 && strcspn(edge,"b")==16 && !strpbrk(edge,"b"));
     CHECK(strpbrk(edge,"a")==edge && !strspn(edge,"") && strcspn(edge,"")==16);
     CHECK(strlen(edge)==16 && !munmap(p,131072));

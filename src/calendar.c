@@ -99,3 +99,13 @@ unsigned sleep(unsigned seconds)
     if(seconds && NtDelayExecution(0,&interval)<0){errno=EIO;return seconds;}
     return 0;
 }
+
+int clock_gettime(int clock,struct timespec *out)
+{
+    if(clock!=CLOCK_REALTIME || !out){errno=EINVAL;return -1;}
+    long long ticks;
+    if(NtQuerySystemTime(&ticks)<0){errno=EIO;return -1;}
+    out->tv_sec=ticks/TICKS-EPOCH;
+    out->tv_nsec=(long)(ticks%TICKS)*100;
+    return 0;
+}

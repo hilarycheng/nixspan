@@ -42,6 +42,12 @@ cl.exe /nologo /TC /std:c17 /utf-8 /W4 /WX /O2 /GS /sdl /guard:cf /MT /Iinclude 
 
 ## Scope
 
-The library targets single-threaded Native images with `int main(void)`. It tracks up to eight direct children and 32 descriptor slots, including the three standard streams. Job limits can reduce concurrency further. Pipes work independently. Standard streams return `EBADF` unless the host supplies callbacks, as nsh does. The library uses private NT interfaces and does not provide a general C library, `execve()`, signals, or job control. Compatibility across Windows versions remains unverified.
+The library targets single-threaded Native images. It tracks up to eight direct children and 32 descriptor slots, including the three standard streams. Job limits can reduce concurrency further. Pipes work independently. Standard streams return `EBADF` unless the host supplies callbacks, as nsh does.
+
+The runtime implements a subset of libc and uses private NT interfaces.
+Its `execve()` launches a Native child and forwards its exit status. The child has a new PID.
+The [test shell](tests/README.md#background-jobs-in-nsh) tracks its own background jobs. POSIX signals and full job control remain unsupported.
+See [runtime boundaries](tests/README.md#native-runtime-boundaries) for input limits and build checks.
+Compatibility across Windows versions remains unverified.
 
 Use a standard account and keep Windows security features enabled. Limit process management to verified children created by the test harness.

@@ -28,6 +28,7 @@ pub struct DIR {
     fd: OwnedFd,
     path: PathBuf,
     bin: bool,
+    client: usize,
     entries: ReadDir,
     entry: DirEntry,
 }
@@ -46,6 +47,7 @@ impl DIR {
             fd,
             path,
             bin,
+            client: 0,
             entries,
             entry: DirEntry {
                 d_name: [0; 1024],
@@ -65,7 +67,9 @@ impl DIR {
                 let Some(stem) = name.strip_suffix(".exe") else {
                     continue;
                 };
-                if path::command(&format!("/bin/{stem}")).is_err() {
+                if path::command(&format!("/bin/{stem}")).is_err()
+                    || crate::interop::CLIENTS.contains(&stem)
+                {
                     continue;
                 }
                 name = stem;
@@ -84,6 +88,22 @@ impl DIR {
             self.entry.d_ino = fs::symlink_metadata(item.path())
                 .map(|m| m.ino())
                 .unwrap_or_default();
+            for (dst, b) in self.entry.d_name.iter_mut().zip(name.bytes().chain([0])) {
+                *dst = b as c_char
+            }
+            return Ok(&raw mut self.entry);
+        }
+        while self.bin && self.client < crate::interop::CLIENTS.len() {
+            let name = crate::interop::CLIENTS[self.client];
+            self.client += 1;
+            let Ok(meta) = fs::symlink_metadata(format!("/bin/{name}")) else {
+                continue;
+            };
+            if !meta.is_file() || meta.is_symlink() {
+                continue;
+            }
+            self.entry.d_type = DT_REG;
+            self.entry.d_ino = meta.ino();
             for (dst, b) in self.entry.d_name.iter_mut().zip(name.bytes().chain([0])) {
                 *dst = b as c_char
             }
@@ -118,7 +138,10 @@ pub unsafe fn closedir(dir: *mut DIR) -> i32 {
 pub unsafe fn rewinddir(dir: *mut DIR) {
     let d = unsafe { &mut *dir };
     match std::fs::read_dir(&d.path) {
-        Ok(entries) => d.entries = entries,
+        Ok(entries) => {
+            d.client = 0;
+            d.entries = entries;
+        }
         Err(e) => from_io(e).set(),
     }
 }

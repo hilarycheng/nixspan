@@ -1,4 +1,4 @@
-//! One suspended Native image per external stage. Only retained handles confer
+//! One suspended image per external stage. Only retained handles confer
 //! authority. Never reopen a process by a PID received from the command line.
 use crate::{
     Error, Result, c,
@@ -18,6 +18,14 @@ unsafe extern "C" {
     fn ns_prepare(
         name: *const u16,
         line: *const u16,
+        env: *const u16,
+        kind: *const u32,
+        handles: *const HANDLE,
+        pid: *mut i32,
+    ) -> *mut c_void;
+    fn ns_prepare_windows(
+        image: *const u16,
+        line: *mut u16,
         env: *const u16,
         kind: *const u32,
         handles: *const HANDLE,
@@ -65,7 +73,8 @@ const MAX_CHILDREN: usize = 64;
 
 pub(crate) fn start(
     name: &str,
-    line: &[u16],
+    windows: bool,
+    line: &mut [u16],
     env: &[u16],
     stdio: [Option<Arc<Open>>; 3],
     group: Option<i32>,
@@ -103,14 +112,25 @@ pub(crate) fn start(
     }
     let mut pid = 0;
     let raw = unsafe {
-        ns_prepare(
-            name.as_ptr(),
-            line.as_ptr(),
-            env.as_ptr(),
-            kinds.as_ptr(),
-            handles.as_ptr(),
-            &mut pid,
-        )
+        if windows {
+            ns_prepare_windows(
+                name.as_ptr(),
+                line.as_mut_ptr(),
+                env.as_ptr(),
+                kinds.as_ptr(),
+                handles.as_ptr(),
+                &mut pid,
+            )
+        } else {
+            ns_prepare(
+                name.as_ptr(),
+                line.as_ptr(),
+                env.as_ptr(),
+                kinds.as_ptr(),
+                handles.as_ptr(),
+                &mut pid,
+            )
+        }
     };
     let launch = Arc::new(Launch(NonNull::new(raw).ok_or(Error::EACCES)?));
     let pgid = match group {

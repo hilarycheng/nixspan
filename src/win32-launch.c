@@ -1,6 +1,7 @@
 /* Win32 side of the Native launch protocol. Do not copy the parent's handle
    table. Duplicate only the specified endpoints after validating the child. */
 #include <windows.h>
+#include <aclapi.h>
 #include <bcrypt.h>
 #include <sddl.h>
 #include <stdint.h>
@@ -31,7 +32,7 @@ char *ctermid(char *buf)
     return name;
 }
 
-static HANDLE lock_path(const WCHAR *path,BOOL directory)
+static HANDLE lock_path_access(const WCHAR *path,BOOL directory,ULONG extra)
 {
     UNICODE_STRING name;
     if(RtlDosPathNameToNtPathName_U_WithStatus(path,&name,NULL,NULL)<0) return NULL;
@@ -43,19 +44,52 @@ static HANDLE lock_path(const WCHAR *path,BOOL directory)
     HANDLE file=NULL;
     ULONG mode=directory?FILE_DIRECTORY_FILE:FILE_NON_DIRECTORY_FILE;
     ULONG access=directory?FILE_TRAVERSE:FILE_READ_DATA;
-    NTSTATUS result=NtOpenFile(&file,access|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+    NTSTATUS result=NtOpenFile(&file,access|FILE_READ_ATTRIBUTES|SYNCHRONIZE|extra,&oa,&io,
         FILE_SHARE_READ,mode|FILE_SYNCHRONOUS_IO_NONALERT);
     RtlFreeUnicodeString(&name);
     return result<0?NULL:file;
 }
 
-static BOOL native_image(HANDLE image)
+static HANDLE lock_path(const WCHAR *path,BOOL directory)
+{
+    return lock_path_access(path,directory,0);
+}
+
+/* The inbox client has a second hard link in the Windows component store.
+   Accept only the OS-owned image at the exact System32 client path. */
+static BOOL inbox_ssh(const WCHAR *path)
+{
+    WCHAR file[MAX_PATH];
+    static const WCHAR suffix[]=L"\\OpenSSH\\ssh.exe";
+    UINT n=GetSystemDirectoryW(file,MAX_PATH);
+    return n && n<=MAX_PATH-ARRAYSIZE(suffix) && !wcscat_s(file,MAX_PATH,suffix) &&
+        CompareStringOrdinal(file,-1,path,-1,TRUE)==CSTR_EQUAL;
+}
+
+static BOOL servicing_owner(HANDLE image)
+{
+    PSECURITY_DESCRIPTOR sd=NULL;
+    PSID owner=NULL;
+    if(GetSecurityInfo(image,SE_FILE_OBJECT,OWNER_SECURITY_INFORMATION,&owner,NULL,NULL,NULL,&sd)
+       !=ERROR_SUCCESS) return FALSE;
+    union { SID aligned; BYTE data[SECURITY_MAX_SID_SIZE]; } sid;
+    WCHAR domain[256];
+    DWORD bytes=sizeof sid,count=ARRAYSIZE(domain);
+    SID_NAME_USE use;
+    BOOL match=owner && LookupAccountNameW(NULL,L"NT SERVICE\\TrustedInstaller",sid.data,&bytes,
+                                          domain,&count,&use) && EqualSid(owner,sid.data);
+    LocalFree(sd);
+    return match;
+}
+
+static BOOL compatible_image(HANDLE image,WORD subsystem,BOOL inbox)
 {
     BY_HANDLE_FILE_INFORMATION info;
     IMAGE_DOS_HEADER dos;
     IMAGE_NT_HEADERS64 nt;
     DWORD got;
-    if(!GetFileInformationByHandle(image,&info) || info.nNumberOfLinks!=1 ||
+    if(!GetFileInformationByHandle(image,&info) || !info.nNumberOfLinks ||
+       (inbox?!servicing_owner(image):info.nNumberOfLinks!=1) ||
        (info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
        !ReadFile(image,&dos,sizeof dos,&got,NULL) || got!=sizeof dos ||
        dos.e_magic!=IMAGE_DOS_SIGNATURE || dos.e_lfanew<(LONG)sizeof dos ||
@@ -65,7 +99,7 @@ static BOOL native_image(HANDLE image)
         (nt.FileHeader.Characteristics&IMAGE_FILE_EXECUTABLE_IMAGE) &&
         !(nt.FileHeader.Characteristics&IMAGE_FILE_DLL) &&
         nt.OptionalHeader.Magic==IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
-        nt.OptionalHeader.Subsystem==IMAGE_SUBSYSTEM_NATIVE;
+        nt.OptionalHeader.Subsystem==subsystem;
 }
 
 static BOOL duplicate(Launch *child,HANDLE source,HANDLE *remote)
@@ -137,7 +171,7 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
     dir=lock_path(path,TRUE);
     if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,L"sbase\\%ls.exe",name)<0) goto fail;
     image=lock_path(path,FALSE);
-    if(!image || !native_image(image)) goto fail;
+    if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_NATIVE,FALSE)) goto fail;
     ticket.parent=GetCurrentProcessId();
     ticket.magic=NS_LAUNCH;
     if(BCryptGenRandom(NULL,(BYTE *)nonce,sizeof nonce,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
@@ -205,8 +239,93 @@ fail:
     return NULL;
 }
 
+/* Win32 clients use their own CRT and cannot consume a Native mailbox.
+   Duplicate only the three selected endpoints. Never change the inheritance
+   flags on an existing descriptor or pass an unrestricted handle table. */
+static BOOL windows_stream(HANDLE source,ULONG kind,int index,HANDLE *out)
+{
+    DWORD flags,mode;
+    if(!source || !GetHandleInformation(source,&flags) || (flags&HANDLE_FLAG_INHERIT) ||
+       kind==NS_CLOSED || kind>NS_STREAM_ERR ||
+       ((index==0)!=(kind==NS_INPUT || kind==NS_READER || kind==NS_READ_FILE || kind==NS_STREAM_IN))) return FALSE;
+    DWORD type=GetFileType(source);
+    if(kind<=NS_ERROR){
+        if(!GetConsoleMode(source,&mode)) return FALSE;
+    }else if(kind==NS_READER || kind==NS_WRITER || kind>=NS_STREAM_IN){
+        if(type!=FILE_TYPE_PIPE || (kind>=NS_STREAM_IN && kind!=NS_STREAM_IN+(ULONG)index)) return FALSE;
+    }else if(type!=FILE_TYPE_DISK && (type!=FILE_TYPE_CHAR || GetConsoleMode(source,&mode))) return FALSE;
+    return DuplicateHandle(GetCurrentProcess(),source,GetCurrentProcess(),out,0,TRUE,DUPLICATE_SAME_ACCESS);
+}
+
+Launch *ns_prepare_windows(const WCHAR *path,WCHAR *line,WCHAR *env,const ULONG kind[3],
+                           const HANDLE handles[3],int *pid)
+{
+    /* Only the SDK's fixed client table supplies path. argv[0] is never a
+       search key. Hold both the directory and image through verification. */
+    WCHAR parent[MAX_PATH];
+    LaunchUser identity={0};
+    if(!path || !path[0] || path[1]!=':' || path[2]!='\\' ||
+       wcsnlen(path,MAX_PATH)>=MAX_PATH || wcscpy_s(parent,MAX_PATH,path) ||
+       !ordinary_user(&identity,GetCurrentProcess(),TRUE)) return NULL;
+    WCHAR *leaf=wcsrchr(parent,L'\\');
+    if(!leaf || leaf<=parent+2 || !leaf[1]) return NULL;
+    *leaf=0;
+    HANDLE directory=lock_path(parent,TRUE);
+    if(!directory) return NULL;
+    BOOL inbox=inbox_ssh(path);
+    HANDLE image=lock_path_access(path,FALSE,inbox?READ_CONTROL:0);
+    Launch *child=NULL;
+    SIZE_T bytes=0;
+    HANDLE streams[3]={0};
+    STARTUPINFOEXW si={0};
+    BOOL ready=FALSE,ok=FALSE;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
+    if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_WINDOWS_CUI,inbox)) goto done;
+    child=calloc(1,sizeof *child);
+    if(!child) goto done;
+    child->job=CreateJobObjectW(NULL,NULL);
+    /* Git can start helpers. Bound the whole client tree and close it on
+       cancellation or when the shell releases the stage. */
+    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+    limits.BasicLimitInformation.ActiveProcessLimit=16;
+    if(!child->job || !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,
+                                                &limits,sizeof limits)) goto done;
+    InitializeProcThreadAttributeList(NULL,2,0,&bytes);
+    if(!bytes || bytes>65536) goto done;
+    si.lpAttributeList=malloc(bytes);
+    if(!si.lpAttributeList || !InitializeProcThreadAttributeList(si.lpAttributeList,2,0,&bytes)) goto done;
+    ready=TRUE;
+    for(int i=0;i<3;i++) if(!windows_stream(handles[i],kind[i],i,&streams[i])) goto done;
+    si.StartupInfo.cb=sizeof si;
+    si.StartupInfo.dwFlags=STARTF_USESTDHANDLES;
+    si.StartupInfo.hStdInput=streams[0];
+    si.StartupInfo.hStdOutput=streams[1];
+    si.StartupInfo.hStdError=streams[2];
+    if(!UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                  streams,sizeof streams,NULL,NULL) ||
+       !UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,
+                                  &child->job,sizeof child->job,NULL,NULL) ||
+       !CreateProcessW(path,line,NULL,NULL,TRUE,CREATE_SUSPENDED|CREATE_UNICODE_ENVIRONMENT|
+                       EXTENDED_STARTUPINFO_PRESENT|CREATE_NEW_PROCESS_GROUP,
+                       env,NULL,&si.StartupInfo,&child->pi) ||
+       !owned_image(&child->pi,path) || child->pi.dwProcessId>INT_MAX ||
+       !ordinary_user(&identity,child->pi.hProcess,FALSE) ||
+       !IsProcessInJob(child->pi.hProcess,child->job,&child->joined) || !child->joined) goto done;
+    *pid=(int)child->pi.dwProcessId;
+    ok=TRUE;
+done:
+    if(ready) DeleteProcThreadAttributeList(si.lpAttributeList);
+    free(si.lpAttributeList);
+    for(int i=0;i<3;i++) if(streams[i]) CloseHandle(streams[i]);
+    if(image) CloseHandle(image);
+    CloseHandle(directory);
+    if(!ok){ns_release(child);return NULL;}
+    return child;
+}
+
 int ns_resume(Launch *child,int group)
 {
+    if(!child->box) return ResumeThread(child->pi.hThread)==1;
     volatile TtyMessage *tty=&child->box->message;
     tty->leader=(int)GetCurrentProcessId();
     tty->foreground=group;

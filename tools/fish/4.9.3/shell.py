@@ -39,6 +39,7 @@ def run(work, check):
                     libraries[event['target']['name']] = path
     # Keep the Rust linker on the build host. The final PE link uses the VM's Windows SDK.
     args = ['rustc', '--edition=2024', '--crate-type=staticlib', '--crate-name=fish_shell',
+            '--check-cfg=cfg(apple,small_main_stack)', '--check-cfg=cfg(feature,values("localize-messages"))',
             '--print=native-static-libs', '--target', TARGET, *rust, '-Clto=fat',
             '-L', f'dependency={deps}', '-L', f'dependency={target}/debug/deps', '-L', f'native={pcre.parent}']
     aliases = {'std': 'nixspan_std', 'nix': 'nixspan_posix', 'libc': 'nixspan_libc'}

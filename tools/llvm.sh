@@ -253,6 +253,7 @@ case ${1:-all} in
         runtime; core; shell; fish_cargo ;;
     fish-probe) runtime; core; shell; fish_probe ;;
     sdk) runtime ;;
+    cross-sdk) runtime; source tools/cross/export.sh ;;
     core) core ;;
     memory) memory ;;
     filesystem) filesystem ;;

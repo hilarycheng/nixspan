@@ -57,6 +57,39 @@ The [LLVM build](../tools/llvm.sh) inspects each Native executable linked with t
 It checks the x64 Native subsystem, imports, ASLR, high-entropy VA, NX, CFG, CET compatibility and security cookie metadata.
 These checks run at build time. They cannot establish memory safety or confirm OS enforcement.
 
+## Native cross compiler
+
+Use `llvm.cmd cross-sdk` on the Windows build host with its installed x64 Visual Studio and Windows kits.
+The [export step](../tools/cross/export.sh) collects the same nine compiler support objects as the Native utility link.
+It deliberately excludes the general CRT symbol table. Missing POSIX calls must fail at link time.
+The export currently expects MSVC 14.44 object names. A changed toolset may require a new list.
+Keep the SDK private. Never add its libraries or the build directory to Git or a release.
+
+Copy crt0.obj, libc.lib, ntdll.lib, support.lib and cross.sha256 from `build/clang/sysroot/lib` into a private host directory.
+Use the matching checkout for the C headers. On Linux, make lld-link available on PATH.
+The example uses Clang 11, LLVM 20 tools and the installed Rust toolchain's LLD.
+
+```sh
+export NIXSPAN_LIBDIR="$PWD/build/bash/sysroot/lib"
+export NIXSPAN_CLANG=clang-11 AR=llvm-ar-20 DLLTOOL=llvm-dlltool-20 READOBJ=llvm-readobj-20
+mkdir -p build/bash/bin
+ln -s "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/rust-lld" build/bash/bin/lld-link
+export PATH="$PWD/build/bash/bin:$PATH"
+nice -n 10 taskset -c 0 bash tools/cross/bootstrap.sh
+```
+
+On Windows copy the generated probe.exe into an empty test directory under the checkout.
+From that directory run the existing `build/clang/nsh.exe -c "./probe.exe"` by its absolute path.
+The launcher's only job here is to start a Native executable. It does not run the target shell.
+Check [the test](cross-sdk.c) and require two PASS lines and exit status zero.
+The probe exercises real x64 jumps, masked signal delivery, error cases, time, snprintf truncation, fork and wait.
+The [driver](../tools/cross/nixspan-cc) uses a 32-bit Unix wchar_t and a 32-bit Windows long.
+It never searches the host's C headers. The Native NTDLL jump functions are specific to Windows x64.
+
+The [signal interface](../tools/cross/signals.c) supports synchronous raises and pending signals in a single-threaded process.
+A suspend without deliverable signals and attempts to signal other processes return ENOTSUP.
+No asynchronous delivery, terminal job control or general Windows PID authority is implied.
+
 ## Compare platforms
 
 Run each command separately outside the sandbox. WSL needs a non-root Linux account and GCC. MSYS2 needs the MSYS build of GCC. The [build script](compare.sh) uses the local MSYS SDK under `build/msys-sdk/usr` when present, then falls back to the system compiler if the local compiler is absent. Adjust the MSYS2 installation path if necessary.

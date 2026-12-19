@@ -1,3 +1,5 @@
+#include <ctype.h>
+#include <strings.h>
 #include <libgen.h>
 #include <string.h>
 #include <stdint.h>
@@ -191,3 +193,14 @@ char *dirname(char *path)
     path[n]=0;
     return path;
 }
+
+int strncasecmp(const char *a,const char *b,size_t n)
+{
+    for(size_t i=0;i<n;i++){
+        int x=tolower((unsigned char)a[i]),y=tolower((unsigned char)b[i]);
+        if(x!=y || !x) return x-y;
+    }
+    return 0;
+}
+
+int strcasecmp(const char *a,const char *b){return strncasecmp(a,b,SIZE_MAX);}

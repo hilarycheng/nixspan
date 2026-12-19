@@ -20,9 +20,9 @@ sbase(){
 
     local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                     basename dirname unlink head tail rev uniq printenv sleep
-                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find)
+                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep)
     local helpers=(libutil/{eprintf,fshut,putword,concat,writeall,mkdirp,strlcpy,ealloc,recurse}
-                   libutil/{strtonum,strlcat,strsep,memmem,linecmp,getlines,parseoffset}
+                   libutil/{strtonum,strlcat,strsep,memmem,linecmp,getlines,parseoffset,eregcomp,strcasestr}
                    libutf/{rune,runetype,fgetrune,fputrune,utf,utftorunestr,lowerrune,upperrune}
                    libutf/is{space,print,cntrl,alnum,alpha,blank,digit,graph,punct,xdigit}rune)
     local sources=() members=() mixed_sign=("$src/libutil/enmasse.c")
@@ -106,6 +106,11 @@ sbase(){
                 if (program=="sleep" || program=="tail") want["sleep"]="libc:calendar.obj"
                 if (program=="printenv") want["getenv"]="libc:env.obj"
                 if (program=="sort") want["strtod"]=want["qsort"]="libc:convert.obj"
+                if (program=="grep") {
+                    want["regcomp"]=want["regexec"]="libc:regex.obj"
+                    want["getline"]=want["fmemopen"]="libc:stream.obj"
+                    want["strcasecmp"]="libc:string.obj"
+                }
                 if (program=="cmp" || program=="split") want["getc"]="libc:stream.obj"
                 if (program=="split") want["putc"]="libc:stream.obj"
                 if (program=="expand" || program=="unexpand") want["strcspn"]="libc:string.obj"

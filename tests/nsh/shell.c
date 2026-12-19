@@ -49,11 +49,11 @@ static void reap(void)
 static int start_job(char *s)
 {
     char *args[ARG_LIMIT+1];
-    if(nsh_arguments(s,args)<1 || !args[0][0]) return 2;
+    if(nsh_arguments(s,args)<1 || !args[0][0]) return NSH_SYNTAX;
     size_t n=0;
     for(;args[0][n];n++){
         unsigned char c=(unsigned char)args[0][n];
-        if(n>=sizeof jobs[0].name-1 || c<32 || c==127) return 2;
+        if(n>=sizeof jobs[0].name-1 || c<32 || c==127) return NSH_SYNTAX;
     }
     for(int i=0;i<BACKGROUND;i++){
         if(jobs[i].pid) continue;
@@ -89,17 +89,17 @@ static int stop_job(char *s)
 {
     char *args[ARG_LIMIT+1];
     int n=nsh_arguments(s,args),sig=15;
-    if(n!=2 && n!=3) return 2;
+    if(n!=2 && n!=3) return NSH_SYNTAX;
     if(n==3){
         if(eq(args[1],"-0")) sig=0;
         else if(eq(args[1],"-9") || eq(args[1],"-KILL")) sig=9;
-        else if(!eq(args[1],"-15") && !eq(args[1],"-TERM")) return 2;
+        else if(!eq(args[1],"-15") && !eq(args[1],"-TERM")) return NSH_SYNTAX;
     }
     char *p=args[n-1];
     pid_t target=0;
     if(eq(p,"$!")) target=latest;
     else for(;*p;p++){
-        if(*p<'0' || *p>'9' || target>(MAXLONG-(*p-'0'))/10) return 2;
+        if(*p<'0' || *p>'9' || target>(MAXLONG-(*p-'0'))/10) return NSH_SYNTAX;
         target=target*10+(*p-'0');
     }
     for(int i=0;i<BACKGROUND;i++){
@@ -139,7 +139,7 @@ static int pipeline(char *a,char *b)
 {
     static int f[2];
     int left=image(trim(a)),right=image(trim(b));
-    if(left<0 || right<0 || left==RECV || right==SEND) return 2;
+    if(left<0 || right<0 || left==RECV || right==SEND) return NSH_SYNTAX;
     if(pipe(f)) return 125;
     int x=launch(left,f[1],f[0]);
     close(f[1]);
@@ -167,15 +167,15 @@ static int command(char *s)
         char *v=trim(s+4);
         int code=*v?0:last;
         for(;*v;++v) {
-            if(*v<'0' || *v>'9') return 2;
+            if(*v<'0' || *v>'9') return NSH_SYNTAX;
             code=code*10+*v-'0';
-            if(code>255) return 2;
+            if(code>255) return NSH_SYNTAX;
         }
         term->exit_now=1;return code;
     }
     int i=image(s);
     if(i<0) return nsh_line(s,1);
-    if(i==SEND || i==RECV) return 2;
+    if(i==SEND || i==RECV) return NSH_SYNTAX;
     return collect(launch(i,-1,-1));
 }
 void serve(void)
@@ -204,7 +204,7 @@ void serve(void)
         s=trim(s);
         if(!*s) continue;
         reap();
-        if(quote) last=2;
+        if(quote) last=NSH_SYNTAX;
         else if(amp && !amp[1]){
             *amp=0;
             last=start_job(trim(s));
@@ -225,7 +225,7 @@ void serve(void)
         }
         if(term->exit_now) break;
         if(last==127) show(2,"nsh: 找不到指令");
-        if(last==2) show(2,"nsh: 指令語法錯誤");
+        if(last==NSH_SYNTAX){last=2;show(2,"nsh: 指令語法錯誤");}
         if(last==125) show(2,"nsh: 啟動或等待失敗");
     }
     if(once) term->exit_now=1;

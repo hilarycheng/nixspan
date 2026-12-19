@@ -141,13 +141,12 @@ It compiles these upstream commands directly from the archive.
 | Group | Programs |
 | --- | --- |
 | Process and environment | `true`, `false`, `printenv`, `sleep` |
-| Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq` |
+| Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq`, `grep` |
 | Sorting and fields | `sort`, `tsort`, `comm`, `join`, `cut`, `paste` |
 | Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
 | Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir`, `find` |
 
 It stages the Windows ports of `mkdir`, `rm` and `ls` under `build/clang/obj/sbase`.
-The private regex header only declares an opaque type for unused prototypes.
 The build checks the linker maps and requires each utility to import only `ntdll.dll`.
 The regular `llvm.cmd all` target skips sbase.
 
@@ -160,6 +159,19 @@ Matching uses constant auxiliary space and an iterative retry at the latest star
 The [find adapter](../tools/sbase/find-nt.c) limits recursion to 64 open directories.
 Traversal errors stop the search with a nonzero status. Unix user, group and mode predicates report an error.
 The build redirects directory calls and warning handling at compile time. It leaves `find.c` intact.
+
+### Native grep
+
+Try `find . -type f | grep -E '\.(c|h)$'` in nsh.
+The [regex implementation](../src/regex.c) supports boolean BRE and ERE searches, UTF-8 characters, anchors, grouping and bounded repetition.
+Case folding, named classes and word boundaries use ASCII.
+Backreferences and submatch offsets are unsupported. Use `grep -F` for literal patterns.
+The compiler accepts at most 4,096 pattern bytes, 32 nested groups, 255 repetitions per interval and 2,048 instructions.
+It checks jump targets before execution. Matching reuses two state lists and never recurses.
+Each compiled expression owns its scratch space for single-threaded use.
+The [stream layer](../src/stream.c) provides read-only `fmemopen` and allocates an 8 KiB input buffer on demand for read-only `getline`.
+
+### Integration tests
 
 The [integration tests](sbase.sh) check exit codes, output, diagnostics, UTF-8 word counts, pipes and redirection.
 They compare a binary copy across multiple reads.

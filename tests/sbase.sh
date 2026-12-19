@@ -29,7 +29,31 @@ check(){
     fi
     echo "PASS $line"
 }
-if [[ ${2-} != jobs ]]; then
+if [[ -z ${2-} || ${2-} == grep ]]; then
+    words=$tmp/words
+    printf 'Alpha\nabc\nabc123\n香港\nalpha beta\nAlpha' > "$words"
+    check "grep -n '^abc' $words" 0 $'2:abc\n3:abc123\n'
+    check "grep -E '^(Alpha|abc[[:digit:]]{3})$' $words" 0 $'Alpha\nabc123\nAlpha\n'
+    check "grep -i -w alpha $words" 0 $'Alpha\nalpha beta\nAlpha\n'
+    check "grep -Fxic alpha $words" 0 $'2\n'
+    check "grep -Fi 'HA B' $words" 0 $'alpha beta\n'
+    check "grep -x '..' $words" 0 $'香港\n'
+    check "grep -e '^香' -e '^abc$' $words" 0 $'abc\n香港\n'
+    printf '^abc$\n^香港$\n' > "$tmp/patterns"
+    check "grep -f $tmp/patterns $words" 0 $'abc\n香港\n'
+    check "grep -l '香港' $words" 0 "$words"$'\n'
+    check "grep -q 'abc' $words" 0
+    check "grep 'absent' $words" 1
+    check "grep -s abc $tmp/missing" 2
+    check "grep '[' $words" 2 '' $'grep: invalid regex: invalid or unsupported pattern\n'
+    check "grep -E 'a{256}' $words" 2 '' $'grep: invalid regex: pattern limit or allocation failure\n'
+    check "grep -v abc $words | grep -c Alpha" 0 $'2\n'
+    check "find $tmp -name words | grep '/words$'" 0 "$words"$'\n'
+    printf '%032769dEND\nnext\n' 0 > "$tmp/long"
+    check "grep -Ec '^0+END$|^next$' $tmp/long" 0 $'2\n'
+    if [[ ${2-} == grep ]]; then exit 0; fi
+fi
+if [[ -z ${2-} || ${2-} == find ]]; then
     tree=$tmp/search
     mkdir -p "$tree/sub" "$tree/skip"
     printf 'x\n' > "$tree/a1.c"

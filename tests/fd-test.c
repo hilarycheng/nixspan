@@ -155,7 +155,7 @@ int main(int argc,char **argv)
     job.redirs[2].path=NULL;
     CHECK(!run_jobs(&job,1) && !check_bytes("out","abc!"));
     CHECK(!run_jobs(chain,3));
-    CHECK(nsh_line("echo x |",0)==2 && nsh_line("echo > ",0)==2);
+    CHECK(nsh_line("echo x |",0)==NSH_SYNTAX && nsh_line("echo > ",0)==NSH_SYNTAX);
     CHECK(nsh_line("./bin/target.exe warn 2>err",0)==17 && !check_bytes("err","warning\n"));
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){

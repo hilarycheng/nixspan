@@ -8,6 +8,8 @@
 #include <ctype.h>
 #ifdef NATIVE
 #include <fnmatch.h>
+#include <regex.h>
+#include <strings.h>
 #endif
 #include <unistd.h>
 #include <sys/mman.h>
@@ -65,7 +67,30 @@ static int strings(void)
     CHECK(!fnmatch("?",edge+15,0));
     edge[15]='[';
     CHECK(!fnmatch(edge+15,"[",0));
+    regex_t re;
+    CHECK(regcomp(&re,edge+15,REG_EXTENDED)==REG_BADPAT);
+    CHECK(regcomp(&re,"(abc)\\1",REG_EXTENDED)==REG_ESUBREG);
+    CHECK(regcomp(&re,"(a{255}){255}",REG_EXTENDED)==REG_ESPACE);
+    CHECK(regcomp(&re,"(((((((((((((((((((((((((((((((((",REG_EXTENDED)==REG_ESPACE);
+    CHECK(!regcomp(&re,"^\\(a\\|b\\)\\{2,4\\}$",REG_ICASE|REG_NOSUB));
+    CHECK(!regexec(&re,"aBba",0,NULL,0) && regexec(&re,"aaaaa",0,NULL,0)==REG_NOMATCH);
+    regfree(&re);
+    CHECK(!regcomp(&re,"^(a*|b?)*$",REG_EXTENDED));
+    CHECK(regexec(&re,edge,0,NULL,0)==REG_NOMATCH);
     edge[15]='a';
+    CHECK(!regexec(&re,edge,0,NULL,0) && !regexec(&re,"",0,NULL,0));
+    regfree(&re);
+    CHECK(!strncasecmp(edge,"AAAAAAAAAAAAAAAA",16));
+    char error[4]={'!','!','!','!'};
+    CHECK(regerror(REG_BADPAT,NULL,error,3)>3 && !error[2] && error[3]=='!');
+    FILE *view=fmemopen(edge,16,"r");
+    char *record=NULL;
+    size_t cap=0;
+    CHECK(view && fileno(view)<0 && getline(&record,&cap,view)==16);
+    CHECK(!strcmp(record,edge) && feof(view) && ftell(view)==16);
+    CHECK(fseek(view,1,SEEK_END)<0 && !fseek(view,-1,SEEK_END) && getc(view)=='a');
+    CHECK(!fclose(view) && !fmemopen(edge,SIZE_MAX,"r"));
+    free(record);
 #endif
     CHECK(strspn(edge,"ba")==16 && strcspn(edge,"b")==16 && !strpbrk(edge,"b"));
     CHECK(strpbrk(edge,"a")==edge && !strspn(edge,"") && strcspn(edge,"")==16);
@@ -185,6 +210,17 @@ static int streams(void)
     f=fopen("line.dat","ab");
     CHECK(f && fputc('!',f)=='!' && !fclose(f));
     f=fopen("line.dat","rb");
+#ifdef NATIVE
+    char *record=NULL;
+    size_t cap=0;
+    CHECK(f && getline(&record,&cap,f)==4 && !strcmp(record,"abc\n"));
+    CHECK(ftell(f)==4 && getc(f)==255 && fread(line,1,1,f)==1 && line[0]=='!');
+    rewind(f);
+    CHECK(getline(&record,&cap,f)==4 && !fseek(f,1,SEEK_CUR) && getc(f)=='!');
+    rewind(f);
+    CHECK(getline(&record,&cap,f)==4 && !fflush(f) && lseek(fileno(f),0,SEEK_CUR)==4);
+    free(record);
+#endif
     CHECK(f && !fseek(f,-1,SEEK_END) && fgetc(f)=='!');
     CHECK(fputc('x',f)==EOF && ferror(f));
     clearerr(f);

@@ -32,6 +32,8 @@ pub enum Error {
     WouldBlock,
     #[cfg(not(nixspan_native))]
     Unsupported,
+    #[cfg(not(nixspan_native))]
+    TooManyFiles,
     BadFd,
     Io(i32),
 }
@@ -39,11 +41,19 @@ pub enum Error {
 pub type Result<T> = core::result::Result<T, Error>;
 
 #[cfg(not(nixspan_native))]
+pub mod pipes {
+    include!(concat!(env!("NIXSPAN_RUST_SDK"), "/pipe.rs"));
+}
+
+#[cfg(not(nixspan_native))]
 mod backend {
     use super::*;
     use std::io::{self, IsTerminal, Read, Write};
 
-    fn error(e: io::Error) -> Error {
+    pub const STDOUT_FILENO: RawFd = 1;
+    pub const STDERR_FILENO: RawFd = 2;
+
+    pub(super) fn error(e: io::Error) -> Error {
         match e.kind() {
             io::ErrorKind::Interrupted => Error::Interrupted,
             io::ErrorKind::WouldBlock => Error::WouldBlock,
@@ -51,20 +61,19 @@ mod backend {
         }
     }
 
-    // The Windows std build owns only the standard streams. Do not reinterpret
-    // arbitrary Unix descriptor numbers as Windows handles.
+    // Never reinterpret a Unix descriptor number as a Windows handle.
     pub fn read(fd: RawFd, buf: &mut [u8]) -> Result<usize> {
         if fd != 0 {
-            return Err(Error::BadFd);
+            return pipes::read(fd, buf);
         }
         io::stdin().lock().read(buf).map_err(error)
     }
 
     pub fn write(fd: RawFd, buf: &[u8]) -> Result<usize> {
         match fd {
-            1 => io::stdout().lock().write_all(buf).map_err(error)?,
-            2 => io::stderr().lock().write_all(buf).map_err(error)?,
-            _ => return Err(Error::BadFd),
+            STDOUT_FILENO => io::stdout().lock().write_all(buf).map_err(error)?,
+            STDERR_FILENO => io::stderr().lock().write_all(buf).map_err(error)?,
+            _ => return pipes::write(fd, buf),
         }
         Ok(buf.len())
     }

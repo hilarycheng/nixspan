@@ -1,0 +1,18 @@
+--- a/src/fd_readable_set.rs
++++ b/src/fd_readable_set.rs
+@@ -1,2 +1,2 @@
+-use libc::c_int;
+-use std::os::unix::prelude::*;
++use core::ffi::c_int;
++use fish_common::fd::{RawFd, pipes as libc};
+@@ -186,9 +186 @@
+-        let count = fds.len();
+-        assert!(count <= libc::nfds_t::MAX as usize, "count too big");
+-        unsafe {
+-            libc::poll(
+-                fds.as_mut_ptr(),
+-                count as libc::nfds_t,
+-                timeout.as_poll_msecs(),
+-            )
+-        }
++        libc::poll_for_fish(fds, timeout.as_poll_msecs())

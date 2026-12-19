@@ -20,9 +20,20 @@ static LARGE_INTEGER freq;
 static HANDLE ttySection,ttyRequest,ttyReply;
 static volatile TtyMessage *ttyView;
 static LONG terminal_request(void);
+static DWORD cookedMode;
+static BOOL rawMode;
+
+static int restore_input(void)
+{
+    if(!rawMode) return 1;
+    if(!SetConsoleMode(stdinHandle,cookedMode)) return 0;
+    rawMode=FALSE;
+    return 1;
+}
 
 static void cleanup(void)
 {
+    restore_input();
     if(verified && !joined && WaitForSingleObject(pi.hProcess,0)==WAIT_TIMEOUT)
         TerminateProcess(pi.hProcess,125);
     if(job) CloseHandle(job);
@@ -169,11 +180,48 @@ static int setup_tty(void)
         DuplicateHandle(self,ttyReply,pi.hProcess,&term->tty.reply,SYNCHRONIZE,FALSE,0);
 }
 
+static LONG console_mode(ULONG op)
+{
+    DWORD mode;
+    if(!GetConsoleMode(stdinHandle,&mode)) return -1;
+    const DWORD bits=ENABLE_LINE_INPUT|ENABLE_ECHO_INPUT|ENABLE_PROCESSED_INPUT;
+    const DWORD raw=(mode&~bits)|ENABLE_VIRTUAL_TERMINAL_INPUT;
+    if(rawMode){
+        if(mode!=raw) return -1;
+    }else if((mode&bits)!=bits) return -1;
+    if(op==TTY_RAW && !rawMode){
+        if(!SetConsoleMode(stdinHandle,raw)) return -1;
+        cookedMode=mode;
+        rawMode=TRUE;
+    }else if(op==TTY_LINE && !restore_input()) return -1;
+    ttyView->raw=rawMode?1u:0u;
+    return 0;
+}
+
+/* Noncanonical VMIN=1, VTIME=0. A surrogate pair encodes one Unicode scalar. */
+static LONG raw_input(void)
+{
+    WCHAR units[2];
+    DWORD n;
+    if(!ReadConsoleW(stdinHandle,units,1,&n,NULL) || n!=1) return -1;
+    int count=1;
+    if(IS_HIGH_SURROGATE(units[0])){
+        if(!ReadConsoleW(stdinHandle,units+1,1,&n,NULL) || n!=1) return -1;
+        count=2;
+    }
+    char bytes[4];
+    int len=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,units,count,bytes,4,NULL,NULL);
+    if(!len) return -1;
+    for(int i=0;i<len;i++) ttyView->bytes[i]=bytes[i];
+    return len;
+}
+
 /* Read all untrusted lengths once. Never treat client bytes as a C string. */
 static LONG terminal_request(void)
 {
     ULONG op=ttyView->op,count=ttyView->count;
     if(count>TTY_CAP) return -1;
+    if(!count && (op==TTY_GET || op==TTY_RAW || op==TTY_LINE)) return console_mode(op);
     if(op==TTY_SIZE && !count){
         CONSOLE_SCREEN_BUFFER_INFO info;
         if(!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE),&info)) return -1;
@@ -182,6 +230,7 @@ static LONG terminal_request(void)
         return 0;
     }
     if(op==TTY_READ && count==TTY_CAP){
+        if(rawMode) return raw_input();
         /* Wake this read on ETX without broadcasting Ctrl+C to the SSH session. */
         CONSOLE_READCONSOLE_CONTROL control={sizeof control,0,1u<<3,0};
         DWORD saved;
@@ -222,6 +271,7 @@ static int execute(void)
     LARGE_INTEGER a,b;
     QueryPerformanceCounter(&a);
     if(!SetEvent(request) || !response(30000)) return 0;
+    if(!restore_input()) return 0;
     QueryPerformanceCounter(&b);
     if(ttyView) SecureZeroMemory((void *)ttyView,sizeof(TtyMessage));
     for(int i=0;i<2;++i){

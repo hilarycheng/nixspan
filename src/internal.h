@@ -15,6 +15,7 @@ int rt_attach(HANDLE h,int flags);
 HANDLE rt_file(int fd);
 void rt_tty_fork(pid_t,pid_t);
 void rt_tty_reap(pid_t);
+int rt_tty_readable(void);
 int rt_import_tty(const TtyPort *);
 void rt_tty_inherit(const TtyPort *,BOOLEAN);
 const TtyPort *rt_tty_port(void);

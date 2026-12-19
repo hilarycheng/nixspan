@@ -14,6 +14,27 @@ Use [sbase](tests/README.md#upstream-sbase-checks) as the Make example.
 The [Fish component probe](tests/README.md#native-fish-component-checks) tests Rust libraries on the Native ABI.
 Fish itself still needs Unix process, terminal and standard library support.
 
+### Fish 4.9.3 integration boundary
+
+Run both [component tests](tests/README.md#native-fish-component-checks) and the [Cargo diagnostic](tests/README.md#locked-fish-cargo-checks).
+The two builds share upstream FdReadableSet and use different runtime backends.
+The Native build uses core and alloc. It can poll inherited pipes and foreground raw input.
+The Windows std build includes fish-common. Its private pipes use Windows handles and thread synchronization.
+Those pipe numbers have no meaning in a Native child.
+
+The full Windows target stops during compilation of the fish library.
+Rust reports `target_family="windows"` for x86_64-pc-windows-msvc.
+The locked nix 0.31.3 crate gates its API with `#![cfg(unix)]`.
+Supplying C declarations cannot expose Unix Rust modules or change the target standard library.
+Fish's threads/threads.rs registers pthread_atfork, switches signal masks and starts Rust worker threads.
+Its fork_exec/postfork.rs calls fork. The current Native runtime supports only single-threaded callers.
+
+The next integration test needs an explicit boundary between threaded Rust and Native process creation.
+Use a single-threaded Native launcher for child setup and a validated descriptor transfer protocol.
+Check EOF, close-on-exec, failed transfers and child status with a live Rust worker.
+Keep signal delivery separate from mutex-based pipe notifications.
+Do not run Native fork inside a threaded Windows std process.
+
 ## Daily workflow acceptance plan
 
 These are planned checks. Record the implementation behind each command in test results.

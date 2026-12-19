@@ -121,3 +121,36 @@ pub fn terminal_size(fd: i32) -> Option<(u16, u16)> {
     }
     Some((size.cols, size.rows))
 }
+
+// Matches include/termios.h. Only the VMIN=1, VTIME=0 raw subset is supported.
+#[repr(C)]
+#[derive(Default)]
+struct Termios {
+    input: u32,
+    output: u32,
+    control: u32,
+    local: u32,
+    chars: [u8; 4],
+}
+
+const _: () = assert!(size_of::<Termios>() == 20);
+
+pub fn with_raw_input<T>(read: impl FnOnce() -> T) -> Option<T> {
+    unsafe extern "C" {
+        fn tcgetattr(fd: i32, out: *mut Termios) -> i32;
+        fn tcsetattr(fd: i32, action: i32, mode: *const Termios) -> i32;
+    }
+    let mut saved = Termios::default();
+    let raw = Termios {
+        chars: [1, 0, 0, 0],
+        ..Default::default()
+    };
+    // SAFETY: these synchronous SDK calls borrow only initialized local storage.
+    if unsafe { tcgetattr(0, &raw mut saved) } != 0 || unsafe { tcsetattr(0, 0, &raw) } != 0 {
+        return None;
+    }
+    let value = read();
+    // Restore before propagating any error from the reader. The broker also
+    // restores the console after an abort or forced process exit.
+    (unsafe { tcsetattr(0, 1, &saved) } == 0).then_some(value)
+}

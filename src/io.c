@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <stdarg.h>
 #include <fcntl.h>
+#include <poll.h>
 API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULONG,ULONG,
                           ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,PLARGE_INTEGER);
 API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
@@ -305,6 +306,69 @@ static int broken(NTSTATUS s)
 {
     return (ULONG)s==0xc000014b || (ULONG)s==0xc00000b0 || (ULONG)s==0xc00000b1;
 }
+
+/* Nixspan pipes use synchronous handles. Query the read side without
+   consuming data or borrowing a user buffer for a pending read. */
+API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
+API NtQueryPerformanceCounter(PLARGE_INTEGER,PLARGE_INTEGER);
+API NtDelayExecution(BOOLEAN,PLARGE_INTEGER);
+
+static int readable(int fd)
+{
+    if(fd<0) return 0;
+    if(!valid(fd)) return POLLNVAL;
+    if(terminal[fd]==1) return rt_tty_readable();
+    if(terminal[fd] || (access_flags[fd]&O_ACCMODE)==O_WRONLY) return fail(ENOSYS);
+    if(regular[fd]) return POLLIN;
+    /* MS-FSCC FilePipeLocalInformation, class 24. */
+    struct {
+        ULONG type,config,max_instances,instances,quota,available;
+        ULONG out_quota,remaining,state,end;
+    } info={0};
+    IO_STATUS_BLOCK io={0};
+    NTSTATUS status=NtQueryInformationFile(files[fd],&io,&info,sizeof info,(FILE_INFORMATION_CLASS)24);
+    if(broken(status)) return POLLHUP;
+    if(status || io.Information!=sizeof info) return fail(EIO);
+    if(info.state!=3 && info.state!=4) return fail(EIO);
+    return (info.available?POLLIN:0) | (info.state==4?POLLHUP:0);
+}
+
+int poll(struct pollfd *set,nfds_t count,int timeout)
+{
+    if(count>FDS) return fail(EINVAL);
+    if(count && !set) return fail(EFAULT);
+    LARGE_INTEGER start={0},freq={0};
+    if(timeout>0 && (NtQueryPerformanceCounter(&start,&freq) || start.QuadPart<0 ||
+       freq.QuadPart<=0 || freq.QuadPart>MAXLONG)) return fail(EIO);
+    /* Convert once, rounding up. Both factors fit positive 31-bit integers. */
+    LONGLONG ticks=timeout>0?((LONGLONG)timeout*freq.QuadPart+999)/1000:0;
+    int backoff=1;
+    for(;;){
+        int ready=0;
+        for(nfds_t i=0;i<count;i++){
+            int fd=set[i].fd;
+            if(fd>=0 && set[i].events!=POLLIN) return fail(ENOSYS);
+            int result=readable(fd);
+            if(result<0) return -1;
+            set[i].revents=(short)result;
+            if(result) ++ready;
+        }
+        if(ready || !timeout) return ready;
+        if(timeout<0) return fail(ENOSYS);
+        LARGE_INTEGER now;
+        if(NtQueryPerformanceCounter(&now,NULL) || now.QuadPart<start.QuadPart) return fail(EIO);
+        LONGLONG elapsed=now.QuadPart-start.QuadPart;
+        if(elapsed>=ticks) return 0;
+        /* Limit each sleep before converting ticks to relative 100ns units. */
+        LONGLONG remaining=ticks-elapsed;
+        LONGLONG cap=((LONGLONG)backoff*freq.QuadPart+999)/1000;
+        LONGLONG pause=remaining<cap?remaining:cap;
+        LARGE_INTEGER interval={.QuadPart=-((pause*10000000+freq.QuadPart-1)/freq.QuadPart)};
+        if(NtDelayExecution(FALSE,&interval)) return fail(EIO);
+        if(backoff<16) backoff*=2;
+    }
+}
+
 ssize_t read(int f,void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;

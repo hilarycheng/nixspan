@@ -137,7 +137,8 @@ fish_probe(){
             expected["malloc"]=expected["free"]="libc:heap.obj"
             expected["getcwd"]="libc:fs.obj"
             expected["execvp"]="libc:exec.obj"
-            expected["isatty"]=expected["read"]=expected["write"]="libc:io.obj"
+            expected["poll"]=expected["isatty"]=expected["read"]=expected["write"]="libc:io.obj"
+            expected["tcgetattr"]=expected["tcsetattr"]="libc:tty.obj"
             expected["ioctl"]=expected["tcgetpgrp"]=expected["tcsetpgrp"]="libc:tty.obj"
         }
         $2=="main" && $4 ~ /^fish-probe:/ { rust=1 }

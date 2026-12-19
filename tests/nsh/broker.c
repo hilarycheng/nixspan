@@ -229,12 +229,34 @@ static LONG raw_input(void)
     return len;
 }
 
+/* Raw-mode input only. Leave the queue intact for ReadConsoleW.
+   Do not report half a surrogate pair as a readable UTF-8 scalar. */
+static LONG raw_readable(void)
+{
+    INPUT_RECORD records[64];
+    DWORD n;
+    if(!rawMode || !PeekConsoleInputW(stdinHandle,records,64,&n) || n>64) return -1;
+    int high=0;
+    for(DWORD i=0;i<n;i++){
+        if(records[i].EventType!=KEY_EVENT) continue;
+        KEY_EVENT_RECORD *key=&records[i].Event.KeyEvent;
+        WCHAR unit=key->uChar.UnicodeChar;
+        if(!key->bKeyDown || !unit) continue;
+        if(high) return IS_LOW_SURROGATE(unit)?1:-1;
+        if(!IS_HIGH_SURROGATE(unit)) return IS_LOW_SURROGATE(unit)?-1:1;
+        high=1;
+    }
+    /* An uninspectable queue must not masquerade as a timeout. */
+    return n==64?-1:0;
+}
+
 /* Read all untrusted lengths once. Never treat client bytes as a C string. */
 static LONG terminal_request(void)
 {
     ULONG op=ttyView->op,count=ttyView->count;
     if(count>TTY_CAP) return -1;
     if(!count && (op==TTY_GET || op==TTY_RAW || op==TTY_LINE)) return console_mode(op);
+    if(op==TTY_POLL && count==1) return raw_readable();
     if(op==TTY_SIZE && !count){
         CONSOLE_SCREEN_BUFFER_INFO info;
         if(!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE),&info)) return -1;

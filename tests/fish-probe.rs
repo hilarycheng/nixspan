@@ -16,6 +16,37 @@ use fish_widestring::{bytes2wcstring, osstr2wcstring, prelude::*, wcs2osstring};
 use unix_path::Path;
 use unix_str::UnixStr;
 
+pub mod fd_readable_set {
+    include!(concat!(env!("NIXSPAN_FISH_SRC"), "/fd_readable_set.rs"));
+}
+
+fn check_pipe() -> i32 {
+    use core::time::Duration;
+    use fd_readable_set::{FdReadableSet, Timeout};
+    let mut set = FdReadableSet::new();
+    set.add(0);
+    let mut buf = [0; 4];
+    let mut used = 0;
+    let timeout = Timeout::Duration(Duration::from_secs(3));
+    while used < buf.len() {
+        if set.check_readable(timeout) != 1 || !set.test(0) {
+            return 10;
+        }
+        match fd::read(0, &mut buf[used..]) {
+            Ok(0) | Err(_) => return 11,
+            Ok(n) => used += n,
+        }
+    }
+    if &buf != b"abc\n"
+        || set.check_readable(timeout) != 1
+        || !set.test(0)
+        || fd::read(0, &mut buf) != Ok(0)
+    {
+        return 12;
+    }
+    line(b"Native Fish FdReadableSet OK")
+}
+
 fn line(bytes: &[u8]) -> i32 {
     i32::from(!native::output(bytes) || !native::output(b"\n"))
 }
@@ -60,7 +91,7 @@ fn check() -> i32 {
 }
 
 // A single line exchange with the real console. No shell or command evaluation.
-fn terminal() -> i32 {
+fn terminal(raw: bool) -> i32 {
     unsafe extern "C" {
         fn dup(fd: i32) -> i32;
         fn close(fd: i32) -> i32;
@@ -95,6 +126,14 @@ fn terminal() -> i32 {
     let mut buf = [0u8; 4096];
     let mut used = 0;
     loop {
+        if raw
+            && !fd_readable_set::is_fd_readable(
+                0,
+                fd_readable_set::Timeout::Duration(core::time::Duration::from_secs(30)),
+            )
+        {
+            return 14;
+        }
         // Split multibyte characters across reads to check byte-stream semantics.
         let end = (used + 2).min(buf.len());
         let n = match fd::read(0, &mut buf[used..end]) {
@@ -106,7 +145,10 @@ fn terminal() -> i32 {
             return 5;
         }
         used += n;
-        if buf[used - 1] == b'\n' {
+        if raw && buf[used - 1] == 3 {
+            return 130;
+        }
+        if buf[used - 1] == b'\n' || (raw && buf[used - 1] == b'\r') {
             break;
         }
         if used == buf.len() {
@@ -126,13 +168,14 @@ fn terminal() -> i32 {
 fn run(words: &[WString]) -> i32 {
     let mut argv: Vec<&wstr> = words.iter().map(|s| s.as_ref()).collect();
     let options = [
+        wopt(L!("poll"), NoArgument, 'r'),
         wopt(L!("tty"), NoArgument, 't'),
         wopt(L!("cwd"), NoArgument, 'p'),
         wopt(L!("width"), NoArgument, 'w'),
         wopt(L!("exec"), NoArgument, 'e'),
         wopt(L!("check"), NoArgument, 'c'),
     ];
-    let mut parser = WGetopter::new(L!("+pwect"), &options, &mut argv);
+    let mut parser = WGetopter::new(L!("+pwectr"), &options, &mut argv);
     parser.strict_long_opts = true;
     let action = parser.next_opt();
     if parser.next_opt().is_some() {
@@ -140,7 +183,11 @@ fn run(words: &[WString]) -> i32 {
     }
     let args = &parser.argv[parser.wopt_index..];
     match (action, args) {
-        (Some('t'), []) => terminal(),
+        (Some('r'), []) if native::terminal_size(0).is_some() => {
+            native::with_raw_input(|| terminal(true)).unwrap_or(13)
+        }
+        (Some('r'), []) => check_pipe(),
+        (Some('t'), []) => terminal(false),
         (Some('c'), []) => check(),
         (Some('p'), []) => {
             let Some(cwd) = native::cwd() else {

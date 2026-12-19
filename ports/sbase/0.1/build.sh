@@ -27,8 +27,8 @@ sbase()(
     local work recipe port source
     work=$(mktemp -d "$obj/work.XXXXXXXX")
     trap 'rm -rf -- "$work"' EXIT
-    source tools/sbase/host.sh
-    recipe=tools/sbase/0.1
+    source tools/host/make-patch.sh
+    recipe=ports/sbase/0.1
     bsdtar -xf "$archive" -C "$work"
     source=$work/sbase-0.1
     local change
@@ -36,14 +36,14 @@ sbase()(
         "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"
     done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
-    port=$(cygpath -am tools/sbase)
+    port=$(cygpath -am "$recipe")
     # Use the upstream compile and archive rules. Native PE linking needs
     # Nixspan's entry point, import checks and per-program linker maps.
-    "$work/usr/bin/make.exe" -s -j1 -C "$source" -f "$port/0.1/nixspan.mk" \
+    "$work/usr/bin/make.exe" -s -j1 -C "$source" -f "$port/nixspan.mk" \
         NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
         libutf.a libutil.a "${sbase_programs[@]/%/.o}"
-    "${cc[@]}" /I"$sys/include" /Itools/sbase /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
-        /Fo"$work/" tools/sbase/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c
+    "${cc[@]}" /I"$sys/include" /I"$recipe" /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
+        /Fo"$work/" "$recipe"/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c
     "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,ls-nt,util-nt}.obj
     for name in "${sbase_programs[@]}"; do
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.

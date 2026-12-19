@@ -11,10 +11,10 @@ Implement reusable POSIX behaviour once in the SDK. Keep program-specific change
 
 | Owner | Current location and migration |
 | --- | --- |
-| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. [Awk](ports/awk/20261106/prepare.py) and [Bash](ports/bash/5.3.20/build.sh) use this layout. Fish and sbase still live under `tools/`. |
+| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. [Awk](ports/awk/20261106/prepare.py), [Bash](ports/bash/5.3.20/build.sh) and [sbase](ports/sbase/0.1/build.sh) use this layout. Fish still lives under `tools/`. |
 | Public POSIX SDK | `include/posix/` overlays `include/libc/` and `include/` for the cross compiler. `src/posix/` builds into posix.lib. Shared C functions also live in `src/stream.c`, `src/identity.c` and `src/calendar.c`. The Rust SDK lives in `src/rust/posix/`. |
 | Windows core | `src/core/` owns private NT process declarations and the launcher’s token and image checks. Handle transfer and console transport still span `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Keep these internals out of public headers. |
-| Build host | `tools/cross/` contains the compiler driver, bootstrap, Unicode generator, import definition and sysroot export. Make and Patch in `tools/sbase/host.sh` serve multiple ports. |
+| Build host | `tools/cross/` contains the compiler driver, bootstrap, Unicode generator, import definition and sysroot export. Make and Patch in `tools/host/make-patch.sh` serve multiple ports. |
 
 Keep original archives in the ignored build cache. Verify each pinned digest before extracting a fresh working copy.
 Apply explicit patches only to that copy. Keep generated files, build products and upstream trees out of Git.
@@ -202,7 +202,7 @@ Measure cold boot separately. Investigate measured differences before attributin
 
 ## Utility backlog
 
-Run `python3 tools/sbase/backlog.py` after downloading the pinned sbase 0.1 archive.
+Run `python3 ports/sbase/0.1/backlog.py` after downloading the pinned sbase 0.1 archive.
 It checks the archive digest and subtracts the target recipe from upstream BIN.
 The current baseline builds 43 of 97 programs. The remaining 54 are listed below.
 

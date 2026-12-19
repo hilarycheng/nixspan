@@ -10,7 +10,7 @@ awk_port()(
     mkdir -p "$out/ports"
     work=$(mktemp -d "$obj/awk.XXXXXXXX")
     trap 'rm -rf -- "$work"' EXIT
-    source tools/sbase/host.sh
+    source tools/host/make-patch.sh
     bsdtar -xf "$archive" -C "$work"
     source="$work/awk-$commit"
     cp "$src"/{awkgram.tab.c,awkgram.tab.h,proctab.c} "$source"

@@ -13,6 +13,7 @@ API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
 API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 HANDLE rt_root;
+int rt_has_bin;
 enum { FDS=32 };
 static HANDLE files[FDS];
 static int regular[FDS];
@@ -152,6 +153,7 @@ typedef struct {
     TtyPort tty;
 } FdMap;
 
+enum { FD_MAP=0x3544464e, FD_SHELL_MAP=0x5344464e };
 static FdMap transfer;
 
 int rt_clean_handles(void)
@@ -185,9 +187,10 @@ void rt_end_transfer(void)
     }
 }
 
-int rt_begin_transfer(UNICODE_STRING *data)
+int rt_begin_transfer(UNICODE_STRING *data,int same)
 {
-    transfer.magic=0x3544464e;
+    /* Only an exec of the installed shell itself retains /bin lookup. */
+    transfer.magic=rt_has_bin && same?FD_SHELL_MAP:FD_MAP;
     transfer.parent=(ULONG)getpid();
     if(rt_clean_handles()) return -1;
     int any=0,tty=0;
@@ -252,7 +255,7 @@ static int receive_file(HANDLE h,int fd,ULONG kind)
 
 static int receive_launch(const LaunchTicket *ticket)
 {
-    if(ticket->magic!=NS_LAUNCH || ticket->parent!=(ULONG)getppid() ||
+    if((ticket->magic!=NS_LAUNCH && ticket->magic!=NS_SHELL) || ticket->parent!=(ULONG)getppid() ||
        !ticket->name[0] || ticket->name[NS_NAME-1] || rt_clean_handles()) return -1;
     UNICODE_STRING name;
     RtlInitUnicodeString(&name,ticket->name);
@@ -269,8 +272,9 @@ static int receive_launch(const LaunchTicket *ticket)
     if(size<sizeof(LaunchMailbox)){NtUnmapViewOfSection(SELF,view);return -1;}
     /* Validate a private snapshot. Do not consult shared memory twice. */
     LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
-    if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=NS_LAUNCH ||
+    if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=ticket->magic ||
        offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
+    rt_has_bin=offer.magic==NS_SHELL;
     rt_drop_fds();
     for(int i=0;i<3;i++){
         ULONG kind=offer.kind[i];
@@ -325,7 +329,8 @@ int rt_import_fds(void)
     int extended=p->data.Length==sizeof(FdMap);
     if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
     FdMap *map=(FdMap *)p->data.Buffer;
-    if(map->magic!=0x3544464e || map->parent!=(ULONG)getppid()) return -1;
+    if((map->magic!=FD_MAP && map->magic!=FD_SHELL_MAP) || map->parent!=(ULONG)getppid()) return -1;
+    rt_has_bin=map->magic==FD_SHELL_MAP;
     rt_drop_fds();
     for(int i=0;i<FDS;i++){
         HANDLE h=map->fd[i].h;

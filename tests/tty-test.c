@@ -14,6 +14,8 @@ static int raw_test(const char *action)
     struct termios saved,raw,current;
     CHECK(!tcgetattr(0,&saved));
     CHECK(saved.c_lflag==(ICANON|ECHO) && saved.c_iflag==ICRNL);
+    int bytes;
+    CHECK(ioctl(0,FIONREAD,&bytes)<0 && errno==ENOTSUP);
     raw=saved;
     raw.c_lflag&=~(ICANON|ECHO|IEXTEN);
     raw.c_iflag&=~(ICRNL|INLCR);
@@ -33,8 +35,11 @@ static int raw_test(const char *action)
             struct pollfd p={0,POLLIN,0};
             CHECK(poll(&p,1,30000)==1 && p.revents==POLLIN);
             CHECK(poll(&p,1,0)==1 && p.revents==POLLIN);
+            CHECK(!ioctl(0,FIONREAD,&bytes) && bytes>=1 && bytes<=4);
         }
         CHECK(read(0,&c,1)==1);
+        if(c>=0xc2 && c<=0xf4)
+            CHECK(!ioctl(0,FIONREAD,&bytes) && bytes==(c<0xe0?1:c<0xf0?2:3));
         const char *digits="0123456789abcdef";
         char out[]={digits[c>>4],digits[c&15],' '};
         CHECK(write(1,out,sizeof out)==sizeof out);

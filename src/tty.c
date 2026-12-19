@@ -279,12 +279,35 @@ static int import_tty(const TtyPort *p,BOOLEAN inherit)
 int rt_import_tty(const TtyPort *p){return import_tty(p,TRUE);}
 int rt_receive_tty(const TtyPort *p){return import_tty(p,FALSE);}
 
+/* Raw reads deliver at most one Unicode scalar at a time. Report the bytes
+   available to the next read. A split scalar lives in the session queue,
+   independent of the address space that read its first byte. */
+static int available_bytes(int *out)
+{
+    if(!out) return fail(EFAULT);
+    LARGE_INTEGER zero={0};
+    if(acquire_with_timeout(&zero)) return -1;
+    if(foreground()) return finish(-1);
+    if(!message->raw) return finish(fail(ENOTSUP));
+    ULONG pos=message->pos,len=message->len;
+    if(pos>len || len>TTY_CAP) return finish(fail(EIO));
+    int n=pos<len?(int)(len-pos):transact(TTY_POLL,4);
+    if(n<0) return finish(-1);
+    *out=n;
+    return finish(0);
+}
+
 int ioctl(int fd,unsigned long request,...)
 {
     if(!isatty(fd)) return -1;
-    if(request!=TIOCGWINSZ) return fail(ENOTTY);
+    if(request!=TIOCGWINSZ && request!=FIONREAD) return fail(ENOTTY);
     va_list args;
     va_start(args,request);
+    if(request==FIONREAD){
+        int *out=va_arg(args,int *);
+        va_end(args);
+        return available_bytes(out);
+    }
     struct winsize *out=va_arg(args,struct winsize *);
     va_end(args);
     if(!out) return fail(EFAULT);

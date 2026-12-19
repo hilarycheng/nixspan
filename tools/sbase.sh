@@ -1,4 +1,9 @@
-# Sourced by tools/llvm.sh after building the sysroot and nsh.
+# Single package list for the Native build and the standalone Bash installation.
+sbase_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
+                basename dirname unlink head tail rev uniq printenv sleep
+                paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed
+                date hostname whoami)
+
 sbase()(
     local src=build/upstream/sbase-0.1
     local archive=$src.tar.gz
@@ -18,10 +23,6 @@ sbase()(
     bsdtar -xf "$archive" -C build/upstream
     cp "$src/LICENSE" "$native/LICENSE"
 
-    local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
-                    basename dirname unlink head tail rev uniq printenv sleep
-                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed
-                    date hostname whoami)
     # Each build uses a fresh tree. The extracted reference tree stays pristine.
     local work recipe port source
     work=$(mktemp -d "$obj/work.XXXXXXXX")
@@ -40,11 +41,11 @@ sbase()(
     # Nixspan's entry point, import checks and per-program linker maps.
     "$work/usr/bin/make.exe" -s -j1 -C "$source" -f "$port/0.1/nixspan.mk" \
         NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
-        libutf.a libutil.a "${programs[@]/%/.o}"
+        libutf.a libutil.a "${sbase_programs[@]/%/.o}"
     "${cc[@]}" /I"$sys/include" /Itools/sbase /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
         /Fo"$work/" tools/sbase/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c
     "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,ls-nt,util-nt}.obj
-    for name in "${programs[@]}"; do
+    for name in "${sbase_programs[@]}"; do
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
         local extra=()
         if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
@@ -131,5 +132,3 @@ sbase()(
         echo "$name.exe imports ntdll.dll"
     done
 )
-sbase
-bash tests/sbase.sh "$out"

@@ -226,7 +226,10 @@ static int error(NTSTATUS s)
     case 0xc0000035: return fail(EEXIST);
     case 0xc0000103: return fail(ENOTDIR);
     case 0xc00000ba: return fail(EISDIR);
-    case 0xc0000022: case 0xc000050b: return fail(EACCES);
+    /* OBJ_DONT_REPARSE can report a policy denial for an untrusted junction. */
+    case 0xc00004bc: /* STATUS_UNTRUSTED_MOUNT_POINT */
+    case 0xc000050b: /* STATUS_REPARSE_POINT_ENCOUNTERED */
+    case 0xc0000022: return fail(EACCES);
     case 0xc0000043: return fail(EBUSY);
     case 0xc0000101: return fail(ENOTEMPTY);
     case 0xc000007f: return fail(ENOSPC);
@@ -573,10 +576,22 @@ static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
     return 0;
 }
 
+#ifndef NIXSPAN_HOSTED_FILES
+static int installed(const char *name)
+{
+    return rt_has_bin && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
+           name[3]=='n' && name[4]=='/';
+}
+static int command_info(const char *,struct stat *);
+#endif
+
 int stat(const char *name,struct stat *st)
 {
     HANDLE h;
     if(!st) return fail(EFAULT);
+#ifndef NIXSPAN_HOSTED_FILES
+    if(installed(name)) return command_info(name,st);
+#endif
     if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
     int rc=metadata(h,st,NULL);
     NtClose(h);
@@ -591,6 +606,10 @@ int stat(const char *name,struct stat *st)
 int access(const char *name,int mode)
 {
     if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
+    if(installed(name)){
+        if(command_info(name,NULL)) return -1;
+        return mode&(R_OK|W_OK)?fail(EACCES):0;
+    }
     ULONG rights=FILE_READ_ATTRIBUTES;
     if(mode&R_OK) rights|=FILE_READ_DATA;
     if(mode&W_OK) rights|=FILE_WRITE_DATA;
@@ -759,7 +778,8 @@ static int link_metadata(int fd,const char *name,struct stat *st)
 int fstatat(int fd,const char *name,struct stat *st,int flags)
 {
     if(!st) return fail(EFAULT);
-    if(!flags && fd==AT_FDCWD) return stat(name,st);
+    if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && installed(name))))
+        return stat(name,st);
     if(flags!=AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
     return link_metadata(fd,name,st)<0?-1:0;
 }
@@ -1042,20 +1062,70 @@ void rt_unlock_image(void)
     while(lock_count) NtClose(image_locks[--lock_count]);
 }
 
-int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNICODE_STRING *dir)
+/* An explicit shell launch exposes only Native commands next to the running
+   image. No environment path, arbitrary data access or inherited directory
+   capability. Both discovery and execution use the same locked image walk. */
+NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
+static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
+{
+    size_t n=0;
+    while(leaf[n]){
+        if(n>=68) return fail(ENAMETOOLONG);
+        ++n;
+    }
+    if(n>4 && leaf[n-4]=='.' && (leaf[n-3]|32)=='e' &&
+       (leaf[n-2]|32)=='x' && (leaf[n-1]|32)=='e') n-=4;
+    if(n==0 || n>64) return fail(ENOENT);
+    for(size_t i=0;i<n;i++){
+        unsigned char c=(unsigned char)leaf[i];
+        if(!((c>='a' && c<='z') || (c>='A' && c<='Z') ||
+             (c>='0' && c<='9') || c=='-' || c=='_')) return fail(EACCES);
+    }
+    static struct { UNICODE_STRING value; WCHAR buf[CAP]; } self;
+    if(init_dir()) return -1;
+    if(NtQueryInformationProcess((HANDLE)(LONG_PTR)-1,(PROCESSINFOCLASS)43,
+        &self,sizeof self,NULL)<0 || self.value.Buffer!=self.buf ||
+        self.value.Length>sizeof self.buf || self.value.Length%2 ||
+        self.value.Length<8 || !drive_letter(self.buf[0]) ||
+        self.buf[1]!=':' || self.buf[2]!='\\') return fail(EACCES);
+    size_t pos=self.value.Length/2;
+    while(pos && self.buf[pos-1]!='\\') --pos;
+    if(pos<8 || self.buf[pos-5]!='\\' || (self.buf[pos-4]|32)!='b' ||
+       (self.buf[pos-3]|32)!='i' || (self.buf[pos-2]|32)!='n') return fail(EACCES);
+    if(4+pos+n+5>CAP) return fail(ENAMETOOLONG);
+    copy_units(path,L"\\??\\",4);
+    copy_units(path+4,self.buf,pos);
+    pos+=4;
+    for(size_t i=0;i<n;i++) path[pos+i]=(WCHAR)(unsigned char)leaf[i];
+    if(reserved(path+pos,n)) return fail(EACCES);
+    copy_units(path+pos+n,L".exe",5);
+    RtlInitUnicodeString(u,path);
+    if(same){
+        UNICODE_STRING target;
+        RtlInitUnicodeString(&target,path+4);
+        *same=RtlEqualUnicodeString(&self.value,&target,TRUE);
+    }
+    return 0;
+}
+
+int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNICODE_STRING *dir,int *same)
 {
     UNICODE_STRING u;
-    if(resolve(name,&u)) return -1;
+    int command=installed(name);
+    if(same) *same=0;
+    if(command?command_name(name+5,&u,same):resolve(name,&u)) return -1;
     size_t n=u.Length/2;
     if(n<5 || u.Buffer[n-4]!='.' || (u.Buffer[n-3]|32)!='e' ||
        (u.Buffer[n-2]|32)!='x' || (u.Buffer[n-1]|32)!='e') return fail(ENOEXEC);
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
-    oa.RootDirectory=rt_root;
+    oa.RootDirectory=command?NULL:rt_root;
     size_t start=0;
     IO_STATUS_BLOCK io;
-    for(size_t i=0;i<=n;i++){
+    /* A command starts with a fixed absolute NT drive prefix. Lock every
+       directory component against renames before using its child. */
+    for(size_t i=command?7:0;i<=n;i++){
         if(i<n && u.Buffer[i]!='\\') continue;
         if(lock_count>=65){rt_unlock_image();return fail(ENAMETOOLONG);}
         UNICODE_STRING part;
@@ -1080,10 +1150,12 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
             LARGE_INTEGER off={0};
             if(NtReadFile(h,NULL,NULL,NULL,&io,&mz,sizeof mz,&off,NULL)!=0 ||
                io.Information!=sizeof mz || mz.e_magic!=IMAGE_DOS_SIGNATURE ||
-               mz.e_lfanew<0 || (off.QuadPart=mz.e_lfanew,
+               mz.e_lfanew<(LONG)sizeof mz || mz.e_lfanew>1024*1024 ||
+               (off.QuadPart=mz.e_lfanew,
                NtReadFile(h,NULL,NULL,NULL,&io,&pe,sizeof pe,&off,NULL))!=0 ||
                io.Information!=sizeof pe || pe.Signature!=IMAGE_NT_SIGNATURE ||
                pe.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
+               !(pe.FileHeader.Characteristics&IMAGE_FILE_EXECUTABLE_IMAGE) ||
                (pe.FileHeader.Characteristics&IMAGE_FILE_DLL) ||
                pe.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
                pe.OptionalHeader.Subsystem!=IMAGE_SUBSYSTEM_NATIVE){
@@ -1098,5 +1170,14 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
     RtlInitUnicodeString(dos,path+4);
     RtlInitUnicodeString(dir,cwd);
     return 0;
+}
+
+static int command_info(const char *name,struct stat *st)
+{
+    UNICODE_STRING image,dos,dir;
+    if(rt_lock_image(name,&image,&dos,&dir,NULL)) return -1;
+    int rc=st?metadata(image_locks[lock_count-1],st,NULL):0;
+    rt_unlock_image();
+    return rc;
 }
 #endif

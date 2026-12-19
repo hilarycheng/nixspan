@@ -1,0 +1,43 @@
+--- a/ls.c
++++ b/ls.c
+@@ -21,0 +22 @@
++	int     unavailable;
+@@ -68 +69 @@
+-	ent->name = path;
++	*ent = (struct entry){ .name = path };
+@@ -71,2 +72,5 @@
+-	if ((follow ? stat : lstat)(path, &st) < 0)
+-		eprintf("%s %s:", follow ? "stat" : "lstat", path);
++	if ((follow ? stat : lstat)(path, &st) < 0) {
++		ret = ent->unavailable = 1;
++		weprintf("%s %s:", follow ? "stat" : "lstat", path);
++		return;
++	}
+@@ -144,0 +149,9 @@
++	if (ent->unavailable) {
++		if (iflag)
++			fputs("? ", stdout);
++		if (lflag)
++			fputs("??????????    ? ?        ?                 ?            ? ", stdout);
++		printname(ent->name);
++		putchar('\n');
++		return;
++	}
+@@ -214,2 +227,6 @@
+-		if ((len = readlink(ent->name, buf, sizeof(buf) - 1)) < 0)
+-			eprintf("readlink %s:", ent->name);
++		if ((len = readlink(ent->name, buf, sizeof(buf) - 1)) < 0) {
++			ret = 1;
++			weprintf("readlink %s:", ent->name);
++			putchar('\n');
++			return;
++		}
+@@ -227,0 +245,2 @@
++	if (sort && a->unavailable != b->unavailable)
++		return a->unavailable - b->unavailable;
+@@ -452,0 +472,2 @@
++		if (ent.unavailable)
++			break;
+@@ -460,0 +482,2 @@
++			if (ent.unavailable)
++				continue;

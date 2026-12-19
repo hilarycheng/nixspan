@@ -47,7 +47,11 @@ set denied (ls .. 2>&1)
 test $status -eq 1; and test "$denied" = 'ls: lstat ..: Permission denied'; or exit 68
 set absent (ls -la does-not-exist 2>&1)
 test $status -eq 1; and test "$absent" = 'ls: lstat does-not-exist: No such file or directory'; or exit 82
-command rm 'ls '\u9999\u6e2f'/.nested' .dotfile regular; or exit 83
+ls -ld does-not-exist regular >? listed 2>? diagnostic
+test $status -eq 1; or exit 86
+string match -qr '^[-]{10} .* +7 .* regular$' -- (cat listed); or exit 87
+test (cat diagnostic) = 'ls: lstat does-not-exist: No such file or directory'; or exit 88
+command rm listed diagnostic 'ls '\u9999\u6e2f'/.nested' .dotfile regular; or exit 83
 command rmdir 'ls '\u9999\u6e2f''; or exit 69
 set edited (printf '%s\n' skip ''\u9999\u6e2f' 123' | sed -En 's/^(.+) ([0-9]+)$/\2-\1/p' | grep \u9999\u6e2f)
 test $status -eq 0; and test "$edited" = '123-'\u9999\u6e2f''; or exit 84

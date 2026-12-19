@@ -180,7 +180,9 @@ static BOOL path_fixtures(const WCHAR *dir)
     DWORD bytes=0;
     BOOL ok=WriteFile(h,"safe",4,&bytes,NULL) && bytes==4;
     CloseHandle(h);
-    if(!ok || !CreateHardLinkW(L"work\\alias.bin",L"target\\guard.bin",NULL) ||
+    if(!ok || !CopyFileW(L"target\\guard.bin",L"work\\system.ini",TRUE) ||
+       !SetFileAttributesW(L"work\\system.ini",FILE_ATTRIBUTE_SYSTEM) ||
+       !CreateHardLinkW(L"work\\alias.bin",L"target\\guard.bin",NULL) ||
        !CreateDirectoryW(L"work\\junction",NULL)) return FALSE;
     struct {
         DWORD tag;
@@ -198,6 +200,15 @@ static BOOL path_fixtures(const WCHAR *dir)
     if(h==INVALID_HANDLE_VALUE) return FALSE;
     ok=DeviceIoControl(h,FSCTL_SET_REPARSE_POINT,&point,8u+point.length,NULL,0,&bytes,NULL);
     CloseHandle(h);
+    if(ok && !CreateSymbolicLinkW(L"work\\win-link",L"system.ini",SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)){
+        DWORD reason=GetLastError();
+        if(reason!=ERROR_PRIVILEGE_NOT_HELD && reason!=ERROR_ACCESS_DENIED) return FALSE;
+        printf("SKIP Windows symlink creation (%lu), testing junction and MSYS links\n",reason);
+        /* Only a confirmed denial allows the test to skip this fixture. */
+        h=CreateFileW(L"work\\win-link.skip",GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
+        if(h==INVALID_HANDLE_VALUE) return FALSE;
+        CloseHandle(h);
+    }
     return ok;
 }
 

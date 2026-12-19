@@ -1,4 +1,9 @@
 #include "internal.h"
+#include "launch.h"
+API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
+API NtOpenSection(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES);
+API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
+API NtUnmapViewOfSection(HANDLE,PVOID);
 #include <stdarg.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -13,6 +18,9 @@ static HANDLE files[FDS];
 static int regular[FDS];
 static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
+/* 1..3 are console ports. 4..6 are non-tty byte streams on the same
+   private request channel. Preserve their original endpoint across dup2. */
+enum { STREAM_IN=4, STREAM_OUT, STREAM_ERR };
 static int terminal[FDS]={1,2,3};
 API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 #define SELF ((HANDLE)(LONG_PTR)-1)
@@ -29,7 +37,7 @@ static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL);
 int isatty(int f)
 {
     if(!valid(f)){errno=EBADF;return 0;}
-    if(!has_tty || !terminal[f]){errno=ENOTTY;return 0;}
+    if(!has_tty || !terminal[f] || terminal[f]>=STREAM_IN){errno=ENOTTY;return 0;}
     return 1;
 }
 int close(int f)
@@ -216,12 +224,99 @@ void rt_drop_fds(void)
     for(int i=0;i<FDS;i++) if(valid(i) && close(i)) _exit(118);
 }
 
+/* A file must be synchronous, non-inheritable, non-directory and usable
+   for exactly the requested direction. Never adopt unknown handle types. */
+static int receive_file(HANDLE h,int fd,ULONG kind)
+{
+    struct { BOOLEAN inherit,protect; } attr;
+    IO_STATUS_BLOCK io={0};
+    FILE_STANDARD_INFORMATION info={0};
+    ULONG mode,access;
+    ULONG wanted=kind==NS_READ_FILE?FILE_READ_DATA:
+                 kind==NS_APPEND_FILE?FILE_APPEND_DATA:FILE_WRITE_DATA;
+    if(NtQueryObject(h,(OBJECT_INFORMATION_CLASS)4,&attr,sizeof attr,NULL)<0 ||
+       attr.inherit || attr.protect ||
+       NtQueryInformationFile(h,&io,&mode,sizeof mode,(FILE_INFORMATION_CLASS)16) ||
+       io.Information!=sizeof mode || !(mode&FILE_SYNCHRONOUS_IO_NONALERT) ||
+       NtQueryInformationFile(h,&io,&access,sizeof access,(FILE_INFORMATION_CLASS)8) ||
+       io.Information!=sizeof access || !(access&wanted) ||
+       (access&(FILE_READ_DATA|FILE_WRITE_DATA))!=(wanted&(FILE_READ_DATA|FILE_WRITE_DATA)) ||
+       (kind==NS_READ_FILE && (access&FILE_APPEND_DATA)) ||
+       NtQueryInformationFile(h,&io,&info,sizeof info,FileStandardInformation) ||
+       io.Information!=sizeof info || info.Directory) return -1;
+    files[fd]=h;
+    regular[fd]=1;
+    access_flags[fd]=kind==NS_READ_FILE?O_RDONLY:O_WRONLY|(kind==NS_APPEND_FILE?O_APPEND:0);
+    return 0;
+}
+
+static int receive_launch(const LaunchTicket *ticket)
+{
+    if(ticket->magic!=NS_LAUNCH || ticket->parent!=(ULONG)getppid() ||
+       !ticket->name[0] || ticket->name[NS_NAME-1] || rt_clean_handles()) return -1;
+    UNICODE_STRING name;
+    RtlInitUnicodeString(&name,ticket->name);
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.ObjectName=&name;
+    HANDLE section;
+    if(NtOpenSection(&section,SECTION_MAP_READ,&oa)<0) return -1;
+    PVOID view=NULL;
+    SIZE_T size=sizeof(LaunchMailbox);
+    NTSTATUS status=NtMapViewOfSection(section,SELF,&view,0,0,NULL,&size,2,0,PAGE_READONLY);
+    NtClose(section);
+    if(status<0) return -1;
+    if(size<sizeof(LaunchMailbox)){NtUnmapViewOfSection(SELF,view);return -1;}
+    /* Validate a private snapshot. Do not consult shared memory twice. */
+    LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
+    if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=NS_LAUNCH ||
+       offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
+    rt_drop_fds();
+    for(int i=0;i<3;i++){
+        ULONG kind=offer.kind[i];
+        HANDLE h=offer.stdio[i];
+        if(kind==NS_STREAM_IN+(ULONG)i){
+            if(h) return -1;
+            has_tty=1;
+            terminal[i]=STREAM_IN+i;
+            access_flags[i]=i?O_WRONLY:O_RDONLY;
+            continue;
+        }
+        if(kind<=NS_ERROR){
+            if(h) return -1;
+            if(kind==NS_CLOSED) continue;
+            if((i==0)!=(kind==NS_INPUT)) return -1;
+            has_tty=1;
+            terminal[i]=(int)kind;
+            access_flags[i]=i?O_WRONLY:O_RDONLY;
+            continue;
+        }
+        if(kind>NS_APPEND_FILE || (LONG_PTR)h<=0 || ((ULONG_PTR)h&3) ||
+           ((i==0)!=(kind==NS_READER || kind==NS_READ_FILE))) return -1;
+        for(int j=0;j<i;j++) if(offer.stdio[j]==h) return -1;
+        if(kind>=NS_READ_FILE){
+            if(receive_file(h,i,kind)) return -1;
+            continue;
+        }
+        int tmp=rt_receive_pipe(h,i?O_WRONLY:O_RDONLY);
+        if(tmp<0) return -1;
+        files[i]=h;
+        access_flags[i]=access_flags[tmp];
+        files[tmp]=NULL;
+        descriptor_flags[tmp]=access_flags[tmp]=0;
+    }
+    return has_tty?rt_receive_tty(&offer.tty):rt_clean_handles();
+}
+
 int rt_import_fds(void)
 {
     typedef struct { BYTE prefix[0xe0]; UNICODE_STRING data; } Params;
     Params *p=(Params *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
     if(!p->data.Length) return 0;
     if(!p->data.Buffer || p->data.Length>p->data.MaximumLength) return -1;
+    _Static_assert(sizeof(LaunchTicket)!=sizeof(TtyPort) && sizeof(LaunchTicket)!=sizeof(FdMap) &&
+                   sizeof(LaunchTicket)!=offsetof(FdMap,tty),"distinct transfer formats");
+    if(p->data.Length==sizeof(LaunchTicket)) return receive_launch((const LaunchTicket *)p->data.Buffer);
     if(p->data.Length==sizeof(TtyPort)){
         if(rt_import_tty((const TtyPort *)p->data.Buffer)) return -1;
         has_tty=1;
@@ -237,9 +332,9 @@ int rt_import_fds(void)
         if(!h){
             int kind=map->fd[i].file;
             if(!kind) continue;
-            if(!extended || kind<2 || kind>4) return -1;
+            if(!extended || kind<2 || kind>1+STREAM_ERR) return -1;
             terminal[i]=kind-1;
-            access_flags[i]=kind==2?O_RDONLY:O_WRONLY;
+            access_flags[i]=(kind==2 || kind==1+STREAM_IN)?O_RDONLY:O_WRONLY;
             has_tty=1;
             continue;
         }
@@ -309,7 +404,6 @@ static int broken(NTSTATUS s)
 
 /* Nixspan pipes use synchronous handles. Query the read side without
    consuming data or borrowing a user buffer for a pending read. */
-API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 API NtQueryPerformanceCounter(PLARGE_INTEGER,PLARGE_INTEGER);
 API NtDelayExecution(BOOLEAN,PLARGE_INTEGER);
 
@@ -362,6 +456,7 @@ static int readable(int fd)
 {
     if(fd<0) return 0;
     if(!valid(fd)) return POLLNVAL;
+    if(terminal[fd]==STREAM_IN) return rt_stream_readable();
     if(terminal[fd]==1) return rt_tty_readable();
     if(terminal[fd] || (access_flags[fd]&O_ACCMODE)==O_WRONLY) return fail(ENOSYS);
     if(regular[fd]) return POLLIN;
@@ -412,9 +507,10 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
 ssize_t read(int f,void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
-    if(!valid(f)||terminal[f]>1) return fail(EBADF);
+    if(!valid(f)||(terminal[f]>1 && terminal[f]!=STREAM_IN)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
     if(terminal[f]==1) return input?input(buf,count):fail(EBADF);
     NTSTATUS s=NtReadFile(files[f],NULL,NULL,NULL,&io,buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if(broken(s)||(ULONG)s==0xc0000011) return 0;
@@ -424,9 +520,10 @@ ssize_t read(int f,void *buf,size_t count)
 ssize_t write(int f,const void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
-    if(!valid(f)||terminal[f]==1) return fail(EBADF);
+    if(!valid(f)||terminal[f]==1||terminal[f]==STREAM_IN) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(terminal[f]>=STREAM_OUT) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);
     if(terminal[f]) return output?output(terminal[f]-1,buf,count):fail(EBADF);
     NTSTATUS s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if(broken(s)) return fail(EPIPE);

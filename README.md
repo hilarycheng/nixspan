@@ -2,6 +2,8 @@
 
 Nixspan provides a small POSIX SDK and a single-threaded C17 runtime for Windows x64 Native programs.
 Programs can link the runtime independently of the `nsh` test shell.
+The [Fish 4.9.3 build](tests/README.md#fish-shell-checks) runs the upstream parser and interactive reader on Windows.
+Its Rust SDK launches Native tools from a private `/bin`.
 See the [sbase build and verification steps](tests/README.md#upstream-sbase-checks) and [project goals](DESIGN.md).
 
 ## Build

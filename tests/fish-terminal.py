@@ -1,0 +1,175 @@
+"""Exercise the upstream Fish reader and executor through a real SSH PTY.
+
+Pass a launcher for an interactive private Fish session. The optional observer
+runs Windows PowerShell through a second connection to the same ordinary user.
+"""
+import argparse
+import errno
+import os
+import pty
+import re
+import secrets
+import select
+import signal
+import subprocess
+import termios
+import time
+
+
+class Terminal:
+    def __init__(self, launcher):
+        self.pid, self.fd = pty.fork()
+        if not self.pid:
+            termios.tcsetwinsize(0, (32, 160))
+            os.environ['TERM'] = 'xterm-256color'
+            os.execvp(launcher, [launcher])
+        self.pending = b''
+
+    def send(self, command):
+        data = command.encode() + b'\r'
+        while data:
+            data = data[os.write(self.fd, data):]
+
+    def read_until(self, pattern, timeout=15):
+        deadline = time.monotonic() + timeout
+        while len(self.pending) < 1024 * 1024:
+            match = re.search(pattern, self.pending)
+            if match:
+                data, self.pending = self.pending[:match.end()], self.pending[match.end():]
+                # Strip VT decorations only after finding the complete prompt.
+                return re.sub(rb'\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x1b\x07]*(?:\x07|\x1b\\))',
+                              b'', data).replace(b'\r', b'').decode('utf-8', 'replace')
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([self.fd], [], [], left)[0]:
+                break
+            try:
+                chunk = os.read(self.fd, 65536)
+            except OSError as exc:
+                if exc.errno != errno.EIO:
+                    raise
+                break
+            if not chunk:
+                break
+            self.pending += chunk
+        raise RuntimeError(f'Missing {pattern!r}. Last terminal bytes {self.pending[-500:]!r}')
+
+    def command(self, line, expect=None):
+        self.send(line)
+        data = self.read_until(rb'NS_READY_[0-9]+>')
+        if expect and not re.search(expect, data):
+            raise RuntimeError(f'Expected {expect!r} after {line!r}. Received {data!r}')
+        return data
+
+    def close(self):
+        os.close(self.fd)
+        if self.pid:
+            # Only the local SSH child is ours. Never kill a Windows process by PID.
+            try:
+                os.kill(self.pid, signal.SIGHUP)
+            except ProcessLookupError:
+                pass
+            os.waitpid(self.pid, 0)
+
+    def exit(self):
+        self.send('exit 0')
+        until = time.monotonic() + 12
+        while time.monotonic() < until:
+            if select.select([self.fd], [], [], 0.2)[0]:
+                try:
+                    chunk = os.read(self.fd, 65536)
+                except OSError as exc:
+                    if exc.errno != errno.EIO:
+                        raise
+                    chunk = b''
+                if b'NS_READY_' in chunk:
+                    self.send('exit 0')  # Fish warns about the live background job.
+            done, status = os.waitpid(self.pid, os.WNOHANG)
+            if done:
+                self.pid = 0
+                if os.waitstatus_to_exitcode(status) != 0:
+                    raise RuntimeError(f'Fish session exited with status {status}')
+                return
+        raise RuntimeError('The shell did not exit')
+
+
+def observe(connect, shell, ids=None):
+    # Restrict discovery to the shell and Native utilities in the tested installation.
+    if ids:
+        script = f'Get-Process -Id {",".join(map(str, ids))} -ErrorAction SilentlyContinue'
+    else:
+        script = (
+            f'$base=Split-Path -Parent (Get-Process -Id {shell}).Path; '
+            'Get-Process -Name fish,sleep,cat,tail -ErrorAction SilentlyContinue | '
+            'Where-Object { $_.Path -eq ($base + \'\\fish.exe\') -or '
+            '$_.Path -eq ($base + \'\\sbase\\\' + $_.Name + \'.exe\') }'
+        )
+    script += " | ForEach-Object { '{0} {1}' -f $_.Name,$_.Id }; exit 0"
+    result = subprocess.run([connect, f'powershell.exe -NoProfile -NonInteractive -Command "{script}"'],
+                            check=True, timeout=25, capture_output=True)
+    return {(name, int(pid)) for name, pid in
+            re.findall(r'(?m)^(fish|cat|sleep|tail) (\d+)\r?$', result.stdout.decode())}
+
+
+def exercise(tty, observer):
+    initial = tty.read_until(rb'\x1b\]133;B(?:\x07|\x1b\\)', timeout=35)
+    if re.search(r'Unknown command|Failed to execute|panicked', initial):
+        raise RuntimeError(f'Unexpected error at the default prompt {initial!r}')
+    first = tty.command("function fish_prompt; printf 'NS_READY_%s>' $fish_pid; end")
+    shell = int(re.search(r'NS_READY_(\d+)>', first)[1])
+    tty.command('status is-interactive; echo ACTIVE=$status VERSION=$version; pwd',
+                r'ACTIVE=0 VERSION=4\.9\.3\n/[a-z]/')
+    tty.command('cd (pwd); and ls; echo PLAIN=$status; ls .; echo DOT=$status',
+                r'PLAIN=0(?:.|\n)*DOT=0')
+    tty.command('ls .. >/dev/null 2>&1; echo PARENT=$status', r'PARENT=1')
+    tty.command("printf '%s\\n' skip 香港 | cat | grep 香港; echo RESULT=$pipestatus",
+                r'\n香港\nRESULT=0 RESULT=0 RESULT=0')
+    tty.command('echo fail | grep absent; echo NO_MATCH=$pipestatus',
+                r'NO_MATCH=0 NO_MATCH=1')
+    print(f'PASS Fish {shell} default prompt, input, Unix cwd, ls, confinement and pipelines', flush=True)
+
+    # The command names and argument values are generated here. No user file is overwritten.
+    name = 'ns-heartbeat-' + secrets.token_hex(8)
+    tty.command(f'echo first >? {name}.in; and tail -f {name}.in >? {name}.out &')
+    started = tty.command('echo HEART=$last_pid; jobs -p', r'HEART=\d+')
+    heartbeat = int(re.search(r'HEART=(\d+)', started)[1])
+    tty.command(f'echo second >> {name}.in')
+    tty.send('sleep 90 | cat')
+    if observer:
+        procs = observe(observer, shell)
+        active = {pid for app, pid in procs if app in ('sleep', 'cat')}
+        if (('fish', shell) not in procs or ('tail', heartbeat) not in procs or
+                len(active) != 2 or {a for a, _ in procs} != {'fish', 'tail', 'sleep', 'cat'}):
+            raise RuntimeError(f'Expected one foreground pair and a live background job. Got {procs}')
+        print('PASS simultaneous processes', sorted(procs), flush=True)
+    else:
+        select.select([], [], [], 1)
+    os.write(tty.fd, b'\x03')
+    tty.read_until(rb'NS_READY_[0-9]+>')
+    tty.command('echo INTERRUPT=$pipestatus; echo ALIVE=$fish_pid',
+                rf'INTERRUPT=130 INTERRUPT=130\nALIVE={shell}')
+    tty.command('jobs -p', rf'\n{heartbeat}\n')
+    tty.command(f'echo third >> {name}.in; sleep 2; cat {name}.out', r'\nfirst\nsecond\nthird\n')
+    tty.command('echo ready | cat | grep ready; echo AGAIN=$pipestatus', r'AGAIN=0 AGAIN=0 AGAIN=0')
+    if observer:
+        ids = [shell, heartbeat, *active]
+        alive = observe(observer, shell, ids)
+        if alive != {('fish', shell), ('tail', heartbeat)}:
+            raise RuntimeError(f'Unexpected survivors {alive}')
+    print('PASS Ctrl+C, both stage statuses, same Fish and independent heartbeat', flush=True)
+    tty.command(f'command rm {name}.in {name}.out; echo CLEAN=$status', r'CLEAN=0')
+    tty.exit()
+    if observer and observe(observer, shell, ids):
+        raise RuntimeError('A tested process remained after exit')
+    print('PASS normal exit' + (' and Windows process cleanup' if observer else ''))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('launcher')
+    parser.add_argument('--observer')
+    args = parser.parse_args()
+    terminal = Terminal(args.launcher)
+    try:
+        exercise(terminal, args.observer)
+    finally:
+        terminal.close()

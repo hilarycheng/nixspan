@@ -20,7 +20,7 @@ sbase()(
 
     local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                     basename dirname unlink head tail rev uniq printenv sleep
-                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep)
+                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname)
     # Each build uses a fresh tree. The extracted reference tree stays pristine.
     local work recipe port source
     work=$(mktemp -d "$obj/work.XXXXXXXX")

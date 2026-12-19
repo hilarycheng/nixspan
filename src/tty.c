@@ -192,6 +192,31 @@ int rt_tty_readable(void)
     return finish(transact(TTY_POLL,1));
 }
 
+/* Transparent byte streams for host-owned handles. The wire count bounds
+   both the caller's buffer and shared memory, even for a corrupt reply. */
+int rt_stream_readable(void)
+{
+    LARGE_INTEGER zero={0};
+    if(acquire_with_timeout(&zero)) return -1;
+    return finish(transact(TTY_STREAM_POLL,1));
+}
+
+ssize_t rt_stream_read(void *buf,size_t count)
+{
+    if(acquire()) return -1;
+    int n=transact(TTY_STREAM_READ,(ULONG)min(count,TTY_CAP));
+    for(int i=0;i<n;i++) ((char *)buf)[i]=message->bytes[i];
+    return finish(n);
+}
+
+ssize_t rt_stream_write(int fd,const void *buf,size_t count)
+{
+    ULONG n=(ULONG)min(count,TTY_CAP);
+    if(acquire()) return -1;
+    for(ULONG i=0;i<n;i++) message->bytes[i]=((const char *)buf)[i];
+    return finish(transact(fd==1?TTY_STREAM_OUT:TTY_STREAM_ERR,n));
+}
+
 static ssize_t tty_read(void *buf,size_t count)
 {
     if(acquire()) return -1;
@@ -225,21 +250,21 @@ static ssize_t tty_write(int fd,const void *buf,size_t count)
     return finish(transact(fd==1?TTY_OUT:TTY_ERR,n));
 }
 
-static int take_handle(HANDLE h)
+static int take_handle(HANDLE h,BOOLEAN inherit)
 {
     struct { BOOLEAN inherit,protect; } attr;
     return (LONG_PTR)h>0 && !((ULONG_PTR)h&3) &&
            NtQueryObject(h,(OBJECT_INFORMATION_CLASS)4,&attr,sizeof attr,NULL)>=0 &&
-           attr.inherit && !attr.protect && !rt_inherit(h,FALSE);
+           attr.inherit==inherit && !attr.protect && (!inherit || !rt_inherit(h,FALSE));
 }
 
-int rt_import_tty(const TtyPort *p)
+static int import_tty(const TtyPort *p,BOOLEAN inherit)
 {
     port=*p;
     if(port.magic!=TTY_MAGIC || port.parent!=(ULONG)getppid() ||
-       !take_handle(port.section) || !take_handle(port.request) ||
-       !take_handle(port.reply) || !take_handle(port.guard) ||
-       !take_handle(port.groups) || rt_clean_handles()) return -1;
+       !take_handle(port.section,inherit) || !take_handle(port.request,inherit) ||
+       !take_handle(port.reply,inherit) || !take_handle(port.guard,inherit) ||
+       !take_handle(port.groups,inherit) || rt_clean_handles()) return -1;
     PVOID view=NULL;
     SIZE_T size=sizeof(TtyMessage);
     if(NtMapViewOfSection(port.section,(HANDLE)(LONG_PTR)-1,&view,0,0,NULL,&size,
@@ -250,6 +275,9 @@ int rt_import_tty(const TtyPort *p)
     rt_set_io(tty_read,tty_write);
     return 0;
 }
+
+int rt_import_tty(const TtyPort *p){return import_tty(p,TRUE);}
+int rt_receive_tty(const TtyPort *p){return import_tty(p,FALSE);}
 
 int ioctl(int fd,unsigned long request,...)
 {

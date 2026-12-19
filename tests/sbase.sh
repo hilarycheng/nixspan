@@ -29,6 +29,12 @@ check(){
     fi
     echo "PASS $line"
 }
+if [[ -z ${2-} || ${2-} == uname ]]; then
+    check "uname" 0 $'Windows_NT\n'
+    check "uname -m" 0 $'x86_64\n'
+    check "uname -rv | grep -Eq '^[0-9]+[.][0-9]+ [0-9]+$'" 0
+    if [[ ${2-} == uname ]]; then exit 0; fi
+fi
 if [[ -z ${2-} || ${2-} == ls ]]; then
     # A 79-year difference overflows a signed 32-bit seconds comparison.
     mkdir "$tmp/dates"

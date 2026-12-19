@@ -17,7 +17,11 @@ HANDLE rt_file(int fd);
 void rt_tty_fork(pid_t,pid_t);
 void rt_tty_reap(pid_t);
 int rt_tty_readable(void);
+int rt_stream_readable(void);
+ssize_t rt_stream_read(void *,size_t);
+ssize_t rt_stream_write(int,const void *,size_t);
 int rt_import_tty(const TtyPort *);
+int rt_receive_tty(const TtyPort *);
 void rt_tty_inherit(const TtyPort *,BOOLEAN);
 const TtyPort *rt_tty_port(void);
 int rt_clean_handles(void);
@@ -29,3 +33,10 @@ int rt_vacancy(void);
 pid_t rt_record(int slot,NativeProcessInfo *v);
 pid_t rt_spawnvp(const char *,char *const [],const TtyPort *);
 int rt_stop_child(pid_t,int);
+typedef struct {
+    LARGE_INTEGER allocation,EndOfFile;
+    ULONG links;
+    BOOLEAN deleting,Directory;
+} FILE_STANDARD_INFORMATION;
+#define FilePositionInformation ((FILE_INFORMATION_CLASS)14)
+#define FileStandardInformation ((FILE_INFORMATION_CLASS)5)

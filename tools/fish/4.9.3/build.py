@@ -15,6 +15,22 @@ FISH_SHA256 = '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c'
 TARGET = 'x86_64-pc-windows-msvc'
 
 
+def cargo_target(work, fish):
+    """Compiler settings shared by the dependency fixtures and the full shell."""
+    target = work / 'target'
+    flags = ['-ffreestanding', '-fno-builtin', '-fstack-protector-strong',
+             '-Werror=implicit-function-declaration', '-Xclang', '-cfguard']
+    for directory in ['include/freestanding', 'include/libc', 'include']:
+        flags.append('-I' + str(ROOT / directory))
+    rust = ['--check-cfg=cfg(nixspan_native)', '-Cpanic=abort', '-Ccontrol-flow-guard=yes', '-Coverflow-checks=yes',
+            '-Copt-level=s', '-Ccodegen-units=1', '-Cembed-bitcode=yes']
+    env = dict(os.environ, NIXSPAN_FISH_SRC=str(fish / 'src'), NIXSPAN_RUST_SDK=str(ROOT / 'src/rust'),
+               CC_x86_64_pc_windows_msvc='clang-11', AR_x86_64_pc_windows_msvc='llvm-lib-20',
+               CFLAGS_x86_64_pc_windows_msvc=' '.join(flags), PCRE2_SYS_STATIC='1',
+               CARGO_PROFILE_DEV_DEBUG='0', CARGO_TARGET_DIR=str(target), RUSTFLAGS=' '.join(rust))
+    return target, flags, rust, env
+
+
 def unpack(work, name, url, expected):
     archive = OUT / name
     if not archive.exists():

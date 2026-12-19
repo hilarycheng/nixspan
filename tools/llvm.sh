@@ -180,7 +180,47 @@ fish_cargo(){
     rm -- "$tmp/err"
     rmdir "$tmp/香港 test" "$tmp"
 }
+fish_shell(){
+    local inputs=build/fish
+    [[ -d $inputs && ! -L $inputs && -f $inputs/fish-shell.lib && -f $inputs/pcre2-32.lib ]]
+    [[ -f $out/sbase/cat.exe && -f $out/sbase/grep.exe ]] || { echo "Run llvm.cmd sbase first" >&2; exit 1; }
+    "${cc[@]}" /UNATIVE /MD /Isrc /Fo"$obj/win32-launch.obj" src/win32-launch.c
+    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+        /guard:cf /cetcompat /subsystem:console /stack:8388608 /include:main /out:"$out/fish.exe" \
+        "$inputs/fish-shell.lib" "$inputs/pcre2-32.lib" "$obj/win32-launch.obj" bcrypt.lib advapi32.lib \
+        kernel32.lib ole32.lib oleaut32.lib legacy_stdio_definitions.lib ntdll.lib userenv.lib \
+        ws2_32.lib dbghelp.lib msvcrt.lib
+    "$tools/llvm-readobj.exe" --coff-imports --file-headers --coff-load-config "$out/fish.exe" |
+        awk '$1=="Name:" { print $2; count++; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }
+             $1=="Subsystem:" && $2=="IMAGE_SUBSYSTEM_WINDOWS_CUI" { win=1 }
+             $1=="GuardCFCheckDispatch:" && $2 ~ /^0x[1-9a-fA-F]/ { cfg=1 }
+             END {exit bad || !count || !win || !cfg}'
+
+    # Run the actual upstream interpreter in a separate working directory.
+    # Keep the MSYS2 build tools out of Fish's PATH. Exercise binary pipes
+    # locally, independently of any SSH transport used to invoke this recipe.
+    (
+        local tmp exe script
+        tmp=$(mktemp -d "$out/fish-test.XXXXXXXX")
+        trap 'rm -rf -- "$tmp"' EXIT
+        exe=$PWD/$out/fish.exe
+        script=$(cygpath -am tests/fish-shell.fish)
+        mkdir "$tmp/香港 test"
+        (
+            cd "$tmp/香港 test"
+            export MSYS2_ENV_CONV_EXCL='PATH;HOME'
+            HOME=$(cygpath -au "$PWD")
+            export HOME TERM=xterm-256color LANG=C.UTF-8
+            PATH=/bin "$exe" -N -P "$script"
+            head -c 262144 /dev/zero > expected
+            cat expected | PATH=/bin "$exe" -N -P -c 'set -gx PATH /bin; cat | cat' | cat > received
+            [[ $(sha256sum < expected) == "$(sha256sum < received)" ]]
+            echo "PASS Fish binary pipeline"
+        )
+    )
+}
 case ${1:-all} in
+    fish-shell) fish_shell ;;
     fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;
     fish-pipeline)
         [[ -f $out/sbase/cat.exe && -f $out/sbase/grep.exe ]] || { echo "Run llvm.cmd sbase first" >&2; exit 1; }

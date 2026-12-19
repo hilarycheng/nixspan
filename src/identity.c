@@ -4,6 +4,27 @@
 #include <sys/stat.h>
 #include <errno.h>
 #include <string.h>
+#include <stdlib.h>
+#include <stdio.h>
+#include <sys/utsname.h>
+
+int rt_nt_version(unsigned *,unsigned *,unsigned *);
+
+int uname(struct utsname *u)
+{
+    if(!u){errno=EFAULT;return -1;}
+    unsigned major,minor,build;
+    if(rt_nt_version(&major,&minor,&build)) return -1;
+    /* COMPUTERNAME is display data supplied by the caller, never authority. */
+    const char *node=getenv("COMPUTERNAME");
+    if(!node || !*node || strlen(node)>=sizeof u->nodename) node="unknown";
+    memcpy(u->nodename,node,strlen(node)+1);
+    memcpy(u->sysname,"Windows_NT",sizeof "Windows_NT");
+    memcpy(u->machine,"x86_64",sizeof "x86_64");
+    if(snprintf(u->release,sizeof u->release,"%u.%u",major,minor)<0 ||
+       snprintf(u->version,sizeof u->version,"%u",build)<0) return -1;
+    return 0;
+}
 
 /* Single synthetic display identity until SID mapping exists. Never use
  * these values to authorize access. NT performs checks using the real token. */

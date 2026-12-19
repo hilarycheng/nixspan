@@ -1,0 +1,26 @@
+#pragma once
+#include "tty.h"
+
+/* Win32 -> Native, independent of Native fork/exec. One private mailbox and
+   allow-listed set of non-inheritable duplicates per suspended child. */
+enum {
+    NS_LAUNCH=0x314c534e,
+    NS_CLOSED=0,NS_INPUT,NS_OUTPUT,NS_ERROR,NS_READER,NS_WRITER,
+    NS_READ_FILE,NS_WRITE_FILE,NS_APPEND_FILE,
+    NS_STREAM_IN,NS_STREAM_OUT,NS_STREAM_ERR,
+    NS_NAME=160
+};
+typedef struct {
+    ULONG magic,parent;
+    WCHAR name[NS_NAME];
+} LaunchTicket;
+typedef struct {
+    ULONG magic,parent,child;
+    ULONG kind[3];
+    HANDLE stdio[3];
+    TtyPort tty;
+} LaunchOffer;
+typedef struct {
+    TtyMessage message;
+    LaunchOffer offer;
+} LaunchMailbox;

@@ -163,11 +163,10 @@ The [Windows checks](fish-probe.sh) cover allocation bounds, byte round trips, N
 The probe returns 126 when execvp rejects a command.
 The launcher runs the pipeline through nsh.
 
-The full upstream Cargo build still requires Unix standard library APIs.
 An unmodified Windows target check fails in fish-widestring on OsStrExt and OsStringExt.
-The patch applies to the component recipe only.
-The Fish executable also imports std::os::unix and needs termios, signals and process groups.
-These checks cover no Fish prompt, job control or performance comparison.
+The component patch applies only to this probe.
+The [shell recipe](#fish-shell-checks) supplies separate Unix interfaces for terminal input, signals and process groups.
+Keep prompt and job-control results separate from the component checks.
 
 ### Foreground console checks
 
@@ -347,16 +346,82 @@ The Native test launcher sets up a fixed `cat | grep 香港` pipeline using fork
 Fish's write_loop supplies input. A Rust worker drains child output using Fish's read_blocked.
 The checks compare exact UTF-8 output and require status 0 for matches and 1 for no match.
 Passing a reader as the output handle must fail with status 91.
-The Windows std wait cannot yet observe a remote writer. This test uses a blocking reader.
+The fixture uses a blocking reader. The full shell tracks Native writers separately.
 The Fish parser, executor and job-control code do not run in this test.
 
-The full shell diagnostic runs separately and now reaches the main fish library.
-The Windows target still lacks Unix descriptor types, nix::unistd, Unix signal delivery and process group integration.
-No target probe results are prefilled. A successful dependency build does not establish shell support.
+## Fish shell checks
+
+The [shell recipe](../tools/fish/4.9.3/shell.py) starts with a fresh SHA-256 verified Fish 4.9.3 release.
+It reuses cargo-windows.patch and applies three independent changes.
+
+* [shell-sdk.patch](../tools/fish/4.9.3/shell-sdk.patch) selects the SDK crates and updates only local dependency edges in Cargo.lock.
+* [shell-spawn.patch](../tools/fish/4.9.3/shell-spawn.patch) uses the SDK's spawn implementation, skips pthread_atfork and rejects process replacement.
+* [shell-std.patch](../tools/fish/4.9.3/shell-std.patch) adapts path ownership, the terminal key layout and private temporary directories.
+
+The command line comes from src/bin/fish.rs. The [entry point](../tools/fish/4.9.3/main.rs) exports it for the Windows CRT.
+The Cargo check runs separately from code generation. No target probe results are prefilled.
 
 ```sh
 nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/cargo.py --check-shell
+nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/shell.py
+sha256sum build/fish/{fish-shell.lib,pcre2-32.lib}
 ```
+
+Copy the libraries to build\fish inside the same Windows checkout.
+Rebuild the Native utilities after any transfer protocol change.
+Use an ordinary, non-elevated user and a fresh PowerShell session.
+
+```powershell
+.\build.cmd
+if ($LASTEXITCODE) { throw "Runtime build failed" }
+.\llvm.cmd sbase
+if ($LASTEXITCODE) { throw "Native utility checks failed" }
+.\llvm.cmd fish-shell
+if ($LASTEXITCODE) { throw "Fish link or PE checks failed" }
+$env:PATH = '/bin'
+$env:TERM = 'xterm-256color'
+$env:LANG = 'C.UTF-8'
+.\build\clang\fish.exe -N -P -i
+```
+
+The link checks PE imports, console subsystem and Control Flow Guard.
+It rejects both msys-2.0.dll and cygwin1.dll. The executable needs the Microsoft CRT.
+The recipe runs [fish-shell.fish](fish-shell.fish) in a fresh directory containing a space and Hong Kong characters.
+Expect a rejected oversized argument, then `PASS fish-shell` and `PASS Fish binary pipeline`.
+The last check compares hashes across a 256 KiB binary transfer through two Native stages.
+Use `-N -P` for no startup files and private mode. This check excludes persistent history.
+
+Try the following in Fish.
+
+```fish
+echo $version; status is-interactive; echo $status
+pwd; command pwd
+printf '%s\n' skip 香港 | cat | grep 香港; echo $pipestatus
+command false; echo $status
+sleep 90 | cat
+```
+
+Press Ctrl+C while the last job runs. The next `echo $pipestatus` should print `130 130`.
+Use [fish-terminal.py](fish-terminal.py) on a Linux client for an end-to-end test.
+Pass a launcher that allocates an SSH terminal and starts this Fish build with the environment above.
+The optional observer accepts a Windows command through a second non-interactive SSH connection.
+Use a separate test installation with no other active pipelines.
+
+```sh
+python3 tests/fish-terminal.py ./try-fish --observer ./connect
+```
+
+The test changes directory via `cd (pwd)`, then checks both `ls` and `ls .`.
+Native cwd initialization normalizes only the drive letter. The saved Unix path must round-trip without widening the root.
+The test also checks that `ls ..` still fails.
+The test sends literal Ctrl+C through the PTY. It checks the original Fish PID and a live background heartbeat.
+The observer also checks both foreground PIDs during execution, after interruption and after shell exit.
+The launcher must not wrap Fish in an extra interactive command processor.
+
+Windows OpenSSH can stall a large simultaneous upload and download through one non-PTY connection.
+The test VM also reproduced this with a PowerShell stream copy outside Fish.
+The VM-local binary check keeps SSH out of that data path.
+The launcher supports Native `/bin` utilities. Arbitrary Windows executables, job suspension and process replacement remain unsupported.
 
 ## Upstream sbase checks
 
@@ -386,12 +451,13 @@ The build selects these commands instead of invoking the upstream all target.
 
 | Group | Programs |
 | --- | --- |
-| Process and environment | `true`, `false`, `printenv`, `sleep` |
+| Process and environment | `true`, `false`, `printenv`, `sleep`, `uname` |
 | Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq`, `grep` |
 | Sorting and fields | `sort`, `tsort`, `comm`, `join`, `cut`, `paste` |
 | Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
 | Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir`, `find`, `mkdir`, `ls`, `rm` |
 
+`uname` reads the Windows release and build from RtlGetVersion. It displays COMPUTERNAME or the placeholder `unknown`.
 The extracted reference tree stays unchanged. Each build unpacks a clean working copy and applies one versioned patch with zero fuzz.
 The [ls patch](../tools/sbase/0.1/ls-win64.patch) initializes mode fields when upstream skips stat.
 It preserves 64-bit inode and size output on Win64, where unsigned long has only 32 bits.

@@ -114,10 +114,10 @@ The terminal adapter supports a fixed set of editing keys and cooperative input 
 ## GNU Bash
 
 Use the [cross compiler](#native-cross-compiler) above and run the matching Windows probe first.
-The [recipe](../tools/bash/5.3.20/build.sh) downloads missing files into `build/bash/upstream`.
-It checks all 21 [pinned hashes](../tools/bash/5.3.20/upstream.sha256) and applies GNU patches 001 through 020 without fuzz.
+The [recipe](../ports/bash/5.3.20/build.sh) downloads missing files into `build/bash/upstream`.
+It checks all 21 [pinned hashes](../ports/bash/5.3.20/upstream.sha256) and applies GNU patches 001 through 020 without fuzz.
 It builds a fresh copy with upstream configure, Make, Readline, history and termcap.
-There are no Nixspan source patches. [Two object rules](../tools/bash/5.3.20/rules.mk) supply declarations and select the envp adapter.
+There are no Nixspan source patches. [Two object rules](../ports/bash/5.3.20/rules.mk) supply declarations and select the envp adapter.
 Host GCC builds the generators. The target uses the private Native SDK and only imports NTDLL.
 The recipe checks that the target linker refuses a duplicate getenv.
 The verified target probes cover /dev paths, sigsetjmp, allocating getcwd and wait status layout.
@@ -125,7 +125,7 @@ Other cross checks use upstream defaults. They do not establish runtime support.
 
 ```sh
 export RANLIB=llvm-ranlib-20 NM=llvm-nm-20 STRIP=llvm-strip-20
-nice -n 10 taskset -c 0 bash tools/bash/5.3.20/build.sh
+nice -n 10 taskset -c 0 bash ports/bash/5.3.20/build.sh
 ```
 
 ### Standalone console
@@ -149,7 +149,7 @@ The build runs [builtin](bash-core.bash) and [integration](bash-shell.bash) chec
 The temporary bin contains a directory, a text file, a Win32 executable and a Native image with an invalid command name.
 None can appear alongside grep in command completion. The installer excludes all four and verifies the final package hashes.
 It verifies the SHA-256 of a 256 KiB binary stream through two Native cat processes.
-The [installer](../tools/bash/publish.sh) checks the recipe's file list independently from the completion tests.
+The [installer](../ports/bash/5.3.20/publish.sh) checks the recipe's file list independently from the completion tests.
 It skips identical packages. A changed build uses two same-volume directory renames.
 On MSYS2, the build host calls [Directory.Move](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=netframework-4.8.1) through Windows PowerShell.
 It retains the previous tree under `build/clang/bash.previous.*/package` and attempts rollback if the second rename fails.

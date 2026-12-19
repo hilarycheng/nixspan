@@ -243,7 +243,7 @@ bash_shell()(
         [[ $found == $'/bin/grep\nmoved\nnested' ]]
     )
     verify_location "$PWD/$work/package/bash.exe"
-    source tools/bash/publish.sh
+    source ports/bash/5.3.20/publish.sh
     publish_bash "$work/package" "$shell" "$work/package.sha256"
     verify_location "$PWD/$shell/bash.exe"
     echo "PASS relocated Bash parent, clone, pipeline and nested shell"

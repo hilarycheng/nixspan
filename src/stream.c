@@ -151,6 +151,8 @@ int fputc(int c,FILE *s)
     return fwrite(&b,1,1,s)==1?b:EOF;
 }
 int getchar(void){return fgetc(stdin);}
+int getc(FILE *s){return fgetc(s);}
+int putc(int c,FILE *s){return fputc(c,s);}
 int putchar(int c){return fputc(c,stdout);}
 
 char *fgets(char *p,int cap,FILE *s)
@@ -182,11 +184,12 @@ ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict st
     if(!line || !capacity || !stream){errno=EINVAL;return -1;}
     size_t n=0;
     for(;;){
+        if(n>(size_t)PTRDIFF_MAX-2){stream->error=1;errno=EOVERFLOW;return -1;}
         if(!*line || *capacity<n+2){
-            if(n>=(size_t)LLONG_MAX/2){errno=EOVERFLOW;return -1;}
-            size_t size=n?2*(n+1):128;
+            size_t size=128;
+            if(n) size=n+1>(size_t)PTRDIFF_MAX/2?(size_t)PTRDIFF_MAX:2*(n+1);
             char *p=realloc(*line,size);
-            if(!p) return -1;
+            if(!p){stream->error=1;return -1;}
             *line=p;
             *capacity=size;
         }

@@ -19,11 +19,13 @@ sbase(){
     cp "$src/LICENSE" "$native/LICENSE"
 
     local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
-                    basename dirname unlink head tail rev uniq printenv sleep)
+                    basename dirname unlink head tail rev uniq printenv sleep
+                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort)
     local helpers=(libutil/{eprintf,fshut,putword,concat,writeall,mkdirp,strlcpy,ealloc,recurse}
-                   libutil/{strtonum,strlcat}
-                   libutf/{rune,runetype,fgetrune,isspacerune,isprintrune,iscntrlrune})
-    local sources=() members=()
+                   libutil/{strtonum,strlcat,strsep,memmem,linecmp,getlines,parseoffset}
+                   libutf/{rune,runetype,fgetrune,fputrune,utf,utftorunestr,lowerrune,upperrune}
+                   libutf/is{space,print,cntrl,alnum,alpha,blank,digit,graph,punct,xdigit}rune)
+    local sources=() members=() mixed_sign=("$src/libutil/enmasse.c")
     # Stage the Windows-specific changes separately from the verified sources.
     sed -e 's/mask = umask(0);/mask = 0;/' \
         -e 's/mode = parsemode(.*);/eprintf("Unix modes are unsupported\\n");/' \
@@ -36,11 +38,11 @@ sbase(){
     sed 's/1UL <</(size_t)1 <</' "$src/libutil/reallocarray.c" > "$obj/reallocarray.c"
     sources+=("$obj/reallocarray.c" tools/sbase/copy-check.c)
     members+=("$obj/reallocarray.obj" "$obj/remove.obj")
-    members+=("$obj/copy-check.obj" "$obj/fnck.obj" "$obj/copy.obj" "$obj/enmasse.obj")
+    members+=("$obj/copy-check.obj" "$obj/fnck.obj" "$obj/copy.obj" "$obj/enmasse.obj" "$obj/unescape.obj")
     for name in "${programs[@]}"; do
         case $name in
             mkdir|rm|ls) sources+=("$obj/$name.c") ;;
-            tail) ;; # separately compiled for a signed read count comparison
+            tail|paste|sort) mixed_sign+=("$src/$name.c") ;;
             *) sources+=("$src/$name.c") ;;
         esac
     done
@@ -53,13 +55,15 @@ sbase(){
     # libutil/eprintf.c always exits. Tell Clang about it before parsing touch.c.
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$obj/fatal.h"
     local compile=("${cc[@]}" /I"$sys/include" /Itools/sbase /I"$src" /I"$src/libutil"
-                   /FI"$obj/fatal.h" /DPATH_MAX=12288)
+                   /FI"$obj/fatal.h" /DPATH_MAX=12288 /DNAME_MAX=255 /DSSIZE_MAX=LLONG_MAX
+                   /D_POSIX_NAME_MAX=14 /D_POSIX_PATH_MAX=256)
     "${compile[@]}" /clang:-Wno-unused-but-set-parameter /Fo"$obj/" "${sources[@]}"
     # rm.c and libutil/rm.c need different object names.
     "${compile[@]}" /clang:-Wno-unused-parameter /Fo"$obj/remove.obj" "$src/libutil/rm.c"
     "${compile[@]}" /Fo"$obj/copy.obj" "$src/libutil/cp.c"
-    "${compile[@]}" /clang:-Wno-sign-compare /Fo"$obj/enmasse.obj" "$src/libutil/enmasse.c"
-    "${compile[@]}" /clang:-Wno-sign-compare /Fo"$obj/tail.obj" "$src/tail.c"
+    "${compile[@]}" /clang:-Wno-sign-compare /Fo"$obj/" "${mixed_sign[@]}"
+    # Octal escape 377 emits the full byte 0xff.
+    "${compile[@]}" /J /Fo"$obj/unescape.obj" "$src/libutil/unescape.c"
     "${compile[@]}" /Dfnck=upstream_fnck /Fo"$obj/fnck.obj" "$src/libutil/fnck.c"
     "$tools/llvm-lib.exe" /out:"$obj/libutil.lib" "${members[@]}"
     for name in "${programs[@]}"; do
@@ -97,6 +101,12 @@ sbase(){
                 if (program=="head" || program=="rev" || program=="uniq") want["getline"]="libc:stream.obj"
                 if (program=="sleep" || program=="tail") want["sleep"]="libc:calendar.obj"
                 if (program=="printenv") want["getenv"]="libc:env.obj"
+                if (program=="sort") want["strtod"]=want["qsort"]="libc:convert.obj"
+                if (program=="cmp" || program=="split") want["getc"]="libc:stream.obj"
+                if (program=="split") want["putc"]="libc:stream.obj"
+                if (program=="expand" || program=="unexpand") want["strcspn"]="libc:string.obj"
+                if (program=="join") want["strpbrk"]="libc:string.obj"
+                if (program=="pathchk") want["strspn"]="libc:string.obj"
                 if (program=="rm") {
                     want["openat"]=want["unlinkat"]=want["fstatat"]="libc:fs.obj"
                     want["fdopendir"]="libc:fs.obj"

@@ -4,6 +4,8 @@
 #include <limits.h>
 #include <stdio.h>
 #include <time.h>
+#include <stdint.h>
+#include <ctype.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include "metrics.h"
@@ -44,6 +46,8 @@ static int strings(void)
     CHECK(copy && strlen(copy)==17 && !memcmp(copy,edge,17));
     free(copy);
     edge[16]=0;
+    CHECK(strspn(edge,"ba")==16 && strcspn(edge,"b")==16 && !strpbrk(edge,"b"));
+    CHECK(strpbrk(edge,"a")==edge && !strspn(edge,"") && strcspn(edge,"")==16);
     CHECK(strlen(edge)==16 && !munmap(p,131072));
     memset(source,'x',sizeof source-1);
     return 0;
@@ -83,6 +87,13 @@ static int searches(void)
     CHECK(!memcmp(items,values,5*sizeof *items) && items[5]==7 && items[6]==INT_MAX);
     qsort(items,0,sizeof *items,compare_int);
     CHECK(items[0]==INT_MIN);
+#ifdef NATIVE
+    errno=0;
+    qsort(items,SIZE_MAX,sizeof *items,compare_int);
+    CHECK(errno==EOVERFLOW && items[0]==INT_MIN);
+    errno=0;
+    CHECK(!bsearch(&key,values,SIZE_MAX,sizeof key,compare_int) && errno==EOVERFLOW);
+#endif
     return 0;
 }
 
@@ -90,6 +101,15 @@ static int conversions(void)
 {
     char *end;
     const char *bad="  -x";
+    CHECK(toupper('q')=='Q' && tolower('Y')=='y' && toupper(EOF)==EOF);
+    CHECK(isxdigit('F') && !isxdigit('g') && iscntrl('\r') && !iscntrl(' '));
+    CHECK(strtod(" -1.25e2k",&end)==-125 && *end=='k');
+    CHECK(strtod(".125e+",&end)==0.125 && *end=='e');
+    CHECK(!strtod(bad,&end) && end==bad);
+    errno=0;
+    CHECK(strtod("1e9999",&end)>0 && errno==ERANGE && !*end);
+    errno=0;
+    CHECK(strtod("-1e-9999",&end)==0 && errno==ERANGE && !*end);
     CHECK(!strtol(bad,&end,10) && end==bad);
     CHECK(strtol("  -0X2a!",&end,0)==-42 && *end=='!');
     CHECK(strtoul("0778",&end,0)==63 && *end=='8');

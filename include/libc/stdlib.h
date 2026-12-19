@@ -22,3 +22,4 @@ long long atoll(const char *);
 _Noreturn void exit(int);
 _Noreturn void abort(void);
 long long llabs(long long);
+double strtod(const char *restrict,char **restrict);

@@ -57,15 +57,69 @@ fn check() -> i32 {
     line(b"fish components OK")
 }
 
+// A single line exchange with the real console. No shell or command evaluation.
+fn terminal() -> i32 {
+    unsafe extern "C" {
+        fn dup(fd: i32) -> i32;
+        fn close(fd: i32) -> i32;
+    }
+    let Some((cols, rows)) = native::terminal_size(0) else {
+        return 1;
+    };
+    let copy = unsafe { dup(0) };
+    if copy < 0
+        || native::terminal_size(copy).is_none()
+        || unsafe { close(copy) } != 0
+        || native::terminal_size(copy).is_some()
+        || native::terminal_size(1).is_none()
+        || native::terminal_size(2).is_none()
+    {
+        return 2;
+    }
+    if !native::output(alloc::format!("tty {cols}x{rows}\ninput> ").as_bytes()) {
+        return 3;
+    }
+    let mut buf = [0u8; 4096];
+    let mut used = 0;
+    loop {
+        // Split multibyte characters across reads to check byte-stream semantics.
+        let end = (used + 2).min(buf.len());
+        let n = match native::input(&mut buf[used..end]) {
+            Ok(n) => n,
+            Err(native::ReadError::Interrupted) => return 130,
+            Err(native::ReadError::Other) => return 4,
+        };
+        if n == 0 {
+            return 5;
+        }
+        used += n;
+        if buf[used - 1] == b'\n' {
+            break;
+        }
+        if used == buf.len() {
+            return 6;
+        }
+    }
+    let text = bytes2wcstring(&buf[..used - 1]);
+    let Some(width) = fish_wcswidth(&text) else {
+        return 7;
+    };
+    if !native::output(alloc::format!("width={width} ").as_bytes()) {
+        return 8;
+    }
+    line(&wcs2osstring(&text).into_vec())
+}
+
 fn run(words: &[WString]) -> i32 {
     let mut argv: Vec<&wstr> = words.iter().map(|s| s.as_ref()).collect();
     let options = [
+        wopt(L!("tty"), NoArgument, 't'),
         wopt(L!("cwd"), NoArgument, 'p'),
         wopt(L!("width"), NoArgument, 'w'),
         wopt(L!("exec"), NoArgument, 'e'),
         wopt(L!("check"), NoArgument, 'c'),
     ];
-    let mut parser = WGetopter::new(L!("+pwec"), &options, &mut argv);
+    let mut parser = WGetopter::new(L!("+pwect"), &options, &mut argv);
     parser.strict_long_opts = true;
     let action = parser.next_opt();
     if parser.next_opt().is_some() {
@@ -73,6 +127,7 @@ fn run(words: &[WString]) -> i32 {
     }
     let args = &parser.argv[parser.wopt_index..];
     match (action, args) {
+        (Some('t'), []) => terminal(),
         (Some('c'), []) => check(),
         (Some('p'), []) => {
             let Some(cwd) = native::cwd() else {

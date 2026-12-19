@@ -17,6 +17,14 @@ cp sbase/{fish-probe,echo,false,grep,pwd}.exe "$tmp/香港 path/bin/"
         fi
         echo "PASS $1"
     }
+    check 'fish-probe --tty' 1
+    check 'echo bytes | fish-probe --tty' 1
+    check 'tty-run fish-probe --tty' 126
+    check 'tty-run fish-probe --tty | cat' 2
+    check 'tty-run fish-probe --tty > target' 2
+    [[ ! -e target ]]
+    check 'tty-run fish-probe --tty &' 2
+    check 'tty-run fish-probe --tty; echo bad' 2
     check 'fish-probe --check' 0 $'fish components OK\r\n'
     check 'pwd.exe -P' 0 "$PWD"$'\r\n'
     check 'fish-probe --cwd' 0 "$PWD"$'\r\n'

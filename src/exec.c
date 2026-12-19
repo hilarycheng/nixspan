@@ -6,7 +6,7 @@ int rt_pack(char *const [],char *const [],UNICODE_STRING *,WCHAR **);
 int rt_lock_image(const char *,UNICODE_STRING *,UNICODE_STRING *,UNICODE_STRING *);
 void rt_unlock_image(void);
 
-static int launch_image(const char *name,char *const argv[],char *const envp[],int background)
+static int launch_image(const char *name,char *const argv[],char *const envp[],int spawn,const TtyPort *tty)
 {
     UNICODE_STRING image,dos,line,dir;
     WCHAR *env;
@@ -16,15 +16,28 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
     static NativeProcessInfo child;
     UNICODE_STRING data;
     /* A background job has no access to the parent shell's streams or handles. */
-    int inherit=background?rt_clean_handles():rt_begin_transfer(&data);
+    TtyPort port={0};
+    int inherit=spawn?rt_clean_handles():rt_begin_transfer(&data);
     if(inherit<0){rt_unlock_image();return -1;}
-    NTSTATUS s=RtlCreateProcessParametersEx(&params,&dos,NULL,&dir,&line,env,NULL,NULL,NULL,background?NULL:&data,1);
+    if(tty){
+        port=*tty;
+        port.magic=TTY_MAGIC;
+        port.parent=(ULONG)getpid();
+        if(rt_inherit(port.section,TRUE) || rt_inherit(port.request,TRUE) ||
+           rt_inherit(port.reply,TRUE)) _exit(118);
+        data.Buffer=(PWSTR)&port;
+        data.MaximumLength=data.Length=sizeof port;
+        inherit=1;
+    }
+    NTSTATUS s=RtlCreateProcessParametersEx(&params,&dos,NULL,&dir,&line,env,NULL,NULL,NULL,spawn && !tty?NULL:&data,1);
     if(s>=0){
         child.length=sizeof child;
         s=RtlCreateUserProcess(&image,OBJ_CASE_INSENSITIVE,params,NULL,NULL,NULL,(BOOLEAN)inherit,NULL,NULL,&child);
         RtlDestroyProcessParameters(params);
     }
-    if(!background) rt_end_transfer();
+    if(tty && (rt_inherit(port.section,FALSE) || rt_inherit(port.request,FALSE) ||
+               rt_inherit(port.reply,FALSE))) _exit(118);
+    if(!spawn) rt_end_transfer();
     if(s<0){
         rt_unlock_image();
         return fail((ULONG)s==0xc0000022?EACCES:ENOEXEC);
@@ -42,12 +55,12 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
        thread.pid!=child.pid || thread.tid!=child.tid ||
        NtQueryInformationProcess(child.process,(PROCESSINFOCLASS)43,&actual,sizeof actual,NULL)<0 ||
        !RtlEqualUnicodeString(&actual.value,&dos,TRUE)) _exit(115);
-    if(!background) rt_drop_fds();
+    if(!spawn) rt_drop_fds();
     ULONG old;
     if(NtResumeThread(child.thread,&old)!=0 || old!=1) _exit(116);
     NtClose(child.thread);
     rt_unlock_image();
-    if(background) return id;
+    if(spawn) return id;
     int status;
     if(waitpid(id,&status,0)!=id || !WIFEXITED(status)) _exit(126);
     _exit(WEXITSTATUS(status));
@@ -55,16 +68,16 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
 
 int execve(const char *name,char *const argv[],char *const envp[])
 {
-    return launch_image(name,argv,envp,0);
+    return launch_image(name,argv,envp,0,NULL);
 }
 
-static int search_image(const char *file,char *const argv[],int background)
+static int search_image(const char *file,char *const argv[],int spawn,const TtyPort *tty)
 {
     if(!file || !*file) return fail(ENOENT);
     size_t n=0;
     for(;file[n];n++){
         if(n>=4095) return fail(ENAMETOOLONG);
-        if(file[n]=='/' || file[n]=='\\') return launch_image(file,argv,environ,background);
+        if(file[n]=='/' || file[n]=='\\') return launch_image(file,argv,environ,spawn,tty);
     }
     int suffix=1;
     for(size_t i=0;i<n;i++){
@@ -107,7 +120,7 @@ static int search_image(const char *file,char *const argv[],int background)
             dst[len+n+3]='e';
             dst[len+n+4]=0;
         }
-        int id=launch_image(candidate,argv,environ,background);
+        int id=launch_image(candidate,argv,environ,spawn,tty);
         if(id>=0) return id;
         if(errno==EACCES) denied=1;
         else if(errno!=ENOENT && errno!=ENOTDIR) return -1;
@@ -115,5 +128,5 @@ static int search_image(const char *file,char *const argv[],int background)
     return fail(denied?EACCES:ENOENT);
 }
 
-int execvp(const char *file,char *const argv[]){return search_image(file,argv,0);}
-pid_t rt_spawnvp(const char *file,char *const argv[]){return search_image(file,argv,1);}
+int execvp(const char *file,char *const argv[]){return search_image(file,argv,0,NULL);}
+pid_t rt_spawnvp(const char *file,char *const argv[],const TtyPort *tty){return search_image(file,argv,1,tty);}

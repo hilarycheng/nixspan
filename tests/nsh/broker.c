@@ -17,6 +17,9 @@ static HANDLE stdinHandle;
 static BOOL consoleInput;
 static int verbose;
 static LARGE_INTEGER freq;
+static HANDLE ttySection,ttyRequest,ttyReply;
+static volatile TtyMessage *ttyView;
+static LONG terminal_request(void);
 
 static void cleanup(void)
 {
@@ -28,6 +31,10 @@ static void cleanup(void)
     if(pi.hThread) CloseHandle(pi.hThread);
     if(term) UnmapViewOfFile(term);
     if(section) CloseHandle(section);
+    if(ttyView) UnmapViewOfFile((const void *)ttyView);
+    if(ttySection) CloseHandle(ttySection);
+    if(ttyRequest) CloseHandle(ttyRequest);
+    if(ttyReply) CloseHandle(ttyReply);
     if(request) CloseHandle(request);
     if(reply) CloseHandle(reply);
     for(unsigned i=0;i<ARRAYSIZE(locks);++i)
@@ -35,8 +42,14 @@ static void cleanup(void)
 }
 static int response(DWORD limit)
 {
-    HANDLE waits[]={reply,pi.hProcess};
-    DWORD r=WaitForMultipleObjects(2,waits,FALSE,limit);
+    HANDLE waits[]={reply,pi.hProcess,ttyRequest};
+    DWORD r;
+    for(;;){
+        r=WaitForMultipleObjects(ttyRequest?3:2,waits,FALSE,limit);
+        if(r!=WAIT_OBJECT_0+2) break;
+        ttyView->result=terminal_request();
+        if(!SetEvent(ttyReply)) return 0;
+    }
     if(r==WAIT_OBJECT_0) return 1;
     DWORD code=0;
     if(r==WAIT_OBJECT_0+1 && GetExitCodeProcess(pi.hProcess,&code))
@@ -103,18 +116,28 @@ static int wide_input(const WCHAR *s)
 {
     return WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,s,-1,input,LINE,NULL,NULL)!=0;
 }
-static int next_line(void)
+static int next_line(CONSOLE_READCONSOLE_CONTROL *control)
 {
     if(consoleInput) {
         DWORD n;
-        if(!ReadConsoleW(stdinHandle,consoleLine,LINE+1,&n,NULL) || !n || consoleLine[0]==26) return 0;
+        SetLastError(ERROR_SUCCESS);
+        BOOL ok=ReadConsoleW(stdinHandle,consoleLine,LINE+1,&n,control);
+        if(!ok || !n){
+            if(!control) return 0;
+            if(GetLastError()==ERROR_OPERATION_ABORTED) return TTY_INTERRUPTED;
+            return ok?0:-1;
+        }
+        if(control && consoleLine[n-1]==3) return TTY_INTERRUPTED;
+        if(consoleLine[0]==26) return 0;
         if(n==LINE+1 && consoleLine[n-1]!=L'\n'){
             do {
-                if(!ReadConsoleW(stdinHandle,consoleLine,LINE+1,&n,NULL)) break;
+                if(!ReadConsoleW(stdinHandle,consoleLine,LINE+1,&n,control)) break;
+                if(control && n && consoleLine[n-1]==3) return TTY_INTERRUPTED;
             } while(n && consoleLine[n-1]!=L'\n');
             return -1;
         }
         while(n && (consoleLine[n-1]==L'\n' || consoleLine[n-1]==L'\r')) --n;
+        for(DWORD i=0;i<n;i++) if(!consoleLine[i]) return -1;
         consoleLine[n]=0;
         return wide_input(consoleLine)?1:-1;
     }
@@ -129,6 +152,68 @@ static int next_line(void)
     input[len]=0;
     return !bad && MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,input,-1,NULL,0)?1:-1;
 }
+static int setup_tty(void)
+{
+    DWORD mode;
+    if(!consoleInput || !GetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE),&mode) ||
+       !GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE),&mode)) return 1;
+    ttySection=CreateFileMappingW(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,sizeof(TtyMessage),NULL);
+    if(!ttySection) return 0;
+    ttyView=MapViewOfFile(ttySection,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(TtyMessage));
+    ttyRequest=CreateEventW(NULL,FALSE,FALSE,NULL);
+    ttyReply=CreateEventW(NULL,FALSE,FALSE,NULL);
+    HANDLE self=GetCurrentProcess();
+    return ttyView && ttyRequest && ttyReply &&
+        DuplicateHandle(self,ttySection,pi.hProcess,&term->tty.section,SECTION_MAP_READ|SECTION_MAP_WRITE,FALSE,0) &&
+        DuplicateHandle(self,ttyRequest,pi.hProcess,&term->tty.request,EVENT_MODIFY_STATE,FALSE,0) &&
+        DuplicateHandle(self,ttyReply,pi.hProcess,&term->tty.reply,SYNCHRONIZE,FALSE,0);
+}
+
+/* Read all untrusted lengths once. Never treat client bytes as a C string. */
+static LONG terminal_request(void)
+{
+    ULONG op=ttyView->op,count=ttyView->count;
+    if(count>TTY_CAP) return -1;
+    if(op==TTY_SIZE && !count){
+        CONSOLE_SCREEN_BUFFER_INFO info;
+        if(!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE),&info)) return -1;
+        ttyView->rows=(ULONG)(info.srWindow.Bottom-info.srWindow.Top+1);
+        ttyView->cols=(ULONG)(info.srWindow.Right-info.srWindow.Left+1);
+        return 0;
+    }
+    if(op==TTY_READ && count==TTY_CAP){
+        /* Wake this read on ETX without broadcasting Ctrl+C to the SSH session. */
+        CONSOLE_READCONSOLE_CONTROL control={sizeof control,0,1u<<3,0};
+        DWORD saved;
+        if(!GetConsoleMode(stdinHandle,&saved) || !(saved&ENABLE_LINE_INPUT) ||
+           !SetConsoleMode(stdinHandle,saved&~(DWORD)ENABLE_PROCESSED_INPUT)) return -1;
+        int state=next_line(&control);
+        if(!SetConsoleMode(stdinHandle,saved)) exit(125);
+        /* Without processed input the console echoes Enter as CR alone. */
+        if(saved&ENABLE_ECHO_INPUT){
+            DWORD written;
+            if(!WriteConsoleW(GetStdHandle(STD_OUTPUT_HANDLE),L"\r\n",2,&written,NULL) ||
+               written!=2) return -1;
+        }
+        if(state<=0) return state;
+        size_t len=strlen(input);
+        if(len>=count) return -1;
+        for(size_t i=0;i<len;i++) ttyView->bytes[i]=input[i];
+        ttyView->bytes[len]='\n';
+        return (LONG)len+1;
+    }
+    if((op==TTY_OUT || op==TTY_ERR) && count){
+        static WCHAR data[TTY_CAP];
+        HANDLE h=GetStdHandle(op==TTY_OUT?STD_OUTPUT_HANDLE:STD_ERROR_HANDLE);
+        int chars=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,
+            (const char *)ttyView->bytes,(int)count,data,TTY_CAP);
+        DWORD written;
+        if(!chars || !WriteConsoleW(h,data,(DWORD)chars,&written,NULL) || written!=(DWORD)chars) return -1;
+        return (LONG)count;
+    }
+    return -1;
+}
+
 static int execute(void)
 {
     size_t len=strlen(input);
@@ -138,6 +223,7 @@ static int execute(void)
     QueryPerformanceCounter(&a);
     if(!SetEvent(request) || !response(30000)) return 0;
     QueryPerformanceCounter(&b);
+    if(ttyView) SecureZeroMemory((void *)ttyView,sizeof(TtyMessage));
     for(int i=0;i<2;++i){
         DWORD n=term->used[i];
         if(n>=CAP) return 0;
@@ -193,10 +279,11 @@ int wmain(int argc,WCHAR **argv)
     if(!consoleInput && !once && !check) _setmode(_fileno(stdin),_O_BINARY);
     int prompt=!once && !check && consoleInput && GetConsoleMode(GetStdHandle(STD_ERROR_HANDLE),&mode);
     int done=once||check;
+    if(!done && !setup_tty()) return 125;
     for(;;){
         if(!done){
             if(prompt) print_utf8(stderr,"nsh$ ");
-            int state=next_line();
+            int state=next_line(NULL);
             if(state<0){print_utf8(stderr,"nsh: 輸入過長或編碼無效\n");continue;}
             if(!state){strcpy_s(input,LINE,"exit");done=1;}
         }

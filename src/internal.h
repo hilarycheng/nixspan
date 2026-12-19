@@ -1,6 +1,7 @@
 #pragma once
 #include "nt-process.h"
 #include "posix.h"
+#include "tty.h"
 #define API NTSYSAPI NTSTATUS NTAPI
 static inline int fail(int e){errno=e;return -1;}
 typedef ssize_t (*rt_input_fn)(void *,size_t);
@@ -12,6 +13,7 @@ extern HANDLE rt_root;
 int rt_available(void);
 int rt_attach(HANDLE h,int flags);
 HANDLE rt_file(int fd);
+int rt_import_tty(const TtyPort *);
 int rt_clean_handles(void);
 int rt_begin_transfer(UNICODE_STRING *);
 void rt_end_transfer(void);
@@ -19,5 +21,5 @@ void rt_drop_fds(void);
 int rt_inherit_fds(BOOLEAN enable);
 int rt_vacancy(void);
 pid_t rt_record(int slot,NativeProcessInfo *v);
-pid_t rt_spawnvp(const char *,char *const []);
+pid_t rt_spawnvp(const char *,char *const [],const TtyPort *);
 int rt_stop_child(pid_t,int);

@@ -100,3 +100,48 @@ pub fn exec(args: &[CString]) -> i32 {
     unsafe { execvp(argv[0], argv.as_ptr()) };
     126
 }
+
+#[repr(C)]
+#[derive(Default)]
+struct Winsize {
+    rows: u16,
+    cols: u16,
+    xpixel: u16,
+    ypixel: u16,
+}
+
+unsafe extern "C" {
+    fn _errno() -> *mut c_int;
+    fn isatty(fd: c_int) -> c_int;
+    fn ioctl(fd: c_int, request: core::ffi::c_ulong, ...) -> c_int;
+    fn read(fd: c_int, buf: *mut u8, len: usize) -> isize;
+}
+
+pub fn terminal_size(fd: i32) -> Option<(u16, u16)> {
+    const TIOCGWINSZ: core::ffi::c_ulong = 0x5413;
+    let mut size = Winsize::default();
+    // SAFETY: the C ABI writes a single winsize on successful TIOCGWINSZ.
+    if unsafe { isatty(fd) } != 1 || unsafe { ioctl(fd, TIOCGWINSZ, &raw mut size) } != 0 {
+        return None;
+    }
+    Some((size.cols, size.rows))
+}
+
+pub enum ReadError {
+    Interrupted,
+    Other,
+}
+
+pub fn input(buf: &mut [u8]) -> Result<usize, ReadError> {
+    // SAFETY: the exclusive slice stays live until the synchronous read returns.
+    let n = unsafe { read(0, buf.as_mut_ptr(), buf.len()) };
+    const EINTR: c_int = 4;
+    // SAFETY: Nixspan's _errno points to the current runtime error slot.
+    if n < 0 && unsafe { *_errno() } == EINTR {
+        return Err(ReadError::Interrupted);
+    }
+    usize::try_from(n)
+        .ok()
+        .filter(|&n| n <= buf.len())
+        .ok_or(ReadError::Other)
+}

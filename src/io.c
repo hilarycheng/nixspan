@@ -17,6 +17,7 @@ API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 #define SELF ((HANDLE)(LONG_PTR)-1)
 static rt_input_fn input;
 static rt_output_fn output;
+static int has_tty;
 
 void rt_set_io(rt_input_fn in,rt_output_fn out)
 {
@@ -24,6 +25,12 @@ void rt_set_io(rt_input_fn in,rt_output_fn out)
     output=out;
 }
 static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL);}
+int isatty(int f)
+{
+    if(!valid(f)){errno=EBADF;return 0;}
+    if(!has_tty || !terminal[f]){errno=ENOTTY;return 0;}
+    return 1;
+}
 int close(int f)
 {
     if(!valid(f)) return fail(EBADF);
@@ -164,6 +171,9 @@ void rt_end_transfer(void)
 
 int rt_begin_transfer(UNICODE_STRING *data)
 {
+    /* The one-client channel cannot follow a second process yet. */
+    if(has_tty) for(int i=0;i<FDS;i++)
+        if(terminal[i] && !(descriptor_flags[i]&FD_CLOEXEC)) return fail(ENOSYS);
     transfer.magic=0x3544464e;
     transfer.parent=(ULONG)getpid();
     if(rt_clean_handles()) return -1;
@@ -194,7 +204,13 @@ int rt_import_fds(void)
     typedef struct { BYTE prefix[0xe0]; UNICODE_STRING data; } Params;
     Params *p=(Params *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
     if(!p->data.Length) return 0;
-    if(p->data.Length!=sizeof(FdMap) || !p->data.Buffer) return -1;
+    if(!p->data.Buffer || p->data.Length>p->data.MaximumLength) return -1;
+    if(p->data.Length==sizeof(TtyPort)){
+        if(rt_import_tty((const TtyPort *)p->data.Buffer)) return -1;
+        has_tty=1;
+        return 0;
+    }
+    if(p->data.Length!=sizeof(FdMap)) return -1;
     FdMap *map=(FdMap *)p->data.Buffer;
     if(map->magic!=0x3544464e || map->parent!=(ULONG)getppid()) return -1;
     rt_drop_fds();
@@ -216,6 +232,7 @@ int rt_import_fds(void)
 
 int rt_inherit_fds(BOOLEAN enable)
 {
+    if(enable && has_tty) return fail(ENOSYS);
     if(enable && rt_clean_handles()) return -1;
     for(int i=0;i<FDS;++i){
         if(!files[i] || !rt_inherit(files[i],enable)) continue;

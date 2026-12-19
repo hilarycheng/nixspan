@@ -55,7 +55,7 @@ runtime(){
     cp include/*.h include/libc/*.h "$sys/include/"
     mkdir -p "$sys/include/sys"
     cp include/sys/*.h "$sys/include/sys/"
-    local base=(runtime io heap mapping fs env args exec)
+    local base=(runtime io tty heap mapping fs env args exec)
     local libc=(string convert calendar identity fnmatch regex stream format)
     local members=() unit
     local sources=()
@@ -135,7 +135,8 @@ fish_probe(){
             expected["malloc"]=expected["free"]="libc:heap.obj"
             expected["getcwd"]="libc:fs.obj"
             expected["execvp"]="libc:exec.obj"
-            expected["write"]="libc:io.obj"
+            expected["isatty"]=expected["read"]=expected["write"]="libc:io.obj"
+            expected["ioctl"]="libc:tty.obj"
         }
         $2=="main" && $4 ~ /^fish-probe:/ { rust=1 }
         $2 in expected && $4 == expected[$2] { delete expected[$2] }

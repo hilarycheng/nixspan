@@ -165,8 +165,41 @@ The launcher runs the pipeline through nsh.
 The full upstream Cargo build still requires Unix standard library APIs.
 An unmodified Windows target check fails in fish-widestring on OsStrExt and OsStringExt.
 The patch applies to the component recipe only.
-The Fish executable also imports std::os::unix and needs terminal, signal and process group support.
+The Fish executable also imports std::os::unix and needs termios, signals and process groups.
 These checks cover no Fish prompt, job control or performance comparison.
+
+### Foreground console checks
+
+Use a real Windows console or an SSH session with a PTY.
+Run the interactive launcher from the same PowerShell session as the component checks.
+
+```powershell
+.\build\clang\nsh.exe --path $bin
+```
+
+At the `nsh` prompt, run `tty-run fish-probe --tty`.
+Check the reported columns and rows against the console window.
+Wait for `input> ` before typing `香港 A` and pressing Enter.
+Expect `width=6 香港 A` and status 0 from `echo $?`.
+Repeat with a different terminal size.
+At the next `input> `, type a partial line and press Ctrl+C.
+Expect status 130 and a working `nsh` session.
+Try `tty-run cat` with several lines, then press Ctrl+Z and Enter on an empty line for EOF.
+The probe reads two bytes at a time and runs Fish's string and width code on one line.
+It checks isatty and TIOCGWINSZ on the standard streams and a duplicate descriptor.
+
+The [broker](nsh/broker.c) gives one foreground client a separate section and two events.
+The [Native implementation](../src/tty.c) reads a line of up to 4095 UTF-8 bytes plus LF.
+It writes UTF-8 directly to the console and queries the visible window on each size request.
+Use complete UTF-8 sequences in writes. Pixel sizes are unknown and return zero.
+The command requires console input, output and error handles.
+Ordinary commands keep their existing capture pipes.
+The launcher rejects background jobs, redirection, pipelines and command lists on a `tty-run` line.
+The broker temporarily disables processed console input during a line read and restores the saved mode afterwards.
+Ctrl+C interrupts that read with EINTR. This does not deliver SIGINT to a process group.
+The single-client channel cannot yet follow fork or exec with live terminal descriptors.
+The API reports failure for these operations.
+The probe exercises console I/O only. Fish's interactive reader and job control still need separate validation.
 
 ## Upstream sbase checks
 

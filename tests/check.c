@@ -1,6 +1,9 @@
 #include <errno.h>
 #include <unistd.h>
 #include <sys/wait.h>
+#ifdef NATIVE
+#include <sys/ioctl.h>
+#endif
 
 #define TEST(x) do {if(!(x)) return __LINE__;} while(0)
 int api_test(void)
@@ -13,6 +16,14 @@ int api_test(void)
     TEST(waitpid(-1,&status,0)==-1 && errno==ECHILD);
     TEST(close(-1)==-1 && errno==EBADF);
     TEST(pipe(a)==0 && pipe(b)==0);
+#ifdef NATIVE
+    struct winsize size={1,2,3,4};
+    TEST(!isatty(-1) && errno==EBADF);
+    TEST(ioctl(-1,TIOCGWINSZ,&size)==-1 && errno==EBADF);
+    TEST(!isatty(a[0]) && errno==ENOTTY);
+    TEST(ioctl(a[1],TIOCGWINSZ,&size)==-1 && errno==ENOTTY);
+    TEST(size.ws_row==1 && size.ws_col==2 && size.ws_xpixel==3 && size.ws_ypixel==4);
+#endif
     pid_t child=fork();
     TEST(child>=0);
     if(!child){

@@ -15,33 +15,58 @@ rename_bash_package(){
 
 # Only the pinned recipe defines which entries can appear in the command path.
 bash_package_entries()(
-    local dir=$1 file name
+    local dir=$1 clients=${2:-0} file name links count
+    local -a programs=(bash "${sbase_programs[@]}") images=()
+    [[ $clients == 0 || $clients == 1 ]] || return 1
+    if [[ $clients == 1 ]]; then programs+=(nc telnet curl); fi
     shopt -s dotglob nullglob
     [[ -d $dir && ! -L $dir && -d $dir/bin && ! -L $dir/bin ]] || return 1
     for file in "$dir"/*; do
         case ${file##*/} in
             bin) continue ;;
-            bash.exe|sbase-LICENSE) [[ -f $file && ! -L $file ]] || return 1 ;;
+            ports)
+                [[ $clients == 1 && -d $file && ! -L $file ]] || return 1
+                for name in "$file"/*; do
+                    [[ -f $name && ! -L $name ]] || return 1
+                    case ${name##*/} in
+                        nc.exe|telnet.exe) images+=("$name") ;;
+                        busybox-LICENSE) ;;
+                        *) return 1 ;;
+                    esac
+                done ;;
+            bash.exe|sbase-LICENSE)
+                [[ -f $file && ! -L $file ]] || return 1
+                if [[ ${file##*/} == bash.exe ]]; then images+=("$file"); fi ;;
             *) return 1 ;;
         esac
     done
     for file in "$dir"/bin/*; do
         [[ -f $file && ! -L $file ]] || return 1
-        for name in bash "${sbase_programs[@]}"; do
+        images+=("$file")
+        for name in "${programs[@]}"; do
             [[ ${file##*/} == "$name.exe" ]] && continue 2
         done
         return 1
     done
+    # The launcher refuses images with another link, even when hashes match.
+    # Query the whole package in one host process before either rename.
+    if (( ${#images[@]} )); then
+        links=$(stat -c %h -- "${images[@]}") || return 1
+        while IFS= read -r count; do [[ $count == 1 ]] || return 1; done <<< "$links"
+    fi
 )
 
 publish_bash()(
-    local package=$1 shell=$2 manifest=$3 previous= name
+    local package=$1 shell=$2 manifest=$3 clients=${4:-0} previous= name
     local -a files=(sbase-LICENSE bash.exe bin/bash.exe)
     for name in "${sbase_programs[@]}"; do files+=("bin/$name.exe"); done
-    bash_package_entries "$package" || { echo "Unexpected staged Bash entry" >&2; exit 1; }
+    if [[ $clients == 1 ]]; then
+        files+=(bin/nc.exe bin/telnet.exe bin/curl.exe ports/nc.exe ports/telnet.exe ports/busybox-LICENSE)
+    fi
+    bash_package_entries "$package" "$clients" || { echo "Unexpected staged Bash entry" >&2; exit 1; }
     (cd "$package" && sha256sum -b -- "${files[@]}") > "$manifest" || exit 1
     if [[ -e $shell || -L $shell ]]; then
-        bash_package_entries "$shell" || { echo "Unexpected installed Bash entry" >&2; exit 1; }
+        bash_package_entries "$shell" "$clients" || { echo "Unexpected installed Bash entry" >&2; exit 1; }
         if (cd "$shell" && sha256sum --check --status -) < "$manifest"; then
             echo "PASS installed Bash package hashes (unchanged)"
             exit 0

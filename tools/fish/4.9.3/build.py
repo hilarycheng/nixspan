@@ -66,8 +66,9 @@ def build(work):
     unpack(work, name, f'https://github.com/fish-shell/fish-shell/releases/download/{VERSION}/{name}',
            FISH_SHA256)
     fish = work / f'fish-{VERSION}'
-    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
-                    '-i', HERE / 'nixspan.patch'], cwd=fish, check=True)
+    for patch in ['nixspan.patch', 'readable.patch']:
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
+                        '-i', HERE / patch], cwd=fish, check=True)
     packages = tomllib.loads((fish / 'Cargo.lock').read_text())['package']
     common = native_sysroot(work, [
         'rustc', '--target', TARGET, '-Cpanic=abort', '-Coverflow-checks=yes',
@@ -109,7 +110,7 @@ def build(work):
                      ROOT / 'tests/fish-probe.rs', '-o', work / 'fish-probe.lib']
     for dep in ['fish_widestring', 'fish_fallback', 'fish_wgetopt', 'unix_path', 'unix_str']:
         args.extend(['--extern', f'{dep}={work}/lib{dep}.rlib'])
-    subprocess.run(args, check=True)
+    subprocess.run(args, check=True, env={**os.environ, 'NIXSPAN_FISH_SRC': str(fish / 'src')})
     (work / 'fish-probe.lib').replace(OUT / 'fish-probe.lib')
 
 

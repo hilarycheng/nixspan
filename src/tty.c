@@ -151,15 +151,18 @@ static int finish(int result)
     return result;
 }
 
-static int acquire(void)
+static int acquire_with_timeout(PLARGE_INTEGER timeout)
 {
-    NTSTATUS status=NtWaitForSingleObject(port.guard,FALSE,NULL);
+    NTSTATUS status=NtWaitForSingleObject(port.guard,FALSE,timeout);
+    if(status==0x102) return fail(EAGAIN);
     /* An abandoned transaction may still have a pending reply. */
     if(status==0x80) message->failed=1;
     else if(status!=0) return fail(EIO);
     if(message->failed) return finish(fail(EIO));
     return 0;
 }
+
+static int acquire(void){return acquire_with_timeout(NULL);}
 
 static int transact(ULONG op,ULONG count)
 {
@@ -174,6 +177,19 @@ static int transact(ULONG op,ULONG count)
     if(n==TTY_INTERRUPTED && op==TTY_READ) return fail(EINTR);
     if(n<0 || (ULONG)n>count) return fail(EIO);
     return (int)n;
+}
+
+int rt_tty_readable(void)
+{
+    if(!message) return fail(ENOSYS);
+    LARGE_INTEGER zero={0};
+    if(acquire_with_timeout(&zero)) return -1;
+    if(foreground()) return finish(-1);
+    ULONG pos=message->pos,len=message->len;
+    if(pos>len || len>TTY_CAP) return finish(fail(EIO));
+    if(pos<len) return finish(1);
+    if(!message->raw) return finish(fail(ENOSYS));
+    return finish(transact(TTY_POLL,1));
 }
 
 static ssize_t tty_read(void *buf,size_t count)

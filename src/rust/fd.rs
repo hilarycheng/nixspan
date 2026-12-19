@@ -156,3 +156,28 @@ mod backend {
     }
 }
 pub use backend::*;
+
+#[cfg(nixspan_native)]
+pub mod pipes {
+    pub const POLLIN: i16 = 1;
+    pub const POLLHUP: i16 = 16;
+
+    #[repr(C)]
+    #[allow(non_camel_case_types)]
+    pub struct pollfd {
+        pub fd: i32,
+        pub events: i16,
+        pub revents: i16,
+    }
+
+    pub fn poll_for_fish(fds: &mut [pollfd], timeout: i32) -> i32 {
+        unsafe extern "C" {
+            fn poll(fds: *mut pollfd, count: u32, timeout: i32) -> i32;
+        }
+        let Ok(count) = u32::try_from(fds.len()) else {
+            return -1;
+        };
+        // SAFETY: the SDK checks the descriptor count and borrows the slice synchronously.
+        unsafe { poll(fds.as_mut_ptr(), count, timeout) }
+    }
+}

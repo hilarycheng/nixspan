@@ -1,11 +1,17 @@
 --- a/src/fd_readable_set.rs
 +++ b/src/fd_readable_set.rs
-@@ -1,2 +1,2 @@
+@@ -1,3 +1,7 @@
 -use libc::c_int;
 -use std::os::unix::prelude::*;
-+use core::ffi::c_int;
+-use std::time::Duration;
++use core::{ffi::c_int, time::Duration};
++#[cfg(nixspan_native)]
++use alloc::vec::Vec;
++#[cfg(nixspan_native)]
++use crate::fd::{RawFd, pipes as libc};
++#[cfg(not(nixspan_native))]
 +use fish_common::fd::{RawFd, pipes as libc};
-@@ -186,9 +186 @@
+@@ -186,9 +190 @@
 -        let count = fds.len();
 -        assert!(count <= libc::nfds_t::MAX as usize, "count too big");
 -        unsafe {
@@ -16,3 +22,6 @@
 -            )
 -        }
 +        libc::poll_for_fish(fds, timeout.as_poll_msecs())
+@@ -216 +212 @@
+-        let ret = Self::do_poll(std::slice::from_mut(&mut pfd), timeout);
++        let ret = Self::do_poll(core::slice::from_mut(&mut pfd), timeout);

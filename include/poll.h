@@ -1,0 +1,7 @@
+#pragma once
+typedef unsigned int nfds_t;
+struct pollfd { int fd; short events,revents; };
+#define POLLIN 1
+#define POLLHUP 16
+#define POLLNVAL 32
+int poll(struct pollfd *,nfds_t,int);

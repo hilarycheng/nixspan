@@ -18,6 +18,10 @@ cp sbase/{tty-test,fish-probe,echo,false,grep,pwd}.exe "$tmp/香港 path/bin/"
         echo "PASS $1"
     }
     check 'tty-test pipe' 0
+    check 'tty-test poll' 0
+    check 'echo.exe abc | fish-probe --poll' 0 $'Native Fish FdReadableSet OK\r\n'
+    check 'echo.exe xyz | fish-probe --poll' 12
+    check 'echo.exe a | fish-probe --poll' 11
     check 'fish-probe --tty' 1
     check 'echo bytes | fish-probe --tty' 1
     check 'tty-run fish-probe --tty' 126

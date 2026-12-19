@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <sys/wait.h>
 #include <sys/ioctl.h>
 #include <string.h>
@@ -28,6 +29,11 @@ static int raw_test(const char *action)
     CHECK(write(1,"raw> ",5)==5);
     for(int i=0;i<32;i++){
         unsigned char c;
+        if(!strcmp(action,"poll-raw")){
+            struct pollfd p={0,POLLIN,0};
+            CHECK(poll(&p,1,30000)==1 && p.revents==POLLIN);
+            CHECK(poll(&p,1,0)==1 && p.revents==POLLIN);
+        }
         CHECK(read(0,&c,1)==1);
         const char *digits="0123456789abcdef";
         char out[]={digits[c>>4],digits[c&15],' '};
@@ -140,6 +146,32 @@ static int contention(void)
     return 0;
 }
 
+static int poll_test(void)
+{
+    int f[2];
+    CHECK(!pipe(f));
+    struct pollfd items[]={{f[0],POLLIN,0},{-1,POLLIN,1},{f[0],POLLIN,0}};
+    CHECK(poll(NULL,1,0)==-1 && errno==EFAULT);
+    CHECK(poll(items,33,0)==-1 && errno==EINVAL);
+    CHECK(poll(items,3,0)==0 && !items[1].revents);
+    CHECK(poll(items,3,10)==0);
+    CHECK(poll(items,3,-1)==-1 && errno==ENOSYS);
+    items[1].fd=f[1];
+    CHECK(poll(items,3,0)==-1 && errno==ENOSYS);
+    items[1].fd=-1;
+    CHECK(write(f[1],"A",1)==1);
+    CHECK(poll(items,3,100)==2 && items[0].revents==POLLIN && items[2].revents==POLLIN);
+    int saved=dup(f[1]);
+    CHECK(saved>=0 && !close(f[1]));
+    char c;
+    CHECK(read(f[0],&c,1)==1 && c=='A' && !poll(items,3,0));
+    CHECK(!close(saved));
+    CHECK(poll(items,3,100)==2 && items[0].revents==POLLHUP);
+    CHECK(!read(f[0],&c,1) && !close(f[0]));
+    CHECK(poll(items,3,0)==2 && items[0].revents==POLLNVAL);
+    return 0;
+}
+
 static int groups(void)
 {
     int ready[2],next[2];
@@ -181,6 +213,7 @@ static int groups(void)
 int main(int argc,char **argv)
 {
     if(argc!=2) return 2;
+    if(!strcmp(argv[1],"poll")) return poll_test();
     if(!strcmp(argv[1],"groups")) return groups();
     if(!strcmp(argv[1],"group-exec")){
         CHECK(getpgrp()==getppid() && tcgetpgrp(1)==getpgrp());
@@ -198,6 +231,6 @@ int main(int argc,char **argv)
         CHECK(tcgetattr(-1,&t)==-1 && errno==EBADF);
         return 0;
     }
-    if(!strcmp(argv[1],"raw") || !strcmp(argv[1],"abandon")) return raw_test(argv[1]);
+    if(!strcmp(argv[1],"raw") || !strcmp(argv[1],"poll-raw") || !strcmp(argv[1],"abandon")) return raw_test(argv[1]);
     return 2;
 }

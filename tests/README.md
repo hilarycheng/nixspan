@@ -125,7 +125,8 @@ The peak is cumulative across the session and does not measure resident RAM.
 
 The [recipe](../tools/fish/4.9.3/build.py) builds four libraries from [Fish 4.9.3](https://github.com/fish-shell/fish-shell/releases/tag/4.9.3).
 It verifies the release SHA-256 and crate checksums from Cargo.lock before extraction.
-Each run applies the [versioned patch](../tools/fish/4.9.3/nixspan.patch) in a new temporary directory.
+Each run applies the [component patch](../tools/fish/4.9.3/nixspan.patch) in a new temporary directory.
+Both recipes use the same [readiness patch](../tools/fish/4.9.3/readable.patch) for upstream FdReadableSet.
 The archive cache stays under `build/fish`.
 
 On Linux, use Python 3.12+, curl, GNU patch and Rust 1.97.1 with its matching rust-src component.
@@ -212,6 +213,32 @@ The [termios subset](../include/termios.h) supports two input modes and synchron
 Use tcgetattr and clear ICANON, ECHO and ICRNL with VMIN=1 and VTIME=0 for raw input.
 TCSANOW and TCSADRAIN apply those modes. Unsupported settings return EINVAL.
 Raw Ctrl+C delivers byte 3. No signal handler or process group is involved.
+
+### Native descriptor readiness
+
+Run these commands from the interactive test shell.
+
+```sh
+tty-test poll
+echo.exe abc | fish-probe --poll
+tty-run tty-test poll-raw
+tty-run fish-probe --poll
+```
+
+The C test checks timeout, duplicate descriptors, invalid inputs and the last writer closing.
+The pipeline passes four bytes through an inherited pipe to upstream Fish's FdReadableSet.
+Expect `Native Fish FdReadableSet OK`. The producer and consumer run under nsh.
+For poll-raw, type `a香` and Enter. Expect `61 e9 a6 99 0d`.
+For the last command, enter `香港 A` within 30 seconds. Expect width 6.
+Each raw read checks readiness first, including buffered UTF-8 continuation bytes.
+
+The Native [poll subset](../include/poll.h) handles POLLIN on readable files, pipe readers and foreground raw input.
+Pipe checks query [FilePipeLocalInformation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/de9abdc7-b974-4ec3-a4dc-42853777f412).
+The console broker peeks at up to 64 input records without consuming them.
+It rejects ambiguous full queues and malformed surrogate pairs.
+Finite waits use a monotonic clock with increasing sleeps capped at 16 ms.
+Indefinite waits without ready descriptors return ENOSYS. Fresh cooked input and write readiness remain unsupported.
+This implementation still needs an event-driven wait for idle interactive use.
 
 ### Terminal descriptor inheritance
 

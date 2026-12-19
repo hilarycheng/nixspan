@@ -34,7 +34,12 @@ def check_reader(launcher):
             prompt('cd ' + prefix + '\t')
             prompt('echo CD=$?; test "$(pwd)" = "$base/' + name + '"; echo MATCH=$?; cd "$base"',
                    r'\nCD=0\nMATCH=0\n')
-        print('PASS GNU Bash version, prompt, Readline, UTF-8 erase, Tab and cd', flush=True)
+        prompt('echo SESSION-HISTORY', r'\nSESSION-HISTORY\n')
+        prompt('\x1b[A', r'\nSESSION-HISTORY\n')
+        prompt("specword () { echo \"WORD=$1\"; }; complete -W 'branch-ready other' specword; echo DEF=$?",
+               r'\nDEF=0\n')
+        prompt('specword br\t', r'\nWORD=branch-ready\n')
+        print('PASS GNU Bash, prompt, history, UTF-8 erase, programmable and directory Tab, cd', flush=True)
 
         prompt('echo READY | grep READY | cat; echo RC=$?', r'\nREADY\nRC=0\n')
         prompt('echo READY | grep absent; echo RC=$?', r'\nRC=1\n')
@@ -43,7 +48,11 @@ def check_reader(launcher):
                "test \"$name\" = 'Dotted Dir'; echo FILE=$?", r'\nFILE=0\n')
         prompt('set -C; echo wrong > capture; echo OVERWRITE=$?; cat capture',
                r'\nOVERWRITE=1\nDotted Dir\n')
-        print('PASS Native pipeline, exit status, plain pipe and redirect, noclobber', flush=True)
+        muted = prompt('command echo HIDDEN >/dev/null && cat </dev/null; echo NULL=$?', r'\nNULL=0\n')
+        if '\nHIDDEN\n' in muted or 'Permission denied' in muted:
+            raise RuntimeError('Unexpected output from /dev/null')
+        prompt('bash -c "exit 37" 2>/dev/null; echo INNER=$?', r'\nINNER=37\n')
+        print('PASS Native pipeline, exit status, real /dev/null redirects, plain output and noclobber', flush=True)
 
         prompt('ls ..; echo PARENT=$?', r'Permission denied\nPARENT=1\n')
         prompt('cd ..; echo ESCAPE=$?; test "$PWD" = "$base"; echo SAME=$?',

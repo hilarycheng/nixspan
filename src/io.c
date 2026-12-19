@@ -16,7 +16,8 @@ HANDLE rt_root;
 int rt_has_bin;
 enum { FDS=32 };
 static HANDLE files[FDS];
-static int regular[FDS];
+enum { RT_REGULAR=1, RT_NULL=2 };
+static int object_kind[FDS];
 static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
 /* 1..3 are console ports. 4..6 are non-tty byte streams on the same
@@ -34,7 +35,8 @@ void rt_set_io(rt_input_fn in,rt_output_fn out)
     input=in;
     output=out;
 }
-static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL);}
+int rt_is_null(int fd){return fd>=0 && fd<FDS && object_kind[fd]==RT_NULL;}
+static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL || rt_is_null(f));}
 int isatty(int f)
 {
     if(!valid(f)){errno=EBADF;return 0;}
@@ -47,7 +49,7 @@ int close(int f)
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
     files[f]=NULL;
     access_flags[f]=descriptor_flags[f]=0;
-    terminal[f]=regular[f]=0;
+    terminal[f]=object_kind[f]=0;
     return 0;
 }
 static int vacant(int start)
@@ -69,7 +71,7 @@ int dup2(int fd,int to)
     }
     files[to]=h;
     terminal[to]=terminal[fd];
-    regular[to]=regular[fd];
+    object_kind[to]=object_kind[fd];
     access_flags[to]=access_flags[fd];
     descriptor_flags[to]=0;
     return to;
@@ -114,7 +116,7 @@ int rt_inherit(HANDLE h,BOOLEAN yes)
 
 HANDLE rt_pipe_handle(int fd)
 {
-    return valid(fd) && !regular[fd]?files[fd]:NULL;
+    return valid(fd) && !object_kind[fd]?files[fd]:NULL;
 }
 
 int rt_available(void)
@@ -122,23 +124,26 @@ int rt_available(void)
     return vacant(0)<FDS;
 }
 
-int rt_attach(HANDLE h,int flags)
+static int attach(HANDLE h,int flags,int kind)
 {
     int i=vacant(0);
     if(i<FDS){
-        regular[i]=1;
+        object_kind[i]=kind;
         access_flags[i]=flags&(O_ACCMODE|O_APPEND);
         descriptor_flags[i]=flags&O_CLOEXEC?FD_CLOEXEC:0;
         files[i]=h;
         return i;
     }
-    NtClose(h);
+    if(h) NtClose(h);
     return fail(EMFILE);
 }
 
+int rt_attach(HANDLE h,int flags){return attach(h,flags,RT_REGULAR);}
+int rt_attach_null(int flags){return attach(NULL,flags,RT_NULL);}
+
 HANDLE rt_file(int fd)
 {
-    if(!valid(fd) || !regular[fd]){
+    if(!valid(fd) || object_kind[fd]!=RT_REGULAR){
         errno=valid(fd)?ESPIPE:EBADF;
         return NULL;
     }
@@ -153,7 +158,8 @@ typedef struct {
     TtyPort tty;
 } FdMap;
 
-enum { FD_MAP=0x3544464e, FD_SHELL_MAP=0x5344464e };
+/* Values 2 through 1+STREAM_ERR describe terminal endpoints without a file handle. */
+enum { FD_MAP=0x3544464e, FD_SHELL_MAP=0x5344464e, MAP_NULL=2+STREAM_ERR };
 static FdMap transfer;
 
 int rt_clean_handles(void)
@@ -196,6 +202,11 @@ int rt_begin_transfer(UNICODE_STRING *data,int same)
     int any=0,tty=0;
     for(int i=0;i<FDS;i++){
         if(descriptor_flags[i]&FD_CLOEXEC) continue;
+        if(rt_is_null(i)){
+            transfer.fd[i].file=MAP_NULL;
+            transfer.fd[i].access=access_flags[i];
+            continue;
+        }
         if(has_tty && terminal[i]){
             transfer.fd[i].file=1+terminal[i];
             tty=1;
@@ -208,7 +219,7 @@ int rt_begin_transfer(UNICODE_STRING *data,int same)
         }
         transfer.fd[i].h=files[i];
         transfer.fd[i].access=access_flags[i];
-        transfer.fd[i].file=regular[i];
+        transfer.fd[i].file=object_kind[i];
         any=1;
     }
     if(tty){
@@ -248,7 +259,7 @@ static int receive_file(HANDLE h,int fd,ULONG kind)
        NtQueryInformationFile(h,&io,&info,sizeof info,FileStandardInformation) ||
        io.Information!=sizeof info || info.Directory) return -1;
     files[fd]=h;
-    regular[fd]=1;
+    object_kind[fd]=RT_REGULAR;
     access_flags[fd]=kind==NS_READ_FILE?O_RDONLY:O_WRONLY|(kind==NS_APPEND_FILE?O_APPEND:0);
     return 0;
 }
@@ -337,6 +348,13 @@ int rt_import_fds(void)
         if(!h){
             int kind=map->fd[i].file;
             if(!kind) continue;
+            if(kind==MAP_NULL){
+                int flags=map->fd[i].access;
+                if((flags&~(O_ACCMODE|O_APPEND)) || (flags&O_ACCMODE)==O_ACCMODE) return -1;
+                object_kind[i]=RT_NULL;
+                access_flags[i]=flags;
+                continue;
+            }
             if(!extended || kind<2 || kind>1+STREAM_ERR) return -1;
             terminal[i]=kind-1;
             access_flags[i]=(kind==2 || kind==1+STREAM_IN)?O_RDONLY:O_WRONLY;
@@ -350,7 +368,7 @@ int rt_import_fds(void)
         if(NtQueryObject(h,(OBJECT_INFORMATION_CLASS)4,&attr,sizeof attr,NULL)<0 ||
            !attr.inherit || attr.protect || rt_inherit(h,FALSE)) return -1;
         files[i]=h;
-        regular[i]=map->fd[i].file;
+        object_kind[i]=map->fd[i].file;
         access_flags[i]=map->fd[i].access;
     }
     if(extended) return has_tty?rt_import_tty(&map->tty):-1;
@@ -464,7 +482,7 @@ static int readable(int fd)
     if(terminal[fd]==STREAM_IN) return rt_stream_readable();
     if(terminal[fd]==1) return rt_tty_readable();
     if(terminal[fd] || (access_flags[fd]&O_ACCMODE)==O_WRONLY) return fail(ENOSYS);
-    if(regular[fd]) return POLLIN;
+    if(object_kind[fd]) return POLLIN;
     PipeInfo info={0};
     NTSTATUS status=pipe_info(files[fd],&info);
     if(broken(status)) return POLLHUP;
@@ -512,9 +530,11 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
 ssize_t read(int f,void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
-    if(!valid(f)||(terminal[f]>1 && terminal[f]!=STREAM_IN)) return fail(EBADF);
+    if(!valid(f)||(terminal[f]>1 && terminal[f]!=STREAM_IN) ||
+       (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_WRONLY)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(rt_is_null(f)) return 0;
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
     if(terminal[f]==1) return input?input(buf,count):fail(EBADF);
     NTSTATUS s=NtReadFile(files[f],NULL,NULL,NULL,&io,buf,(ULONG)min(count,MAXLONG),NULL,NULL);
@@ -525,9 +545,11 @@ ssize_t read(int f,void *buf,size_t count)
 ssize_t write(int f,const void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
-    if(!valid(f)||terminal[f]==1||terminal[f]==STREAM_IN) return fail(EBADF);
+    if(!valid(f) || terminal[f]==1 || terminal[f]==STREAM_IN ||
+       (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_RDONLY)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(rt_is_null(f)) return (ssize_t)min(count,MAXLONG);
     if(terminal[f]>=STREAM_OUT) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);
     if(terminal[f]) return output?output(terminal[f]-1,buf,count):fail(EBADF);
     NTSTATUS s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,(ULONG)min(count,MAXLONG),NULL,NULL);

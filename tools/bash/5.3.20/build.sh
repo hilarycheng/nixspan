@@ -33,7 +33,7 @@ for n in {001..020}; do
     patch --batch --forward --fuzz=0 -s -p0 < "$cache/bash53-$n"
 done
 # Check that building never rewrites the upstream shell or Readline sources.
-sha256sum shell.c execute_cmd.c parse.y lib/readline/{readline,rltty,complete,display}.c > "$work/pristine"
+sha256sum shell.c execute_cmd.c parse.y jobs.c nojobs.c lib/readline/{readline,rltty,complete,display}.c > "$work/pristine"
 
 unset CPP CXX LDFLAGS LIBS MAKEFLAGS MAKEFILES C_INCLUDE_PATH CPATH
 export CC=$root/tools/cross/nixspan-cc CC_FOR_BUILD=${CC_FOR_BUILD:-gcc}
@@ -62,7 +62,10 @@ export CPPFLAGS='-D_POSIX_VERSION=0 -D_POSIX_SOURCE=1 -DNEED_EXTERN_PC=1'
 ./configure --host=x86_64-pc-windows-msvc --build="$(sh support/config.guess)" --prefix=/usr \
     --enable-minimal-config --enable-readline --enable-history --enable-prompt-string-decoding \
     --enable-alias --enable-array-variables --enable-multibyte --without-bash-malloc \
-    --disable-nls --disable-threads --disable-rpath --disable-function-import
+    --enable-arith-for-command --enable-dparen-arithmetic --enable-cond-command --enable-cond-regexp \
+    --enable-brace-expansion --enable-directory-stack --enable-extended-glob --enable-casemod-expansions \
+    --enable-progcomp --enable-select --disable-nls --disable-threads --disable-rpath --disable-function-import
+grep -qx '#define HAVE_WCSWIDTH 1' config.h
 
 # MSVC's linker driver maps -lfoo to foo.lib. GNU Make already built libfoo.a.
 checks='-Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types'

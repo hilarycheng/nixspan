@@ -108,6 +108,13 @@ int main(int argc,char **argv)
         CHECK(read(0,buf,3)==3 && write(1,buf,3)==3 && write(2,"!",1)==1);
         return 0;
     }
+    if(argc==2 && argv[1][0]=='n'){
+        char c;
+        CHECK(fcntl(15,F_GETFD)<0 && errno==EBADF);
+        CHECK(fcntl(14,F_GETFD)==0 && (fcntl(14,F_GETFL)&O_ACCMODE)==O_RDWR);
+        CHECK(read(14,&c,1)==0 && write(14,"n",1)==1);
+        return 0;
+    }
     if(argc==2){
         CHECK(fcntl(15,F_GETFD)<0 && errno==EBADF);
         if(argv[1][0]=='k'){
@@ -116,6 +123,18 @@ int main(int argc,char **argv)
         }else CHECK(fcntl(14,F_GETFD)<0 && errno==EBADF);
         return 0;
     }
+    int device=open("/dev/null",O_RDWR|O_CLOEXEC);
+    CHECK(device>=0);
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        if(dup2(device,14)!=14 || dup2(device,15)!=15 || close(device) ||
+           fcntl(15,F_SETFD,FD_CLOEXEC)) _exit(123);
+        char *args[]={"target.exe","null",NULL};
+        execve("./bin/target.exe",args,environ);
+        _exit(127);
+    }
+    CHECK(!close(device) && !collect(child));
     int fd=open("data",O_RDWR|O_CREAT|O_EXCL,0600);
     CHECK(fd>=0 && write(fd,"abc",3)==3 && lseek(fd,0,SEEK_SET)==0);
     int copy=dup(fd);

@@ -156,7 +156,12 @@ Give each run a new, empty working directory. The optional pixel test uses the s
 nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py ./try-bash --pixels
 ```
 
-The [reader test](bash-terminal.py) checks actual Tab, UTF-8 erase, cd, shell pipelines, exit status and noclobber.
+The [reader test](bash-terminal.py) checks actual Tab, history recall, UTF-8 erase, cd, pipelines and noclobber.
+It registers a completion with `complete` and checks the expanded argument after pressing Tab.
+Script tests cover arithmetic loops, array indexing, brace ranges, case conversion, extended patterns and regex captures.
+They also cover directory stacks, `compgen` and `select` with a wide label.
+The SDK computes `wcswidth` from Unicode scalar widths with bounds and overflow checks.
+Combining characters can have zero width. This calculation does not model every terminal's emoji rendering.
 It checks Ctrl+C during editing, nested shell command lookup and the Native boundary.
 The [rendering test](terminal_display.py) checks the prompt, path, external ls and color reset under a private Xvfb display.
 It also tests plain output with NO_COLOR, TERM=dumb and a pipe.
@@ -916,6 +921,12 @@ Run `build\clang\runner.exe --fish-ls` for the [long listing regression](ls-meta
 It runs actual Fish in a disposable tree, checks sorted listings and keeps stdout and stderr separate.
 The fixture distinguishes a denied open from a Windows sharing violation (`EBUSY`).
 A directory can allow enumeration even if opening some entries fails. For example, compare `ls` and `ls -la` after `cd /c`.
+Native `/dev/null` is an exact-name virtual character device with synthetic metadata.
+Reads return EOF and writes discard data. Seeking with a supported origin returns zero.
+The descriptor retains its access mode across dup, fork and Native exec. FD_CLOEXEC still drops it on exec.
+The device needs no inheritable Windows handle. No other device name is enabled by this mapping.
+The [file tests](fs-test.c) cover access, poll and metadata. The [descriptor tests](fd-test.c) verify inheritance.
+
 Native `getcwd(NULL, 0)` allocates a UTF-8 path. The caller owns the result.
 A nonzero size still limits the allocation. Insufficient space returns ERANGE.
 `access` and `eaccess` probe the requested NT rights with the process token.

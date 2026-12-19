@@ -77,6 +77,8 @@ These checks protect runtime operations. Native code itself runs with the caller
 In raw mode FIONREAD reports the bytes in the next available scalar or its buffered remainder.
 The console keeps at most three trailing UTF-8 bytes per shell output stream.
 Byte streams and redirected files bypass console conversion.
+Native /dev/null uses a descriptor with discard and EOF operations. It never opens a Windows device path.
+Its stat information describes the virtual device. Native handle transfer carries only a tag and validated access flags.
 See the [terminal checks](tests/README.md#gnu-bash) for the current limits on Bash job control.
 
 ### Hosted console ports

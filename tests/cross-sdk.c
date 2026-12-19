@@ -34,6 +34,11 @@ static int wide(void)
     CHECK(setlocale(LC_ALL,"C.UTF-8") && MB_CUR_MAX==4);
     CHECK(wcwidth(0x9999)==2 && wcwidth(0x6e2f)==2 && wcwidth(0x301)==0);
     CHECK(wcwidth(0)==0 && wcwidth(27)==-1 && wcwidth(0xd800)==-1);
+    const wchar_t label[]={0x9999,0x6e2f,'e',0x301,0,27};
+    CHECK(wcswidth(label,0)==0 && wcswidth(label,1)==2 && wcswidth(label,4)==5);
+    CHECK(wcswidth(label,(size_t)-1)==5 && wcswidth(label+5,1)<0);
+    const wchar_t invalid_label[]={'A',0xd800};
+    CHECK(wcswidth(invalid_label,1)==1 && wcswidth(invalid_label,2)<0);
     CHECK(iswctype(0x9999,wctype("alpha")) && !iswalpha(WEOF) && !wctype("unknown"));
     CHECK(towlower(0xc0)==0xe0 && towupper(0xe0)==0xc0);
     mbstate_t state={0};
@@ -144,6 +149,9 @@ int main(int argc,char **argv)
     CHECK(stat("/dev/fd/0",&st)<0 && stat("/proc/self/fd/0",&st)<0);
     CHECK(stat("/dev/stdin",&st)<0);
     char buf[4];
+    CHECK(!stat("/dev/null",&st) && S_ISCHR(st.st_mode));
+    int sink=open("/dev/null",O_RDWR|O_CLOEXEC);
+    CHECK(sink>=0 && write(sink,"test",4)==4 && read(sink,buf,sizeof buf)==0 && !close(sink));
     CHECK(snprintf(buf,sizeof buf,"%s","abcde")==5 && !strcmp(buf,"abc"));
     CHECK(snprintf(NULL,0,"%s","abcde")==5);
     char *cwd=getcwd(NULL,0);

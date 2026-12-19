@@ -22,6 +22,30 @@ denied=$(cd .. 2>&1) && exit 45
 case "$denied" in *'..: Permission denied') ;; *) exit 52 ;; esac
 mkdir '香港 目錄' || exit 46
 cd '香港 目錄' && test "$(command pwd)" = "$PWD" && cd .. && test "$PWD" = "$HOME" || exit 47
+# A null redirect must actually run the command and preserve its exit status.
+test -c /dev/null && test -r /dev/null && test -w /dev/null || exit 53
+test -x /dev/null && exit 54
+printf 'quiet\n' > /dev/null && cat < /dev/null || exit 55
+command echo discarded >> /dev/null || exit 56
+cat missing 2>/dev/null && exit 57
+test "$?" = 1 || exit 58
+test "$(bash -c 'echo hidden >/dev/null; echo visible')" = visible || exit 59
+# These are upstream Bash features selected at configure time.
+values=({2..6..2})
+sum=0
+for ((n=0; n<${#values[@]}; n++)); do ((sum+=values[n])); done
+((sum==12)) || exit 60
+label=build42
+[[ ${label^^} == BUILD42 && $label == @(build|release)* ]] || exit 61
+[[ $label =~ ^([a-z]+)([0-9]+)$ ]] || exit 62
+[[ ${BASH_REMATCH[1]} == build && ${BASH_REMATCH[2]} == 42 ]] || exit 63
+[[ $label =~ ^[0-9]+$ ]] && exit 64
+pushd '香港 目錄' >/dev/null && [[ $PWD == "$HOME/香港 目錄" ]] || exit 65
+popd >/dev/null && [[ $PWD == "$HOME" ]] || exit 66
+[[ $(compgen -W 'alpha beta' -- al) == alpha ]] || exit 67
+picked=$(printf '2\n' | (select item in first '香港 目錄'; do echo "$item"; break; done) 2>/dev/null)
+[[ $picked == '香港 目錄' ]] || exit 68
+printf 'PASS Bash arithmetic, patterns, captures, directory stack, compgen and Unicode select\n'
 # PATH points at the locked installation. An identically named data file is inert.
 set -C
 printf 'text\n' > cat.exe || exit 48

@@ -51,6 +51,11 @@ The [Cargo dependency fixture](tests/README.md#locked-fish-cargo-checks) uses a 
 Its [fixed pipeline](tests/fish-bridge.c) checks Rust pipe transfer to a single-threaded Native fork and exec launcher.
 Neither fixture runs the Fish parser. Keep their results separate from [full shell checks](tests/README.md#fish-shell-checks).
 
+The [interactive profile](tests/README.md#interactive-color-and-drive-completion) supplies session-local colors for private Fish launches.
+The profile leaves Fish completion and editing to the upstream reader.
+Native ls uses directory type hints for display only and checks the actual output descriptor before coloring.
+Pipes and redirected files receive no automatic ANSI decoration.
+
 ### Hosted console ports
 
 The [Awk recipe](tests/README.md#one-true-awk) uses the upstream parser and Microsoft CRT streams.

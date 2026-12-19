@@ -425,6 +425,44 @@ The test VM also reproduced this with a PowerShell stream copy outside Fish.
 The VM-local binary check keeps SSH out of that data path.
 The launcher supports Native `/bin` utilities. Arbitrary Windows executables, job suspension and process replacement remain unsupported.
 
+## Interactive color and drive completion
+
+The packaged scripts live under `build/clang/share/nixspan`. These settings affect only the current Fish session.
+Use an empty working directory, separate HOME and the PATH, TERM and LANG settings above.
+In a fresh PowerShell session at the checkout root, prepare paths before changing directory.
+
+```powershell
+$exe = (Resolve-Path .\build\clang\fish.exe).Path
+$share = (Resolve-Path .\build\clang\share\nixspan).Path.Replace('\', '/')
+$share = '/' + $share.Substring(0,1).ToLowerInvariant() + $share.Substring(2)
+$env:NIXSPAN_STYLE = "$share/interactive.fish"
+$env:NIXSPAN_PROMPT = "$share/prompt.fish"
+# Change to the disposable working directory here.
+& $exe -N -P -i -C 'source $NIXSPAN_STYLE; source $NIXSPAN_PROMPT'
+```
+
+The [interactive profile](../tools/fish/4.9.3/interactive.fish) supplies missing colors for the reader and pager.
+It enables CLICOLOR when unset. Existing color settings take precedence.
+No universal variables, user configuration files or upstream Fish sources change.
+The [lightweight prompt](../tools/fish/4.9.3/prompt.fish) is optional. Source the profile before OMF to use another theme.
+Use a nonempty NO_COLOR or TERM=dumb before startup to skip the color defaults.
+
+On Linux, supply a launcher that uses a fresh SSH PTY, empty cwd and isolated HOME for each call.
+The fixture needs a drive path on /c and permission to enter /c/Users.
+Run with Python 3.11+. The optional pixel check uses Xvfb, xauth, xterm, xdotool, DejaVu Sans Mono and Pillow with XCB.
+
+```sh
+nice -n 10 taskset -c 0 python3 -B tests/fish-display.py ./try-fish-style --pixels
+python3 -B tests/fish-terminal.py ./try-fish-style --light --observer ./connect
+```
+
+[fish-display.py](fish-display.py) types Tab after `cd /c/`, checks the Users candidate, completes and enters it.
+It also completes two synthetic paths containing spaces, including a Traditional Chinese name.
+It checks the destination, the Native parent restriction and the bytes in a pipe and a redirected file.
+The pixel test starts a second session inside a private X server.
+It checks the rendered prompt, syntax, Native directory name, color reset and plain output in xterm.
+It never sends keys to the desktop.
+
 ## Windows clients and Oh My Fish
 
 After building Fish, stage optional packages in a **new** directory on the build host.
@@ -645,6 +683,11 @@ It compares sizes and timestamps without narrowing their differences to int.
 The [ls metadata patch](../tools/sbase/0.1/ls-metadata.patch) initializes each entry and continues after individual metadata failures.
 It reports each failed lookup on stderr, prints unknown fields as `?` for enumerated names and returns nonzero.
 Explicit failed operands produce diagnostics only. Other valid operands still appear.
+The [ls color patch](../tools/sbase/0.1/ls-color.patch) applies fixed ANSI colors to directory and known link names.
+It requires terminal stdout, CLICOLOR=1 and a nonempty TERM other than dumb. Nonempty NO_COLOR disables it.
+Plain listings use d_type from directory enumeration without extra per-entry metadata requests.
+Reparse points and non-directory system files remain DT_UNKNOWN until an explicit metadata lookup.
+The hint never authorizes access. Long listings keep the existing lstat checks.
 The [sed patch](../tools/sbase/0.1/sed-bounds.patch) bounds counted Rune copies and allocation growth.
 It avoids invalid pointer arithmetic during program resizing and substitution of an unmatched group.
 The [date patch](../tools/sbase/0.1/date-format.patch) rejects unsupported and oversized output formats.

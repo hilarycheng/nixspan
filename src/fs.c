@@ -803,6 +803,11 @@ struct dirent *readdir(DIR *d)
     }
     d->entry.d_name[bytes]=0;
     d->entry.d_ino=(unsigned long long)d->record.id;
+    /* Directory enumeration is a hint only. A reparse tag or an MSYS
+       system file needs a separate no-follow lookup for its actual type. */
+    ULONG attr=d->record.attrs;
+    d->entry.d_type=(attr&FILE_ATTRIBUTE_REPARSE_POINT)?DT_UNKNOWN:
+        (attr&FILE_ATTRIBUTE_DIRECTORY)?DT_DIR:(attr&FILE_ATTRIBUTE_SYSTEM)?DT_UNKNOWN:DT_REG;
     return &d->entry;
 }
 

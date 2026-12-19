@@ -196,6 +196,11 @@ fish_shell(){
              $1=="GuardCFCheckDispatch:" && $2 ~ /^0x[1-9a-fA-F]/ { cfg=1 }
              END {exit bad || !count || !win || !cfg}'
 
+    # Optional session settings. Never source these into the build user's shell.
+    [[ ! -L $out/share && ! -L $out/share/nixspan ]]
+    mkdir -p "$out/share/nixspan"
+    cp tools/fish/4.9.3/{interactive,prompt}.fish "$out/share/nixspan/"
+
     # Run the actual upstream interpreter in a separate working directory.
     # Keep the MSYS2 build tools out of Fish's PATH. Exercise binary pipes
     # locally, independently of any SSH transport used to invoke this recipe.

@@ -1,5 +1,8 @@
 # Optional prompt for a trusted local working tree. Source from Fish.
 # Never cache branch or tracked changes across commands.
+# Direct sourcing opts in once. The packaged launcher supplies its own default.
+set -q NIXSPAN_GIT_PROMPT; or set -g NIXSPAN_GIT_PROMPT 1
+
 function __nixspan_git_prompt
     # Avoid a Git process in ordinary directories. Recognise worktree files too.
     if not set -q GIT_DIR
@@ -60,6 +63,8 @@ function fish_prompt
         set_color normal
     end
     printf '%s' (prompt_pwd)
-    __nixspan_git_prompt
+    if test "$NIXSPAN_GIT_PROMPT" = 1
+        __nixspan_git_prompt
+    end
     printf ' '
 end

@@ -5,7 +5,7 @@ sbase(){
     local hash=86f6bb67bcc7df3ba7a3f11da72eaeb2cf58c23e9a35a7dbcd316395d934c634
     # Keep upstream true.exe and its object separate from the nsh helper.
     local obj=$out/obj/sbase native=$out/sbase
-    local dir name imports
+    local dir name
     for dir in build/upstream "$src" "$obj" "$native"; do
         [[ ! -L $dir ]]
         mkdir -p "$dir"
@@ -71,12 +71,6 @@ sbase(){
         local extra=()
         if [[ $name == cp || $name == mv ]]; then extra+=(/stack:8388608); fi
         link_native "$name" "$obj/$name.obj" "$obj/libutil.lib" "${extra[@]}"
-        "$tools/llvm-readobj.exe" --coff-imports "$native/$name.exe" > "$obj/$name.imports"
-        imports=$(awk '$1=="Name:" {print tolower($2)}' "$obj/$name.imports")
-        if [[ $imports != ntdll.dll ]]; then
-            echo "$name.exe: unexpected imports: $imports" >&2
-            return 1
-        fi
         awk -v program="$name" '
             BEGIN {
                 want["entry"]="crt0.obj"
@@ -129,7 +123,7 @@ sbase(){
                 exit failed
             }
         ' "$obj/$name.map"
-        echo "$name.exe imports $imports"
+        echo "$name.exe imports ntdll.dll"
     done
 }
 sbase

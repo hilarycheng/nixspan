@@ -19,10 +19,37 @@ cc=("$tools/clang.exe" --driver-mode=cl --target=x86_64-pc-windows-msvc /nologo 
 ld=("$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat /guard:cf /cetcompat /subsystem:native /entry:entry /nodefaultlib)
 platform=(/Iinclude /Isrc /Itests)
 sdk=(/I"$sys/include" /Itests)
+check_native(){
+    local image=$1
+    "$tools/llvm-readobj.exe" --file-headers --coff-load-config --coff-imports --coff-debug-directory "$image" |
+    awk -v image="$image" '
+        BEGIN {
+            required["IMAGE_FILE_MACHINE_AMD64"]=required["IMAGE_SUBSYSTEM_NATIVE"]=1
+            split("DYNAMIC_BASE HIGH_ENTROPY_VA NX_COMPAT GUARD_CF EX_CET_COMPAT", flags)
+            for (i in flags) required["IMAGE_DLL_CHARACTERISTICS_" flags[i]]=1
+            required["SecurityCookie:"]=required["GuardCFCheckDispatch:"]=1
+        }
+        $1=="Machine:" || $1=="Subsystem:" {delete required[$2]}
+        $1 ~ /^IMAGE_DLL_CHARACTERISTICS_/ {delete required[$1]}
+        $2 ~ /^0x[1-9a-fA-F]/ && ($1=="SecurityCookie:" || $1=="GuardCFCheckDispatch:") {delete required[$1]}
+        $1=="Name:" {imports++; dll=tolower($2)}
+        END {
+            if (imports!=1 || dll!="ntdll.dll") {
+                print image, "expected only ntdll.dll" > "/dev/stderr"
+                failed=1
+            }
+            for (key in required) {
+                print image, "missing", key > "/dev/stderr"
+                failed=1
+            }
+            exit failed
+        }'
+}
 link_native(){
     local name=$1
     shift
     "${ld[@]}" /map:"$obj/$name.map" /out:"$native/$name.exe" "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
+    check_native "$native/$name.exe"
 }
 runtime(){
     cp include/*.h include/libc/*.h "$sys/include/"

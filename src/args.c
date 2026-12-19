@@ -12,7 +12,11 @@ int rt_arguments(char ***result)
 {
     UNICODE_STRING line=NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters->CommandLine;
     const WCHAR *s=line.Buffer;
+    if(line.Length>line.MaximumLength || line.Length%sizeof(WCHAR) ||
+       (line.Length && !s)) return fail(EINVAL);
     ULONG end=line.Length/2,i=0,offset=0;
+    /* Parsing consumes at least one UTF-16 unit per output unit. */
+    if(end>LINE_CAP) return fail(E2BIG);
     int count=0;
     while(i<end){
         while(i<end && (s[i]==' ' || s[i]=='\t')) i++;
@@ -35,8 +39,11 @@ int rt_arguments(char ***result)
             }
         }
         ULONG bytes=0;
-        if(offset>=sizeof storage || (n && RtlUnicodeToUTF8N(storage+offset,
-           (ULONG)sizeof storage-offset-1,&bytes,word,n*2)!=0)) return fail(EILSEQ);
+        if(offset>=sizeof storage) return fail(E2BIG);
+        ULONG room=(ULONG)sizeof storage-offset-1;
+        if(n && RtlUnicodeToUTF8N(storage+offset,room,&bytes,word,n*2)!=0)
+            return fail(EILSEQ);
+        if(bytes>room) return fail(E2BIG);
         args[count++]=storage+offset;
         offset+=bytes;
         storage[offset++]=0;
@@ -62,6 +69,7 @@ static int wide(const char *s,WCHAR *dst,ULONG capacity,ULONG *size)
     if(len){
         NTSTATUS result=RtlUTF8ToUnicodeN(dst,capacity*2,&bytes,s,len);
         if(result!=0) return fail(result<0?E2BIG:EILSEQ);
+        if(bytes>capacity*2 || bytes%sizeof(WCHAR)) return fail(EILSEQ);
     }
     *size=bytes/2;
     return 0;
@@ -81,7 +89,8 @@ int rt_pack(char *const argv[],char *const envp[],UNICODE_STRING *line,WCHAR **e
             if(j<n && word[j]=='\\'){slashes++;continue;}
             if(j==n || word[j]=='"') slashes*=2;
             if(j<n && word[j]=='"') slashes++;
-            for(ULONG k=0;k<slashes;k++) if(emit(&pos,'\\')) return -1;
+            if(slashes>LINE_CAP-1-pos) return fail(E2BIG);
+            for(ULONG k=0;k<slashes;k++) command[pos++]='\\';
             slashes=0;
             if(j<n && emit(&pos,word[j])) return -1;
         }

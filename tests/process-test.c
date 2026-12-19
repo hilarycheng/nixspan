@@ -27,6 +27,40 @@ static int valid_args(int argc,char **argv)
         same(argv[5],"測試");
 }
 
+#ifdef NATIVE
+/* Packing precedes image lookup. An accepted request reaches ENOENT without spawning. */
+static int pack_limits(void)
+{
+    static char data[32768];
+    static char *many[1026];
+    char *one[]={data,NULL},*empty[]={NULL},*normal[]={"probe",NULL};
+    const char *path="./bin/missing.exe";
+    for(int i=0;i<32764;i++) data[i]='x';
+    CHECK(execve(path,one,empty)<0 && errno==ENOENT);
+    data[32764]='x';
+    CHECK(execve(path,one,empty)<0 && errno==E2BIG);
+    data[1]='=';
+    CHECK(execve(path,normal,one)<0 && errno==ENOENT);
+    data[32765]='x';
+    CHECK(execve(path,normal,one)<0 && errno==E2BIG);
+    for(int i=0;i<16383;i++) data[i]='\\';
+    data[16383]=0;
+    CHECK(execve(path,one,empty)<0 && errno==E2BIG);
+    data[16382]=0;
+    CHECK(execve(path,one,empty)<0 && errno==ENOENT);
+    data[0]='\xff';
+    data[1]=0;
+    CHECK(execve(path,one,empty)<0 && errno==EILSEQ);
+    for(int i=0;i<1024;i++) many[i]="X=x";
+    CHECK(execve(path,many,empty)<0 && errno==ENOENT);
+    CHECK(execve(path,normal,many)<0 && errno==ENOENT);
+    many[1024]="X=x";
+    CHECK(execve(path,many,empty)<0 && errno==E2BIG);
+    CHECK(execve(path,normal,many)<0 && errno==E2BIG);
+    return 0;
+}
+#endif
+
 static int launch(int run,char **argv)
 {
     pid_t child=fork();
@@ -58,6 +92,8 @@ int main(int argc,char **argv)
     char *empty[]={NULL};
     CHECK(execve("./bin/missing.exe",argv,empty)<0 && errno==ENOENT);
 #ifdef NATIVE
+    int limits=pack_limits();
+    if(limits) return limits;
     char *bad[]={"MALFORMED",NULL};
     CHECK(execve("./bin/target.exe",argv,bad)<0 && errno==EINVAL);
     CHECK(execve("../target.exe",argv,empty)<0 && errno==EACCES);

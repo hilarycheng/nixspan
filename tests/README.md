@@ -33,6 +33,30 @@ For session 0, the Native child opens `\BaseNamedObjects\<name>`.
 For desktop sessions, it opens `\Sessions\<id>\BaseNamedObjects\<name>`.
 Both launchers still require medium integrity and a non-elevated token.
 
+## Native runtime boundaries
+
+Run both suites after a full build. Repeat with `build\clang\runner.exe` after `llvm.cmd all`.
+
+```powershell
+.\build\runner.exe --process-bench
+.\build\runner.exe --libc-bench
+```
+
+The [process checks](process-test.c) test command and environment packing before timing any launches.
+Each list accepts up to 1,024 entries.
+The quoted command fits 32,766 UTF-16 units plus a terminator.
+The environment block fits 32,767 units including both final terminators.
+The tests check exact fits, excess input, trailing backslash expansion and invalid UTF-8.
+They use a missing image to distinguish successful packing from early rejection without starting another process.
+
+The [libc checks](libc-test.c) use a protected page for bounded string reads and sentinel bytes around formatted output.
+They also check arithmetic limits for array operations and stream transfers.
+Raw C pointers still require valid caller-supplied lengths.
+
+The [LLVM build](../tools/llvm.sh) inspects each Native executable linked with the runtime.
+It checks the x64 Native subsystem, imports, ASLR, high-entropy VA, NX, CFG, CET compatibility and security cookie metadata.
+These checks run at build time. They cannot establish memory safety or confirm OS enforcement.
+
 ## Compare platforms
 
 Run each command separately outside the sandbox. WSL needs a non-root Linux account and GCC. MSYS2 needs the MSYS build of GCC. The [build script](compare.sh) uses the local MSYS SDK under `build/msys-sdk/usr` when present, then falls back to the system compiler if the local compiler is absent. Adjust the MSYS2 installation path if necessary.

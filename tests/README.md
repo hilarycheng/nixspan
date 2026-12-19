@@ -85,14 +85,17 @@ The launcher's only job here is to start a Native executable. It does not run th
 Check [the test](cross-sdk.c) and require six PASS lines and exit status zero.
 The probe exercises real x64 jumps, masked signal delivery, error cases, time, snprintf truncation, fork and wait.
 The [driver](../tools/cross/nixspan-cc) uses a 32-bit Unix wchar_t and a 32-bit Windows long.
-It never searches the host's C headers. The Native NTDLL jump functions are specific to Windows x64.
+It searches `include/posix/` before `include/libc/` and `include/` so the overlays can use `#include_next`.
+It never searches the host's C headers.
+The bootstrap builds `src/posix/*.c` into the target posix.lib.
+The Native NTDLL jump functions are specific to Windows x64.
 
-The [wide-character layer](../tools/cross/utf8.c) starts in C and understands C.UTF-8 for character handling.
+The [wide-character layer](../src/posix/utf8.c) starts in C and understands C.UTF-8 for character handling.
 Other locale categories use the C conventions. Case conversion maps one scalar at a time.
 Character widths cover CJK and combining marks. They do not predict full grapheme clusters.
 The probe checks every valid scalar, split and invalid inputs, destination bounds and selected widths.
 
-The [signal interface](../tools/cross/signals.c) supports synchronous raises and pending signals in a single-threaded process.
+The [signal interface](../src/posix/signals.c) supports synchronous raises and pending signals in a single-threaded process.
 A job-aware fork lets the child voluntarily raise SIGSTOP.
 The parent observes the stop once with WUNTRACED. WNOHANG never reports it again before a resume.
 SIGCONT uses private events for a reported, stopped child. The group form selects only eligible direct children.
@@ -100,7 +103,7 @@ A wait-only parent handle releases the child with ECHILD if the parent exits.
 Other cross-process signals and a sigsuspend without deliverable signals return ENOTSUP.
 This does not grant access to arbitrary Windows processes or provide asynchronous signal delivery.
 
-The [checked string adapters](../tools/cross/checked.c) retain object sizes known to Clang at the call site.
+The [checked string adapters](../src/posix/checked.c) retain object sizes known to Clang at the call site.
 Five negative tests expect the child to abort before writing outside the destination.
 Unknown-size destinations still require a valid caller-supplied allocation.
 The formatter handles strings and integers. Unsupported conversions return an error.

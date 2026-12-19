@@ -11,7 +11,7 @@ cc=tools/cross/nixspan-cc
 "${DLLTOOL:-llvm-dlltool}" -m i386:x86-64 -d tools/cross/jump.def -l "$work/jump.lib"
 "${PYTHON:-python3}" tools/cross/unicode.py > "$work/unicode.inc"
 objects=()
-for src in tools/cross/*.c; do
+for src in src/posix/*.c; do
     obj="$work/$(basename "$src" .c).o"
     "$cc" -I"$work" -Os -Wall -Wextra -Werror -c "$src" -o "$obj"
     objects+=("$obj")

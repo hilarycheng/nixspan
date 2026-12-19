@@ -144,7 +144,7 @@ $bash = (Resolve-Path .\build\clang\bash\bash.exe).Path
 ```
 
 The outer bash.exe is the fixed console launcher. The interpreter is bin/bash.exe.
-Only the named [sbase programs](../tools/sbase.sh) are staged alongside it.
+Only the named [sbase programs](../ports/sbase/0.1/build.sh) are staged alongside it.
 The build runs [builtin](bash-core.bash) and [integration](bash-shell.bash) checks before installation.
 The temporary bin contains a directory, a text file, a Win32 executable and a Native image with an invalid command name.
 None can appear alongside grep in command completion. The installer excludes all four and verifies the final package hashes.
@@ -850,7 +850,7 @@ Set `NIXSPAN_LLVM_HOST` to its project-relative path with forward slashes to ski
 .\llvm.cmd sbase
 ```
 
-The [sbase build](../tools/sbase.sh) downloads [sbase 0.1](https://dl.suckless.org/sbase/) on first use.
+The [sbase build](../ports/sbase/0.1/build.sh) downloads [sbase 0.1](https://dl.suckless.org/sbase/) on first use.
 For offline builds, cache these files under `build/upstream` after bootstrapping LLVM.
 
 - `sbase-0.1.tar.gz`
@@ -858,8 +858,8 @@ For offline builds, cache these files under `build/upstream` after bootstrapping
 - `patch-2.8.1-1-x86_64.pkg.tar.zst`
 
 The build verifies SHA-256 before extraction.
-The [host recipe](../tools/sbase/host.sh) extracts Make and Patch in a temporary directory without installing system packages.
-The [target recipe](../tools/sbase/0.1/nixspan.mk) includes the original Makefile, which reads upstream config.mk.
+The [host recipe](../tools/host/make-patch.sh) extracts Make and Patch in a temporary directory without installing system packages.
+The [target recipe](../ports/sbase/0.1/nixspan.mk) includes the original Makefile, which reads upstream config.mk.
 GNU Make builds the selected objects, libutf.a and libutil.a with one job.
 Nixspan links each Native PE with its own startup object and SDK using LLD.
 The build selects these commands instead of invoking the upstream all target.
@@ -874,25 +874,25 @@ The build selects these commands instead of invoking the upstream all target.
 
 `uname` reads the Windows release and build from RtlGetVersion. It displays COMPUTERNAME or the placeholder `unknown`.
 The extracted reference tree stays unchanged. Each build unpacks a clean working copy and applies versioned patches with zero fuzz.
-The [Win64 ls patch](../tools/sbase/0.1/ls-win64.patch) preserves 64-bit inode and size output.
+The [Win64 ls patch](../ports/sbase/0.1/ls-win64.patch) preserves 64-bit inode and size output.
 It compares sizes and timestamps without narrowing their differences to int.
-The [ls metadata patch](../tools/sbase/0.1/ls-metadata.patch) initializes each entry and continues after individual metadata failures.
+The [ls metadata patch](../ports/sbase/0.1/ls-metadata.patch) initializes each entry and continues after individual metadata failures.
 It reports each failed lookup on stderr, prints unknown fields as `?` for enumerated names and returns nonzero.
 Explicit failed operands produce diagnostics only. Other valid operands still appear.
-The [ls color patch](../tools/sbase/0.1/ls-color.patch) applies fixed ANSI colors to directory and known link names.
+The [ls color patch](../ports/sbase/0.1/ls-color.patch) applies fixed ANSI colors to directory and known link names.
 It requires terminal stdout, CLICOLOR=1 and a nonempty TERM other than dumb. Nonempty NO_COLOR disables it.
 Plain listings use d_type from directory enumeration without extra per-entry metadata requests.
 Reparse points and non-directory system files remain DT_UNKNOWN until an explicit metadata lookup.
 The hint never authorizes access. Long listings keep the existing lstat checks.
-The [sed patch](../tools/sbase/0.1/sed-bounds.patch) bounds counted Rune copies and allocation growth.
+The [sed patch](../ports/sbase/0.1/sed-bounds.patch) bounds counted Rune copies and allocation growth.
 It avoids invalid pointer arithmetic during program resizing and substitution of an unmatched group.
-The [date patch](../tools/sbase/0.1/date-format.patch) rejects unsupported and oversized output formats.
-The [hostname patch](../tools/sbase/0.1/hostname-short.patch) implements the short name option used by Oh My Fish.
+The [date patch](../ports/sbase/0.1/date-format.patch) rejects unsupported and oversized output formats.
+The [hostname patch](../ports/sbase/0.1/hostname-short.patch) implements the short name option used by Oh My Fish.
 All other command sources remain unchanged. Compile-time symbol overrides are listed in the target recipe.
 The [SDK allocator](../src/heap.c) supplies checked `reallocarray` on Win64.
-The [sbase helpers](../tools/sbase/util-nt.c) supply its error wrappers, human-readable sizes and an explicit failure for Unix modes.
-The [rm adapter](../tools/sbase/rm-nt.c) validates every operand before calling upstream main.
-The [ls adapter](../tools/sbase/ls-nt.c) bounds recursive descent.
+The [sbase helpers](../ports/sbase/0.1/util-nt.c) supply its error wrappers, human-readable sizes and an explicit failure for Unix modes.
+The [rm adapter](../ports/sbase/0.1/rm-nt.c) validates every operand before calling upstream main.
+The [ls adapter](../ports/sbase/0.1/ls-nt.c) bounds recursive descent.
 It uses `nixspan_cwd_is_root()` to omit only the confined root's implicit `..` during directory enumeration.
 Explicit parent lookups, metadata failures and directory read errors remain visible.
 The build checks the linker maps and requires each utility to import only `ntdll.dll`.
@@ -919,7 +919,7 @@ Attempts to change the hostname or clock fail with `ENOTSUP`.
 The [matcher](../src/fnmatch.c) consumes UTF-8 characters for `?` and bracket ranges.
 Named character classes use ASCII. Only flags zero are supported.
 Matching uses constant auxiliary space and an iterative retry at the latest star.
-The [find adapter](../tools/sbase/find-nt.c) limits recursion to 64 open directories.
+The [find adapter](../ports/sbase/0.1/find-nt.c) limits recursion to 64 open directories.
 Traversal errors stop the search with a nonzero status. User and group predicates see the synthetic identity.
 The mode predicate reports an error.
 The build redirects directory calls and warning handling at compile time. It leaves `find.c` intact.
@@ -983,7 +983,7 @@ The suite creates a fresh tree for each run and verifies that recursive deletion
 | `mv` | Uses Native rename within the working tree on one volume. |
 | `touch` | Uses UTC for numeric dates, including dates without a zone. Windows timestamps have 100 ns precision. |
 
-The [copy checks](../tools/sbase/copy-check.c) run before the upstream same-file check.
+The [copy checks](../ports/sbase/0.1/copy-check.c) run before the upstream same-file check.
 The bootstrap renames that helper symbol at compile time and keeps the original source intact.
 The [calendar implementation](../src/calendar.c) supports the numeric formats used by `touch`.
 The shell captures output until command completion and enforces a 30-second timeout.

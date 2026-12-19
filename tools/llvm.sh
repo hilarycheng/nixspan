@@ -185,7 +185,7 @@ fish_cargo(){
 }
 bash_shell()(
     local shell=$out/bash image work name
-    source tools/sbase.sh
+    source ports/sbase/0.1/build.sh
     [[ -f build/bash/bash.exe && ! -L build/bash && ! -L build/bash/bash.exe ]]
     [[ ! -L $shell && ! -L $shell/bin && ! -L $out/sbase && ! -L $out/sbase/LICENSE ]]
     work=$(mktemp -d "$out/bash-stage.XXXXXXXX")
@@ -335,7 +335,7 @@ case ${1:-all} in
     shell) shell ;;
     libc) libc ;;
     awk|awk-check) source ports/awk/20261106/build.sh ;;
-    sbase) runtime; core; shell; source tools/sbase.sh; sbase; bash tests/sbase.sh "$out" ;;
+    sbase) runtime; core; shell; source ports/sbase/0.1/build.sh; sbase; bash tests/sbase.sh "$out" ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;
 esac

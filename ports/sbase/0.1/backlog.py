@@ -4,8 +4,9 @@ from pathlib import Path
 import re
 import tarfile
 
-root = Path(__file__).resolve().parents[2]
-recipe = (root / 'tools/sbase.sh').read_text()
+port = Path(__file__).resolve().parent
+root = port.parents[2]
+recipe = (port / 'build.sh').read_text()
 digest = re.search(r'local hash=([0-9a-f]{64})', recipe)[1]
 with (root / 'build/upstream/sbase-0.1.tar.gz').open('rb') as src:
     if hashlib.file_digest(src, 'sha256').hexdigest() != digest:

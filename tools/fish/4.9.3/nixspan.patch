@@ -1,0 +1,108 @@
+--- a/crates/widestring/src/lib.rs
++++ b/crates/widestring/src/lib.rs
+@@ -6,0 +7,2 @@
++#![no_std]
++extern crate alloc;
+@@ -9,6 +11,3 @@
+-use std::{
+-    ffi::{CStr, CString, OsStr, OsString},
+-    iter,
+-    os::unix::ffi::{OsStrExt as _, OsStringExt as _},
+-    slice,
+-};
++use alloc::{borrow::ToOwned, ffi::CString, string::String, vec, vec::Vec};
++use core::{ffi::CStr, iter, slice};
++use unix_str::{UnixStr as OsStr, UnixString as OsString};
+@@ -293 +292 @@
+-    use std::{char::REPLACEMENT_CHARACTER, ops::Range};
++    use core::{char::REPLACEMENT_CHARACTER, ops::Range};
+@@ -399 +398 @@
+-            std::str::from_utf8(&bytes).ok()?.chars().next().expect(
++            core::str::from_utf8(&bytes).ok()?.chars().next().expect(
+@@ -533 +532 @@
+-        match std::str::from_utf8(input) {
++        match core::str::from_utf8(input) {
+@@ -543 +542 @@
+-                let parsed_str = unsafe { std::str::from_utf8_unchecked(valid) };
++                let parsed_str = unsafe { core::str::from_utf8_unchecked(valid) };
+@@ -581 +580 @@
+-pub unsafe fn charptr2wcstring(input: *const libc::c_char) -> WString {
++pub unsafe fn charptr2wcstring(input: *const core::ffi::c_char) -> WString {
+@@ -615 +614 @@
+-impl ToWString for std::path::Path {
++impl ToWString for unix_path::Path {
+@@ -617 +616 @@
+-        bytes2wcstring(self.as_os_str().as_encoded_bytes())
++        bytes2wcstring(self.as_unix_str().as_bytes())
+@@ -687 +686 @@
+-    type Iter = std::iter::Once<char>;
++    type Iter = core::iter::Once<char>;
+@@ -689 +688 @@
+-        std::iter::once(self)
++        core::iter::once(self)
+@@ -694 +693 @@
+-    type Iter = std::str::Chars<'a>;
++    type Iter = core::str::Chars<'a>;
+@@ -701 +700 @@
+-    type Iter = std::str::Chars<'a>;
++    type Iter = core::str::Chars<'a>;
+@@ -740 +739 @@
+-impl<'a> IntoCharIter for std::str::Chars<'a> {
++impl<'a> IntoCharIter for core::str::Chars<'a> {
+@@ -755,2 +754,2 @@
+-impl<'a: 'b, 'b> IntoCharIter for &'b std::borrow::Cow<'a, str> {
+-    type Iter = std::str::Chars<'b>;
++impl<'a: 'b, 'b> IntoCharIter for &'b alloc::borrow::Cow<'a, str> {
++    type Iter = core::str::Chars<'b>;
+@@ -762 +761 @@
+-impl<'a: 'b, 'b> IntoCharIter for &'b std::borrow::Cow<'a, wstr> {
++impl<'a: 'b, 'b> IntoCharIter for &'b alloc::borrow::Cow<'a, wstr> {
+@@ -773 +772 @@
+-    IntoCharIter for std::iter::Chain<A, B>
++    IntoCharIter for core::iter::Chain<A, B>
+@@ -775 +774 @@
+-    type Iter = std::iter::Chain<A, B>;
++    type Iter = core::iter::Chain<A, B>;
+--- a/crates/widestring/src/word_char.rs
++++ b/crates/widestring/src/word_char.rs
+@@ -3 +3 @@
+-use std::{cmp::Ordering, ops::RangeInclusive};
++use core::{cmp::Ordering, ops::RangeInclusive};
+--- a/crates/widecharwidth/src/lib.rs
++++ b/crates/widecharwidth/src/lib.rs
+@@ -0,0 +1 @@
++#![no_std]
+--- a/crates/fallback/src/lib.rs
++++ b/crates/fallback/src/lib.rs
+@@ -6 +6,2 @@
+-use fish_widecharwidth::{WcLookupTable, WcWidth};
++#![no_std]
++use fish_widecharwidth::WcWidth;
+@@ -8,5 +9,2 @@
+-use std::cmp;
+-use std::sync::{
+-    LazyLock,
+-    atomic::{AtomicUsize, Ordering},
+-};
++use core::cmp;
++use core::sync::atomic::{AtomicUsize, Ordering};
+@@ -29,2 +26,0 @@
+-
+-static WC_LOOKUP_TABLE: LazyLock<WcLookupTable> = LazyLock::new(WcLookupTable::new);
+@@ -51 +47 @@
+-    let width = WC_LOOKUP_TABLE.classify(c);
++    let width = WcWidth::from_char(c);
+@@ -66 +62 @@
+-    fish_wcswidth_canonicalizing(s, std::convert::identity)
++    fish_wcswidth_canonicalizing(s, core::convert::identity)
+@@ -84 +80 @@
+-    wcscasecmp_fuzzy(lhs, rhs, std::convert::identity)
++    wcscasecmp_fuzzy(lhs, rhs, core::convert::identity)
+--- a/crates/wgetopt/src/lib.rs
++++ b/crates/wgetopt/src/lib.rs
+@@ -26,0 +27,3 @@
++#![no_std]
++extern crate alloc;
++use alloc::{borrow::Cow, vec::Vec};
+@@ -112 +114,0 @@
+-use std::borrow::Cow;

@@ -150,6 +150,9 @@ The temporary bin contains a directory, a text file, a Win32 executable and a Na
 None can appear alongside grep in command completion. The installer excludes all four and verifies the final package hashes.
 It verifies the SHA-256 of a 256 KiB binary stream through two Native cat processes.
 The [installer](../ports/bash/5.3.20/publish.sh) checks the recipe's file list independently from the completion tests.
+It rejects linked executables in both the staged and installed directories before comparing hashes.
+Its optional client file list allows three Native adapters, two BusyBox-w32 images and their license.
+The default file list excludes all six. The [host checks](bash-publish.sh) use disposable fixtures and never start a shell image.
 It skips identical packages. A changed build uses two same-volume directory renames.
 On MSYS2, the build host calls [Directory.Move](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=netframework-4.8.1) through Windows PowerShell.
 It retains the previous tree under `build/clang/bash.previous.*/package` and attempts rollback if the second rename fails.

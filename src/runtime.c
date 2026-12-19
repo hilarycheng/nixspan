@@ -27,6 +27,23 @@ pid_t getppid(void){return (pid_t)who(SELF).ppid;}
 _Noreturn void _exit(int rc){RtlExitUserProcess(rc&255);}
 enum { KIDS=8 };
 static struct {pid_t id; HANDLE h;} children[KIDS];
+API NtTerminateProcess(HANDLE,NTSTATUS);
+int rt_stop_child(pid_t id,int signal_number)
+{
+    if(id<=0 || (signal_number!=0 && signal_number!=9 && signal_number!=15)) return fail(EINVAL);
+    for(int i=0;i<KIDS;i++){
+        if(!children[i].h || children[i].id!=id) continue;
+        /* Use the original process handle, never reopen a PID supplied by the shell. */
+        HANDLE h=children[i].h;
+        Id x=who(h);
+        if(x.id!=(ULONG_PTR)id || x.ppid!=(ULONG_PTR)getpid()) return fail(ECHILD);
+        LARGE_INTEGER zero={0};
+        if(NtWaitForSingleObject(h,FALSE,&zero)!=0x102) return fail(ECHILD);
+        if(signal_number && NtTerminateProcess(h,128+signal_number)<0) return fail(EACCES);
+        return 0;
+    }
+    return fail(ECHILD);
+}
 int rt_vacancy(void)
 {
     for(int j=0;j<KIDS;++j) if(!children[j].h) return j;

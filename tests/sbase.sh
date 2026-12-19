@@ -29,6 +29,24 @@ check(){
     fi
     echo "PASS $line"
 }
+# Exercise only jobs launched inside this shell. Never use a host PID.
+./nsh.exe --path "$bin" -c 'pid; sleep 20 &; ps; kill -0 $!; echo $?; kill $!; echo $?; ps' > "$tmp/jobs" 2> "$tmp/err"
+mapfile -t rows < "$tmp/jobs"
+[[ ${#rows[@]} == 9 && ! -s $tmp/err ]]
+shell_id=${rows[0]%$'\r'}
+child_id=${rows[1]%$'\r'}
+[[ $shell_id =~ ^[1-9][0-9]*$ && $child_id =~ ^[1-9][0-9]*$ && $child_id != "$shell_id" ]]
+table=$'PID\tCOMMAND\n'"$shell_id"$'\tnsh\n'
+text_matches "$tmp/jobs" "$shell_id"$'\n'"$child_id"$'\n'"$table$child_id"$'\tsleep\n0\n0\n'"$table"
+check 'kill 0' 1 '' $'kill: no such background job\n'
+check 'kill 2147483647' 1 '' $'kill: no such background job\n'
+check 'kill 2147483648' 2 '' $'nsh: 指令語法錯誤\n'
+check 'kill -1' 2 '' $'nsh: 指令語法錯誤\n'
+check 'sleep 1 | cat &' 2 '' $'nsh: 指令語法錯誤\n'
+check 'sleep 1 > out &' 2 '' $'nsh: 指令語法錯誤\n'
+echo 'PASS session-local background jobs'
+if [[ ${2-} == jobs ]]; then exit 0; fi
+
 # Text and field operations run through the same Native shell as interactive use.
 printf 'pear\napple\npear\nbanana\n' > "$tmp/fruit"
 printf '10\n2\n-3.25\n1.5\n0\n' > "$tmp/numbers"

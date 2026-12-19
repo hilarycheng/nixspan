@@ -72,6 +72,31 @@ It locates them beside the Native core.
 With `--fork`, a child starts the helper in a separate process and forwards its exit status.
 Use `--path` to search an absolute directory under the working directory for other Native programs.
 
+### Background jobs in nsh
+
+Run these commands in one interactive `nsh` session with the sbase directory on its search path.
+
+```sh
+sleep 20 &
+ps
+kill -0 $!
+kill $!
+ps
+```
+
+The shell tracks at most two background commands. They inherit no file handles or terminal streams.
+Pipes and redirects remain foreground-only.
+The `ps` builtin shows the current shell and its tracked background jobs.
+The `kill` builtin accepts a positive PID or `$!` for the most recently launched job.
+It checks the original child handle and never opens arbitrary Windows processes by PID.
+Use `-0` to check liveness.
+Both `-TERM` and `-KILL` terminate immediately. There are no POSIX signal handlers yet.
+Exiting the shell closes its Windows job and ends remaining children.
+
+With `--verbose`, each command reports elapsed time and the session's peak committed memory in KiB.
+The Windows job includes the Native shell and children. It excludes the broker.
+The peak is cumulative across the session and does not measure resident RAM.
+
 ## Upstream sbase checks
 
 Use the full MSVC build and the MSYS2 host under `C:\msys64`.

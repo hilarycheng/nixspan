@@ -70,9 +70,11 @@ Other images retain the single-link check. Only explicit copies of the three sta
 Windows creates the suspended process inside its job. Closing the job terminates any remaining helpers.
 The Native launcher retains its separate handle-transfer protocol and single-process limit.
 
-The [interop checks](tests/README.md#windows-clients-and-oh-my-fish) source upstream Oh My Fish and its default theme.
-The theme calls Git for branch and tracked-change information.
-These checks cover a private session. They do not establish persistent history or a prompt speed advantage.
+The [interop checks](tests/README.md#windows-clients-and-oh-my-fish) load Oh My Fish and its upstream default theme.
+The [package path patch](tools/fish/4.9.3/omf-043699af-drive-paths.patch) prevents accidental double slashes on drive paths.
+Check OMF command discovery independently from the visible theme.
+The optional [lightweight prompt](tools/fish/4.9.3/prompt.fish) reads one Git status stream for a trusted working tree.
+These checks use private sessions. Persistent history requires a separate test.
 
 ## Daily workflow acceptance plan
 
@@ -97,7 +99,8 @@ Use the same machine, repository, Git executable, terminal and comparable Fish s
 Record cold first prompt, warm ordinary prompt and Git prompt latency separately.
 Measure clean and dirty repositories. Report sample counts, median and P95.
 Measure idle working set and private committed memory separately, including the terminal broker and any resident helpers.
-Investigate measured differences before attributing latency to a specific component.
+Use the [paired ConPTY driver](tests/README.md#paired-fish-measurements) for repeatable new-process and warm prompt measurements.
+Measure cold boot separately. Investigate measured differences before attributing latency to a specific component.
 
 ## Utility backlog
 

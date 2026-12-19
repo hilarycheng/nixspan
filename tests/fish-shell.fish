@@ -49,6 +49,10 @@ set absent (ls -la does-not-exist 2>&1)
 test $status -eq 1; and test "$absent" = 'ls: lstat does-not-exist: No such file or directory'; or exit 82
 command rm 'ls 香港/.nested' .dotfile regular; or exit 83
 command rmdir 'ls 香港'; or exit 69
+set edited (printf '%s\n' skip '香港 123' | sed -En 's/^(.+) ([0-9]+)$/\2-\1/p' | grep 香港)
+test $status -eq 0; and test "$edited" = '123-香港'; or exit 84
+printf 'a\n' | sed -E 's/a{256}/bad/' 2>/dev/null
+test (string join , $pipestatus) = 0,1; or exit 85
 set sorted (printf '%s\n' second first first | sort | uniq)
 test (string join , $sorted) = first,second; or exit 49
 test (uname -s) = Windows_NT; or exit 50

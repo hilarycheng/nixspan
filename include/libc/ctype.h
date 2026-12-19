@@ -1,4 +1,5 @@
 #pragma once
+static inline int isascii(int c){return (unsigned)c<128;}
 static inline int isblank(int c){return c==' ' || c=='\t';}
 static inline int isspace(int c){return c==' ' || (c>='\t' && c<='\r');}
 static inline int iscntrl(int c){return (unsigned)c<32 || c==127;}

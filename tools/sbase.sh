@@ -20,7 +20,7 @@ sbase()(
 
     local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                     basename dirname unlink head tail rev uniq printenv sleep
-                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname)
+                    paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed)
     # Each build uses a fresh tree. The extracted reference tree stays pristine.
     local work recipe port source
     work=$(mktemp -d "$obj/work.XXXXXXXX")
@@ -29,7 +29,10 @@ sbase()(
     recipe=tools/sbase/0.1
     bsdtar -xf "$archive" -C "$work"
     source=$work/sbase-0.1
-    "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/ls-win64.patch"
+    local change
+    for change in ls-win64 sed-bounds; do
+        "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"
+    done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
     port=$(cygpath -am tools/sbase)
     # Use the upstream compile and archive rules. Native PE linking needs
@@ -88,6 +91,10 @@ sbase()(
                     want["regcomp"]=want["regexec"]="libc:regex.obj"
                     want["getline"]=want["fmemopen"]="libc:stream.obj"
                     want["strcasecmp"]="libc:string.obj"
+                }
+                if (program=="sed") {
+                    want["regcomp"]=want["regexec"]=want["regfree"]="libc:regex.obj"
+                    want["getline"]=want["ungetc"]=want["fmemopen"]="libc:stream.obj"
                 }
                 if (program=="cmp" || program=="split") want["getc"]="libc:stream.obj"
                 if (program=="split") want["putc"]="libc:stream.obj"

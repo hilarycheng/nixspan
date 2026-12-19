@@ -19,6 +19,7 @@ rm.o: CFLAGS += /Dmain=upstream_rm
 ls.o: CFLAGS += /clang:-Wno-sign-compare /clang:-Wno-unused-but-set-global \
                /Dreaddir=ls_readdir /Dgetcwd=ls_getcwd /Dchdir=ls_chdir
 find.o: CFLAGS += /clang:-Wno-unused-parameter /Dopendir=find_opendir /Dclosedir=find_closedir /Dweprintf=eprintf
+sed.o: CFLAGS += /clang:-Wno-unused-parameter /clang:-Wno-sign-compare
 tail.o paste.o sort.o libutil/enmasse.o: CFLAGS += /clang:-Wno-sign-compare
 libutil/rm.o: CFLAGS += /clang:-Wno-unused-parameter
 libutil/unescape.o: CFLAGS += /J

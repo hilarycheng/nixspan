@@ -11,6 +11,8 @@ struct nx_stream {
     int fd,active,readable,writable,eof,error;
     const unsigned char *memory;
     unsigned char *buffer;
+    /* A single byte of pushback never writes into the caller's fmemopen buffer. */
+    unsigned char pending,byte;
     size_t pos,end;
 };
 static FILE streams[35]={
@@ -119,9 +121,14 @@ int fflush(FILE *s)
 {
     if(!s) return 0;
     if(!active(s)) return EOF;
-    if(s->buffer && s->pos<s->end){
+    if(s->memory){
+        if(s->pending && s->pos){s->pos--;s->pending=0;}
+    }else if(s->pending || s->pos<s->end){
         int saved=errno;
-        if(lseek(s->fd,-(off_t)(s->end-s->pos),SEEK_CUR)>=0) s->pos=s->end=0;
+        if(lseek(s->fd,-(off_t)(s->end-s->pos)-s->pending,SEEK_CUR)>=0){
+            s->pending=0;
+            s->pos=s->end=0;
+        }
         /* Pipes cannot rewind. Keep any unread bytes in the stream. */
         errno=saved;
     }
@@ -137,14 +144,16 @@ int fseek(FILE *s,long offset,int origin)
     if(s->memory){
         if(origin!=SEEK_CUR && origin!=SEEK_END && origin!=SEEK_SET){errno=EINVAL;return -1;}
         size_t base=origin==SEEK_CUR?s->pos:origin==SEEK_END?s->end:0;
-        if(offset< -(off_t)base || offset>(off_t)(s->end-base)){errno=EINVAL;return -1;}
-        s->pos=(size_t)((off_t)base+offset);
+        off_t delta=(off_t)offset-(origin==SEEK_CUR?s->pending:0);
+        if(delta< -(off_t)base || delta>(off_t)(s->end-base)){errno=EINVAL;return -1;}
+        s->pos=(size_t)((off_t)base+delta);
     }else{
         off_t delta=offset;
-        if(origin==SEEK_CUR) delta-=(off_t)(s->end-s->pos);
+        if(origin==SEEK_CUR) delta-=(off_t)(s->end-s->pos)+s->pending;
         if(lseek(s->fd,delta,origin)<0) return -1;
         s->pos=s->end=0;
     }
+    s->pending=0;
     s->eof=0;
     return 0;
 }
@@ -155,6 +164,8 @@ long ftell(FILE *s)
     off_t pos=s->memory?(off_t)s->pos:lseek(s->fd,0,SEEK_CUR);
     if(pos<0) return -1;
     if(!s->memory) pos-=(off_t)(s->end-s->pos);
+    if(pos<s->pending){errno=EINVAL;return -1;}
+    pos-=s->pending;
     if(pos>LONG_MAX){errno=EOVERFLOW;return -1;}
     return (long)pos;
 }
@@ -171,11 +182,16 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
     }
     if(!output && s->eof) return 0;
     size_t total=size*count,done=0;
-    if(!output && s->pos<s->end){
-        done=s->end-s->pos;
-        if(done>total) done=total;
-        memcpy(buf,(s->memory?s->memory:s->buffer)+s->pos,done);
-        s->pos+=done;
+    if(!output && s->pending){
+        ((unsigned char *)buf)[done++]=s->byte;
+        s->pending=0;
+    }
+    if(!output && done<total && s->pos<s->end){
+        size_t n=s->end-s->pos;
+        if(n>total-done) n=total-done;
+        memcpy((unsigned char *)buf+done,(s->memory?s->memory:s->buffer)+s->pos,n);
+        s->pos+=n;
+        done+=n;
     }
     if(s->memory){
         if(done<total) s->eof=1;
@@ -196,6 +212,15 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
 
 size_t fread(void *p,size_t size,size_t n,FILE *s){return transfer(s,p,size,n,0);}
 size_t fwrite(const void *p,size_t size,size_t n,FILE *s){return transfer(s,(void *)p,size,n,1);}
+int ungetc(int c,FILE *s)
+{
+    if(c==EOF || !active(s) || s->pending) return EOF;
+    if(!s->readable){errno=EBADF;return EOF;}
+    s->pending=1;
+    s->byte=(unsigned char)c;
+    s->eof=0;
+    return s->byte;
+}
 int fgetc(FILE *s)
 {
     unsigned char c;
@@ -248,7 +273,7 @@ ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
     }
     size_t n=0;
     for(;;){
-        if(s->pos==s->end){
+        if(!s->pending && s->pos==s->end){
             ssize_t got=s->memory?0:read(s->fd,s->buffer,s->writable?1:BUFSIZ);
             if(got<0){s->error=1;return -1;}
             if(!got){
@@ -259,8 +284,8 @@ ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
             s->pos=0;
             s->end=(size_t)got;
         }
-        const unsigned char *p=(s->memory?s->memory:s->buffer)+s->pos;
-        size_t amount=s->end-s->pos;
+        const unsigned char *p=s->pending?&s->byte:(s->memory?s->memory:s->buffer)+s->pos;
+        size_t amount=s->pending?1:s->end-s->pos;
         const unsigned char *lf=memchr(p,'\n',amount);
         if(lf) amount=(size_t)(lf-p)+1;
         if(amount>(size_t)PTRDIFF_MAX-1-n){s->error=1;errno=EOVERFLOW;return -1;}
@@ -274,7 +299,8 @@ ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
             *capacity=size;
         }
         memcpy(*line+n,p,amount);
-        s->pos+=amount;
+        if(s->pending) s->pending=0;
+        else s->pos+=amount;
         n+=amount;
         if(lf) break;
     }

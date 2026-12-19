@@ -454,16 +454,18 @@ The build selects these commands instead of invoking the upstream all target.
 | Group | Programs |
 | --- | --- |
 | Process and environment | `true`, `false`, `printenv`, `sleep`, `uname` |
-| Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq`, `grep` |
+| Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq`, `grep`, `sed` |
 | Sorting and fields | `sort`, `tsort`, `comm`, `join`, `cut`, `paste` |
 | Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
 | Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir`, `find`, `mkdir`, `ls`, `rm` |
 
 `uname` reads the Windows release and build from RtlGetVersion. It displays COMPUTERNAME or the placeholder `unknown`.
-The extracted reference tree stays unchanged. Each build unpacks a clean working copy and applies one versioned patch with zero fuzz.
+The extracted reference tree stays unchanged. Each build unpacks a clean working copy and applies versioned patches with zero fuzz.
 The [ls patch](../tools/sbase/0.1/ls-win64.patch) initializes mode fields when upstream skips stat.
 It preserves 64-bit inode and size output on Win64, where unsigned long has only 32 bits.
 It compares sizes and timestamps without narrowing their differences to int.
+The [sed patch](../tools/sbase/0.1/sed-bounds.patch) bounds counted Rune copies and allocation growth.
+It avoids invalid pointer arithmetic during program resizing and substitution of an unmatched group.
 All other command sources remain unchanged. Compile-time symbol overrides are listed in the target recipe.
 The [SDK allocator](../src/heap.c) supplies checked `reallocarray` on Win64.
 The [sbase helpers](../tools/sbase/util-nt.c) supply its error wrappers, human-readable sizes and an explicit failure for Unix modes.
@@ -497,11 +499,24 @@ The build redirects directory calls and warning handling at compile time. It lea
 Try `find . -type f | grep -E '\.(c|h)$'` in nsh.
 The [regex implementation](../src/regex.c) supports boolean BRE and ERE searches, UTF-8 characters, anchors, grouping and bounded repetition.
 Case folding, named classes and word boundaries use ASCII.
-Backreferences and submatch offsets are unsupported. Use `grep -F` for literal patterns.
+Pattern backreferences are unsupported. Use `grep -F` for literal patterns.
 The compiler accepts at most 4,096 pattern bytes, 32 nested groups, 255 repetitions per interval and 2,048 instructions.
-It checks jump targets before execution. Matching reuses two state lists and never recurses.
+It checks jump targets before execution. Boolean matching reuses two state lists and never recurses.
 Each compiled expression owns its scratch space for single-threaded use.
 The [stream layer](../src/stream.c) provides read-only `fmemopen` and allocates an 8 KiB input buffer on demand for read-only `getline`.
+
+### Native sed
+
+Try `printf '%s\n' '香港 123' | sed -En 's/^(.+) ([0-9]+)$/\2-\1/p' | grep 香港` in Fish.
+Expect `123-香港` with three zero statuses.
+The SDK supplies one byte of `ungetc` pushback, including read-only memory streams.
+The regex engine returns byte offsets for the leftmost longest match and up to 32 capture groups.
+An unmatched capture has offsets of -1. Substitution references like `\1` select captured text.
+The iterative matcher visits alternatives in source order and tries greedy repetitions first.
+Ambiguous nested submatches may differ from other POSIX implementations.
+The capture engine bounds its scratch space at compile time. Boolean searches with `REG_NOSUB` skip it.
+The [libc tests](libc-test.c) check UTF-8 offsets, anchors, optional groups, empty repetitions and stream positioning.
+The integration suite exercises addresses, script files, transliteration, substitutions, pipes and invalid regex diagnostics.
 
 ### Integration tests
 

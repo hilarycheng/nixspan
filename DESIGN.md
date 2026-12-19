@@ -75,7 +75,10 @@ Only a shell ticket enables lookup of /bin/name. A nested exec retains it only f
 Command resolution uses the current image path and locks each directory before opening the next component.
 No PATH from Windows, caller-selected install directory or inherited directory handle selects a command.
 The runtime rejects reparse traversal, hard-linked files, reserved names and non-Native images.
-Command lookup and execution do not confer permission to read or write the installation through /bin.
+An explicit shell can enumerate /bin for command completion. Its private directory handle never enters the descriptor table.
+Enumeration checks each candidate relative to that handle and strips a single .exe suffix.
+Execution always repeats the locked path walk and Native image checks.
+Command discovery grants no permission to read executable contents, change directory there or modify the installation.
 The starting directory remains the Native filesystem boundary, including for absolute drive paths.
 These checks protect runtime operations. Native code itself runs with the caller's token.
 

@@ -604,8 +604,13 @@ static int null_stat(struct stat *st)
 static int installed(const char *name)
 {
     return rt_has_bin && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
-           name[3]=='n' && name[4]=='/';
+           name[3]=='n' && (!name[4] || name[4]=='/');
 }
+static int bin_directory(const char *name)
+{
+    return installed(name) && (!name[4] || !name[5]);
+}
+static int open_bin(HANDLE *,ULONG);
 static int command_info(const char *,struct stat *);
 #endif
 
@@ -632,6 +637,16 @@ int access(const char *name,int mode)
 {
     if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
     if(null_name(name)) return mode&X_OK?fail(EACCES):0;
+    if(bin_directory(name)){
+        if(mode&W_OK) return fail(EACCES);
+        HANDLE bin;
+        ULONG access=FILE_READ_ATTRIBUTES;
+        if(mode&R_OK) access|=FILE_LIST_DIRECTORY;
+        if(mode&X_OK) access|=FILE_TRAVERSE;
+        if(open_bin(&bin,access)) return -1;
+        NtClose(bin);
+        return 0;
+    }
     if(installed(name)){
         if(command_info(name,NULL)) return -1;
         return mode&(R_OK|W_OK)?fail(EACCES):0;
@@ -841,7 +856,7 @@ API NtQueryDirectoryFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,
 struct rt_dir {
     HANDLE handle;
     int descriptor;
-    BOOLEAN started;
+    BOOLEAN started,commands;
     struct dirent entry;
     struct {
         ULONG next,index;
@@ -859,7 +874,11 @@ DIR *opendir(const char *name)
     DIR *d=calloc(1,sizeof *d);
     if(!d) return NULL;
     d->descriptor=-1;
-    if(acquire(name,&d->handle,FILE_LIST_DIRECTORY,FILE_OPEN,FILE_DIRECTORY_FILE)){
+    /* A listing is never a general directory fd. No openat, mutation or
+       child path resolution can use this private installation handle. */
+    d->commands=(BOOLEAN)bin_directory(name);
+    if(d->commands?open_bin(&d->handle,FILE_LIST_DIRECTORY|FILE_TRAVERSE):
+       acquire(name,&d->handle,FILE_LIST_DIRECTORY,FILE_OPEN,FILE_DIRECTORY_FILE)){
         free(d);
         return NULL;
     }
@@ -877,9 +896,8 @@ DIR *fdopendir(int fd)
     return d;
 }
 
-struct dirent *readdir(DIR *d)
+static struct dirent *read_entry(DIR *d)
 {
-    if(!d){fail(EBADF);return NULL;}
     IO_STATUS_BLOCK io;
     NTSTATUS s=NtQueryDirectoryFile(d->handle,NULL,NULL,NULL,&io,&d->record,sizeof d->record,
         (FILE_INFORMATION_CLASS)37,TRUE,NULL,(BOOLEAN)!d->started);
@@ -900,6 +918,22 @@ struct dirent *readdir(DIR *d)
     d->entry.d_type=(attr&FILE_ATTRIBUTE_REPARSE_POINT)?DT_UNKNOWN:
         (attr&FILE_ATTRIBUTE_DIRECTORY)?DT_DIR:(attr&FILE_ATTRIBUTE_SYSTEM)?DT_UNKNOWN:DT_REG;
     return &d->entry;
+}
+
+static int listed_command(DIR *);
+
+struct dirent *readdir(DIR *d)
+{
+    if(!d){fail(EBADF);return NULL;}
+    if(!d->commands) return read_entry(d);
+    int saved=errno;
+    while(read_entry(d)){
+        int match=listed_command(d);
+        if(match<0) return NULL;
+        errno=saved;
+        if(match) return &d->entry;
+    }
+    return NULL;
 }
 
 int closedir(DIR *d)
@@ -1104,20 +1138,34 @@ void rt_unlock_image(void)
    image. No environment path, arbitrary data access or inherited directory
    capability. Both discovery and execution use the same locked image walk. */
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
-static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
+static int exe_suffix(const char *leaf,size_t n)
 {
-    size_t n=0;
-    while(leaf[n]){
-        if(n>=68) return fail(ENAMETOOLONG);
-        ++n;
-    }
-    if(n>4 && leaf[n-4]=='.' && (leaf[n-3]|32)=='e' &&
-       (leaf[n-2]|32)=='x' && (leaf[n-1]|32)=='e') n-=4;
-    if(n==0 || n>64) return fail(ENOENT);
+    return n>4 && leaf[n-4]=='.' && (leaf[n-3]|32)=='e' &&
+           (leaf[n-2]|32)=='x' && (leaf[n-1]|32)=='e';
+}
+
+static int command_chars(const char *leaf,size_t n)
+{
     for(size_t i=0;i<n;i++){
         unsigned char c=(unsigned char)leaf[i];
         if(!((c>='a' && c<='z') || (c>='A' && c<='Z') ||
-             (c>='0' && c<='9') || c=='-' || c=='_')) return fail(EACCES);
+             (c>='0' && c<='9') || c=='-' || c=='_')) return 0;
+    }
+    return 1;
+}
+
+/* A null leaf requests the directory itself, never an empty executable. */
+static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
+{
+    size_t n=0;
+    if(leaf){
+        while(leaf[n]){
+            if(n>=68) return fail(ENAMETOOLONG);
+            ++n;
+        }
+        if(exe_suffix(leaf,n)) n-=4;
+        if(!n || n>64) return fail(ENOENT);
+        if(!command_chars(leaf,n)) return fail(EACCES);
     }
     static struct { UNICODE_STRING value; WCHAR buf[CAP]; } self;
     if(init_dir()) return -1;
@@ -1134,6 +1182,11 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
     copy_units(path,L"\\??\\",4);
     copy_units(path+4,self.buf,pos);
     pos+=4;
+    if(!leaf){
+        path[pos-1]=0;
+        RtlInitUnicodeString(u,path);
+        return 0;
+    }
     for(size_t i=0;i<n;i++) path[pos+i]=(WCHAR)(unsigned char)leaf[i];
     if(reserved(path+pos,n)) return fail(EACCES);
     copy_units(path+pos+n,L".exe",5);
@@ -1146,15 +1199,34 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
     return 0;
 }
 
-int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNICODE_STRING *dir,int *same)
+static int image_file(HANDLE h)
 {
-    UNICODE_STRING u;
-    int command=installed(name);
-    if(same) *same=0;
-    if(command?command_name(name+5,&u,same):resolve(name,&u)) return -1;
+    FILE_STANDARD_INFORMATION data;
+    if(info(h,&data)) return -1;
+    if(data.links!=1) return fail(EACCES);
+    int system=system_file(h);
+    if(system) return system>0?fail(EACCES):-1;
+    static IMAGE_DOS_HEADER mz;
+    static IMAGE_NT_HEADERS64 pe;
+    IO_STATUS_BLOCK io;
+    LARGE_INTEGER off={0};
+    if(NtReadFile(h,NULL,NULL,NULL,&io,&mz,sizeof mz,&off,NULL)!=0 ||
+       io.Information!=sizeof mz || mz.e_magic!=IMAGE_DOS_SIGNATURE ||
+       mz.e_lfanew<(LONG)sizeof mz || mz.e_lfanew>1024*1024 ||
+       (off.QuadPart=mz.e_lfanew,
+       NtReadFile(h,NULL,NULL,NULL,&io,&pe,sizeof pe,&off,NULL))!=0 ||
+       io.Information!=sizeof pe || pe.Signature!=IMAGE_NT_SIGNATURE ||
+       pe.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
+       !(pe.FileHeader.Characteristics&IMAGE_FILE_EXECUTABLE_IMAGE) ||
+       (pe.FileHeader.Characteristics&IMAGE_FILE_DLL) ||
+       pe.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+       pe.OptionalHeader.Subsystem!=IMAGE_SUBSYSTEM_NATIVE) return fail(ENOEXEC);
+    return 0;
+}
+
+static int lock_path(UNICODE_STRING u,int command,ULONG directory_access)
+{
     size_t n=u.Length/2;
-    if(n<5 || u.Buffer[n-4]!='.' || (u.Buffer[n-3]|32)!='e' ||
-       (u.Buffer[n-2]|32)!='x' || (u.Buffer[n-1]|32)!='e') return fail(ENOEXEC);
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
@@ -1171,39 +1243,74 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
         part.MaximumLength=part.Length=(USHORT)((i-start)*2);
         oa.ObjectName=&part;
         HANDLE h;
-        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|
-            (i==n?FILE_EXECUTE|FILE_READ_DATA:FILE_TRAVERSE),&oa,&io,
-            i==n?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
-            FILE_SYNCHRONOUS_IO_NONALERT|(i==n?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
+        int file=i==n && !directory_access;
+        ULONG access=i<n?FILE_TRAVERSE:(file?FILE_EXECUTE|FILE_READ_DATA:directory_access);
+        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|access,&oa,&io,
+            file?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
+            FILE_SYNCHRONOUS_IO_NONALERT|(file?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
         if(s<0){rt_unlock_image();return error(s);}
         image_locks[lock_count++]=h;
-        if(i==n){
-            FILE_STANDARD_INFORMATION data;
-            if(info(h,&data) || data.links!=1 || system_file(h)!=0){
-                rt_unlock_image();
-                return fail(EACCES);
-            }
-            static IMAGE_DOS_HEADER mz;
-            static IMAGE_NT_HEADERS64 pe;
-            LARGE_INTEGER off={0};
-            if(NtReadFile(h,NULL,NULL,NULL,&io,&mz,sizeof mz,&off,NULL)!=0 ||
-               io.Information!=sizeof mz || mz.e_magic!=IMAGE_DOS_SIGNATURE ||
-               mz.e_lfanew<(LONG)sizeof mz || mz.e_lfanew>1024*1024 ||
-               (off.QuadPart=mz.e_lfanew,
-               NtReadFile(h,NULL,NULL,NULL,&io,&pe,sizeof pe,&off,NULL))!=0 ||
-               io.Information!=sizeof pe || pe.Signature!=IMAGE_NT_SIGNATURE ||
-               pe.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
-               !(pe.FileHeader.Characteristics&IMAGE_FILE_EXECUTABLE_IMAGE) ||
-               (pe.FileHeader.Characteristics&IMAGE_FILE_DLL) ||
-               pe.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
-               pe.OptionalHeader.Subsystem!=IMAGE_SUBSYSTEM_NATIVE){
-                rt_unlock_image();
-                return fail(ENOEXEC);
-            }
-        }
+        if(file && image_file(h)){rt_unlock_image();return -1;}
         oa.RootDirectory=h;
         start=i+1;
     }
+    return 0;
+}
+
+static int open_bin(HANDLE *out,ULONG access)
+{
+    UNICODE_STRING u;
+    if(command_name(NULL,&u,NULL) || lock_path(u,1,access)) return -1;
+    *out=image_locks[--lock_count];
+    rt_unlock_image();
+    return 0;
+}
+
+/* Check candidates relative to the directory already opened for listing.
+   Never use a hint or a cached result to authorize subsequent execution. */
+static int listed_command(DIR *d)
+{
+    size_t n=d->record.length/sizeof(WCHAR);
+    char *leaf=d->entry.d_name;
+    if(d->entry.d_type!=DT_REG || n<=4 || n>68) return 0;
+    for(size_t i=0;i<n;i++) if(d->record.name[i]>127 || !d->record.name[i]) return 0;
+    if(!exe_suffix(leaf,n) || !command_chars(leaf,n-4) || reserved(d->record.name,n-4)) return 0;
+    UNICODE_STRING part;
+    part.Buffer=d->record.name;
+    part.MaximumLength=part.Length=(USHORT)d->record.length;
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    oa.RootDirectory=d->handle;
+    oa.ObjectName=&part;
+    HANDLE h;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|FILE_EXECUTE|FILE_READ_DATA|SYNCHRONIZE,
+        &oa,&io,FILE_SHARE_READ,FILE_SYNCHRONOUS_IO_NONALERT|FILE_NON_DIRECTORY_FILE);
+    if(s<0) error(s);
+    else{
+        int rc=image_file(h);
+        NtClose(h);
+        if(!rc){
+            leaf[n-4]=0;
+            return 1;
+        }
+    }
+    if(errno==EACCES || errno==ENOEXEC || errno==ENOENT || errno==EISDIR || errno==EBUSY) return 0;
+    return -1;
+}
+
+int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNICODE_STRING *dir,int *same)
+{
+    UNICODE_STRING u;
+    int command=installed(name);
+    if(same) *same=0;
+    if(bin_directory(name)) return fail(EACCES);
+    if(command?command_name(name+5,&u,same):resolve(name,&u)) return -1;
+    size_t n=u.Length/2;
+    if(n<5 || u.Buffer[n-4]!='.' || (u.Buffer[n-3]|32)!='e' ||
+       (u.Buffer[n-2]|32)!='x' || (u.Buffer[n-1]|32)!='e') return fail(ENOEXEC);
+    if(lock_path(u,command,0)) return -1;
     RtlInitUnicodeString(image,path);
     RtlInitUnicodeString(dos,path+4);
     RtlInitUnicodeString(dir,cwd);
@@ -1212,6 +1319,13 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
 
 static int command_info(const char *name,struct stat *st)
 {
+    if(bin_directory(name)){
+        HANDLE bin;
+        if(open_bin(&bin,FILE_READ_ATTRIBUTES)) return -1;
+        int rc=st?metadata(bin,st,NULL):0;
+        NtClose(bin);
+        return rc;
+    }
     UNICODE_STRING image,dos,dir;
     if(rt_lock_image(name,&image,&dos,&dir,NULL)) return -1;
     int rc=st?metadata(image_locks[lock_count-1],st,NULL):0;

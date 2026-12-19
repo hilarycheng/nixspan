@@ -69,10 +69,20 @@ int nixspan_cwd_is_root(void)
 
 char *getcwd(char *buf,size_t size)
 {
-    if(!buf || !size){fail(EINVAL);return NULL;}
+    if(buf && !size){fail(EINVAL);return NULL;}
     if(init_dir()) return NULL;
+    /* A UTF-16 code unit takes at most three UTF-8 bytes. init_dir and
+       resolve bound used by CAP, including for the allocation extension. */
+    int allocate=!buf;
+    if(allocate && !size) size=3*used+1;
+    if(size<=used){fail(ERANGE);return NULL;}
+    if(allocate){
+        buf=malloc(size);
+        if(!buf){fail(ENOMEM);return NULL;}
+    }
     ULONG bytes;
     if(RtlUnicodeToUTF8N(buf,(ULONG)min(size-1,MAXLONG),&bytes,cwd,(ULONG)used*2)!=0){
+        if(allocate) free(buf);
         fail(ERANGE);
         return NULL;
     }
@@ -575,6 +585,31 @@ int stat(const char *name,struct stat *st)
 
 /* The hosted CRT supplies its own descriptor table and stream lifetimes. */
 #ifndef NIXSPAN_HOSTED_FILES
+/* Probe actual NT rights without opening for creation or truncation.
+   FILE_EXECUTE, FILE_READ_DATA and FILE_WRITE_DATA share their bits with
+   directory traverse, list and add-file. Never infer rights from display IDs. */
+int access(const char *name,int mode)
+{
+    if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
+    ULONG rights=FILE_READ_ATTRIBUTES;
+    if(mode&R_OK) rights|=FILE_READ_DATA;
+    if(mode&W_OK) rights|=FILE_WRITE_DATA;
+    if(mode&X_OK) rights|=FILE_EXECUTE;
+    HANDLE h;
+    if(acquire(name,&h,rights,FILE_OPEN,0)) return -1;
+    int rc=0;
+    if(mode&W_OK){
+        FILE_STANDARD_INFORMATION data;
+        if(info(h,&data)) rc=-1;
+        else if(!data.Directory && data.links!=1) rc=fail(EACCES);
+    }
+    NtClose(h);
+    return rc;
+}
+
+/* Native processes have one Windows token for both checks. */
+int eaccess(const char *name,int mode){return access(name,mode);}
+
 /* A directory fd anchors one child name. Never re-resolve it through cwd. */
 static int child_name(int fd,const char *name,HANDLE *parent,UNICODE_STRING *child)
 {

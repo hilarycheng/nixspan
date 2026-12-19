@@ -659,6 +659,25 @@ Use `--packaged` with the [SSH test launcher](ssh-terminal.py) in its default Fi
 Windows OpenSSH can return zero for a nonzero PTY exit. The parent checks the Fish exit code before SSH closes.
 For `--light`, use the fish-git mode. The test toggles the branch display in a real repository.
 
+## Cross-build the network clients
+
+Use the [recipe](../ports/busybox-w32/FRP-6354-g5f09fb446/build.sh) on Linux with Make, Patch, a host C compiler and LLVM-MinGW.
+The tested [LLVM-MinGW release](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) uses Clang 23.1.8 and the Windows UCRT.
+Put its bin directory first on PATH. The example assumes a private extraction under `build/clients`.
+
+```sh
+export PATH="$PWD/build/clients/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
+nice -n 10 taskset -c 0 bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh
+```
+
+The pinned [source archive](https://frippery.org/files/busybox/busybox-w32-FRP-6354-g5f09fb446.tgz) stays under `build/clients`.
+The recipe verifies its SHA-256 before extraction and patches a fresh copy.
+It overlays [client options](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.config) on the generated Windows minimal configuration.
+It checks the two applet names, PE protections, stack protector symbols and imports before staging.
+The two programs are independent copies of the same Windows console image. Each uses its executable name to select the client.
+Keep `nc.exe`, `telnet.exe` and `busybox-LICENSE` together under `build/clients/stage`. Avoid hard links.
+The package uses BusyBox-w32's own Windows compatibility code. Building it does not establish Fish or Native socket support.
+
 ## Windows curl pipelines
 
 With the Windows system curl installed, run this after `llvm.cmd fish-shell`.

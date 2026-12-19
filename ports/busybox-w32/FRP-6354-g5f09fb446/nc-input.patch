@@ -1,0 +1,12 @@
+--- a/networking/nc.c
++++ b/networking/nc.c
+@@ -189 +189 @@
+-		if (argc != 3) bb_show_usage();
++		if (argc != 3 || argv[1][0] == '-') bb_show_usage();
+@@ -276,0 +277,2 @@
++				if (nread < 0)
++					bb_simple_perror_msg_and_die("read");
+@@ -290 +292,2 @@
+-				xwrite(ofd, iobuf, nread);
++				if (nread > 0)
++					xwrite(ofd, iobuf, nread);

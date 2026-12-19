@@ -38,3 +38,27 @@ Record cold first prompt, warm ordinary prompt and Git prompt latency separately
 Measure clean and dirty repositories. Report sample counts, median and P95.
 Measure idle working set and private committed memory separately, including the terminal broker and any resident helpers.
 Investigate measured differences before attributing latency to a specific component.
+
+## Utility backlog
+
+Run `python3 tools/sbase/backlog.py` after downloading the pinned sbase 0.1 archive.
+It checks the archive digest and subtracts the target recipe from upstream BIN.
+The current baseline builds 38 of 97 programs. The remaining 59 are listed below.
+
+```text
+cal chgrp chmod chown chroot cksum cols cron
+date dd du ed env expr flock getconf
+hostname kill link ln logger logname md5sum mkfifo
+mknod mktemp nice nl nohup od printf readlink
+renice sed seq setsid sha1sum sha224sum sha256sum sha384sum
+sha512-224sum sha512-256sum sha512sum sponge sync tar tee test
+tftp time tty uname uudecode uuencode which whoami
+xargs xinstall yes
+```
+
+After Fish accepts commands and runs its own pipeline, prioritize sed, awk and xargs.
+Track awk and rg separately from sbase.
+Keep system-wide ps and kill distinct from nsh's session-local job controls.
+The client backlog includes nc and telnet.
+Validate Git, SSH client, JDK and Maven interoperability from Fish.
+Leave top and htop until last.

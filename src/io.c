@@ -46,6 +46,7 @@ API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 static rt_input_fn input;
 static rt_output_fn output;
 static int has_tty;
+static ClientKey clients;
 
 void rt_set_io(rt_input_fn in,rt_output_fn out)
 {
@@ -180,6 +181,7 @@ typedef struct {
     /* Optional suffix. Ordinary pipe and file maps keep their original ABI. */
     TtyPort tty;
     HANDLE read_ready;
+    ClientKey clients;
 } FdMap;
 
 /* Values 2 through 1+STREAM_ERR describe terminal endpoints without a file handle. */
@@ -226,14 +228,17 @@ void rt_end_transfer(void)
     }
 }
 
-int rt_begin_transfer(UNICODE_STRING *data,int same)
+/* Only an installed Native adapter or the interpreter itself receives the
+   host address. Keep the existing wire sizes for ordinary Native tools. */
+int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
 {
     /* Only an exec of the installed shell itself retains /bin lookup. */
     transfer.magic=rt_shell_image && same?FD_SHELL_MAP:FD_MAP;
     transfer.parent=(ULONG)getpid();
     if(rt_clean_handles()) return -1;
+    int bridge=rt_shell_image && client_enabled(&clients) && (same || client_command(name));
     int any=0,tty=0;
-    for(int i=0;i<FDS;i++){
+    for(int i=0;i<(bridge && !same?3:FDS);i++){
         if(descriptor_flags[i]&FD_CLOEXEC) continue;
         if(rt_is_null(i)){
             transfer.fd[i].file=MAP_NULL;
@@ -263,9 +268,44 @@ int rt_begin_transfer(UNICODE_STRING *data,int same)
         any=1;
     }
     data->Buffer=(PWSTR)&transfer;
-    data->MaximumLength=data->Length=!tty?offsetof(FdMap,tty):
-        (transfer.read_ready?sizeof transfer:offsetof(FdMap,read_ready));
+    USHORT size=!tty?offsetof(FdMap,tty):
+        (transfer.read_ready?offsetof(FdMap,clients):offsetof(FdMap,read_ready));
+    if(bridge){
+        if(!tty) transfer.tty=(TtyPort){0};
+        transfer.clients=clients;
+        size=sizeof transfer;
+    }
+    data->MaximumLength=data->Length=size;
     return any;
+}
+
+/* Describe existing endpoints, never an arbitrary descriptor table.
+   The broker checks the actual objects before starting a console client. */
+int rt_client_streams(ClientKey *key,ClientRequest *request)
+{
+    if(!client_enabled(&clients) || rt_shell_image) return fail(EACCES);
+    for(int i=0;i<3;i++){
+        if(!valid(i) || (descriptor_flags[i]&FD_CLOEXEC)) return fail(EBADF);
+        ULONG kind;
+        if(terminal[i]){
+            if(!has_tty) return fail(EBADF);
+            if(terminal[i]==NS_INPUT){
+                pid_t group=getpgrp();
+                if(group<=0 || tcgetpgrp(i)!=group) return fail(EIO);
+            }
+            kind=terminal[i]<STREAM_IN?(ULONG)terminal[i]:NS_STREAM_IN+(ULONG)(terminal[i]-STREAM_IN);
+        }else{
+            if((access_flags[i]&O_ACCMODE)!=(i?O_WRONLY:O_RDONLY)) return fail(EBADF);
+            if(rt_is_null(i)) kind=CLIENT_NUL;
+            else if(object_kind[i]==RT_REGULAR)
+                kind=!i?NS_READ_FILE:access_flags[i]&O_APPEND?NS_APPEND_FILE:NS_WRITE_FILE;
+            else kind=i?NS_WRITER:NS_READER;
+        }
+        request->kind[i]=kind;
+        request->streams[i]=files[i];
+    }
+    *key=clients;
+    return 0;
 }
 
 void rt_drop_fds(void)
@@ -369,18 +409,29 @@ int rt_import_fds(void)
     Params *p=(Params *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
     if(!p->data.Length) return 0;
     if(!p->data.Buffer || p->data.Length>p->data.MaximumLength) return -1;
-    _Static_assert(sizeof(LaunchTicket)!=sizeof(TtyPort) && sizeof(LaunchTicket)!=sizeof(FdMap) &&
-                   sizeof(LaunchTicket)!=offsetof(FdMap,tty),"distinct transfer formats");
+    _Static_assert(sizeof(TtyPort)<sizeof(LaunchTicket) && sizeof(LaunchTicket)<sizeof(ClientTicket) &&
+                   sizeof(ClientTicket)<offsetof(FdMap,tty),"distinct transfer formats");
     if(p->data.Length==sizeof(LaunchTicket)) return receive_launch((const LaunchTicket *)p->data.Buffer);
+    if(p->data.Length==sizeof(ClientTicket)){
+        const ClientTicket *ticket=(const ClientTicket *)p->data.Buffer;
+        if(ticket->shell.magic!=NS_SHELL || !client_enabled(&ticket->clients) ||
+           receive_launch(&ticket->shell)) return -1;
+        clients=ticket->clients;
+        return 0;
+    }
     if(p->data.Length==sizeof(TtyPort)){
         if(rt_import_tty((const TtyPort *)p->data.Buffer)) return -1;
         has_tty=1;
         return 0;
     }
-    int reader=p->data.Length==sizeof(FdMap);
-    int extended=reader || p->data.Length==offsetof(FdMap,read_ready);
-    if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
     FdMap *map=(FdMap *)p->data.Buffer;
+    int bridge=p->data.Length==sizeof(FdMap);
+    int reader=bridge?map->read_ready!=NULL:p->data.Length==offsetof(FdMap,clients);
+    int extended=bridge?map->tty.magic!=0:reader || p->data.Length==offsetof(FdMap,read_ready);
+    if(bridge){
+        if(!client_enabled(&map->clients) || (reader && !extended)) return -1;
+        clients=map->clients;
+    }else if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
     if((map->magic!=FD_MAP && map->magic!=FD_SHELL_MAP) || map->parent!=(ULONG)getppid()) return -1;
     if(map->magic==FD_SHELL_MAP && remember_shell()) return -1;
     rt_drop_fds();

@@ -185,6 +185,12 @@ fish_cargo(){
 }
 bash_shell()(
     local shell=$out/bash image work name
+    local clients=0
+    local -a host_flags=() host_objects=()
+    if [[ ${1:-} == bash-clients ]]; then
+        shell=$out/bash-clients
+        clients=1
+    fi
     source ports/sbase/0.1/build.sh
     [[ -f build/bash/bash.exe && ! -L build/bash && ! -L build/bash/bash.exe ]]
     [[ ! -L $shell && ! -L $shell/bin && ! -L $out/sbase && ! -L $out/sbase/LICENSE ]]
@@ -200,10 +206,35 @@ bash_shell()(
         check_native "$work/bin/$name.exe"
     done
     cp "$out/sbase/LICENSE" "$work/sbase-LICENSE"
-    "${cc[@]}" /UNATIVE /Isrc /Fo"$obj/" src/bash-console.c src/win32-launch.c
+    if (( clients )); then
+        local stage=build/clients/stage
+        [[ ! -L build/clients && ! -L $stage ]]
+        mkdir "$work/ports"
+        for name in nc.exe telnet.exe busybox-LICENSE; do
+            [[ -f $stage/$name && ! -L $stage/$name ]]
+            cp "$stage/$name" "$work/ports/"
+        done
+        (cd "$work/ports"; sha256sum -c -) < ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256
+        for name in nc telnet curl; do
+            "${cc[@]}" "${platform[@]}" /DNS_CLIENT="$name" /Fo"$work/$name.obj" src/core/client-entry.c
+            (native=$work/bin; link_native "$name" "$work/$name.obj")
+        done
+        host_flags=(/DNIXSPAN_CLIENTS src/core/client-host.c)
+        host_objects=("$obj/client-host.obj")
+    fi
+    "${cc[@]}" /UNATIVE /Isrc /Fo"$obj/" "${host_flags[@]}" src/bash-console.c src/win32-launch.c
+    if (( clients )); then
+        mkdir "$work/gates"
+        "${cc[@]}" /UNATIVE /Isrc /Fo"$obj/" tests/client-gates.c
+        "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+            /guard:cf /cetcompat /subsystem:console /threads:1 /out:"$work/gates/client-gates.exe" \
+            "$obj/client-gates.obj" "$obj/client-host.obj" "$obj/win32-launch.obj" \
+            advapi32.lib bcrypt.lib ntdll.lib kernel32.lib
+        (cd "$work/gates"; ./client-gates.exe)
+    fi
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /threads:1 /manifest:embed /manifestinput:tools/utf8.manifest \
-        /out:"$work/bash.exe" "$obj/bash-console.obj" "$obj/win32-launch.obj" \
+        /out:"$work/bash.exe" "$obj/bash-console.obj" "$obj/win32-launch.obj" "${host_objects[@]}" \
         advapi32.lib bcrypt.lib ntdll.lib kernel32.lib
     "$tools/llvm-readobj.exe" --coff-imports --file-headers --coff-load-config "$work/bash.exe" |
         awk '$1=="Name:" { print $2; count++; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }
@@ -229,10 +260,30 @@ bash_shell()(
         [[ $(sha256sum < expected) == "$(sha256sum < received)" ]]
         echo "PASS GNU Bash binary pipeline"
     )
+    if (( clients )); then
+        cp tests/bash-client-core.bash "$work/香港 test/"
+        (
+            cd "$work/香港 test"
+            # Pass a literal file URL as data. The launcher ignores the host PATH.
+            local here byte
+            here=$(cygpath -am "$PWD")
+            [[ $here == [a-zA-Z]:/* ]]
+            {
+                printf 'file:///%s' "${here:0:3}"
+                while read -r byte; do
+                    if [[ $byte == 2f ]]; then printf /; else printf '%%%s' "$byte"; fi
+                done < <(printf '%s' "${here:3}" | od -An -v -tx1 | tr -s ' ' '\n' | grep .)
+                printf '\n'
+            } >url
+            { printf '\000\032\377\r\n'; head -c 262144 /dev/zero; printf '\200\000end'; } > payload
+            ../bash.exe bash-client-core.bash
+        )
+    fi
     # Keep all completion fixtures outside the publication unit.
     mkdir "$work/fixtures" "$work/package"
     mv -- "$work/bin/"{gr_directory,gr_data,gr_console,gr.dot}.exe "$work/fixtures/"
     mv -- "$work/bin" "$work/bash.exe" "$work/sbase-LICENSE" "$work/package/"
+    if (( clients )); then mv -- "$work/ports" "$work/package/"; fi
     # This exact interpreter already ran in another directory. Check the
     # forked child too. Parent-only lookup missed a Windows relocation bug.
     verify_location()(
@@ -241,10 +292,13 @@ bash_shell()(
         found=$("$exe" -c 'test -x /bin/cat && (test -x /bin/cat && command -v grep) &&
             echo moved | cat | grep moved && bash -c "echo nested | grep nested | cat"')
         [[ $found == $'/bin/grep\nmoved\nnested' ]]
+        if (( clients )); then
+            "$exe" -c 'curl -q --version | grep -q Windows'
+        fi
     )
     verify_location "$PWD/$work/package/bash.exe"
     source ports/bash/5.3.20/publish.sh
-    publish_bash "$work/package" "$shell" "$work/package.sha256"
+    publish_bash "$work/package" "$shell" "$work/package.sha256" "$clients"
     verify_location "$PWD/$shell/bash.exe"
     echo "PASS relocated Bash parent, clone, pipeline and nested shell"
 )
@@ -343,7 +397,7 @@ case ${1:-all} in
     fish-interop) fish_interop ;;
     fish-bench) source ports/fish/4.9.3/benchmark.sh ;;
     fish-shell) fish_shell ;;
-    bash) bash_shell ;;
+    bash|bash-clients) bash_shell "$1" ;;
     fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;
     fish-pipeline)
         [[ -f $out/sbase/cat.exe && -f $out/sbase/grep.exe ]] || { echo "Run llvm.cmd sbase first" >&2; exit 1; }

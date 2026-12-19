@@ -15,7 +15,7 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
     UNICODE_STRING data;
     /* A background job has no access to the parent shell's streams or handles. */
     TtyPort port={0};
-    int inherit=spawn?rt_clean_handles():rt_begin_transfer(&data,same);
+    int inherit=spawn?rt_clean_handles():rt_begin_transfer(&data,same,name);
     if(inherit<0){rt_unlock_image();return -1;}
     if(tty){
         port=*tty;

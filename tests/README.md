@@ -718,6 +718,59 @@ python -B tests/fish-client-lookup.py build/clang/fish.exe build/clients/stage
 
 On Linux add `--wine wine64` with an isolated prefix. Discovery alone does not verify process launch.
 
+### Interactive client checks
+
+**Windows verification is incomplete.** Fish passed the nc, direct Telnet and curl checks on Windows.
+The previous Telnet build delayed its banner through Native cat until EOF.
+The fix passed standalone Wine checks. The updated Fish pipeline and early reader exit still need Windows testing.
+
+Use the [SSH test launcher](ssh-terminal.py) with the staged clients and a private test root.
+Set `NIXSPAN_TEST_CONNECT` and `NIXSPAN_TEST_ROOT` as in the [terminal instructions](#packaged-shells-over-ssh).
+
+```sh
+NIXSPAN_TEST_SESSION=fish nice -n 10 taskset -c 0 python3 -B tests/fish-clients.py ./tests/ssh-terminal.py --observer "$NIXSPAN_TEST_CONNECT"
+```
+
+The [PTY check](fish-clients.py) creates temporary loopback peers on the same guest with Windows PowerShell.
+It checks binary data and half-close with `cat | nc | cmp`.
+Telnet must show the peer's banner before receiving keyboard input, both directly and through Native cat.
+It also pipes Windows curl through Native cat and grep for HTTP 200 and 404 responses.
+Ctrl+C must close the connection and preserve the original Fish process. Each peer accepts one local connection.
+Use Telnet only for non-sensitive test data. These clients do not provide transport encryption.
+
+### Bash client package
+
+**Windows verification is pending.** The optional package still needs a Windows build and a fresh target probe.
+Wine returned 77 for broker admission. The nc, Telnet, curl and Ctrl+C checks remain unverified in Bash.
+
+Use the current Native SDK to build [GNU Bash](#gnu-bash), including the target probe.
+An older interpreter cannot transfer the client session address.
+Copy the [client artifacts](#cross-build-the-network-clients) into the Windows checkout under `build\clients\stage`.
+Use the [pinned hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) for this LLVM-MinGW build.
+Use the system curl installation. The launcher checks the system directory and file owner.
+
+```powershell
+.\llvm.cmd bash-clients
+if ($LASTEXITCODE) { throw "Client package checks failed" }
+.\build\clang\bash-clients\bash.exe -i
+```
+
+The [broker checks](client-gates.c) verify the Native image type, packet length limits, command binding and stream directions.
+The tests also try an unrelated process, a wrong image name and a non-Native adapter.
+These checks require a non-elevated Windows token at medium integrity. Status 77 leaves admission checks unverified.
+The [offline test](bash-client-core.bash) checks command lookup, disabled options, binary file transfers and nested Bash.
+The package keeps the three Native adapters under `bin` and both BusyBox-w32 programs under `ports`.
+The default `llvm.cmd bash` package lives separately. It still excludes Windows clients.
+
+Use the [SSH test launcher](#packaged-shells-over-ssh) on Linux with the same two environment variables as Fish.
+
+```sh
+NIXSPAN_TEST_SESSION=bash-clients nice -n 10 taskset -c 0 python3 -B tests/bash-clients.py ./tests/ssh-terminal.py --observer "$NIXSPAN_TEST_CONNECT"
+```
+
+The [interactive check](bash-clients.py) requires Readline and uses the same loopback peers as Fish.
+It checks the working directory, pipeline statuses and shell PID after Ctrl+C.
+
 ## Windows curl pipelines
 
 With the Windows system curl installed, run this after `llvm.cmd fish-shell`.

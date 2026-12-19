@@ -41,7 +41,7 @@ enum { RT_PATH_UNITS=4096 };
 extern const UNICODE_STRING *rt_shell_image;
 int rt_lock_image(const char *,UNICODE_STRING *,UNICODE_STRING *,UNICODE_STRING *,int *);
 void rt_unlock_image(void);
-int rt_begin_transfer(UNICODE_STRING *,int);
+int rt_begin_transfer(UNICODE_STRING *,int,const char *);
 void rt_end_transfer(void);
 void rt_drop_fds(void);
 int rt_inherit_fds(BOOLEAN enable);

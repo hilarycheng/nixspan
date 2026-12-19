@@ -30,6 +30,29 @@ impl AsRawFd for OwnedFd {
     }
 }
 
+impl OwnedFd {
+    // Detach before export. Never peek through a handle used by a remote reader.
+    pub fn into_reader(self) -> Result<io::PipeReader> {
+        let mut table = TABLE.lock().unwrap();
+        let slot = &mut table[self.0 as usize];
+        match slot {
+            Some(End::Reader(r)) if Arc::strong_count(r) == 1 => {}
+            Some(End::Reader(_)) => return Err(Error::WouldBlock),
+            _ => return Err(Error::BadFd),
+        }
+        let Some(End::Reader(reader)) = slot.take() else {
+            unreachable!()
+        };
+        // The slot has been released and may be reused immediately.
+        std::mem::forget(self);
+        CHANGED.notify_all();
+        Arc::try_unwrap(reader)
+            .map_err(|_| Error::WouldBlock)?
+            .into_inner()
+            .map_err(|_| Error::Io(5))
+    }
+}
+
 impl Drop for OwnedFd {
     fn drop(&mut self) {
         TABLE.lock().unwrap()[self.0 as usize] = None;

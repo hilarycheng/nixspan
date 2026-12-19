@@ -7,6 +7,7 @@ static inline int fail(int e){errno=e;return -1;}
 typedef ssize_t (*rt_input_fn)(void *,size_t);
 typedef ssize_t (*rt_output_fn)(int,const void *,size_t);
 void rt_set_io(rt_input_fn in,rt_output_fn out);
+int rt_receive_reader(HANDLE h);
 HANDLE rt_pipe_handle(int fd);
 int rt_inherit(HANDLE h,BOOLEAN enable);
 extern HANDLE rt_root;

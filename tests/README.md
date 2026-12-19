@@ -327,7 +327,15 @@ It waits on writer notifications and checks readiness without consuming bytes.
 The checks cover timeouts, a worker thread, partial writes, hangups, exhaustion and descriptor cleanup.
 This wait strategy only covers readers with local writers.
 Polling the console or a write end returns an error.
-The table cannot export pipes to Native children or run inside a signal handler.
+These mutex-based operations cannot run inside a signal handler.
+
+The [transfer test](fish-bridge.c) detaches one reader before duplicating its handle into a suspended Native launcher.
+The launcher validates the handle's access, synchronous mode, endpoint, byte stream type and inheritance flags.
+The Windows std worker writes through fish-common and stays alive during Native fork and exec.
+The child reads stdin to EOF and checks that descriptor 11 closed during exec.
+The Rust assertions expect status 37 for the complete input, 38 for short input and 85 for a rejected writer.
+The launcher accepts only its fixed test image. No arbitrary command crosses this interface.
+This is a one-way test. The Windows std wait cannot yet observe a remote writer.
 
 The full shell diagnostic runs separately and now reaches the main fish library.
 The Windows target still lacks Unix descriptor types, nix::unistd, Unix signal delivery and process group integration.

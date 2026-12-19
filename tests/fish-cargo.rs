@@ -79,8 +79,47 @@ fn check_pipes() {
     println!("Fish FdReadableSet OK");
 }
 
+fn check_transfer() {
+    use fish_common::{
+        fd::{AsRawFd, Error, pipes::pipe},
+        read_blocked, write_loop,
+    };
+    use std::os::windows::io::{AsRawHandle, RawHandle};
+    use std::sync::{Arc, Barrier};
+    unsafe extern "C" {
+        fn run_native_reader(handle: RawHandle) -> i32;
+    }
+    for (data, expected) in [("香港 abc\n", 37), ("short", 38)] {
+        let (reader, writer) = pipe().unwrap();
+        let original = reader.as_raw_fd();
+        let reader = reader.into_reader().unwrap();
+        assert_eq!(read_blocked(original, &mut [0]), Err(Error::BadFd));
+        // Keep a Rust thread alive across the entire Native fork/exec.
+        let sync = Arc::new(Barrier::new(2));
+        let worker = sync.clone();
+        let thread = std::thread::spawn(move || {
+            worker.wait();
+            let result = write_loop(&writer, data.as_bytes());
+            drop(writer);
+            worker.wait();
+            result
+        });
+        sync.wait();
+        // SAFETY: the reader stays alive until the synchronous launch returns.
+        let status = unsafe { run_native_reader(reader.as_raw_handle()) };
+        sync.wait();
+        thread.join().unwrap().unwrap();
+        assert_eq!(status, expected);
+    }
+    let (_reader, writer) = io::pipe().unwrap();
+    // SAFETY: the live write end must be rejected by the Native side.
+    assert_eq!(unsafe { run_native_reader(writer.as_raw_handle()) }, 85);
+    println!("Rust to Native pipe, fork, exec, EOF and status OK");
+}
+
 fn check() -> io::Result<()> {
     check_pipes();
+    check_transfer();
     use fish_common::{STDOUT_FD, fd, read_blocked, write_loop};
     let mut buf = [0; 3];
     let mut used = 0;

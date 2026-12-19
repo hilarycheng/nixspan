@@ -1,9 +1,16 @@
 /* Cooperative signals for a single-threaded Native process. No asynchronous
    call into a signal handler while the allocator or tty lock is held. */
 #include <errno.h>
+#include <limits.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <unistd.h>
+
+int rt_job_pause(void);
+int rt_job_group(pid_t,int);
+int rt_job_continue(pid_t);
+int rt_stop_child(pid_t,int);
+_Static_assert(SIGSTOP==19,"Native wait status ABI");
 
 static struct sigaction action[NSIG];
 static sigset_t blocked,pending;
@@ -73,7 +80,8 @@ int sigprocmask(int op,const sigset_t *in,sigset_t *out)
 int raise(int n)
 {
     if(!valid(n)) return invalid();
-    if(n==SIGSTOP || n==SIGCONT || n==SIGTSTP || n==SIGTTOU || n==SIGTTIN){
+    if(n==SIGSTOP) return rt_job_pause();
+    if(n==SIGCONT || n==SIGTSTP || n==SIGTTOU || n==SIGTTIN){
         errno=ENOTSUP;
         return -1;
     }
@@ -82,10 +90,29 @@ int raise(int n)
     return 0;
 }
 
+int killpg(pid_t group,int n)
+{
+    if(group<0 || n<0 || n>=NSIG) return invalid();
+    if(n && n!=SIGCONT){errno=ENOTSUP;return -1;}
+    pid_t self=getpgrp();
+    if(self<0) return -1;
+    if(!group) group=self;
+    if(!n && group==self) return 0;
+    return rt_job_group(group,n==SIGCONT);
+}
+
 int kill(pid_t id,int n)
 {
-    if(id!=getpid()){errno=ENOTSUP;return -1;}
-    return n?raise(n):0;
+    if(n<0 || n>=NSIG || id==INT_MIN) return invalid();
+    if(!id || id<-1) return killpg(-id,n);
+    if(id==getpid()) return n?raise(n):0;
+    if(id>0 && (n==SIGCONT || !n)){
+        int result=n?rt_job_continue(id):rt_stop_child(id,0);
+        if(result<0 && errno==ECHILD) errno=ESRCH;
+        return result;
+    }
+    errno=ENOTSUP;
+    return -1;
 }
 
 int sigsuspend(const sigset_t *mask)

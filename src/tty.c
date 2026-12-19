@@ -8,6 +8,9 @@ API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSI
 
 static volatile TtyMessage *message;
 static TtyPort port;
+/* Without a tty, a standalone Native invocation owns a logical group.
+   Its fork children inherit the group. There is no global PID registry. */
+static pid_t detached_group;
 
 const TtyPort *rt_tty_port(void){return &port;}
 
@@ -77,7 +80,11 @@ static int register_member(pid_t parent,pid_t id,int exec)
 
 void rt_tty_fork(pid_t parent,pid_t child)
 {
-    if(message && register_member(parent,child,0)) _exit(118);
+    if(!message){
+        if(!detached_group) detached_group=parent;
+        return;
+    }
+    if(register_member(parent,child,0)) _exit(118);
 }
 
 void rt_tty_reap(pid_t child)
@@ -91,6 +98,10 @@ void rt_tty_reap(pid_t child)
 pid_t getpgid(pid_t pid)
 {
     if(pid<0) return fail(EINVAL);
+    if(!message){
+        if(pid && pid!=getpid() && !rt_fork_child(pid)) return fail(ENOSYS);
+        return detached_group?detached_group:getpid();
+    }
     if(groups_lock()) return -1;
     volatile TtyMember *slot=member(pid?pid:getpid());
     pid_t group=slot?slot->group:0;

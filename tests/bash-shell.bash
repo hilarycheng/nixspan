@@ -6,6 +6,20 @@ test "$(command pwd)" = "$PWD" || exit 33
 test "$(printf '%s\n' skip '"$'\xe9\xa6\x99\xe6\xb8\xaf'" test' | cat | grep "$'\xe9\xa6\x99\xe6\xb8\xaf'")" = ''$'\xe9\xa6\x99\xe6\xb8\xaf'' test' || exit 34
 printf '%s\n' first | grep missing
 test "$?" = 1 || exit 35
+set -o pipefail || exit 69
+printf '%s\n' first | grep missing | cat
+[[ $? == 1 && ${PIPESTATUS[*]} == "0 1 0" ]] || exit 70
+bash -c 'exit 17' | bash -c 'exit 23' | true
+[[ $? == 23 && ${PIPESTATUS[*]} == "17 23 0" ]] || exit 71
+printf '%s\n' first | grep first | cat >/dev/null
+[[ $? == 0 && ${PIPESTATUS[*]} == "0 0 0" ]] || exit 72
+set +o pipefail
+(exit 28) &
+bgid=$!
+[[ $bgid -gt 0 ]] || exit 73
+wait "$bgid"
+[[ $? == 28 ]] || exit 74
+printf 'PASS Bash per-stage status, pipefail and background wait\n'
 test "$(bash -c 'echo NESTED | grep NES | cat')" = NESTED || exit 36
 test "$(command echo 'a b' '' 'c"d' 'e\')" = 'a b  c"d e\' || exit 37
 export NIXSPAN_VALUE=''$'\xe6\x9c\x89'' '$'\xe7\xa9\xba\xe6\xa0\xbc'''

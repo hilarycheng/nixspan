@@ -36,6 +36,7 @@ void rt_end_transfer(void);
 void rt_drop_fds(void);
 int rt_inherit_fds(BOOLEAN enable);
 int rt_vacancy(void);
+int rt_fork_child(pid_t);
 pid_t rt_record(int slot,NativeProcessInfo *v);
 pid_t rt_spawnvp(const char *,char *const [],const TtyPort *);
 int rt_stop_child(pid_t,int);

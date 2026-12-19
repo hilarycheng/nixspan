@@ -231,11 +231,29 @@ bash_shell()(
             { echo "Unexpected installed entry: $image" >&2; exit 1; }
     done
     mkdir -p "$shell/bin"
-    for image in "$work"/bin/* "$work/sbase-LICENSE" "$work/bash.exe"; do
-        name=${image#"$work"/}
-        [[ ! -L $shell/$name ]]
-        mv -fT -- "$image" "$shell/$name"
+    # Keep identical files in place. Windows can refuse even a byte-identical
+    # replacement while another process has a file open without delete sharing.
+    # Publish the interpreter last, after all its dependencies are present.
+    local hash
+    local -a publish=() present=()
+    local -A installed=()
+    for name in "${sbase_programs[@]}"; do publish+=("bin/$name.exe"); done
+    publish+=(sbase-LICENSE bash.exe bin/bash.exe)
+    for name in "${publish[@]}"; do
+        [[ ! -L $shell/$name && ( ! -e $shell/$name || -f $shell/$name ) ]]
+        if [[ -f $shell/$name ]]; then present+=("$name"); fi
     done
+    (cd "$work"; sha256sum -b -- "${publish[@]}") > "$work/package.sha256"
+    if (( ${#present[@]} )); then
+        (cd "$shell"; sha256sum -b -- "${present[@]}") > "$work/installed.sha256"
+        while read -r hash name; do installed[${name#\*}]=$hash; done < "$work/installed.sha256"
+    fi
+    while read -r hash name; do
+        name=${name#\*}
+        if [[ ${installed[$name]-} != "$hash" ]]; then mv -fT -- "$work/$name" "$shell/$name"; fi
+    done < "$work/package.sha256"
+    (cd "$shell"; sha256sum --check --status -) < "$work/package.sha256"
+    echo "PASS installed Bash package hashes"
 )
 fish_shell(){
     local inputs=build/fish

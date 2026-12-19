@@ -64,8 +64,11 @@ export CPPFLAGS='-D_POSIX_VERSION=0 -D_POSIX_SOURCE=1 -DNEED_EXTERN_PC=1'
     --enable-alias --enable-array-variables --enable-multibyte --without-bash-malloc \
     --enable-arith-for-command --enable-dparen-arithmetic --enable-cond-command --enable-cond-regexp \
     --enable-brace-expansion --enable-directory-stack --enable-extended-glob --enable-casemod-expansions \
-    --enable-progcomp --enable-select --disable-nls --disable-threads --disable-rpath --disable-function-import
+    --enable-progcomp --enable-select --enable-job-control --disable-nls --disable-threads --disable-rpath --disable-function-import
 grep -qx '#define HAVE_WCSWIDTH 1' config.h
+grep -qx '#define JOB_CONTROL 1' config.h
+if grep -q '^#define JOB_CONTROL_MISSING' config.h; then exit 1; fi
+grep -Eq '^JOBS_O[[:space:]]*=[[:space:]]*jobs[.]o$' Makefile
 
 # MSVC's linker driver maps -lfoo to foo.lib. GNU Make already built libfoo.a.
 checks='-Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types'

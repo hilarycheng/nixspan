@@ -110,6 +110,70 @@ static int checked_strings(void)
     return 0;
 }
 
+static int stopped_child(void)
+{
+    pid_t group=getpgrp();
+    CHECK(group>0 && group==getpgid(0));
+    CHECK(!killpg(0,0) && !killpg(group,0) && !kill(0,0));
+    CHECK(killpg(-1,0)<0 && errno==EINVAL);
+    CHECK(killpg(group,SIGSTOP)<0 && errno==ENOTSUP);
+    CHECK(kill(-2147483647-1,0)<0 && errno==EINVAL);
+    int status;
+    CHECK(!WIFSTOPPED(0xffff));
+    CHECK(raise(SIGSTOP)<0 && errno==ENOTSUP);
+    pid_t pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        if(getpgrp()!=group || raise(SIGSTOP) || raise(SIGSTOP)) _exit(12);
+        _exit(37);
+    }
+    CHECK(getpgid(pid)==group);
+    for(int n=0;n<2;n++){
+        CHECK(waitpid(n?-1:pid,&status,WUNTRACED)==pid);
+        CHECK(WIFSTOPPED(status) && WSTOPSIG(status)==SIGSTOP);
+        CHECK(!WIFEXITED(status) && !WIFSIGNALED(status));
+        CHECK(!kill(pid,0) && waitpid(pid,&status,WNOHANG|WUNTRACED)==0);
+        CHECK(waitpid(pid,&status,WNOHANG)==0);
+        CHECK(kill(pid,SIGSTOP)<0 && errno==ENOTSUP);
+        if(!n){
+            pid_t other=fork();
+            CHECK(other>=0);
+            if(!other) _exit(23);
+            CHECK(waitpid(-1,&status,WUNTRACED)==other && WIFEXITED(status) && WEXITSTATUS(status)==23);
+        }
+        CHECK(!(n?killpg(group,SIGCONT):kill(pid,SIGCONT)));
+    }
+    CHECK(waitpid(pid,&status,WUNTRACED)==pid && WIFEXITED(status) && WEXITSTATUS(status)==37);
+    CHECK(waitpid(pid,&status,WUNTRACED)<0 && errno==ECHILD);
+    CHECK(kill(pid,SIGCONT)<0 && errno==ESRCH);
+    CHECK(killpg(group,SIGCONT)<0 && errno==ENOTSUP);
+    puts("PASS cooperative stops, WUNTRACED, WNOHANG and child/group resume");
+
+    /* A stopped grandchild must not wait forever if its owner goes away. */
+    int fds[2];
+    CHECK(!pipe(fds));
+    pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        close(fds[0]);
+        pid_t grandchild=fork();
+        if(grandchild<0) _exit(18);
+        if(!grandchild){
+            if(raise(SIGSTOP)<0 && errno==ECHILD) write(fds[1],"X",1);
+            _exit(0);
+        }
+        if(waitpid(grandchild,&status,WUNTRACED)!=grandchild || !WIFSTOPPED(status)) _exit(19);
+        _exit(0);
+    }
+    close(fds[1]);
+    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
+    char mark;
+    CHECK(read(fds[0],&mark,1)==1 && mark=='X' && !read(fds[0],&mark,1));
+    CHECK(!close(fds[0]));
+    puts("PASS parent exit releases a cooperative stop");
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     CHECK(argc>=1 && argv[0] && sizeof(long)==4 && sizeof(void *)==8);
@@ -185,5 +249,5 @@ int main(int argc,char **argv)
     int status;
     CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==37 && status==(37<<8));
     puts("PASS file probes, snprintf, fork and wait status");
-    return 0;
+    return stopped_child();
 }

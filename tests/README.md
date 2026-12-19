@@ -146,6 +146,14 @@ The build runs [builtin](bash-core.bash) and [integration](bash-shell.bash) chec
 The temporary bin contains a directory, a text file, a Win32 executable and a Native image with an invalid command name.
 None can appear alongside grep in command completion. The installer excludes all four and verifies the final package hashes.
 It verifies the SHA-256 of a 256 KiB binary stream through two Native cat processes.
+The [installer](../tools/bash/publish.sh) checks the recipe's file list independently from the completion tests.
+It skips identical packages. A changed build uses two same-volume directory renames.
+On MSYS2, the build host calls [Directory.Move](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=netframework-4.8.1) through Windows PowerShell.
+It retains the previous tree under `build/clang/bash.previous.*/package` and attempts rollback if the second rename fails.
+The two renames leave a brief gap. Keep the destination idle and run one installer at a time.
+Run `bash tests/bash-publish.sh` to check rejected entries, failed renames and complete replacements.
+The build relocates the already executed interpreter and checks command discovery in both the parent and a forked subshell.
+It also runs an external pipeline and a nested Bash before and after publication.
 Use a fresh build location for a running shell. Never rebuild over its active installation.
 
 The launcher accepts `-i`, `--version`, `-c command` or a single script path.
@@ -161,6 +169,12 @@ Give each run a new, empty working directory. The optional pixel test uses the s
 ```sh
 nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py ./try-bash --pixels --observer ./connect
 ```
+
+To check Native handle inheritance, run `llvm.cmd tty` with the matching runtime.
+Use a separate launcher that copies only `build\clang\native\fd-test.exe` into each fresh directory before starting Bash.
+Pass `--fd-test` to the reader test. Keep the test executable outside the installed command directory.
+The [descriptor check](fd-test.c) verifies direct input, a duplicated fd, pipe input, /dev/null and FD_CLOEXEC across fork and exec.
+It checks release on last close and rejects leaked interrupt or inheritable handles.
 
 The [reader test](bash-terminal.py) checks actual Tab, history recall, UTF-8 erase, cd, pipelines and noclobber.
 It registers a completion with `complete` and checks the expanded argument after pressing Tab.

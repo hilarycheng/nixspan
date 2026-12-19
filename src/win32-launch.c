@@ -368,14 +368,18 @@ BOOL ns_arm_interrupt(Launch *child)
     return TRUE;
 }
 
-void ns_console_interrupt(Launch *child)
+static void signal_group(Launch *child,LONG group)
 {
     volatile TtyMessage *tty=&child->box->message;
-    LONG group=tty->foreground;
     if(child->interrupt && group>0 && group!=(LONG)child->pi.dwProcessId){
         InterlockedExchange(&tty->interrupt_group,group);
         SetEvent(child->interrupt);
     }
+}
+
+void ns_console_interrupt(Launch *child)
+{
+    signal_group(child,child->box->message.foreground);
 }
 
 /* Win32 clients use their own CRT and cannot consume a Native mailbox.
@@ -639,7 +643,8 @@ static BOOL finish_read(Launch *child)
     if((!r->ok || !r->units) &&
        (r->error==ERROR_OPERATION_ABORTED || tty->interrupt_group==r->group)){
         if(r->group!=(LONG)child->pi.dwProcessId){
-            ns_console_interrupt(child);
+            /* A delayed cancellation belongs only to the original reader. */
+            signal_group(child,r->group);
             return TRUE;
         }
         r->error=ERROR_OPERATION_ABORTED;

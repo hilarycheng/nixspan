@@ -1,5 +1,6 @@
 #ifdef NATIVE
 #include "internal.h"
+#include <string.h>
 API NtCreateEvent(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES,ULONG,BOOLEAN);
 #else
 extern char **environ;
@@ -80,8 +81,46 @@ static int pump(char mode)
     return 0;
 }
 
+#ifdef NATIVE
+/* Launched from an interactive Native Bash, outside the installed /bin. */
+static int tty_reader(const char *mode)
+{
+    CHECK(isatty(1) && isatty(2) && !rt_clean_handles());
+    CHECK(!rt_shell_image && !rt_interrupt_event);
+    if(!strcmp(mode,"output")){
+        CHECK(!isatty(0) && !rt_read_ready);
+        return 0;
+    }
+    CHECK(rt_read_ready);
+    PUBLIC_OBJECT_BASIC_INFORMATION info={0};
+    CHECK(NtQueryObject(rt_read_ready,ObjectBasicInformation,&info,sizeof info,NULL)>=0);
+    CHECK(info.GrantedAccess==(SYNCHRONIZE|1u)); /* EVENT_QUERY_STATE, no signal rights */
+    if(!strcmp(mode,"alias")){
+        CHECK(!isatty(0) && isatty(3) && !close(3) && !rt_read_ready);
+        return 0;
+    }
+    CHECK(isatty(0));
+    if(!strcmp(mode,"input")) return 0;
+    CHECK(!strcmp(mode,"cloexec") && !fcntl(0,F_SETFD,FD_CLOEXEC));
+    pid_t pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        if(!rt_read_ready || fcntl(0,F_GETFD)!=FD_CLOEXEC || rt_clean_handles()) _exit(123);
+        char *args[]={"fd-test.exe","--tty-reader","output",NULL};
+        execve("./fd-test.exe",args,environ);
+        _exit(127);
+    }
+    CHECK(!collect(pid) && rt_read_ready && !rt_clean_handles());
+    CHECK(!close(0) && !rt_read_ready);
+    return 0;
+}
+#endif
+
 int main(int argc,char **argv)
 {
+#ifdef NATIVE
+    if(argc==3 && !strcmp(argv[1],"--tty-reader")) return tty_reader(argv[2]);
+#endif
     if(argc==3 && argv[1][0]=='p'){
         size_t len=0;
         while(argv[2][len]) len++;

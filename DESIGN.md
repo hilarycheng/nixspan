@@ -82,13 +82,19 @@ Actual STATUS_CONTROL_C_EXIT results map to SIGINT in waitpid. Bash computes the
 This does not implement arbitrary signal handlers in external programs.
 
 The standalone launcher also supplies one wait-only event for cooked console input.
+Fork preserves this event while a terminal input descriptor exists.
+Exec passes it only with surviving terminal input, including aliases. Closing the last input releases it.
+An output-only process keeps the shared terminal port. It receives neither the read event nor the controller's interrupt event.
 A Win32 worker reads a line into a private buffer. Native drops the shared lock while waiting for completion.
 This lets another stage write output before the next line arrives. Raw editing still uses the direct request path.
 The launcher cancels and joins outstanding input before returning to raw mode or releasing the session.
 No worker runs inside the Native interpreter or stays idle between reads.
 
 Only a shell ticket enables lookup of /bin/name. A nested exec retains it only for the same installed shell.
-Command resolution uses the current image path and locks each directory before opening the next component.
+At startup, a shell records its kernel-reported image path before the first fork.
+After relocating a previously run package, querying the clone can give the wrong command directory.
+Each new interpreter captures its own path. Fork preserves that name without passing a directory handle.
+Command resolution locks each directory before opening the next component.
 No PATH from Windows, caller-selected install directory or inherited directory handle selects a command.
 The runtime rejects reparse traversal, hard-linked files, reserved names and non-Native images.
 An explicit shell can enumerate /bin for command completion. Its private directory handle never enters the descriptor table.

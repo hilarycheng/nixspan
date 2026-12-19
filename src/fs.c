@@ -13,7 +13,7 @@ API NtFsControlFile(HANDLE,HANDLE,PIO_APC_ROUTINE,PVOID,PIO_STATUS_BLOCK,ULONG,P
 API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 
-enum { CAP=4096 };
+enum { CAP=RT_PATH_UNITS };
 static WCHAR cwd[CAP],path[CAP],input[CAP];
 static size_t used,rootlen;
 static WCHAR root[CAP];
@@ -603,7 +603,7 @@ static int null_stat(struct stat *st)
 
 static int installed(const char *name)
 {
-    return rt_has_bin && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
+    return rt_shell_image && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
            name[3]=='n' && (!name[4] || name[4]=='/');
 }
 static int bin_directory(const char *name)
@@ -1167,20 +1167,17 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
         if(!n || n>64) return fail(ENOENT);
         if(!command_chars(leaf,n)) return fail(EACCES);
     }
-    static struct { UNICODE_STRING value; WCHAR buf[CAP]; } self;
     if(init_dir()) return -1;
-    if(NtQueryInformationProcess((HANDLE)(LONG_PTR)-1,(PROCESSINFOCLASS)43,
-        &self,sizeof self,NULL)<0 || self.value.Buffer!=self.buf ||
-        self.value.Length>sizeof self.buf || self.value.Length%2 ||
-        self.value.Length<8 || !drive_letter(self.buf[0]) ||
-        self.buf[1]!=':' || self.buf[2]!='\\') return fail(EACCES);
-    size_t pos=self.value.Length/2;
-    while(pos && self.buf[pos-1]!='\\') --pos;
-    if(pos<8 || self.buf[pos-5]!='\\' || (self.buf[pos-4]|32)!='b' ||
-       (self.buf[pos-3]|32)!='i' || (self.buf[pos-2]|32)!='n') return fail(EACCES);
+    if(!rt_shell_image) return fail(EACCES);
+    const WCHAR *self=rt_shell_image->Buffer;
+    if(!drive_letter(self[0]) || self[1]!=':' || self[2]!='\\') return fail(EACCES);
+    size_t pos=rt_shell_image->Length/2;
+    while(pos && self[pos-1]!='\\') --pos;
+    if(pos<8 || self[pos-5]!='\\' || (self[pos-4]|32)!='b' ||
+       (self[pos-3]|32)!='i' || (self[pos-2]|32)!='n') return fail(EACCES);
     if(4+pos+n+5>CAP) return fail(ENAMETOOLONG);
     copy_units(path,L"\\??\\",4);
-    copy_units(path+4,self.buf,pos);
+    copy_units(path+4,self,pos);
     pos+=4;
     if(!leaf){
         path[pos-1]=0;
@@ -1194,7 +1191,7 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
     if(same){
         UNICODE_STRING target;
         RtlInitUnicodeString(&target,path+4);
-        *same=RtlEqualUnicodeString(&self.value,&target,TRUE);
+        *same=RtlEqualUnicodeString(rt_shell_image,&target,TRUE);
     }
     return 0;
 }

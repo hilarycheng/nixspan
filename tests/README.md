@@ -695,6 +695,20 @@ Use an isolated Wine prefix on Linux. On Windows omit the Wine option.
 nice -n 10 taskset -c 0 python3 -B tests/telnet-pipe.py build/clients/stage/telnet.exe --wine wine64
 ```
 
+### Fish client lookup
+
+For a fresh Fish package, copy the three staged files into `build\clang\ports`.
+Keep any hosted Awk package there. The client names in `/bin` refer to the adjacent `ports` directory.
+The [lookup check](fish-client-lookup.py) runs a temporary copy of Fish. It never opens a socket.
+It tests both clients separately, together and absent, with conflicting files under `sbase` and the working directory.
+It checks `command -s`, `/bin/*` and Fish completions in a directory containing spaces and Chinese characters.
+
+```powershell
+python -B tests/fish-client-lookup.py build/clang/fish.exe build/clients/stage
+```
+
+On Linux add `--wine wine64` with an isolated prefix. Discovery alone does not verify process launch.
+
 ## Windows curl pipelines
 
 With the Windows system curl installed, run this after `llvm.cmd fish-shell`.

@@ -4,7 +4,11 @@ use crate::{Error, Result, path};
 use std::{borrow::Cow, path::PathBuf};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-pub(crate) const CONSOLE_TOOLS: &[&str] = &["git", "ssh", "curl", "awk"];
+pub(crate) const CONSOLE_TOOLS: &[&str] = &["git", "ssh", "curl", "awk", "nc", "telnet"];
+
+fn hosted(name: &str) -> bool {
+    matches!(name, "awk" | "nc" | "telnet")
+}
 
 fn system_dir() -> Result<PathBuf> {
     let mut buf = [0u16; 260];
@@ -26,10 +30,11 @@ pub(crate) fn image(name: &str) -> Result<Option<PathBuf>> {
             .join(r"interop\git\ucrt64\bin\git.exe"),
         "ssh" => system_dir()?.join(r"OpenSSH\ssh.exe"),
         "curl" => system_dir()?.join("curl.exe"),
-        "awk" => path::bin()?
+        name if hosted(name) => path::bin()?
             .parent()
             .ok_or(Error::ENOENT)?
-            .join(r"ports\awk.exe"),
+            .join("ports")
+            .join(format!("{name}.exe")),
         _ => return Ok(None),
     };
     Ok(Some(file))
@@ -84,7 +89,7 @@ impl<'a> Client<'a> {
     }
 
     pub fn posix(&self) -> bool {
-        self.name == "awk"
+        hosted(self.name)
     }
 
     // Only translate arguments known to be paths. Preserve messages, regexes,

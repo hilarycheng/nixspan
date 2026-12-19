@@ -9,7 +9,8 @@ Measure performance against the user's existing MSYS2 workflow before claiming a
 Maintain the SDK, runtime, build recipes and small, versioned patches.
 Prefer the original build system. Keep host tools separate from the target sysroot.
 Run Native target tests on Windows. Keep cross-build probes unknown unless measured on the target.
-The next packaging experiment should use a utility that already ships configure.
+The [Native cross compiler](tests/README.md#native-cross-compiler) separates configure's build helpers from target programs.
+Use a real target probe before caching any execution results. GNU Bash is the next independent shell.
 Use [sbase](tests/README.md#upstream-sbase-checks) as the Make example.
 The [Fish component probe](tests/README.md#native-fish-component-checks) tests Rust libraries on the Native ABI.
 The full shell connects the Rust Windows target to the Nixspan SDK.

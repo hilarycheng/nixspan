@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Freestanding Windows x64 Native compiler driver for configure and make.
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+lib=${NIXSPAN_LIBDIR:?Set NIXSPAN_LIBDIR to the private cross-sdk lib directory}
+cc=${NIXSPAN_CLANG:-clang}
+resource=${NIXSPAN_RESOURCE_DIR:-$("$cc" -print-resource-dir)}
+args=(--target=x86_64-pc-windows-msvc -ffreestanding -fno-ms-compatibility -fno-short-wchar -std=gnu11
+      -U_WIN32 -U_WIN64 -D__NIXSPAN__ -DNATIVE -nostdinc -fno-builtin
+      -isystem "$root/tools/cross/include" -isystem "$root/include/libc" -isystem "$root/include"
+      -isystem "$resource/include" -isystem "$root/include/freestanding"
+      -funwind-tables -fstack-protector-strong -Xclang -cfguard -ffunction-sections -fdata-sections)
+for arg; do
+    case "$arg" in
+        -E|-S|-c|-M|-MM|--version|-dumpmachine) exec "$cc" "${args[@]}" "$@" ;;
+    esac
+done
+exec "$cc" "${args[@]}" -nostdlib -fuse-ld=lld "$@" \
+    -Wl,/subsystem:native,/entry:entry,/nodefaultlib,/dynamicbase,/highentropyva,/nxcompat \
+    -Wl,/incremental:no,/opt:ref,/guard:cf,/cetcompat,/stack:8388608,/threads:1 \
+    "$lib/crt0.obj" "$lib/posix.lib" "$lib/libc.lib" "$lib/ntdll.lib" "$lib/jump.lib" "$lib/support.lib"

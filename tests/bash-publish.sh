@@ -1,7 +1,7 @@
 # Run with Bash on the build host. Use disposable marker files for every image.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-source tools/bash/publish.sh
+source ports/bash/5.3.20/publish.sh
 sbase_programs=(cat grep)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT

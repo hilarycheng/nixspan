@@ -11,7 +11,7 @@ Implement reusable POSIX behaviour once in the SDK. Keep program-specific change
 
 | Owner | Current location and migration |
 | --- | --- |
-| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. Start with [Awk](ports/awk/20261106/prepare.py). Fish, Bash and sbase still live under `tools/`. |
+| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. [Awk](ports/awk/20261106/prepare.py) and [Bash](ports/bash/5.3.20/build.sh) use this layout. Fish and sbase still live under `tools/`. |
 | Public POSIX SDK | `include/posix/` overlays `include/libc/` and `include/` for the cross compiler. `src/posix/` builds into posix.lib. Shared C functions also live in `src/stream.c`, `src/identity.c` and `src/calendar.c`. The Rust SDK lives in `src/rust/posix/`. |
 | Windows core | `src/core/` owns private NT process declarations and the launcher’s token and image checks. Handle transfer and console transport still span `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Keep these internals out of public headers. |
 | Build host | `tools/cross/` contains the compiler driver, bootstrap, Unicode generator, import definition and sysroot export. Make and Patch in `tools/sbase/host.sh` serve multiple ports. |
@@ -84,7 +84,7 @@ Pipes and redirected files receive no automatic ANSI decoration.
 
 ### GNU Bash 5.3.20
 
-The [Bash recipe](tools/bash/5.3.20/build.sh) targets the Native ABI with GNU Readline.
+The [Bash recipe](ports/bash/5.3.20/build.sh) targets the Native ABI with GNU Readline.
 The [console entry](src/bash-console.c) starts the real interpreter in the adjacent bin directory.
 The interpreter handles editing, completions, command parsing, fork and pipelines.
 The console selects only the session settings. It skips startup files and leaves history off disk.

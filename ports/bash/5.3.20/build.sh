@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
-recipe=$root/tools/bash/5.3.20
+recipe=$root/ports/bash/5.3.20
 out=$root/build/bash
 cache=$out/upstream
 lib=${NIXSPAN_LIBDIR:?Set NIXSPAN_LIBDIR to your private Native SDK}

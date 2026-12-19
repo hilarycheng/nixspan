@@ -72,7 +72,7 @@ def interrupt(tty, prompt, observer):
         print('PASS Windows process cleanup', flush=True)
 
 
-def check_reader(launcher, observer):
+def check_reader(launcher, observer, fd_test=False):
     tty = Terminal(launcher)
 
     def prompt(line=None, expect=None):
@@ -87,7 +87,15 @@ def check_reader(launcher, observer):
         prompt()
         prompt('base=$PWD; echo "$BASH_VERSION $- $PWD"; command -v cat',
                r'\n5\.3\.20\(1\)-release [a-zA-Z]*i[a-zA-Z]* /c/[^\n]+\n/bin/cat\n')
-        prompt('test -z "$(ls -A)" && mkdir "香港 目錄" "Dotted Dir"; echo NEW=$?', r'\nNEW=0\n')
+        initial = 'fd-test.exe' if fd_test else ''
+        prompt(f'test "$(ls -A)" = "{initial}" && mkdir "香港 目錄" "Dotted Dir"; echo NEW=$?', r'\nNEW=0\n')
+        if fd_test:
+            probe = './fd-test.exe --tty-reader'
+            for command in (f'{probe} input', f'{probe} output </dev/null',
+                            f'echo pipe | {probe} output', f'{probe} alias 3<&0 </dev/null',
+                            f'{probe} cloexec'):
+                prompt(command + '; echo FDS=$?', r'\nFDS=0\n')
+            print('PASS terminal input event follows dup, pipe, close and FD_CLOEXEC', flush=True)
         # Type an extra CJK scalar, erase it, and check the executed command.
         prompt('echo 香港測\x7f', r'\n香港\n')
         for prefix, name in [('香', '香港 目錄'), ('Dott', 'Dotted Dir')]:
@@ -153,9 +161,10 @@ if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('launcher', type=Path)
     parser.add_argument('--observer', help='Use this separate Windows SSH entry to verify process lifetimes')
+    parser.add_argument('--fd-test', action='store_true', help='Expect only the Native fd-test.exe in the starting directory')
     parser.add_argument('--pixels', action='store_true', help='Also check actual xterm glyph colors on Xvfb')
     args = parser.parse_args()
     launch = str(args.launcher.resolve(strict=True))
-    check_reader(launch, args.observer)
+    check_reader(launch, args.observer, args.fd_test)
     if args.pixels:
         check_pixels(launch, 'bash')

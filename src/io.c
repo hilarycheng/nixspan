@@ -13,7 +13,24 @@ API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
 API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 HANDLE rt_root;
-int rt_has_bin;
+const UNICODE_STRING *rt_shell_image;
+
+/* An image section can retain its old name after a package moves. A clone
+   may report that stale name even when the newly launched shell does not.
+   Snapshot only the original process's kernel path, before its first fork.
+   The spawn protocol never accepts a path from a ticket or the environment. */
+static int remember_shell(void)
+{
+    static struct { UNICODE_STRING value; WCHAR buf[RT_PATH_UNITS]; } self;
+    if(rt_shell_image || NtQueryInformationProcess((HANDLE)(LONG_PTR)-1,(PROCESSINFOCLASS)43,
+       &self,sizeof self,NULL)<0 || self.value.Buffer!=self.buf ||
+       self.value.Length>sizeof self.buf || self.value.Length%2 || self.value.Length<8)
+        return -1;
+    for(size_t i=0;i<self.value.Length/2;i++) if(!self.buf[i]) return -1;
+    rt_shell_image=&self.value;
+    return 0;
+}
+
 enum { FDS=32 };
 static HANDLE files[FDS];
 enum { RT_REGULAR=1, RT_NULL=2 };
@@ -49,7 +66,13 @@ int close(int f)
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
     files[f]=NULL;
     access_flags[f]=descriptor_flags[f]=0;
+    int input_closed=has_tty && terminal[f]==NS_INPUT;
     terminal[f]=object_kind[f]=0;
+    if(input_closed && rt_read_ready){
+        for(int i=0;i<FDS;i++) if(terminal[i]==NS_INPUT) return 0;
+        if(NtClose(rt_read_ready)<0) _exit(118);
+        rt_read_ready=NULL;
+    }
     return 0;
 }
 static int vacant(int start)
@@ -180,12 +203,21 @@ int rt_clean_handles(void)
     return 0;
 }
 
+/* Output-only mappings need the terminal port, but must not be able to
+   consume a pending cooked-input notification. */
+static void inherit_terminal(const TtyPort *port,HANDLE reader,BOOLEAN enable)
+{
+    rt_tty_inherit(port,enable);
+    if(reader && rt_inherit(reader,enable)) _exit(118);
+}
+
 void rt_end_transfer(void)
 {
     if(transfer.tty.magic){
-        rt_tty_inherit(&transfer.tty,FALSE);
+        inherit_terminal(&transfer.tty,transfer.read_ready,FALSE);
         transfer.tty.magic=0;
     }
+    transfer.read_ready=NULL;
     for(int i=0;i<FDS;i++){
         HANDLE h=transfer.fd[i].h;
         if(h && rt_inherit(h,FALSE)) _exit(118);
@@ -197,7 +229,7 @@ void rt_end_transfer(void)
 int rt_begin_transfer(UNICODE_STRING *data,int same)
 {
     /* Only an exec of the installed shell itself retains /bin lookup. */
-    transfer.magic=rt_has_bin && same?FD_SHELL_MAP:FD_MAP;
+    transfer.magic=rt_shell_image && same?FD_SHELL_MAP:FD_MAP;
     transfer.parent=(ULONG)getpid();
     if(rt_clean_handles()) return -1;
     int any=0,tty=0;
@@ -210,6 +242,7 @@ int rt_begin_transfer(UNICODE_STRING *data,int same)
         }
         if(has_tty && terminal[i]){
             transfer.fd[i].file=1+terminal[i];
+            if(terminal[i]==NS_INPUT) transfer.read_ready=rt_read_ready;
             tty=1;
             continue;
         }
@@ -226,13 +259,12 @@ int rt_begin_transfer(UNICODE_STRING *data,int same)
     if(tty){
         transfer.tty=*rt_tty_port();
         transfer.tty.parent=transfer.parent;
-        transfer.read_ready=rt_read_ready;
-        rt_tty_inherit(&transfer.tty,TRUE);
+        inherit_terminal(&transfer.tty,transfer.read_ready,TRUE);
         any=1;
     }
     data->Buffer=(PWSTR)&transfer;
     data->MaximumLength=data->Length=!tty?offsetof(FdMap,tty):
-        (rt_read_ready?sizeof transfer:offsetof(FdMap,read_ready));
+        (transfer.read_ready?sizeof transfer:offsetof(FdMap,read_ready));
     return any;
 }
 
@@ -288,8 +320,8 @@ static int receive_launch(const LaunchTicket *ticket)
     LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
     if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=ticket->magic ||
        offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
-    rt_has_bin=offer.magic==NS_SHELL;
-    if((offer.interrupt || offer.read_ready) && (!rt_has_bin || offer.kind[0]!=NS_INPUT ||
+    if(offer.magic==NS_SHELL && remember_shell()) return -1;
+    if((offer.interrupt || offer.read_ready) && (!rt_shell_image || offer.kind[0]!=NS_INPUT ||
        offer.kind[1]!=NS_OUTPUT || offer.kind[2]!=NS_ERROR ||
        offer.interrupt==offer.tty.request || offer.interrupt==offer.tty.reply ||
        offer.read_ready==offer.interrupt || rt_use_interrupt(offer.interrupt) ||
@@ -350,8 +382,9 @@ int rt_import_fds(void)
     if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
     FdMap *map=(FdMap *)p->data.Buffer;
     if((map->magic!=FD_MAP && map->magic!=FD_SHELL_MAP) || map->parent!=(ULONG)getppid()) return -1;
-    rt_has_bin=map->magic==FD_SHELL_MAP;
+    if(map->magic==FD_SHELL_MAP && remember_shell()) return -1;
     rt_drop_fds();
+    int console_input=0;
     for(int i=0;i<FDS;i++){
         HANDLE h=map->fd[i].h;
         if(!h){
@@ -366,6 +399,7 @@ int rt_import_fds(void)
             }
             if(!extended || kind<2 || kind>1+STREAM_ERR) return -1;
             terminal[i]=kind-1;
+            if(terminal[i]==NS_INPUT) console_input=1;
             access_flags[i]=(kind==2 || kind==1+STREAM_IN)?O_RDONLY:O_WRONLY;
             has_tty=1;
             continue;
@@ -380,7 +414,7 @@ int rt_import_fds(void)
         object_kind[i]=map->fd[i].file;
         access_flags[i]=map->fd[i].access;
     }
-    if(reader && rt_use_reader(map->read_ready,TRUE)) return -1;
+    if(reader && (!console_input || rt_use_reader(map->read_ready,TRUE))) return -1;
     if(extended) return has_tty?rt_import_tty(&map->tty):-1;
     return rt_clean_handles();
 }
@@ -399,7 +433,7 @@ int rt_inherit_fds(BOOLEAN enable)
         for(int j=0;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }
-    if(has_tty) rt_tty_inherit(rt_tty_port(),enable);
+    if(has_tty) inherit_terminal(rt_tty_port(),rt_read_ready,enable);
     return 0;
 }
 int pipe(int f[2])

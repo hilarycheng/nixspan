@@ -24,8 +24,7 @@ void rt_tty_inherit(const TtyPort *p,BOOLEAN enable)
     /* Do not continue with a partially inheritable channel. */
     if(rt_inherit(p->section,enable) || rt_inherit(p->request,enable) ||
        rt_inherit(p->reply,enable) || rt_inherit(p->guard,enable) ||
-       rt_inherit(p->groups,enable) ||
-       (rt_read_ready && p->section==port.section && rt_inherit(rt_read_ready,enable))) _exit(118);
+       rt_inherit(p->groups,enable)) _exit(118);
 }
 
 /* Each tty-run creates a new session. The group lock is independent from

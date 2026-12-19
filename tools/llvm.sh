@@ -229,36 +229,24 @@ bash_shell()(
         [[ $(sha256sum < expected) == "$(sha256sum < received)" ]]
         echo "PASS GNU Bash binary pipeline"
     )
-    # Never merge an unknown executable into the command search directory.
-    shopt -s nullglob dotglob
-    for image in "$shell"/bin/*; do
-        [[ -f $image && ! -L $image && -f $work/bin/${image##*/} ]] ||
-            { echo "Unexpected installed entry: $image" >&2; exit 1; }
-    done
-    mkdir -p "$shell/bin"
-    # Keep identical files in place. Windows can refuse even a byte-identical
-    # replacement while another process has a file open without delete sharing.
-    # Publish the interpreter last, after all its dependencies are present.
-    local hash
-    local -a publish=() present=()
-    local -A installed=()
-    for name in "${sbase_programs[@]}"; do publish+=("bin/$name.exe"); done
-    publish+=(sbase-LICENSE bash.exe bin/bash.exe)
-    for name in "${publish[@]}"; do
-        [[ ! -L $shell/$name && ( ! -e $shell/$name || -f $shell/$name ) ]]
-        if [[ -f $shell/$name ]]; then present+=("$name"); fi
-    done
-    (cd "$work"; sha256sum -b -- "${publish[@]}") > "$work/package.sha256"
-    if (( ${#present[@]} )); then
-        (cd "$shell"; sha256sum -b -- "${present[@]}") > "$work/installed.sha256"
-        while read -r hash name; do installed[${name#\*}]=$hash; done < "$work/installed.sha256"
-    fi
-    while read -r hash name; do
-        name=${name#\*}
-        if [[ ${installed[$name]-} != "$hash" ]]; then mv -fT -- "$work/$name" "$shell/$name"; fi
-    done < "$work/package.sha256"
-    (cd "$shell"; sha256sum --check --status -) < "$work/package.sha256"
-    echo "PASS installed Bash package hashes"
+    # Keep all completion fixtures outside the publication unit.
+    mkdir "$work/fixtures" "$work/package"
+    mv -- "$work/bin/"{gr_directory,gr_data,gr_console,gr.dot}.exe "$work/fixtures/"
+    mv -- "$work/bin" "$work/bash.exe" "$work/sbase-LICENSE" "$work/package/"
+    # This exact interpreter already ran in another directory. Check the
+    # forked child too. Parent-only lookup missed a Windows relocation bug.
+    verify_location()(
+        local exe=$1 found
+        cd "$work/香港 test"
+        found=$("$exe" -c 'test -x /bin/cat && (test -x /bin/cat && command -v grep) &&
+            echo moved | cat | grep moved && bash -c "echo nested | grep nested | cat"')
+        [[ $found == $'/bin/grep\nmoved\nnested' ]]
+    )
+    verify_location "$PWD/$work/package/bash.exe"
+    source tools/bash/publish.sh
+    publish_bash "$work/package" "$shell" "$work/package.sha256"
+    verify_location "$PWD/$shell/bash.exe"
+    echo "PASS relocated Bash parent, clone, pipeline and nested shell"
 )
 fish_shell(){
     local inputs=build/fish

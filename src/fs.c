@@ -231,12 +231,12 @@ static int system_file(HANDLE h)
     return (basic.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_DIRECTORY))==FILE_ATTRIBUTE_SYSTEM;
 }
 
-static int decode_link(UNICODE_STRING *u)
+static int decode_link_at(HANDLE parent,UNICODE_STRING *u)
 {
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
-    oa.RootDirectory=rt_root;
+    oa.RootDirectory=parent;
     oa.ObjectName=u;
     IO_STATUS_BLOCK io;
     HANDLE h;
@@ -258,6 +258,8 @@ static int decode_link(UNICODE_STRING *u)
     target_text[bytes]=0;
     return (int)bytes;
 }
+
+static int decode_link(UNICODE_STRING *u){return decode_link_at(rt_root,u);}
 
 static int expand_link(UNICODE_STRING *u,size_t end)
 {
@@ -356,13 +358,68 @@ static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG optio
 
 static int info(HANDLE h,FILE_STANDARD_INFORMATION *data);
 
+/* A directory fd anchors one child name. Never re-resolve it through cwd. */
+static int child_name(int fd,const char *name,HANDLE *parent,UNICODE_STRING *child)
+{
+    if(!name) return fail(EFAULT);
+    if(!*name) return fail(ENOENT);
+    *parent=rt_file(fd);
+    if(!*parent) return -1;
+    FILE_STANDARD_INFORMATION data;
+    if(info(*parent,&data)) return -1;
+    if(!data.Directory) return fail(ENOTDIR);
+    ULONG bytes=0,n;
+    while(name[bytes]){
+        unsigned char c=(unsigned char)name[bytes++];
+        if(c<32 || c=='/' || c=='\\' || c==':' || c=='*' || c=='?' ||
+           c=='"' || c=='<' || c=='>' || c=='|') return fail(EINVAL);
+        if(bytes>=CAP) return fail(ENAMETOOLONG);
+    }
+    if(convert(name,bytes,&n)) return -1;
+    if(!n || input[n-1]=='.' || input[n-1]==' ' || reserved(input,n)) return fail(EINVAL);
+    if(n>255) return fail(ENAMETOOLONG);
+    input[n]=0;
+    RtlInitUnicodeString(child,input);
+    return 0;
+}
+
+static int acquire_child(HANDLE parent,UNICODE_STRING *child,HANDLE *h,ULONG rights,ULONG options)
+{
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.RootDirectory=parent;
+    oa.ObjectName=child;
+    oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtOpenFile(h,rights|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,options|FILE_SYNCHRONOUS_IO_NONALERT);
+    return s<0?error(s):0;
+}
+
+int openat(int fd,const char *name,int flags,...)
+{
+    if((flags&~O_CLOEXEC)!=O_DIRECTORY) return fail(EINVAL);
+    HANDLE h;
+    if(fd==AT_FDCWD){
+        if(acquire_mode(name,&h,FILE_LIST_DIRECTORY|FILE_TRAVERSE,FILE_OPEN,FILE_DIRECTORY_FILE,0)) return -1;
+    }else{
+        HANDLE parent;
+        UNICODE_STRING child;
+        if(child_name(fd,name,&parent,&child) ||
+           acquire_child(parent,&child,&h,FILE_LIST_DIRECTORY|FILE_TRAVERSE,FILE_DIRECTORY_FILE)) return -1;
+    }
+    return rt_attach(h,flags);
+}
+
 int open(const char *name,int flags,...)
 {
+    if(flags&O_DIRECTORY) return openat(AT_FDCWD,name,flags);
     int acc=flags&3;
     if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC) ||
        ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
     ULONG rights=FILE_READ_ATTRIBUTES|(acc==O_WRONLY?0:FILE_READ_DATA);
     if(acc) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
+    if(acc && (flags&O_CREAT)) rights|=FILE_WRITE_ATTRIBUTES;
     ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
     HANDLE h;
     if(!rt_available()) return fail(EMFILE);
@@ -390,6 +447,11 @@ int open(const char *name,int flags,...)
     return rt_attach(h,flags);
 }
 
+int creat(const char *name,unsigned mode)
+{
+    return open(name,O_WRONLY|O_CREAT|O_TRUNC,mode);
+}
+
 static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)
 {
     IO_STATUS_BLOCK io;
@@ -398,6 +460,53 @@ static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)
 }
 
 API NtQueryVolumeInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,ULONG);
+
+static int update_times(HANDLE h,const struct timespec times[2])
+{
+    FILE_STANDARD_INFORMATION data;
+    if(info(h,&data)) return -1;
+    if(!data.Directory && data.links!=1) return fail(EACCES);
+    struct { LONGLONG created,accessed,written,changed; ULONG attributes; } basic={0};
+    LARGE_INTEGER now={0};
+    for(int i=0;i<2;i++){
+        long ns=times?times[i].tv_nsec:UTIME_NOW;
+        LONGLONG value;
+        if(ns==UTIME_OMIT) continue;
+        if(ns==UTIME_NOW){
+            if(!now.QuadPart && NtQuerySystemTime(&now)<0) return fail(EIO);
+            value=now.QuadPart;
+        }else{
+            if(ns<0 || ns>=1000000000) return fail(EINVAL);
+            LONGLONG sec=times[i].tv_sec;
+            if(sec < -11644473600LL || sec > (INT64_MAX-ns/100)/10000000-11644473600LL)
+                return fail(EOVERFLOW);
+            value=(sec+11644473600LL)*10000000+ns/100;
+            if(!value) return fail(EOVERFLOW); /* NT reserves zero for unchanged. */
+        }
+        if(i) basic.written=value;
+        else basic.accessed=value;
+    }
+    if(!basic.accessed && !basic.written) return 0;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtSetInformationFile(h,&io,&basic,sizeof basic,(FILE_INFORMATION_CLASS)4);
+    return s<0?error(s):0;
+}
+
+int futimens(int fd,const struct timespec times[2])
+{
+    HANDLE h=rt_file(fd);
+    return h?update_times(h,times):-1;
+}
+
+int utimensat(int fd,const char *name,const struct timespec times[2],int flags)
+{
+    if(fd!=AT_FDCWD || (flags&~AT_SYMLINK_NOFOLLOW)) return fail(EINVAL);
+    HANDLE h;
+    if(acquire_mode(name,&h,FILE_WRITE_ATTRIBUTES,FILE_OPEN,0,!flags)) return -1;
+    int rc=update_times(h,times);
+    NtClose(h);
+    return rc;
+}
 
 static struct timespec stamp(LONGLONG t)
 {
@@ -420,6 +529,9 @@ static int metadata(HANDLE h,struct stat *st)
     s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
     if(s<0) return error(s);
     st->st_dev=volume.serial;
+    st->st_uid=(uid_t)-1;
+    st->st_gid=(gid_t)-1;
+    st->st_rdev=0;
     st->st_ino=(unsigned long long)d.id;
     st->st_mode=d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG;
     st->st_nlink=d.links;
@@ -450,23 +562,30 @@ int stat(const char *name,struct stat *st)
     return rc;
 }
 
-int lstat(const char *name,struct stat *st)
+int fstatat(int fd,const char *name,struct stat *st,int flags)
 {
     if(!st) return fail(EFAULT);
-    HANDLE h;
-    if(acquire_mode(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
+    if(!flags && fd==AT_FDCWD) return stat(name,st);
+    if(flags!=AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
+    HANDLE h,parent;
+    UNICODE_STRING u;
+    if(fd==AT_FDCWD){
+        if(acquire_mode(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
+        parent=rt_root;
+    }else if(child_name(fd,name,&parent,&u) || acquire_child(parent,&u,&h,0,0)) return -1;
     int rc=metadata(h,st);
     int marked=rc?-1:system_file(h);
     NtClose(h);
     if(marked<=0) return marked;
-    UNICODE_STRING u;
-    if(resolve(name,&u)) return -1;
-    int n=decode_link(&u);
+    if(fd==AT_FDCWD && resolve(name,&u)) return -1;
+    int n=decode_link_at(parent,&u);
     if(n<0) return -1;
     st->st_mode=S_IFLNK;
     st->st_size=n;
     return 0;
 }
+
+int lstat(const char *name,struct stat *st){return fstatat(AT_FDCWD,name,st,AT_SYMLINK_NOFOLLOW);}
 
 ssize_t readlink(const char *name,char *buf,size_t cap)
 {
@@ -486,6 +605,7 @@ API NtQueryDirectoryFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,
 
 struct rt_dir {
     HANDLE handle;
+    int descriptor;
     BOOLEAN started;
     struct dirent entry;
     struct {
@@ -503,10 +623,22 @@ DIR *opendir(const char *name)
 {
     DIR *d=calloc(1,sizeof *d);
     if(!d) return NULL;
+    d->descriptor=-1;
     if(acquire(name,&d->handle,FILE_LIST_DIRECTORY,FILE_OPEN,FILE_DIRECTORY_FILE)){
         free(d);
         return NULL;
     }
+    return d;
+}
+
+DIR *fdopendir(int fd)
+{
+    HANDLE h=rt_file(fd);
+    FILE_STANDARD_INFORMATION data;
+    if(!h || info(h,&data)) return NULL;
+    if(!data.Directory){fail(ENOTDIR);return NULL;}
+    DIR *d=calloc(1,sizeof *d);
+    if(d){d->descriptor=fd;d->handle=h;}
     return d;
 }
 
@@ -533,8 +665,11 @@ struct dirent *readdir(DIR *d)
 int closedir(DIR *d)
 {
     if(!d) return fail(EBADF);
-    NTSTATUS s=NtClose(d->handle);
+    int fd=d->descriptor;
+    HANDLE h=d->handle;
     free(d);
+    if(fd>=0) return close(fd);
+    NTSTATUS s=NtClose(h);
     return s<0?error(s):0;
 }
 
@@ -594,18 +729,39 @@ int symlink(const char *target,const char *name)
 int mkdir(const char *name,unsigned mode)
 {
     (void)mode;
-    if(mutable_name(name)) return -1;
+    if(!name) return fail(EFAULT);
+    size_t n=0;
+    while(name[n]) if(++n>=CAP) return fail(ENAMETOOLONG);
+    while(n && (name[n-1]=='/' || name[n-1]=='\\')) --n;
+    if(!n) return fail(*name?EACCES:ENOENT);
+    size_t start=n;
+    while(start && name[start-1]!='/' && name[start-1]!='\\') --start;
+    if(name[start]=='.' && (n-start==1 || (n-start==2 && name[start+1]=='.'))){
+        struct stat st;
+        return stat(name,&st)?-1:fail(EEXIST);
+    }
+    /* Directory creation accepts trailing separators, unlike unlink and rename. */
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    if(!u.Length) return fail(EEXIST);
     HANDLE h;
     if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_CREATE,FILE_DIRECTORY_FILE)) return -1;
     NtClose(h);
     return 0;
 }
 
-static int remove_entry(const char *name,ULONG options)
+int unlinkat(int fd,const char *name,int flags)
 {
-    if(mutable_name(name)) return -1;
+    if(flags && flags!=AT_REMOVEDIR) return fail(EINVAL);
+    ULONG options=flags?FILE_DIRECTORY_FILE:FILE_NON_DIRECTORY_FILE;
     HANDLE h;
-    if(acquire(name,&h,DELETE,FILE_OPEN,options)) return -1;
+    if(fd==AT_FDCWD){
+        if(mutable_name(name) || acquire(name,&h,DELETE,FILE_OPEN,options)) return -1;
+    }else{
+        HANDLE parent;
+        UNICODE_STRING child;
+        if(child_name(fd,name,&parent,&child) || acquire_child(parent,&child,&h,DELETE,options)) return -1;
+    }
     IO_STATUS_BLOCK io;
     ULONG disposition=3;
     NTSTATUS s=NtSetInformationFile(h,&io,&disposition,sizeof disposition,(FILE_INFORMATION_CLASS)64);
@@ -613,8 +769,8 @@ static int remove_entry(const char *name,ULONG options)
     return s<0?error(s):0;
 }
 
-int unlink(const char *name){return remove_entry(name,FILE_NON_DIRECTORY_FILE);}
-int rmdir(const char *name){return remove_entry(name,FILE_DIRECTORY_FILE);}
+int unlink(const char *name){return unlinkat(AT_FDCWD,name,0);}
+int rmdir(const char *name){return unlinkat(AT_FDCWD,name,AT_REMOVEDIR);}
 
 static int rename_handle(HANDLE h,const char *dest)
 {

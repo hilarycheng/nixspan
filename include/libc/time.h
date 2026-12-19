@@ -1,0 +1,19 @@
+#pragma once
+#ifndef _TIME_T_DEFINED
+typedef long long time_t;
+#define _TIME_T_DEFINED
+#endif
+#ifndef _TIMESPEC_DEFINED
+#define _TIMESPEC_DEFINED
+struct timespec { time_t tv_sec; long tv_nsec; };
+#endif
+struct tm {
+    int tm_sec,tm_min,tm_hour,tm_mday,tm_mon,tm_year;
+    int tm_wday,tm_yday,tm_isdst;
+    long tm_gmtoff;
+    const char *tm_zone;
+};
+time_t time(time_t *);
+struct tm *localtime(const time_t *);
+time_t mktime(struct tm *);
+char *strptime(const char *,const char *,struct tm *);

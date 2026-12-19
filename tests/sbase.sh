@@ -1,0 +1,153 @@
+set -euo pipefail
+cd "$1"
+bin=$(cygpath -am sbase)
+tmp=$(mktemp -d sbase-test.XXXXXXXX)
+trap 'rm -rf -- "$tmp"' EXIT
+# The minimal MSYS2 host provides coreutils without diffutils.
+same(){
+    local a b
+    a=$(sha256sum < "$1") || return 1
+    b=$(sha256sum < "$2") || return 1
+    [[ $a == "$b" ]]
+}
+text_matches(){
+    local actual expected=$2
+    # read through EOF to retain trailing newlines. Text must not contain NUL.
+    if IFS= read -r -d '' actual < "$1"; then return 1; fi
+    [[ $actual == "${expected//$'\n'/$'\r\n'}" ]]
+}
+check(){
+    local line=$1 expected=$2 status=0
+    ./nsh.exe --path "$bin" -c "$line" > "$tmp/out" 2> "$tmp/err" || status=$?
+    # The Win32 broker writes text in CRT text mode.
+    if [[ $status != "$expected" ]] ||
+       ! text_matches "$tmp/out" "${3-}" ||
+       ! text_matches "$tmp/err" "${4-}"; then
+        echo "FAIL $line (status $status, expected $expected)" >&2
+        cat "$tmp/out" "$tmp/err" >&2
+        exit 1
+    fi
+    echo "PASS $line"
+}
+check true.exe 0
+check false.exe 1
+check 'echo.exe "Hello Nixspan" | cat' 0 $'Hello Nixspan\n'
+check 'echo "Hello Nixspan" | cat' 0 $'Hello Nixspan\n'
+check 'echo.exe -n first second | cat -u -' 0 'first second'
+check 'pwd.exe -P' 0 "$PWD"$'\n'
+check 'echo.exe "Hello Nixspan" | wc' 0 $'1 2 14\n'
+check 'echo.exe -n "香港　測試" | wc -wm' 0 $'2 5\n'
+check 'echo.exe -n "香港　測試" | wc -c' 0 $'15\n'
+check "cat $tmp/missing" 1 '' "cat: open $tmp/missing: No such file or directory"$'\n'
+check 'cat -z' 1 '' $'usage: cat [-u] [file ...]\n'
+printf 'one\ntwo\n' > "$tmp/two words"
+check "wc -l < \"$tmp/two words\"" 0 $'2\n'
+dd if=/dev/zero bs=8192 count=5 status=none > "$tmp/in"
+printf '\000\r\n\032\377end' >> "$tmp/in"
+check "cat $tmp/in | cat > $tmp/copy" 0
+same "$tmp/in" "$tmp/copy" || { echo 'Binary copy mismatch' >&2; exit 1; }
+echo 'PASS binary copy'
+
+tree=$tmp/tree
+check "mkdir -p ./$tmp/another/child/" 0
+[[ -d $tmp/another/child ]]
+check "mkdir $tmp/trailing/" 0
+[[ -d $tmp/trailing ]]
+check "mkdir -p $tree/sub/deep" 0
+check "mkdir -p $tree/sub/deep" 0
+[[ -d $tree/sub/deep ]]
+check "mkdir $tree" 1 '' "mkdir: mkdir $tree: File exists"$'\n'
+check "mkdir -m 700 $tree/private" 1 '' $'mkdir: Unix modes are unsupported\n'
+[[ ! -e $tree/private ]]
+check "mkdir \"$tree/香港 測試\" $tree/.hidden" 0
+printf 'file\n' > "$tree/alpha"
+printf 'nested\n' > "$tree/sub/deep/file"
+printf 'keep\n' > "$tmp/keep"
+check "ls $tree" 0 $'alpha\nsub\n香港 測試\n'
+check "ls -Ap $tree" 0 $'.hidden/\nalpha\nsub/\n香港 測試/\n'
+check "ls -r $tree" 0 $'香港 測試\nsub\nalpha\n'
+check "ls -R $tree/sub" 0 $'deep\n\n'"$tree/sub/deep:"$'\nfile\n'
+check "ls -l $tree/alpha > $tmp/details" 0
+[[ $(<"$tmp/details") == '-????????? '*" 5 "*"Z $tree/alpha" ]]
+check "ls -la > $tmp/top" 0
+[[ $(<"$tmp/top") == *"Z sbase"* ]]
+check "ls -a $tree" 0 $'.\n..\n.hidden\nalpha\nsub\n香港 測試\n'
+check "ls $tree | wc -l" 0 $'3\n'
+check "rm $tree/alpha" 0
+[[ ! -e $tree/alpha ]]
+check "rm $tree/alpha" 1 '' "rm: stat $tree/alpha: No such file or directory"$'\n'
+check "rm -f $tree/alpha" 0
+check "rm $tree/sub" 1 '' "rm: unlink $tree/sub: Is a directory"$'\n'
+check "rm -r $tree/sub/." 1 '' "rm: refusing to remove $tree/sub/."$'\n'
+check "rm -r $tree/sub/.." 1 '' "rm: refusing to remove $tree/sub/.."$'\n'
+[[ -f $tree/sub/deep/file ]]
+check "rm -r $tree/sub/" 0
+[[ ! -e $tree/sub && -d $tree/.hidden && -d "$tree/香港 測試" ]]
+check "rm -rf $tree" 0
+[[ ! -e $tree && $(<"$tmp/keep") == keep ]]
+echo 'PASS recursive removal preserved sibling'
+
+# Run upstream file utilities inside a private test tree.
+work=$tmp/ops
+check "mkdir -p $work/src/sub $work/dest" 0
+check "basename \"$work/香港 報告.txt\" .txt" 0 $'香港 報告\n'
+check 'basename /one/two///' 0 $'two\n'
+check 'dirname /one/two///' 0 $'/one\n'
+check 'dirname file' 0 $'.\n'
+check "touch -c $work/missing" 0
+[[ ! -e $work/missing ]]
+check "touch \"$work/src/中文 檔\" $work/src/sub/file" 0
+[[ -f "$work/src/中文 檔" && ! -s "$work/src/中文 檔" ]]
+check "touch -d 2024-02-29T12:34:56Z $work/src/sub/file" 0
+[[ $(stat -c %Y "$work/src/sub/file") == 1709210096 ]]
+check "touch -t 202312312359.58 $work/ref" 0
+[[ $(stat -c %Y "$work/ref") == 1704067198 ]]
+check "touch -a -T 1 $work/ref" 0
+[[ $(stat -c %Y "$work/ref") == 1704067198 ]]
+check "touch -r $work/ref $work/twin" 0
+[[ $(stat -c %Y "$work/twin") == 1704067198 ]]
+check "touch -m -T 0 $work/twin" 0
+[[ $(stat -c %Y "$work/twin") == 0 ]]
+check "touch -d 2023-02-29T12:34:56Z $work/bad" 1 '' $'touch: strptime 2023-02-29T12:34:56: Invalid date format\n'
+[[ ! -e $work/bad ]]
+check "cp $tmp/in $work/src/sub/data" 0
+same "$tmp/in" "$work/src/sub/data"
+check "cp $tmp/in $work/ref $work/dest" 0
+same "$tmp/in" "$work/dest/in"
+[[ -f $work/dest/ref ]]
+check "cp -r $work/src $work/src/child" 1 '' "cp: cannot copy $work/src into itself"$'\n'
+[[ ! -e $work/src/child ]]
+check "cp -r $work/src $work/clone" 0
+same "$tmp/in" "$work/clone/sub/data"
+[[ -f "$work/clone/中文 檔" ]]
+check "cp -p $work/ref $work/unsupported" 1 '' $'cp: preserving Unix ownership and mode is unsupported\n'
+[[ ! -e $work/unsupported ]]
+check "mv $work/clone $work/dest" 0
+[[ ! -e $work/clone && -d $work/dest/clone ]]
+check "mv $work/dest/clone/sub/data \"$work/改名 data\"" 0
+same "$tmp/in" "$work/改名 data"
+[[ ! -e $work/dest/clone/sub/data ]]
+check "unlink \"$work/改名 data\"" 0
+[[ ! -e "$work/改名 data" ]]
+check "rmdir $work/src" 1 '' "rmdir: rmdir $work/src: Directory not empty"$'\n'
+check "mkdir -p $work/empty/one" 0
+check "rmdir $work/empty/one $work/empty" 0
+[[ ! -e $work/empty ]]
+check "head -n 1 \"$tmp/two words\"" 0 $'one\n'
+check "cat \"$tmp/two words\" | head -1" 0 $'one\n'
+check "head -n 1 $tmp/in > $work/prefix" 0
+[[ $(stat -c %s "$work/prefix") == 40963 ]]
+echo 'PASS upstream file utilities'
+printf 'one\none\ntwo\nthree\nthree\n' > "$work/lines"
+check "tail -n 2 $work/lines" 0 $'three\nthree\n'
+check "tail -c 4 $work/lines" 0 $'ree\n'
+check "cat $work/lines | tail -n +4" 0 $'three\nthree\n'
+check "uniq $work/lines" 0 $'one\ntwo\nthree\n'
+check "uniq -c $work/lines" 0 $'      2 one\n      1 two\n      2 three\n'
+check "uniq -u $work/lines" 0 $'two\n'
+check "uniq -d $work/lines | rev" 0 $'eno\neerht\n'
+check 'echo.exe "香港 abc" | rev' 0 $'cba 港香\n'
+check 'printenv PATH' 0 "$bin"$'\n'
+check 'printenv NIXSPAN_UNSET' 1
+check 'sleep 0' 0
+check 'sleep 1' 0

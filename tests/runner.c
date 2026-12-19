@@ -39,10 +39,9 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
         return 113;
     }
     WCHAR path[MAX_PATH],root[MAX_PATH],env[768]={0},name[96];
-    DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH),session;
+    DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH);
     UINT len=GetSystemWindowsDirectoryW(root,MAX_PATH);
-    if(!n || n>=MAX_PATH || !len || len>=MAX_PATH ||
-       !ProcessIdToSessionId(GetCurrentProcessId(),&session) || !session) return 100;
+    if(!n || n>=MAX_PATH || !len || len>=MAX_PATH) return 100;
     WCHAR *leaf=wcsrchr(path,L'\\');
     if(!leaf || ++leaf-path>MAX_PATH-32 ||
        swprintf_s(leaf,MAX_PATH-(size_t)(leaf-path),L"native\\%ls",image)<0) return 101;
@@ -86,8 +85,9 @@ static int run(const WCHAR *image,enum Mode mode,unsigned index)
         section=CreateFileMappingW(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,bytes,name);
         if(!section || GetLastError()==ERROR_ALREADY_EXISTS) goto done;
         report=MapViewOfFile(section,FILE_MAP_READ|FILE_MAP_WRITE,0,0,bytes);
-        if(!report || swprintf_s(env,768,L"SystemRoot=%ls%cTEST_REPORT=\\Sessions\\%lu\\BaseNamedObjects\\%ls",
-                                root,0,session,name+6)<0) goto done;
+        WCHAR mapping[180];
+        if(!report || !local_section_path(mapping,ARRAYSIZE(mapping),name) ||
+           swprintf_s(env,768,L"SystemRoot=%ls%cTEST_REPORT=%ls",root,0,mapping)<0) goto done;
     } else if(swprintf_s(env,768,L"SystemRoot=%ls",root)<0) goto done;
     rc=104;
     const WCHAR *cmd=mode==BENCH && index==3?

@@ -6,6 +6,10 @@
 #define F_GETFL 3
 #define F_DUPFD_CLOEXEC 1030
 #define O_CLOEXEC 0x80000
+#define O_DIRECTORY 0x10000
+#define AT_FDCWD (-100)
+#define AT_SYMLINK_NOFOLLOW 0x100
+#define AT_REMOVEDIR 0x200
 #define O_ACCMODE 3
 int fcntl(int,int,...);
 #define O_RDONLY 0
@@ -16,3 +20,5 @@ int fcntl(int,int,...);
 #define O_TRUNC 512
 #define O_APPEND 1024
 int open(const char *,int,...);
+int openat(int,const char *,int,...);
+int creat(const char *,unsigned);

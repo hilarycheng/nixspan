@@ -1,7 +1,9 @@
 #pragma once
+#include <sys/types.h>
 #include <stddef.h>
 #include <stdarg.h>
 #define EOF (-1)
+#define BUFSIZ 8192
 #ifndef SEEK_SET
 #define SEEK_SET 0
 #define SEEK_CUR 1
@@ -19,6 +21,7 @@ int fflush(FILE *);
 int feof(FILE *);
 int ferror(FILE *);
 void clearerr(FILE *);
+void perror(const char *);
 int fseek(FILE *,long,int);
 long ftell(FILE *);
 void rewind(FILE *);
@@ -38,3 +41,4 @@ int vprintf(const char *restrict,va_list);
 int vfprintf(FILE *restrict,const char *restrict,va_list);
 int vsnprintf(char *restrict,size_t,const char *restrict,va_list);
 int rename(const char *,const char *);
+ssize_t getline(char **restrict,size_t *restrict,FILE *restrict);

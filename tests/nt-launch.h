@@ -4,6 +4,17 @@
 static BYTE user[SECURITY_MAX_SID_SIZE];
 static DWORD level;
 
+/* Resolve the Win32 Local\ mapping for a Native child. SSH runs in session 0. */
+static BOOL local_section_path(WCHAR *path,size_t count,const WCHAR *name)
+{
+    DWORD session;
+    if(wcsncmp(name,L"Local\\",6) || !ProcessIdToSessionId(GetCurrentProcessId(),&session))
+        return FALSE;
+    if(!session)
+        return swprintf_s(path,count,L"\\BaseNamedObjects\\%ls",name+6)>=0;
+    return swprintf_s(path,count,L"\\Sessions\\%lu\\BaseNamedObjects\\%ls",session,name+6)>=0;
+}
+
 static BOOL ordinary(HANDLE proc, BOOL parent)
 {
     HANDLE token;

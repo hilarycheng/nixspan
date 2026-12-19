@@ -1,7 +1,40 @@
+#include <libgen.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <errno.h>
+
+char *strerror(int code)
+{
+    switch(code){
+    case 0: return "Success";
+    case EACCES: return "Permission denied";
+    case EAGAIN: return "Resource temporarily unavailable";
+    case EBADF: return "Bad file descriptor";
+    case ECHILD: return "No child processes";
+    case EEXIST: return "File exists";
+    case EFAULT: return "Bad address";
+    case EILSEQ: return "Invalid byte sequence";
+    case EINVAL: return "Invalid argument";
+    case EIO: return "Input/output error";
+    case EISDIR: return "Is a directory";
+    case ELOOP: return "Too many levels of symbolic links";
+    case EMFILE: return "Too many open files";
+    case ENAMETOOLONG: return "File name too long";
+    case ENOENT: return "No such file or directory";
+    case ENOEXEC: return "Exec format error";
+    case ENOMEM: return "Cannot allocate memory";
+    case ENOSPC: return "No space left on device";
+    case ENOTDIR: return "Not a directory";
+    case ENOTEMPTY: return "Directory not empty";
+    case ENOTSUP: return "Operation not supported";
+    case EOVERFLOW: return "Value too large for data type";
+    case EPIPE: return "Broken pipe";
+    case ERANGE: return "Result out of range";
+    case ESPIPE: return "Illegal seek";
+    default: return "Unknown error";
+    }
+}
 
 #ifdef __clang__
 #include <intrin.h>
@@ -109,3 +142,32 @@ char *strndup(const char *s,size_t n)
 }
 
 char *strdup(const char *s){return strndup(s,SIZE_MAX);}
+
+static int separator(char c){return c=='/' || c=='\\';}
+
+static size_t strip_slashes(char *path)
+{
+    size_t n=strlen(path);
+    while(n>1 && separator(path[n-1])) path[--n]=0;
+    return n;
+}
+
+char *basename(char *path)
+{
+    if(!path || !*path) return ".";
+    size_t n=strip_slashes(path);
+    if(n==1 && separator(*path)) return path;
+    while(n && !separator(path[n-1])) --n;
+    return path+n;
+}
+
+char *dirname(char *path)
+{
+    if(!path || !*path) return ".";
+    size_t n=strip_slashes(path);
+    while(n && !separator(path[n-1])) --n;
+    if(!n) return ".";
+    while(n>1 && separator(path[n-1])) --n;
+    path[n]=0;
+    return path;
+}

@@ -58,6 +58,23 @@ int main(int argc,char **argv)
     CHECK(entry.st_nlink==1 && handle.st_size==3 && S_ISREG(handle.st_mode));
     CHECK(handle.st_mtime>0 && handle.st_ctime>0 && handle.st_atime>0);
     CHECK(handle.st_mtim.tv_nsec>=0 && handle.st_mtim.tv_nsec<1000000000);
+#ifdef NATIVE
+    struct timespec times[2]={{123,100},{456,987654300}};
+    CHECK(!futimens(fd,times) && !fstat(fd,&entry));
+    CHECK(entry.st_atime==123 && entry.st_atim.tv_nsec==100);
+    CHECK(entry.st_mtime==456 && entry.st_mtim.tv_nsec==987654300);
+    times[0].tv_nsec=UTIME_OMIT;
+    times[1].tv_nsec=UTIME_NOW;
+    CHECK(!utimensat(AT_FDCWD,file,times,0) && !fstat(fd,&entry));
+    CHECK(entry.st_atime==123 && entry.st_mtime>456);
+    times[1].tv_nsec=1000000000;
+    CHECK(futimens(fd,times)<0 && errno==EINVAL);
+    times[1].tv_sec=0x7fffffffffffffffLL;
+    times[1].tv_nsec=0;
+    CHECK(futimens(fd,times)<0 && errno==EOVERFLOW);
+    CHECK(utimensat(AT_FDCWD,"alias.bin",NULL,0)<0 && errno==EACCES);
+    CHECK(utimensat(AT_FDCWD,"junction/guard.bin",NULL,0)<0 && errno==EACCES);
+#endif
     DIR *dir=opendir(".");
     CHECK(dir);
     int found=0;
@@ -105,6 +122,24 @@ int main(int argc,char **argv)
 #ifdef NATIVE
     CHECK(rename("scratch/a","junction/other")<0);
     CHECK(rmdir(".")<0);
+    int parent=openat(AT_FDCWD,"scratch",O_DIRECTORY|O_CLOEXEC);
+    CHECK(parent>=0 && fcntl(parent,F_GETFD)==FD_CLOEXEC);
+    CHECK(!chdir(".."));
+    CHECK(!fstatat(parent,"a",&entry,AT_SYMLINK_NOFOLLOW) && entry.st_size==3);
+    CHECK(unlinkat(parent,"../a",0)<0 && errno==EINVAL);
+    CHECK(unlinkat(parent,"a:stream",0)<0 && errno==EINVAL);
+    CHECK(unlinkat(parent,"a",AT_REMOVEDIR)<0 && errno==ENOTDIR);
+    CHECK(openat(parent,"..",O_DIRECTORY)<0 && errno==EINVAL);
+    CHECK(!chdir("work"));
+    CHECK(!symlink("a","scratch/ref"));
+    CHECK(!fstatat(parent,"ref",&entry,AT_SYMLINK_NOFOLLOW) && S_ISLNK(entry.st_mode));
+    CHECK(!unlinkat(parent,"ref",0));
+    DIR *owned=fdopendir(parent);
+    CHECK(owned && !closedir(owned));
+    CHECK(close(parent)<0 && errno==EBADF);
+    parent=open(".",O_DIRECTORY);
+    CHECK(parent>=0 && openat(parent,"junction",O_DIRECTORY)<0);
+    CHECK(!close(parent));
 #endif
     CHECK(!rename("scratch/a","scratch/b"));
     CHECK(stat("scratch/a",&entry)<0 && errno==ENOENT);

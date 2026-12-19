@@ -152,8 +152,14 @@ static int execute(void)
             if(!chars || !WriteConsoleW(handle,data,(DWORD)chars,&written,NULL) || written!=(DWORD)chars) return 0;
         } else if(fwrite(term->out[i],1,n,stream)!=n || fflush(stream)) return 0;
     }
-    if(verbose) print_utf8(stderr,"PID %lu rc=%d %.3f ms\n",pi.dwProcessId,term->status,
-                           1000.0*(b.QuadPart-a.QuadPart)/freq.QuadPart);
+    if(verbose){
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION usage={0};
+        print_utf8(stderr,"PID %lu rc=%d %.3f ms",pi.dwProcessId,term->status,
+                   1000.0*(b.QuadPart-a.QuadPart)/freq.QuadPart);
+        if(QueryInformationJobObject(job,JobObjectExtendedLimitInformation,&usage,sizeof usage,NULL))
+            print_utf8(stderr," job_peak_commit=%zu KiB",usage.PeakJobMemoryUsed/1024);
+        print_utf8(stderr,"\n");
+    }
     return 1;
 }
 int wmain(int argc,WCHAR **argv)

@@ -169,6 +169,24 @@ static char *token(const char **cursor,char **dst)
     return start;
 }
 
+/* A single command without redirections or a pipeline. Each inserted NUL
+ * replaces whitespace, except for the last NUL reserved by the size check. */
+int nsh_arguments(const char *p,char **args)
+{
+    static char buffer[4096];
+    for(size_t i=0;p[i];i++) if(i>=sizeof buffer-1) return -1;
+    char *dst=buffer;
+    int n=0;
+    for(;;){
+        while(*p==' ' || *p=='\t') ++p;
+        if(!*p) break;
+        if(n==ARG_LIMIT || !(args[n]=token(&p,&dst))) return -1;
+        ++n;
+    }
+    args[n]=NULL;
+    return n;
+}
+
 int nsh_line(const char *p,int capture)
 {
     static Job list[JOB_LIMIT];

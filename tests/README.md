@@ -240,6 +240,48 @@ Another process cannot write to that terminal until a pending read completes.
 Each command receives a separate channel. Rebuild the launcher and all Native terminal clients together after protocol changes.
 These checks do not cover Fish pipelines, signals to foreground groups or background job isolation.
 
+## Locked Fish Cargo checks
+
+The [Cargo recipe](../tools/fish/4.9.3/cargo.py) uses a fresh verified Fish 4.9.3 tree and its original Cargo.lock.
+It applies the [Windows std patch](../tools/fish/4.9.3/cargo-windows.patch) separately from the no_std experiment.
+Use the Linux prerequisites above, Rust's x86_64-pc-windows-msvc target, clang-11 and llvm-lib-20.
+Cargo downloads locked dependencies on first use. Later runs can set `CARGO_NET_OFFLINE=true`.
+
+```sh
+nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/cargo.py
+sha256sum build/fish/{fish-cargo.lib,pcre2-32.lib,pcre2-test.obj}
+```
+
+Copy those three artifacts to `build\fish` under the matching Windows checkout.
+Run the full MSVC build and bootstrap LLVM as described below.
+
+```powershell
+Get-FileHash .\build\fish\fish-cargo.lib, .\build\fish\pcre2-32.lib, .\build\fish\pcre2-test.obj
+.\llvm.cmd fish-cargo
+if ($LASTEXITCODE) { throw "Fish dependency checks failed" }
+```
+
+The recipe tests two distinct execution paths.
+
+* [Native PCRE2](pcre2-test.c) uses Fish's locked rust-pcre2 fork and Nixspan's freestanding C headers.
+  The Native image links against Nixspan libc and imports only ntdll.dll.
+  Run `pcre2-test` through nsh to check Han matching, a nonmatch, invalid syntax and invalid UTF-32.
+* [Windows std](fish-cargo.rs) links Cargo-built fish-widestring, fish-build-helper, fish-util, fish-tempfile and pcre2.
+  This console executable uses Windows DLLs and the Microsoft CRT.
+  The patch reads CRT errno, uses encoded bytes for build diagnostics and adapts Unix byte strings for Windows.
+  The [adapter](../src/rust/os_bytes.rs) reserves lone DC80 through DCFF surrogates for malformed Unix bytes.
+  It cannot distinguish those escapes from preexisting unpaired Windows surrogates.
+  TempDir uses bounded random-name retries and [exclusive directory creation](../src/rust/private_dir.rs) with a protected Windows DACL.
+  This adapter does not implement general POSIX mkdtemp or Unix permissions.
+
+The full shell diagnostic runs separately and currently fails in fish-common.
+The Windows target lacks Unix descriptor types, nix::unistd, terminal process groups and SIGTTOU.
+No target probe results are prefilled. A successful dependency build does not establish shell support.
+
+```sh
+nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/cargo.py --check-shell
+```
+
 ## Upstream sbase checks
 
 Use the full MSVC build and the MSYS2 host under `C:\msys64`.

@@ -13,3 +13,7 @@ static inline int isxdigit(int c)
     c=tolower(c);
     return isdigit(c) || (c>='a' && c<='f');
 }
+static inline int isalnum(int c){return isalpha(c) || isdigit(c);}
+static inline int isgraph(int c){return c>=33 && c<=126;}
+static inline int isprint(int c){return c>=32 && c<=126;}
+static inline int ispunct(int c){return isgraph(c) && !isalnum(c);}

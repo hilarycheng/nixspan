@@ -2,12 +2,16 @@
 #include <windows.h>
 
 /* One foreground session. Never share the shell's command section with it. */
-enum { TTY_INTERRUPTED=-2, TTY_MAGIC=0x3259544e, TTY_CAP=4096, TTY_READ=1, TTY_OUT, TTY_ERR, TTY_SIZE, TTY_GET, TTY_RAW, TTY_LINE };
+enum { TTY_INTERRUPTED=-2, TTY_MAGIC=0x3359544e, TTY_CAP=4096, TTY_READ=1, TTY_OUT, TTY_ERR, TTY_SIZE, TTY_GET, TTY_RAW, TTY_LINE };
 typedef struct {
     ULONG magic,parent;
-    HANDLE section,request,reply,guard;
+    HANDLE section,request,reply,guard,groups;
 } TtyPort;
+enum { TTY_MEMBERS=16 };
+typedef struct { int pid,group,executed; } TtyMember;
 typedef struct {
+    int leader,foreground,groups_failed;
+    TtyMember members[TTY_MEMBERS];
     ULONG op,count,rows,cols;
     LONG result;
     char bytes[TTY_CAP];

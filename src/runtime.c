@@ -77,10 +77,12 @@ pid_t fork(void)
     if(s==0x129){
         if(getpid()==owner || getppid()!=owner) _exit(119);
         for(int j=0;j<KIDS;++j) children[j].h=NULL;
+        rt_tty_fork(owner,getpid());
         return 0;
     }
     if(s) return fail(EAGAIN);
     pid_t id=rt_record(slot,&v);
+    rt_tty_fork(owner,id);
     MARK(CHILD_RECORDED);
 #ifdef RENEW_PROFILE
     if(phase_suspended()) phase_resume(&v);
@@ -110,6 +112,7 @@ pid_t waitpid(pid_t pid,int *status,int options)
     Id x=who(children[j].h);
     if(x.id!=(ULONG_PTR)children[j].id || x.ppid!=(ULONG_PTR)getpid()) _exit(114);
     MARK(EXIT_VERIFIED);
+    rt_tty_reap(children[j].id);
     NtClose(children[j].h);children[j].h=NULL;
     MARK(PROCESS_CLOSED);
     if(status) *status=(ULONG)x.code<=255?x.code<<8:0xffff;

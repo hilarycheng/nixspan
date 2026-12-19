@@ -17,7 +17,7 @@ static HANDLE stdinHandle;
 static BOOL consoleInput;
 static int verbose;
 static LARGE_INTEGER freq;
-static HANDLE ttySection,ttyRequest,ttyReply,ttyGuard;
+static HANDLE ttySection,ttyRequest,ttyReply,ttyGuard,ttyGroups;
 static volatile TtyMessage *ttyView;
 static LONG terminal_request(void);
 static DWORD cookedMode;
@@ -38,8 +38,9 @@ static void close_tty(void)
     if(ttyRequest) CloseHandle(ttyRequest);
     if(ttyReply) CloseHandle(ttyReply);
     if(ttyGuard) CloseHandle(ttyGuard);
+    if(ttyGroups) CloseHandle(ttyGroups);
     ttyView=NULL;
-    ttySection=ttyRequest=ttyReply=ttyGuard=NULL;
+    ttySection=ttyRequest=ttyReply=ttyGuard=ttyGroups=NULL;
 }
 
 static void cleanup(void)
@@ -182,8 +183,10 @@ static int setup_tty(void)
     ttyRequest=CreateEventW(NULL,FALSE,FALSE,NULL);
     ttyReply=CreateEventW(NULL,FALSE,FALSE,NULL);
     ttyGuard=CreateMutexW(NULL,FALSE,NULL);
+    ttyGroups=CreateMutexW(NULL,FALSE,NULL);
     HANDLE self=GetCurrentProcess();
-    return ttyView && ttyRequest && ttyReply && ttyGuard &&
+    return ttyView && ttyRequest && ttyReply && ttyGuard && ttyGroups &&
+        DuplicateHandle(self,ttyGroups,pi.hProcess,&term->tty.groups,SYNCHRONIZE|MUTEX_MODIFY_STATE,FALSE,0) &&
         DuplicateHandle(self,ttyGuard,pi.hProcess,&term->tty.guard,SYNCHRONIZE|MUTEX_MODIFY_STATE,FALSE,0) &&
         DuplicateHandle(self,ttySection,pi.hProcess,&term->tty.section,SECTION_MAP_READ|SECTION_MAP_WRITE,FALSE,0) &&
         DuplicateHandle(self,ttyRequest,pi.hProcess,&term->tty.request,EVENT_MODIFY_STATE,FALSE,0) &&

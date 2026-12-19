@@ -15,7 +15,134 @@ void rt_tty_inherit(const TtyPort *p,BOOLEAN enable)
 {
     /* Do not continue with a partially inheritable channel. */
     if(rt_inherit(p->section,enable) || rt_inherit(p->request,enable) ||
-       rt_inherit(p->reply,enable) || rt_inherit(p->guard,enable)) _exit(118);
+       rt_inherit(p->reply,enable) || rt_inherit(p->guard,enable) ||
+       rt_inherit(p->groups,enable)) _exit(118);
+}
+
+/* Each tty-run creates a new session. The group lock is independent from
+   blocking console IO. Never open a process by a PID from shared memory. */
+static int groups_lock(void)
+{
+    if(!message) return fail(ENOSYS);
+    NTSTATUS status=NtWaitForSingleObject(port.groups,FALSE,NULL);
+    if(status==0x80) message->groups_failed=1;
+    else if(status) return fail(EIO);
+    if(!message->groups_failed) return 0;
+    if(NtReleaseMutant(port.groups,NULL)<0) _exit(118);
+    return fail(EIO);
+}
+
+static int groups_done(int value)
+{
+    if(NtReleaseMutant(port.groups,NULL)<0) _exit(118);
+    return value;
+}
+
+static volatile TtyMember *member(pid_t pid)
+{
+    for(int i=0;i<TTY_MEMBERS;i++)
+        if(message->members[i].pid==pid) return &message->members[i];
+    return NULL;
+}
+
+static int group_exists(pid_t group)
+{
+    for(int i=0;i<TTY_MEMBERS;i++)
+        if(message->members[i].pid>0 && message->members[i].group==group) return 1;
+    return 0;
+}
+
+static int register_member(pid_t parent,pid_t id,int exec)
+{
+    if(groups_lock()) return -1;
+    if(id<=0 || parent<=0) return groups_done(fail(EINVAL));
+    /* The parent and child can reach this point in either order on fork. */
+    if(member(id)) return groups_done(exec?fail(EACCES):0);
+    volatile TtyMember *slot=member(0);
+    if(!slot) return groups_done(fail(EAGAIN));
+    pid_t group=id;
+    if(!message->leader && exec){
+        message->leader=id;
+        message->foreground=id;
+    }else{
+        volatile TtyMember *from=member(parent);
+        if(!from || (group=from->group)<=0) return groups_done(fail(ESRCH));
+        if(exec) from->executed=1;
+    }
+    slot->executed=0;
+    slot->group=group;
+    slot->pid=id;
+    return groups_done(0);
+}
+
+void rt_tty_fork(pid_t parent,pid_t child)
+{
+    if(message && register_member(parent,child,0)) _exit(118);
+}
+
+void rt_tty_reap(pid_t child)
+{
+    if(!message || groups_lock()) return;
+    volatile TtyMember *slot=member(child);
+    if(slot) slot->pid=0;
+    groups_done(0);
+}
+
+pid_t getpgid(pid_t pid)
+{
+    if(pid<0) return fail(EINVAL);
+    if(groups_lock()) return -1;
+    volatile TtyMember *slot=member(pid?pid:getpid());
+    pid_t group=slot?slot->group:0;
+    return groups_done(group>0?group:fail(ESRCH));
+}
+
+pid_t getpgrp(void){return getpgid(0);}
+
+int setpgid(pid_t pid,pid_t group)
+{
+    if(pid<0 || group<0) return fail(EINVAL);
+    pid_t self=getpid();
+    if(!pid) pid=self;
+    if(!group) group=pid;
+    if(pid!=self && rt_stop_child(pid,0)) return fail(ESRCH);
+    if(groups_lock()) return -1;
+    volatile TtyMember *slot=member(pid);
+    if(!slot) return groups_done(fail(ESRCH));
+    if(slot->executed) return groups_done(fail(EACCES));
+    if(pid==message->leader || (group!=pid && !group_exists(group)))
+        return groups_done(fail(EPERM));
+    slot->group=group;
+    return groups_done(0);
+}
+
+pid_t tcgetpgrp(int fd)
+{
+    if(!isatty(fd) || groups_lock()) return -1;
+    pid_t group=message->foreground;
+    return groups_done(group>0?group:fail(EIO));
+}
+
+int tcsetpgrp(int fd,pid_t group)
+{
+    if(!isatty(fd)) return -1;
+    if(group<=0) return fail(EINVAL);
+    if(groups_lock()) return -1;
+    volatile TtyMember *self=member(getpid());
+    /* Only the controller can take the terminal back from the background.
+       Until job-control signals exist, reject other background changes. */
+    if(!self || !group_exists(group) ||
+       (self->pid!=message->leader && self->group!=message->foreground))
+        return groups_done(fail(EPERM));
+    message->foreground=group;
+    return groups_done(0);
+}
+
+static int foreground(void)
+{
+    if(groups_lock()) return -1;
+    volatile TtyMember *self=member(getpid());
+    return groups_done(self && self->group==message->foreground?0:fail(EIO));
 }
 
 static int finish(int result)
@@ -52,6 +179,7 @@ static int transact(ULONG op,ULONG count)
 static ssize_t tty_read(void *buf,size_t count)
 {
     if(acquire()) return -1;
+    if(foreground()) return finish(-1);
     /* Keep unread bytes on the shared terminal, not in the forked address spaces.
        Check local snapshots before indexing any shared data. */
     ULONG pos=message->pos,len=message->len;
@@ -94,13 +222,15 @@ int rt_import_tty(const TtyPort *p)
     port=*p;
     if(port.magic!=TTY_MAGIC || port.parent!=(ULONG)getppid() ||
        !take_handle(port.section) || !take_handle(port.request) ||
-       !take_handle(port.reply) || !take_handle(port.guard) || rt_clean_handles()) return -1;
+       !take_handle(port.reply) || !take_handle(port.guard) ||
+       !take_handle(port.groups) || rt_clean_handles()) return -1;
     PVOID view=NULL;
     SIZE_T size=sizeof(TtyMessage);
     if(NtMapViewOfSection(port.section,(HANDLE)(LONG_PTR)-1,&view,0,0,NULL,&size,
         1,0,PAGE_READWRITE)<0 || size<sizeof(TtyMessage)) return -1;
     /* ViewShare for fork. Retain the section handle for a subsequent exec. */
     message=view;
+    if(register_member(getppid(),getpid(),1)) return -1;
     rt_set_io(tty_read,tty_write);
     return 0;
 }
@@ -147,5 +277,6 @@ int tcsetattr(int fd,int action,const struct termios *in)
     int raw=!in->c_lflag && !in->c_iflag;
     if(!raw && (in->c_lflag!=(ICANON|ECHO) || in->c_iflag!=ICRNL)) return fail(EINVAL);
     if(acquire()) return -1;
+    if(foreground()) return finish(-1);
     return finish(transact(raw?TTY_RAW:TTY_LINE,0));
 }

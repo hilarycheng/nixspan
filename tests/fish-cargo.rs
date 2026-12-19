@@ -3,6 +3,22 @@ use fish_widestring::{bytes2wcstring, osstr2wcstring, wcs2bytes, wcs2osstring};
 use std::{fs, io};
 
 fn check() -> io::Result<()> {
+    use fish_common::{STDOUT_FD, fd, read_blocked, write_loop};
+    let mut buf = [0; 3];
+    let mut used = 0;
+    while used < buf.len() {
+        let count = read_blocked(0, &mut buf[used..]).unwrap();
+        assert!(count > 0);
+        used += count;
+    }
+    assert_eq!(&buf, b"abc");
+    assert_eq!(read_blocked(-1, &mut buf), Err(fd::Error::BadFd));
+    assert_eq!(write_loop(&-1, b"x"), Err(fd::Error::BadFd));
+    assert_eq!(fd::foreground(0), Err(fd::Error::Unsupported));
+    assert_eq!(fd::restore(0, 1), Err(fd::Error::Unsupported));
+    fish_common::save_term_foreground_process_group();
+    fish_common::restore_term_foreground_process_group_for_exit();
+    write_loop(&STDOUT_FD, b"fish-common fd OK\n").unwrap();
     assert!(fish_build_helper::env_var("SystemRoot").is_some());
     for bytes in ["香港 😀".as_bytes(), b"\xff\xef\x98\x80\xe2\x82", b"a\0b"] {
         let os = wcs2osstring(&bytes2wcstring(bytes));

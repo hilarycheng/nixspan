@@ -138,7 +138,7 @@ fish_probe(){
             expected["getcwd"]="libc:fs.obj"
             expected["execvp"]="libc:exec.obj"
             expected["isatty"]=expected["read"]=expected["write"]="libc:io.obj"
-            expected["ioctl"]="libc:tty.obj"
+            expected["ioctl"]=expected["tcgetpgrp"]=expected["tcsetpgrp"]="libc:tty.obj"
         }
         $2=="main" && $4 ~ /^fish-probe:/ { rust=1 }
         $2 in expected && $4 == expected[$2] { delete expected[$2] }
@@ -167,10 +167,10 @@ fish_cargo(){
     local tmp bad status=0
     tmp=$(mktemp -d "$out/cargo.XXXXXXXX")
     mkdir "$tmp/香港 test"
-    TEMP=$(cygpath -aw "$tmp/香港 test") TMP=$(cygpath -aw "$tmp/香港 test") "$out/fish-cargo.exe"
+    printf abc | TEMP=$(cygpath -aw "$tmp/香港 test") TMP=$(cygpath -aw "$tmp/香港 test") "$out/fish-cargo.exe"
     # A regular file cannot be a parent directory. Reject a false success or crash.
     bad=$(cygpath -aw "$out/fish-cargo.exe")
-    TEMP="$bad" TMP="$bad" "$out/fish-cargo.exe" 2>"$tmp/err" || status=$?
+    printf abc | TEMP="$bad" TMP="$bad" "$out/fish-cargo.exe" 2>"$tmp/err" || status=$?
     [[ $status == 1 ]] && grep -q '^Fish Cargo check failed ' "$tmp/err" || exit 1
     echo "PASS invalid temp directory"
     rm -- "$tmp/err"

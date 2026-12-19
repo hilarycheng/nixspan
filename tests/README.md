@@ -221,6 +221,7 @@ Run these [SDK checks](tty-test.c) in the same interactive session.
 tty-run tty-test handoff
 tty-run tty-test contention
 tty-run tty-test pipeline
+tty-run tty-test groups
 tty-run fish-probe --exec echo.exe hello
 ```
 
@@ -234,6 +235,16 @@ The contention test runs 64 mode queries and 64 size queries across two processe
 Expect `shared tty OK`.
 The pipeline test launches Native sbase echo and grep from C using fork, dup2, execvp and waitpid.
 Expect `香港 fish` and `pipeline OK`. The last command tests Rust exec and should print `hello`.
+
+Expect `groups OK` from the process group check.
+The child creates its group and checks that background reads fail with EIO.
+It cannot take the foreground with tcsetpgrp.
+The parent hands off the terminal and verifies group inheritance across exec.
+It then reaps the child and reclaims the terminal.
+Each tty-run session tracks up to 16 live or unreaped processes, including exec wrappers.
+The session table coordinates cooperating clients. It provides no security boundary between them.
+Without a terminal session, getpgrp returns an error with ENOSYS.
+The runtime does not deliver SIGTTIN or SIGTTOU.
 
 The terminal serializes requests, including blocking reads.
 Another process cannot write to that terminal until a pending read completes.
@@ -266,7 +277,7 @@ The recipe tests two distinct execution paths.
 * [Native PCRE2](pcre2-test.c) uses Fish's locked rust-pcre2 fork and Nixspan's freestanding C headers.
   The Native image links against Nixspan libc and imports only ntdll.dll.
   Run `pcre2-test` through nsh to check Han matching, a nonmatch, invalid syntax and invalid UTF-32.
-* [Windows std](fish-cargo.rs) links Cargo-built fish-widestring, fish-build-helper, fish-util, fish-tempfile and pcre2.
+* [Windows std](fish-cargo.rs) links Cargo-built fish-widestring, fish-build-helper, fish-util, fish-common, fish-tempfile and pcre2.
   This console executable uses Windows DLLs and the Microsoft CRT.
   The patch reads CRT errno, uses encoded bytes for build diagnostics and adapts Unix byte strings for Windows.
   The [adapter](../src/rust/os_bytes.rs) reserves lone DC80 through DCFF surrogates for malformed Unix bytes.
@@ -274,8 +285,14 @@ The recipe tests two distinct execution paths.
   TempDir uses bounded random-name retries and [exclusive directory creation](../src/rust/private_dir.rs) with a protected Windows DACL.
   This adapter does not implement general POSIX mkdtemp or Unix permissions.
 
-The full shell diagnostic runs separately and currently fails in fish-common.
-The Windows target lacks Unix descriptor types, nix::unistd, terminal process groups and SIGTTOU.
+The [fish-common patch](../tools/fish/4.9.3/common.patch) uses the [Rust descriptor adapter](../src/rust/fd.rs).
+The Windows test reads piped bytes with read_blocked and writes through write_loop.
+It rejects invalid descriptors and reports unsupported terminal groups on standalone Win32.
+The Native probe calls the SDK directly, including tcgetpgrp and tcsetpgrp during `--tty`.
+Only the Windows std path currently compiles fish-common.
+
+The full shell diagnostic runs separately and now reaches the main fish library.
+The Windows target still lacks Unix descriptor types, nix::unistd, Unix signal delivery and process group integration.
 No target probe results are prefilled. A successful dependency build does not establish shell support.
 
 ```sh

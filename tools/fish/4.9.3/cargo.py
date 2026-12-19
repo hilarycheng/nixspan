@@ -15,14 +15,15 @@ def run(work, check):
     unpack(work, archive, f'https://github.com/fish-shell/fish-shell/releases/download/{VERSION}/{archive}',
            FISH_SHA256)
     fish = work / f'fish-{VERSION}'
-    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
-                    '-i', HERE / 'cargo-windows.patch'], cwd=fish, check=True)
+    for patch in ['cargo-windows.patch', 'common.patch']:
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
+                        '-i', HERE / patch], cwd=fish, check=True)
     target = work / 'target'
     flags = ['-ffreestanding', '-fno-builtin', '-fstack-protector-strong',
              '-Werror=implicit-function-declaration', '-Xclang', '-cfguard']
     for directory in ['include/freestanding', 'include/libc', 'include']:
         flags.append('-I' + str(ROOT / directory))
-    rust = ['-Cpanic=abort', '-Ccontrol-flow-guard=yes', '-Coverflow-checks=yes',
+    rust = ['--check-cfg=cfg(nixspan_native)', '-Cpanic=abort', '-Ccontrol-flow-guard=yes', '-Coverflow-checks=yes',
             '-Copt-level=s', '-Ccodegen-units=1', '-Cembed-bitcode=yes']
     env = dict(os.environ, NIXSPAN_RUST_SDK=str(ROOT / 'src/rust'),
                CC_x86_64_pc_windows_msvc='clang-11', AR_x86_64_pc_windows_msvc='llvm-lib-20',
@@ -33,7 +34,7 @@ def run(work, check):
         subprocess.run(['cargo', 'check', *common, '--keep-going', '--no-default-features',
                         '--bin', 'fish'], cwd=fish, env=env, check=True)
         return
-    crates = ['fish-widestring', 'fish-tempfile', 'fish-build-helper', 'fish-util', 'pcre2']
+    crates = ['fish-widestring', 'fish-tempfile', 'fish-build-helper', 'fish-util', 'fish-common', 'pcre2']
     args = ['cargo', 'build', *common, '--message-format=json-render-diagnostics']
     # pcre2 belongs to the root fish dependency graph, outside the workspace.
     output = subprocess.check_output([*args, '-p', 'pcre2'], cwd=fish, env=env, text=True)

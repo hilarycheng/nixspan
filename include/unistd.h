@@ -7,6 +7,11 @@
 pid_t fork(void);
 pid_t getpid(void);
 pid_t getppid(void);
+pid_t getpgid(pid_t);
+pid_t getpgrp(void);
+int setpgid(pid_t,pid_t);
+pid_t tcgetpgrp(int);
+int tcsetpgrp(int,pid_t);
 _Noreturn void _exit(int status);
 #include <stdlib.h>
 #ifndef environ

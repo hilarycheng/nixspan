@@ -270,7 +270,7 @@ fish_shell(){
     local profile
     for profile in interactive prompt session; do
         [[ ! -L $out/share/nixspan/$profile.fish ]]
-        cp --remove-destination "tools/fish/4.9.3/$profile.fish" "$out/share/nixspan/$profile.fish"
+        cp --remove-destination "ports/fish/4.9.3/$profile.fish" "$out/share/nixspan/$profile.fish"
     done
 
     # Run the actual upstream interpreter in a separate working directory.
@@ -299,7 +299,7 @@ fish_shell(){
 fish_interop()(
     local tmp exe script
     [[ -f $out/interop/git/ucrt64/bin/git.exe && -f $out/interop/omf/init.fish ]] ||
-        { echo 'Stage the pinned test packages with tools/fish/4.9.3/interop.py' >&2; exit 1; }
+        { echo 'Stage the pinned test packages with ports/fish/4.9.3/interop.py' >&2; exit 1; }
     tmp=$(mktemp -d "$out/clients.XXXXXXXX")
     trap 'rm -rf -- "$tmp"' EXIT
     exe=$PWD/$out/fish.exe
@@ -308,7 +308,7 @@ fish_interop()(
     export MSYS2_ENV_CONV_EXCL='PATH;HOME;OMF_PATH;OMF_CONFIG;NIXSPAN_PROMPT'
     HOME=$(cygpath -au "$tmp/香港 home")
     OMF_PATH=$(cygpath -au "$out/interop/omf")
-    NIXSPAN_PROMPT=$(cygpath -au tools/fish/4.9.3/prompt.fish)
+    NIXSPAN_PROMPT=$(cygpath -au ports/fish/4.9.3/prompt.fish)
     GIT_CEILING_DIRECTORIES=$(cygpath -aw "$out")
     export GIT_CEILING_DIRECTORIES
     export HOME OMF_PATH OMF_CONFIG="$HOME/.config/omf" NIXSPAN_PROMPT TERM=xterm-256color LANG=C.UTF-8
@@ -316,7 +316,7 @@ fish_interop()(
 )
 case ${1:-all} in
     fish-interop) fish_interop ;;
-    fish-bench) source tools/fish/4.9.3/benchmark.sh ;;
+    fish-bench) source ports/fish/4.9.3/benchmark.sh ;;
     fish-shell) fish_shell ;;
     bash) bash_shell ;;
     fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;

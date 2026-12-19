@@ -9,9 +9,9 @@ Measure performance against the user's existing MSYS2 workflow before claiming a
 Dependencies flow from ports → POSIX/SDK → private Windows core. Host tools prepare inputs and build the sysroot.
 Implement reusable POSIX behaviour once in the SDK. Keep program-specific changes small and reviewable.
 
-| Owner | Current location and migration |
+| Owner | Location and responsibilities |
 | --- | --- |
-| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. [Awk](ports/awk/20261106/prepare.py), [Bash](ports/bash/5.3.20/build.sh) and [sbase](ports/sbase/0.1/build.sh) use this layout. Fish still lives under `tools/`. |
+| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. [Awk](ports/awk/20261106/prepare.py), [Bash](ports/bash/5.3.20/build.sh), [Fish](ports/fish/4.9.3/shell.py) and [sbase](ports/sbase/0.1/build.sh) use this layout. |
 | Public POSIX SDK | `include/posix/` overlays `include/libc/` and `include/` for the cross compiler. `src/posix/` builds into posix.lib. Shared C functions also live in `src/stream.c`, `src/identity.c` and `src/calendar.c`. The Rust SDK lives in `src/rust/posix/`. |
 | Windows core | `src/core/` owns private NT process declarations and the launcher’s token and image checks. Handle transfer and console transport still span `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Keep these internals out of public headers. |
 | Build host | `tools/cross/` contains the compiler driver, bootstrap, Unicode generator, import definition and sysroot export. Make and Patch in `tools/host/make-patch.sh` serve multiple ports. |
@@ -42,7 +42,7 @@ The full shell connects the Rust Windows target to the Nixspan SDK.
 
 ### Fish 4.9.3 integration boundary
 
-The [full shell recipe](tools/fish/4.9.3/shell.py) uses the release archive, Cargo and Fish's original binary entry point.
+The [full shell recipe](ports/fish/4.9.3/shell.py) uses the release archive, Cargo and Fish's original binary entry point.
 It keeps the Windows Rust target, with no forced Unix configuration.
 The [SDK](src/rust/posix) provides selected Rust interfaces for descriptors, paths, terminal modes, signals and processes.
 The main shell uses Windows std and the Microsoft CRT. Its Native sbase children use Nixspan libc.
@@ -169,9 +169,9 @@ Windows creates the suspended process inside its job. Closing the job terminates
 The Native launcher retains its separate handle-transfer protocol and single-process limit.
 
 The [interop checks](tests/README.md#windows-clients-and-oh-my-fish) load Oh My Fish and its upstream default theme.
-The [package path patch](tools/fish/4.9.3/omf-043699af-drive-paths.patch) prevents accidental double slashes on drive paths.
+The [package path patch](ports/fish/4.9.3/omf-043699af-drive-paths.patch) prevents accidental double slashes on drive paths.
 Check OMF command discovery independently from the visible theme.
-The optional [lightweight prompt](tools/fish/4.9.3/prompt.fish) reads one Git status stream for a trusted working tree.
+The optional [lightweight prompt](ports/fish/4.9.3/prompt.fish) reads one Git status stream for a trusted working tree.
 These checks use private sessions. Persistent history requires a separate test.
 
 ## Daily workflow acceptance plan

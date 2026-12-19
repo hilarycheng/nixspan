@@ -276,17 +276,17 @@ The peak is cumulative across the session and does not measure resident RAM.
 
 ## Native Fish component checks
 
-The [recipe](../tools/fish/4.9.3/build.py) builds four libraries from [Fish 4.9.3](https://github.com/fish-shell/fish-shell/releases/tag/4.9.3).
+The [recipe](../ports/fish/4.9.3/build.py) builds four libraries from [Fish 4.9.3](https://github.com/fish-shell/fish-shell/releases/tag/4.9.3).
 It verifies the release SHA-256 and crate checksums from Cargo.lock before extraction.
-Each run applies the [component patch](../tools/fish/4.9.3/nixspan.patch) in a new temporary directory.
-Both recipes use the same [readiness patch](../tools/fish/4.9.3/readable.patch) for upstream FdReadableSet.
+Each run applies the [component patch](../ports/fish/4.9.3/nixspan.patch) in a new temporary directory.
+Both recipes use the same [readiness patch](../ports/fish/4.9.3/readable.patch) for upstream FdReadableSet.
 The archive cache stays under `build/fish`.
 
 On Linux, use Python 3.12+, curl, GNU patch and Rust 1.97.1 with its matching rust-src component.
 Run from the project root.
 
 ```sh
-nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/build.py
+nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/build.py
 sha256sum build/fish/fish-probe.lib
 ```
 
@@ -437,13 +437,13 @@ These checks do not cover Fish pipelines, signals to foreground groups or backgr
 
 ## Locked Fish Cargo checks
 
-The [Cargo recipe](../tools/fish/4.9.3/cargo.py) uses a fresh verified Fish 4.9.3 tree and its original Cargo.lock.
-It applies the [Windows std patch](../tools/fish/4.9.3/cargo-windows.patch) separately from the no_std experiment.
+The [Cargo recipe](../ports/fish/4.9.3/cargo.py) uses a fresh verified Fish 4.9.3 tree and its original Cargo.lock.
+It applies the [Windows std patch](../ports/fish/4.9.3/cargo-windows.patch) separately from the no_std experiment.
 Use the Linux prerequisites above, Rust's x86_64-pc-windows-msvc target, clang-11 and llvm-lib-20.
 Cargo downloads locked dependencies on first use. Later runs can set `CARGO_NET_OFFLINE=true`.
 
 ```sh
-nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/cargo.py
+nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/cargo.py
 sha256sum build/fish/{fish-cargo.lib,pcre2-32.lib,pcre2-test.obj}
 ```
 
@@ -469,15 +469,15 @@ The recipe tests two distinct execution paths.
   TempDir uses bounded random-name retries and [exclusive directory creation](../src/rust/private_dir.rs) with a protected Windows DACL.
   This adapter does not implement general POSIX mkdtemp or Unix permissions.
 
-The [fish-common patch](../tools/fish/4.9.3/common.patch) uses the [Rust descriptor adapter](../src/rust/fd.rs).
+The [fish-common patch](../ports/fish/4.9.3/common.patch) uses the [Rust descriptor adapter](../src/rust/fd.rs).
 The Windows test reads piped bytes with read_blocked and writes through write_loop.
 It rejects invalid descriptors and reports unsupported terminal groups on standalone Win32.
 The Native probe calls the SDK directly, including tcgetpgrp and tcsetpgrp during `--tty`.
 Only the Windows std path currently compiles fish-common.
 
-The [readiness patch](../tools/fish/4.9.3/readable.patch) connects upstream FdReadableSet to [private pipes](../src/rust/pipe.rs).
+The [readiness patch](../ports/fish/4.9.3/readable.patch) connects upstream FdReadableSet to [private pipes](../src/rust/pipe.rs).
 The test includes the patched module from the same verified source tree.
-The [stdio patch](../tools/fish/4.9.3/stdio.patch) supplies standard descriptor numbers to Fish's output macros.
+The [stdio patch](../ports/fish/4.9.3/stdio.patch) supplies standard descriptor numbers to Fish's output macros.
 The full shell check compiles those macro calls. The integration test checks their descriptor numbers.
 The Windows std adapter reserves descriptors 10 through 31 for its own anonymous pipes.
 It waits on writer notifications and checks readiness without consuming bytes.
@@ -509,19 +509,19 @@ The Fish parser, executor and job-control code do not run in this test.
 
 ## Fish shell checks
 
-The [shell recipe](../tools/fish/4.9.3/shell.py) starts with a fresh SHA-256 verified Fish 4.9.3 release.
+The [shell recipe](../ports/fish/4.9.3/shell.py) starts with a fresh SHA-256 verified Fish 4.9.3 release.
 It reuses cargo-windows.patch and applies three independent changes.
 
-* [shell-sdk.patch](../tools/fish/4.9.3/shell-sdk.patch) selects the SDK crates and updates only local dependency edges in Cargo.lock.
-* [shell-spawn.patch](../tools/fish/4.9.3/shell-spawn.patch) uses the SDK's spawn implementation, skips pthread_atfork and rejects process replacement.
-* [shell-std.patch](../tools/fish/4.9.3/shell-std.patch) adapts path ownership, the terminal key layout and private temporary directories.
+* [shell-sdk.patch](../ports/fish/4.9.3/shell-sdk.patch) selects the SDK crates and updates only local dependency edges in Cargo.lock.
+* [shell-spawn.patch](../ports/fish/4.9.3/shell-spawn.patch) uses the SDK's spawn implementation, skips pthread_atfork and rejects process replacement.
+* [shell-std.patch](../ports/fish/4.9.3/shell-std.patch) adapts path ownership, the terminal key layout and private temporary directories.
 
-The command line comes from src/bin/fish.rs. The [entry point](../tools/fish/4.9.3/main.rs) exports it for the Windows CRT.
+The command line comes from src/bin/fish.rs. The [entry point](../ports/fish/4.9.3/main.rs) exports it for the Windows CRT.
 The Cargo check runs separately from code generation. No target probe results are prefilled.
 
 ```sh
-nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/cargo.py --check-shell
-nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/shell.py
+nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/cargo.py --check-shell
+nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/shell.py
 sha256sum build/fish/{fish-shell.lib,pcre2-32.lib}
 ```
 
@@ -613,7 +613,7 @@ nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py "$launch" --fd-test --
 
 ## Interactive color and drive completion
 
-Launch Fish directly with its [session profile](../tools/fish/4.9.3/session.fish).
+Launch Fish directly with its [session profile](../ports/fish/4.9.3/session.fish).
 A Windows batch wrapper can ask to terminate the batch after a foreground Ctrl+C.
 The flags select a private session with no startup files. Up-arrow recall lasts for the session.
 The command uses the caller's current directory, PATH=/bin and LANG=C.UTF-8. It preserves an existing TERM.
@@ -633,10 +633,10 @@ Setting NIXSPAN_GIT_PROMPT=1 before launch opts in at the first prompt.
 Sourcing prompt.fish directly opts in if the variable is missing. Erasing it afterward turns off Git lookup.
 
 The packaged scripts live under `build/clang/share/nixspan`. The settings affect only the current Fish session.
-The [interactive profile](../tools/fish/4.9.3/interactive.fish) supplies missing colors for the reader and pager.
+The [interactive profile](../ports/fish/4.9.3/interactive.fish) supplies missing colors for the reader and pager.
 It enables CLICOLOR when unset. Existing color settings take precedence.
 No universal variables, user configuration files or upstream Fish sources change.
-The [lightweight prompt](../tools/fish/4.9.3/prompt.fish) is optional. Source the profile before OMF to use another theme.
+The [lightweight prompt](../ports/fish/4.9.3/prompt.fish) is optional. Source the profile before OMF to use another theme.
 Use a nonempty NO_COLOR or TERM=dumb before startup to skip the color defaults.
 
 On Linux, supply a launcher that uses a fresh SSH PTY, empty cwd and isolated HOME for each call.
@@ -662,17 +662,17 @@ For `--light`, use the fish-git mode. The test toggles the branch display in a r
 ## Windows clients and Oh My Fish
 
 After building Fish, stage optional packages in a **new** directory on the build host.
-The [recipe](../tools/fish/4.9.3/interop.py) requires Python 3.11 or later, curl and patch.
+The [recipe](../ports/fish/4.9.3/interop.py) requires Python 3.11 or later, curl and patch.
 It verifies the pinned MinGit, Oh My Fish and default theme archives with SHA-256.
 It materializes the five package aliases from the verified Oh My Fish archive.
-The [drive path patch](../tools/fish/4.9.3/omf-043699af-drive-paths.patch) applies to the extracted OMF 043699af copy.
+The [drive path patch](../ports/fish/4.9.3/omf-043699af-drive-paths.patch) applies to the extracted OMF 043699af copy.
 The package loader used to prepend an extra slash to absolute paths.
 Fish's builtin path command now selects the package directory and its basename.
 The default theme stays unchanged. Re-stage older copies before testing.
 Use `--offline` to reuse cached archives under build/interop.
 
 ```sh
-nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/interop.py build/interop/stage
+nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/interop.py build/interop/stage
 ```
 
 Copy the resulting git and omf directories under `build\clang\interop` on Windows.
@@ -717,7 +717,7 @@ Run it separately from the Native heartbeat test above.
 
 ### Lightweight Git prompt
 
-Source [prompt.fish](../tools/fish/4.9.3/prompt.fish) in an isolated Fish session to try the optional prompt.
+Source [prompt.fish](../ports/fish/4.9.3/prompt.fish) in an isolated Fish session to try the optional prompt.
 The file changes only the current session. It uses Fish builtins outside a Git working tree.
 Inside a working tree it reads one Git status stream. It shows the branch, tracked changes and upstream divergence.
 A detached HEAD shows eight hexadecimal digits. Changes inside submodules and untracked files are excluded.
@@ -733,7 +733,7 @@ This does not sandbox Git or its configured filters.
 
 Use the same ordinary Windows session, Git image, private HOME, OMF tree and working tree for both shells.
 Run `llvm.cmd fish-interop` first. This checks the full OMF package load and lightweight prompt.
-The [recipe](../tools/fish/4.9.3/benchmark.sh) runs the MSYS2 reference with the installed MSYS2 runtime.
+The [recipe](../ports/fish/4.9.3/benchmark.sh) runs the MSYS2 reference with the installed MSYS2 runtime.
 It extracts the verified MSYS2 Fish 4.9.3-1 executable and PCRE2-32 DLL into a fresh temporary directory.
 The system MSYS2 installation remains unchanged. Cache both package archives under build/upstream for offline use.
 The recipe checks the pinned SHA-256 values before extraction.

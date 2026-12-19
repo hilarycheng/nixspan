@@ -20,6 +20,7 @@ static CHANGED: Condvar = Condvar::new();
 enum End {
     Reader(Arc<Mutex<io::PipeReader>>),
     Writer(Arc<io::PipeWriter>),
+    ChildOutput(Arc<Mutex<io::PipeReader>>),
 }
 
 pub struct OwnedFd(RawFd);
@@ -72,19 +73,30 @@ pub fn pipe() -> Result<(OwnedFd, OwnedFd)> {
     Ok((OwnedFd(r as RawFd), OwnedFd(w as RawFd)))
 }
 
+// An external writer cannot notify CHANGED. Only blocking reads are supported.
+pub fn child_output() -> Result<(OwnedFd, io::PipeWriter)> {
+    let mut table = TABLE.lock().unwrap();
+    let r = (FIRST..LIMIT)
+        .find(|&i| table[i].is_none())
+        .ok_or(Error::TooManyFiles)?;
+    let (reader, writer) = io::pipe().map_err(super::backend::error)?;
+    table[r] = Some(End::ChildOutput(Arc::new(Mutex::new(reader))));
+    Ok((OwnedFd(r as RawFd), writer))
+}
+
 fn lookup(fd: RawFd, read: bool) -> Result<End> {
     TABLE
         .lock()
         .unwrap()
         .get(fd as usize)
         .and_then(Option::as_ref)
-        .filter(|end| matches!(end, End::Reader(_)) == read)
+        .filter(|end| matches!(end, End::Reader(_) | End::ChildOutput(_)) == read)
         .cloned()
         .ok_or(Error::BadFd)
 }
 
 pub(super) fn read(fd: RawFd, buf: &mut [u8]) -> Result<usize> {
-    let End::Reader(reader) = lookup(fd, true)? else {
+    let (End::Reader(reader) | End::ChildOutput(reader)) = lookup(fd, true)? else {
         return Err(Error::BadFd);
     };
     // Never block the whole descriptor table on a synchronous pipe read.

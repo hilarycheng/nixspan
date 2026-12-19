@@ -87,7 +87,7 @@ fn check_transfer() {
     use std::os::windows::io::{AsRawHandle, RawHandle};
     use std::sync::{Arc, Barrier};
     unsafe extern "C" {
-        fn run_native_reader(handle: RawHandle) -> i32;
+        fn run_native_reader(handle: RawHandle, output: RawHandle) -> i32;
     }
     for (data, expected) in [("香港 abc\n", 37), ("short", 38)] {
         let (reader, writer) = pipe().unwrap();
@@ -106,15 +106,62 @@ fn check_transfer() {
         });
         sync.wait();
         // SAFETY: the reader stays alive until the synchronous launch returns.
-        let status = unsafe { run_native_reader(reader.as_raw_handle()) };
+        let status = unsafe { run_native_reader(reader.as_raw_handle(), std::ptr::null_mut()) };
         sync.wait();
         thread.join().unwrap().unwrap();
         assert_eq!(status, expected);
     }
     let (_reader, writer) = io::pipe().unwrap();
     // SAFETY: the live write end must be rejected by the Native side.
-    assert_eq!(unsafe { run_native_reader(writer.as_raw_handle()) }, 85);
+    assert_eq!(
+        unsafe { run_native_reader(writer.as_raw_handle(), std::ptr::null_mut()) },
+        85
+    );
     println!("Rust to Native pipe, fork, exec, EOF and status OK");
+    if std::env::var_os("NIXSPAN_TEST_PIPELINE").is_none() {
+        return;
+    }
+    use fish_common::fd::pipes::child_output;
+    for (data, expected, code) in [
+        (
+            "skip\n香港 abc\nmore\n香港 xyz\n",
+            "香港 abc\n香港 xyz\n",
+            0,
+        ),
+        ("other\n", "", 1),
+    ] {
+        let (input, writer) = pipe().unwrap();
+        let input = input.into_reader().unwrap();
+        let (reader, output) = child_output().unwrap();
+        let thread = std::thread::spawn(move || {
+            let mut bytes = [0u8; 128];
+            let mut used = 0;
+            loop {
+                assert!(used < bytes.len());
+                let n = read_blocked(reader.as_raw_fd(), &mut bytes[used..]).unwrap();
+                if n == 0 {
+                    break;
+                }
+                used += n;
+            }
+            assert_eq!(&bytes[..used], expected.as_bytes());
+        });
+        // The fixed fixtures fit in one small write before starting the child.
+        write_loop(&writer, data.as_bytes()).unwrap();
+        drop(writer);
+        // SAFETY: both non-inheritable handles remain live through the call.
+        let status = unsafe { run_native_reader(input.as_raw_handle(), output.as_raw_handle()) };
+        drop(output);
+        thread.join().unwrap();
+        assert_eq!(status, code);
+    }
+    let (reader, _writer) = io::pipe().unwrap();
+    // SAFETY: exercise the Native rejection path for a read handle in the output slot.
+    assert_eq!(
+        unsafe { run_native_reader(reader.as_raw_handle(), reader.as_raw_handle()) },
+        91
+    );
+    println!("Rust to Native cat | grep and back OK");
 }
 
 fn check() -> io::Result<()> {

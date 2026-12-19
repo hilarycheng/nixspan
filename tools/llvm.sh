@@ -181,7 +181,11 @@ fish_cargo(){
     rmdir "$tmp/香港 test" "$tmp"
 }
 case ${1:-all} in
-    fish-cargo) runtime; core; shell; fish_cargo ;;
+    fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;
+    fish-pipeline)
+        [[ -f $out/sbase/cat.exe && -f $out/sbase/grep.exe ]] || { echo "Run llvm.cmd sbase first" >&2; exit 1; }
+        export NIXSPAN_TEST_PIPELINE=1
+        runtime; core; shell; fish_cargo ;;
     fish-probe) runtime; core; shell; fish_probe ;;
     sdk) runtime ;;
     core) core ;;

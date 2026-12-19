@@ -327,10 +327,13 @@ static NTSTATUS pipe_info(HANDLE h,PipeInfo *info)
     return status;
 }
 
-/* Adopt only a synchronous, non-inheritable byte pipe reader from the
+/* Adopt only a synchronous, non-inheritable byte pipe endpoint from the
    launcher. The caller retains ownership on failure. */
-int rt_receive_reader(HANDLE h)
+int rt_receive_pipe(HANDLE h,int flags)
 {
+    if(flags!=O_RDONLY && flags!=O_WRONLY) return fail(EINVAL);
+    ULONG required=flags==O_RDONLY?FILE_READ_DATA:FILE_WRITE_DATA;
+    ULONG end=flags==O_RDONLY?1:0;
     if((LONG_PTR)h<=0 || ((ULONG_PTR)h&3)) return fail(EBADF);
     for(int i=0;i<FDS;i++) if(files[i]==h) return fail(EBADF);
     struct { BOOLEAN inherit,protect; } attr;
@@ -344,13 +347,13 @@ int rt_receive_reader(HANDLE h)
     if(NtQueryInformationFile(h,&io,&mode,sizeof mode,(FILE_INFORMATION_CLASS)16) ||
        io.Information!=sizeof mode || !(mode&FILE_SYNCHRONOUS_IO_NONALERT) ||
        NtQueryInformationFile(h,&io,&access,sizeof access,(FILE_INFORMATION_CLASS)8) ||
-       io.Information!=sizeof access || !(access&FILE_READ_DATA) || (access&FILE_WRITE_DATA) ||
-       pipe_info(h,&info) || info.type || (info.config!=0 && info.config!=2) || info.end!=1 ||
+       io.Information!=sizeof access || (access&(FILE_READ_DATA|FILE_WRITE_DATA))!=required ||
+       pipe_info(h,&info) || info.type || (info.config!=0 && info.config!=2) || info.end!=end ||
        (info.state!=3 && info.state!=4)) return fail(EINVAL);
     int fd=vacant(3);
     if(fd>=FDS) return fail(EMFILE);
     files[fd]=h;
-    access_flags[fd]=O_RDONLY;
+    access_flags[fd]=flags;
     descriptor_flags[fd]=FD_CLOEXEC;
     return fd;
 }

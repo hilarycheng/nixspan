@@ -334,8 +334,21 @@ The launcher validates the handle's access, synchronous mode, endpoint, byte str
 The Windows std worker writes through fish-common and stays alive during Native fork and exec.
 The child reads stdin to EOF and checks that descriptor 11 closed during exec.
 The Rust assertions expect status 37 for the complete input, 38 for short input and 85 for a rejected writer.
-The launcher accepts only its fixed test image. No arbitrary command crosses this interface.
-This is a one-way test. The Windows std wait cannot yet observe a remote writer.
+No arbitrary command crosses this interface.
+
+For a two-stage pipeline, first build [sbase](#upstream-sbase-checks) and copy the Cargo artifacts above.
+
+```powershell
+.\llvm.cmd fish-pipeline
+if ($LASTEXITCODE) { throw "Native pipeline checks failed" }
+```
+
+The Native test launcher sets up a fixed `cat | grep 香港` pipeline using fork, dup2 and execve.
+Fish's write_loop supplies input. A Rust worker drains child output using Fish's read_blocked.
+The checks compare exact UTF-8 output and require status 0 for matches and 1 for no match.
+Passing a reader as the output handle must fail with status 91.
+The Windows std wait cannot yet observe a remote writer. This test uses a blocking reader.
+The Fish parser, executor and job-control code do not run in this test.
 
 The full shell diagnostic runs separately and now reaches the main fish library.
 The Windows target still lacks Unix descriptor types, nix::unistd, Unix signal delivery and process group integration.

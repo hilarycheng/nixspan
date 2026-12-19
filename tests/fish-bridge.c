@@ -1,7 +1,7 @@
 /* A fixed test image. No command strings or arbitrary child paths cross this boundary. */
 #include <windows.h>
 
-typedef struct { DWORD parent,worker; HANDLE input; } Transfer;
+typedef struct { DWORD parent,worker; HANDLE input,output; } Transfer;
 
 #ifdef NATIVE
 #include "internal.h"
@@ -30,15 +30,49 @@ static int consume(void)
     return used==sizeof text-1 && !memcmp(buf,text,used)?37:38;
 }
 
+/* A fixed pipeline exercises the descriptor bridge independently of Fish's executor. */
+static int pipeline(int input,int output)
+{
+    int middle[2];
+    if(pipe(middle)) return 92;
+    pid_t left=fork();
+    if(left<0) return 93;
+    if(!left){
+        if(dup2(input,0)!=0 || dup2(middle[1],1)!=1 || close(middle[0]) || close(middle[1])) _exit(94);
+        char *args[]={"cat",NULL};
+        execve("./build/clang/sbase/cat.exe",args,environ);
+        _exit(95);
+    }
+    pid_t right=fork();
+    if(right<0) return 96;
+    if(!right){
+        if(dup2(middle[0],0)!=0 || dup2(output,1)!=1 || close(middle[0]) || close(middle[1])) _exit(97);
+        char *args[]={"grep","香港",NULL};
+        execve("./build/clang/sbase/grep.exe",args,environ);
+        _exit(98);
+    }
+    if(close(middle[0]) || close(middle[1]) || close(input) || close(output)) return 99;
+    int first,last;
+    if(waitpid(left,&first,0)!=left || !WIFEXITED(first) || WEXITSTATUS(first)!=0 ||
+       waitpid(right,&last,0)!=right || !WIFEXITED(last)) return 100;
+    return WEXITSTATUS(last);
+}
+
 int main(int argc,char **argv)
 {
     if(argc==2 && !strcmp(argv[1],"consume")) return consume();
     volatile Transfer *t=open_session(L"NIXSPAN_PIPE",sizeof(Transfer));
     if(t->parent!=(DWORD)getppid() || t->worker!=(DWORD)getpid() ||
        unsetenv("NIXSPAN_PIPE") || rt_clean_handles()) return 84;
-    int fd=rt_receive_reader(t->input);
+    HANDLE output=t->output;
+    int fd=rt_receive_pipe(t->input,O_RDONLY);
     if(fd<0) return 85;
     if(fcntl(fd,F_GETFD)!=FD_CLOEXEC) return 86;
+    if(output){
+        int out=rt_receive_pipe(output,O_WRONLY);
+        if(out<0 || fcntl(out,F_GETFD)!=FD_CLOEXEC) return 91;
+        return pipeline(fd,out);
+    }
     pid_t child=fork();
     if(child<0) return 87;
     if(!child){
@@ -58,7 +92,7 @@ int main(int argc,char **argv)
 #include "nt-launch.h"
 
 /* Called only by the test's main thread. Always launch with inheritance disabled. */
-int run_native_reader(HANDLE reader)
+int run_native_reader(HANDLE reader,HANDLE writer)
 {
     HANDLE self=GetCurrentProcess(),image=INVALID_HANDLE_VALUE,section=NULL,job=NULL;
     WCHAR path[MAX_PATH],expected[MAX_PATH],name[80],mapping[180],env[224]={0};
@@ -70,6 +104,8 @@ int run_native_reader(HANDLE reader)
     if(!len || len>=MAX_PATH || !wcsrchr(path,L'\\') || !ordinary(self,TRUE) ||
        GetFileType(reader)!=FILE_TYPE_PIPE || !GetHandleInformation(reader,&flags) ||
        (flags&HANDLE_FLAG_INHERIT)) return -1;
+    if(writer && (GetFileType(writer)!=FILE_TYPE_PIPE || !GetHandleInformation(writer,&flags) ||
+                  (flags&HANDLE_FLAG_INHERIT))) return -1;
     WCHAR *leaf=wcsrchr(path,L'\\')+1;
     if(wcscpy_s(leaf,MAX_PATH-(size_t)(leaf-path),L"native\\fish-bridge.exe")) return -1;
     len=GetFullPathNameW(L"build\\clang\\native\\fish-bridge.exe",MAX_PATH,expected,NULL);
@@ -87,7 +123,7 @@ int run_native_reader(HANDLE reader)
     job=CreateJobObjectW(NULL,NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
     limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    limits.BasicLimitInformation.ActiveProcessLimit=3;
+    limits.BasicLimitInformation.ActiveProcessLimit=writer?5:3;
     if(!t || !job || !SetInformationJobObject(job,JobObjectExtendedLimitInformation,&limits,sizeof limits) ||
        !create_nt(&pi,path,env,L"fish-bridge") || !owned_image(&pi,path) ||
        !ordinary(pi.hProcess,FALSE) || !AssignProcessToJobObject(job,pi.hProcess)) goto done;
@@ -97,6 +133,7 @@ int run_native_reader(HANDLE reader)
     HANDLE input;
     if(!DuplicateHandle(self,reader,pi.hProcess,&input,0,FALSE,DUPLICATE_SAME_ACCESS)) goto done;
     t->input=input;
+    if(writer && !DuplicateHandle(self,writer,pi.hProcess,&t->output,0,FALSE,DUPLICATE_SAME_ACCESS)) goto done;
     DWORD code;
     if(ResumeThread(pi.hThread)==1 && WaitForSingleObject(pi.hProcess,15000)==WAIT_OBJECT_0 &&
        GetExitCodeProcess(pi.hProcess,&code) && code<=255) result=(int)code;

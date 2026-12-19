@@ -134,6 +134,15 @@ int fflush(FILE *s)
     }
     return 0;
 }
+int fpurge(FILE *s)
+{
+    if(!active(s)) return EOF;
+    /* Writes go straight to the descriptor. Discard only private read-ahead
+       and pushback, without seeking or discarding the caller's memory. */
+    s->pending=0;
+    if(!s->memory) s->pos=s->end=0;
+    return 0;
+}
 int feof(FILE *s){return s->eof;}
 int ferror(FILE *s){return s->error;}
 void clearerr(FILE *s){s->eof=s->error=0;}

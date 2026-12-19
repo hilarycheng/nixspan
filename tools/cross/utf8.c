@@ -227,3 +227,23 @@ int wcwidth(wchar_t c)
     const struct Range *r=lookup((wint_t)c);
     return r?r->width:-1;
 }
+
+int wcsncmp(const wchar_t *a,const wchar_t *b,size_t n)
+{
+    while(n && *a && *a==*b){--n;++a;++b;}
+    return n?(*a>*b)-(*a<*b):0;
+}
+int wcscoll(const wchar_t *a,const wchar_t *b){return wcscmp(a,b);}
+wchar_t *wmemchr(const wchar_t *s,wchar_t c,size_t n)
+{
+    for(size_t i=0;i<n;i++) if(s[i]==c) return (wchar_t *)(s+i);
+    return NULL;
+}
+int wctob(wint_t c){return c<128?(int)c:-1;}
+wchar_t *nx_wcscpy(wchar_t *out,size_t bytes,const wchar_t *src)
+{
+    size_t cap=bytes/sizeof *out,n=0;
+    while(n<cap && src[n]) ++n;
+    if(n==cap) abort();
+    return memcpy(out,src,(n+1)*sizeof *out);
+}

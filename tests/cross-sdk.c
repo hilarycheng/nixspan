@@ -11,6 +11,9 @@
 #include <sys/time.h>
 #include <unistd.h>
 #include <wctype.h>
+#include <grp.h>
+#include <stdlib.h>
+#include <termios.h>
 
 #define CHECK(expr) do { if(!(expr)) {fprintf(stderr,"FAIL line %d errno %d\n",__LINE__,errno);return 1;} } while(0)
 
@@ -62,6 +65,43 @@ static int wide(void)
     return 0;
 }
 
+static int checked_strings(void)
+{
+    char out[6]={'?','?','?','?','?','!'};
+    CHECK(strcpy(out,"a")==out && !strcmp(out,"a"));
+    CHECK(strcat(out,"b")==out && !strcmp(out,"ab"));
+    CHECK(strncat(out,"cdef",2)==out && !strcmp(out,"abcd") && out[5]=='!');
+    CHECK(strncpy(out,"e",5)==out && !memcmp(out,"e\0\0\0\0!",6));
+    CHECK(sprintf(out,"%s%d","xy",42)==4 && !strcmp(out,"xy42") && out[5]=='!');
+    char *formatted;
+    CHECK(asprintf(&formatted,"%s%d","xy",42)==4 && !strcmp(formatted,"xy42"));
+    free(formatted);
+    CHECK(asprintf(&formatted,"%s","")==0 && !*formatted);
+    free(formatted);
+    const char *invalid="%2147483648s";
+    CHECK(asprintf(&formatted,invalid,"x")<0 && !formatted && errno==EOVERFLOW);
+    wchar_t dst[3];
+    CHECK(wcscpy(dst,L"xy")==dst && !wcsncmp(dst,L"xz",1) && wcscoll(dst,L"xz")<0);
+    CHECK(wmemchr(dst,'y',3)==dst+1 && wctob(0x9999)==-1);
+    for(int kind=0;kind<5;kind++){
+        pid_t pid=fork();
+        CHECK(pid>=0);
+        if(!pid){
+            char tiny[2];
+            if(!kind) strcpy(tiny,"ab");
+            else if(kind==1) strncpy(tiny,"a",3);
+            else if(kind==2){tiny[0]=0;strcat(tiny,"ab");}
+            else if(kind==3) sprintf(tiny,"%s","ab");
+            else wcscpy(dst,L"xyz");
+            _exit(1);
+        }
+        int status;
+        CHECK(wait(&status)==pid && WIFEXITED(status) && WEXITSTATUS(status)==134);
+    }
+    puts("PASS bounded strings and five refused overflows");
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     CHECK(argc>=1 && argv[0] && sizeof(long)==4 && sizeof(void *)==8);
@@ -103,16 +143,36 @@ int main(int argc,char **argv)
     char buf[4];
     CHECK(snprintf(buf,sizeof buf,"%s","abcde")==5 && !strcmp(buf,"abc"));
     CHECK(snprintf(NULL,0,"%s","abcde")==5);
-    CHECK(!getcwd(NULL,0));
+    char *cwd=getcwd(NULL,0);
+    CHECK(cwd && cwd[0]=='/' && cwd[2]=='/');
+    char *exact=getcwd(NULL,strlen(cwd)+1);
+    CHECK(exact && !strcmp(cwd,exact));
+    CHECK(!getcwd(NULL,strlen(cwd)) && errno==ERANGE);
+    CHECK(!getcwd(buf,0) && errno==EINVAL);
+    free(cwd);
+    free(exact);
     CHECK(!opendir(argv[0]));
     struct timeval tv;
     CHECK(!gettimeofday(&tv,NULL) && tv.tv_sec>0 && tv.tv_usec>=0 && tv.tv_usec<1000000);
-    CHECK(sizeof(wchar_t)==4 && !wide());
+    CHECK(sizeof(wchar_t)==4 && !wide() && !checked_strings());
+    CHECK(!access(".",F_OK) && !eaccess(".",R_OK|X_OK));
+    CHECK(access(".",8)<0 && errno==EINVAL);
+    CHECK(access("..",R_OK)<0 && errno==EACCES);
+    CHECK(access("nixspan-not-present",F_OK)<0 && errno==ENOENT);
+    CHECK(setuid(0)<0 && errno==EPERM && setgid(0)<0 && errno==EPERM);
+    CHECK(fchmod(0,0600)<0 && errno==ENOTSUP);
+    setgrent();
+    CHECK(getgrent()==getgrgid(getgid()) && !getgrent());
+    endgrent();
+    int ends[2];
+    struct termios mode;
+    CHECK(!pipe(ends) && tcgetattr(ends[0],&mode)<0 && errno==ENOTTY);
+    CHECK(!close(ends[0]) && !close(ends[1]));
     pid_t pid=fork();
     CHECK(pid>=0);
     if(!pid) _exit(37);
     int status;
-    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==37);
+    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==37 && status==(37<<8));
     puts("PASS file probes, snprintf, fork and wait status");
     return 0;
 }

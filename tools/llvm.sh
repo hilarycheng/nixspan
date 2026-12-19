@@ -150,7 +150,34 @@ fish_probe(){
     ' "$obj/fish-probe.map"
     bash tests/fish-probe.sh "$out"
 }
+fish_cargo(){
+    local native=$out/sbase inputs=build/fish
+    [[ ! -L $native && ! -L $inputs ]]
+    mkdir -p "$native"
+    link_native pcre2-test /stack:8388608 "$inputs/pcre2-test.obj" "$inputs/pcre2-32.lib"
+    "$out/nsh.exe" --path "$(cygpath -am "$native")" -c pcre2-test
+    # This second image deliberately uses Windows std and the Win32 CRT.
+    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+        /guard:cf /cetcompat /subsystem:console /include:main /out:"$out/fish-cargo.exe" \
+        "$inputs/fish-cargo.lib" advapi32.lib kernel32.lib ole32.lib oleaut32.lib \
+        legacy_stdio_definitions.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib msvcrt.lib
+    "$tools/llvm-readobj.exe" --coff-imports "$out/fish-cargo.exe" |
+        awk '$1=="Name:" { print $2; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }
+             END {exit bad+0}'
+    local tmp bad status=0
+    tmp=$(mktemp -d "$out/cargo.XXXXXXXX")
+    mkdir "$tmp/香港 test"
+    TEMP=$(cygpath -aw "$tmp/香港 test") TMP=$(cygpath -aw "$tmp/香港 test") "$out/fish-cargo.exe"
+    # A regular file cannot be a parent directory. Reject a false success or crash.
+    bad=$(cygpath -aw "$out/fish-cargo.exe")
+    TEMP="$bad" TMP="$bad" "$out/fish-cargo.exe" 2>"$tmp/err" || status=$?
+    [[ $status == 1 ]] && grep -q '^Fish Cargo check failed ' "$tmp/err" || exit 1
+    echo "PASS invalid temp directory"
+    rm -- "$tmp/err"
+    rmdir "$tmp/香港 test" "$tmp"
+}
 case ${1:-all} in
+    fish-cargo) runtime; core; shell; fish_cargo ;;
     fish-probe) runtime; core; shell; fish_probe ;;
     sdk) runtime ;;
     core) core ;;

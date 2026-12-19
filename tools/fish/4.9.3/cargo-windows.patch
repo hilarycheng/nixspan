@@ -1,0 +1,54 @@
+--- a/crates/build-helper/src/lib.rs
++++ b/crates/build-helper/src/lib.rs
+@@ -1 +1 @@
+-use std::{borrow::Cow, env, os::unix::ffi::OsStrExt as _, path::Path};
++use std::{borrow::Cow, env, path::Path};
+@@ -14 +14 @@
+-                os_string.as_bytes()
++                os_string.as_encoded_bytes()
+--- a/crates/widestring/src/lib.rs
++++ b/crates/widestring/src/lib.rs
+@@ -12 +11,0 @@
+-    os::unix::ffi::{OsStrExt as _, OsStringExt as _},
+@@ -14,0 +14,3 @@
++mod os_bytes {
++    include!(concat!(env!("NIXSPAN_RUST_SDK"), "/os_bytes.rs"));
++}
+@@ -156 +158 @@
+-    OsString::from_vec(result)
++    os_bytes::from_bytes(result)
+@@ -575 +577 @@
+-    bytes2wcstring(input.as_ref().as_bytes())
++    bytes2wcstring(&os_bytes::to_bytes(input.as_ref()))
+@@ -617 +619 @@
+-        bytes2wcstring(self.as_os_str().as_encoded_bytes())
++        osstr2wcstring(self.as_os_str())
+--- a/crates/tempfile/src/lib.rs
++++ b/crates/tempfile/src/lib.rs
+@@ -110,3 +110,13 @@
+-    let template = std::env::temp_dir().join("fish_tmp_XXXXXX");
+-    let path = nix::unistd::mkdtemp(&template)?;
+-    Ok(TempDir { path })
++    mod private_dir {
++        include!(concat!(env!("NIXSPAN_RUST_SDK"), "/private_dir.rs"));
++    }
++    let base = std::env::temp_dir().canonicalize()?;
++    for _ in 0..64 {
++        let path = base.join(random_filename("fish_tmp_".into()));
++        match private_dir::create(&path) {
++            Ok(()) => return Ok(TempDir { path }),
++            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
++            Err(e) => return Err(e),
++        }
++    }
++    Err(ErrorKind::AlreadyExists.into())
+--- a/crates/util/src/lib.rs
++++ b/crates/util/src/lib.rs
+@@ -4 +4,3 @@
+-use nix::errno::Errno;
++unsafe extern "C" {
++    fn _errno() -> *mut std::ffi::c_int;
++}
+@@ -249 +251 @@
+-    let e = Errno::last_raw();
++    let e = unsafe { *_errno() };

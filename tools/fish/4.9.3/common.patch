@@ -1,0 +1,64 @@
+--- a/crates/common/src/lib.rs
++++ b/crates/common/src/lib.rs
+@@ -9,2 +9,4 @@
+-use libc::{SIG_IGN, SIGTTOU, STDERR_FILENO, STDIN_FILENO, STDOUT_FILENO};
+-use nix::unistd;
++pub mod fd {
++    include!(concat!(env!("NIXSPAN_RUST_SDK"), "/fd.rs"));
++}
++use fd::{AsRawFd, Fd, RawFd};
+@@ -15 +16,0 @@
+-    mem,
+@@ -17,4 +17,0 @@
+-    os::{
+-        fd::{AsRawFd, BorrowedFd, RawFd},
+-        unix::ffi::OsStrExt as _,
+-    },
+@@ -29,3 +26,3 @@
+-pub const STDIN_FD: BorrowedFd = unsafe { BorrowedFd::borrow_raw(STDIN_FILENO) };
+-pub const STDOUT_FD: BorrowedFd = unsafe { BorrowedFd::borrow_raw(STDOUT_FILENO) };
+-pub const STDERR_FD: BorrowedFd = unsafe { BorrowedFd::borrow_raw(STDERR_FILENO) };
++pub const STDIN_FD: Fd = Fd::new(0);
++pub const STDOUT_FD: Fd = Fd::new(1);
++pub const STDERR_FD: Fd = Fd::new(2);
+@@ -1031 +1028 @@
+-            && nix::unistd::ttyname(STDIN_FD)
++            && fd::ttyname(STDIN_FD)
+@@ -1034 +1031 @@
+-                    let is_console_tty = match buf.as_os_str().as_bytes() {
++                    let is_console_tty = match buf.as_os_str().as_encoded_bytes() {
+@@ -1044 +1041 @@
+-                        && env::var_os("TERM").is_none_or(|t| !t.as_bytes().contains(&b'-'))
++                        && env::var_os("TERM").is_none_or(|t| !t.as_encoded_bytes().contains(&b'-'))
+@@ -1063 +1060 @@
+-pub fn read_blocked(fd: RawFd, buf: &mut [u8]) -> nix::Result<usize> {
++pub fn read_blocked(fd: RawFd, buf: &mut [u8]) -> fd::Result<usize> {
+@@ -1065,2 +1062,2 @@
+-        let res = nix::unistd::read(unsafe { BorrowedFd::borrow_raw(fd) }, buf);
+-        if let Err(nix::Error::EINTR) = res {
++        let res = fd::read(fd, buf);
++        if let Err(fd::Error::Interrupted) = res {
+@@ -1092 +1089 @@
+-pub fn write_loop<Fd: AsRawFd>(fd: &Fd, buf: &[u8]) -> nix::Result<()> {
++pub fn write_loop<Fd: AsRawFd>(fd: &Fd, buf: &[u8]) -> fd::Result<()> {
+@@ -1096 +1093 @@
+-        match unistd::write(unsafe { BorrowedFd::borrow_raw(fd) }, &buf[total..]) {
++        match fd::write(fd, &buf[total..]) {
+@@ -1101 +1098 @@
+-                if matches!(err, nix::Error::EAGAIN | nix::Error::EINTR) {
++                if matches!(err, fd::Error::WouldBlock | fd::Error::Interrupted) {
+@@ -1168 +1164,0 @@
+-const _: () = assert!(mem::size_of::<i32>() >= mem::size_of::<libc::pid_t>());
+@@ -1172 +1168 @@
+-    INITIAL_FG_PROCESS_GROUP.store(unsafe { libc::tcgetpgrp(STDIN_FILENO) }, Ordering::Relaxed);
++    INITIAL_FG_PROCESS_GROUP.store(fd::foreground(0).unwrap_or(-1), Ordering::Relaxed);
+@@ -1185,5 +1181,4 @@
+-    if initial_fg_process_group > 0 && initial_fg_process_group != unsafe { libc::getpgrp() } {
+-        unsafe {
+-            libc::signal(SIGTTOU, SIG_IGN);
+-            libc::tcsetpgrp(STDIN_FILENO, initial_fg_process_group);
+-        }
++    if initial_fg_process_group > 0 {
++        // Nixspan authorizes the original controller to reclaim its own terminal.
++        // Win32 std has no controlling process group to restore.
++        let _ = fd::restore(0, initial_fg_process_group);

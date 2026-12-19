@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <winternl.h>
 #include "tty.h"
-enum { LINE=4096, CAP=65536, SIGNATURE=0x3548534e };
+enum { LINE=4096, CAP=65536, SIGNATURE=0x3648534e };
 typedef struct {
     DWORD signature,owner,worker;
     HANDLE request,reply;

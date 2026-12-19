@@ -140,15 +140,59 @@ static int contention(void)
     return 0;
 }
 
+static int groups(void)
+{
+    int ready[2],next[2];
+    pid_t root=getpid();
+    CHECK(getpgrp()==root && tcgetpgrp(0)==root);
+    CHECK(tcgetpgrp(-1)==-1 && errno==EBADF);
+    CHECK(tcsetpgrp(0,0)==-1 && errno==EINVAL);
+    CHECK(tcsetpgrp(0,1)==-1 && errno==EPERM);
+    CHECK(setpgid(0,0)==-1 && errno==EPERM);
+    CHECK(!pipe(ready) && !pipe(next));
+    CHECK(tcgetpgrp(ready[0])==-1 && errno==ENOTTY);
+    pid_t child=fork();
+    CHECK(child>=0);
+    char b;
+    if(!child){
+        CHECK(!close(next[1]) && !close(ready[0]));
+        CHECK(getpgrp()==root && !setpgid(0,0));
+        CHECK(getpgrp()==getpid() && tcgetpgrp(0)==root);
+        CHECK(tcsetpgrp(0,getpid())==-1 && errno==EPERM);
+        CHECK(read(0,&b,1)==-1 && errno==EIO);
+        CHECK(write(ready[1],"R",1)==1 && read(next[0],&b,1)==1);
+        CHECK(tcgetpgrp(0)==getpid());
+        char *args[]={"tty-test","group-exec",NULL};
+        execvp(args[0],args);
+        return 126;
+    }
+    CHECK(!close(next[0]) && !close(ready[1]));
+    CHECK(read(ready[0],&b,1)==1 && b=='R');
+    CHECK(getpgid(child)==child && !setpgid(child,child));
+    CHECK(!tcsetpgrp(0,child) && tcgetpgrp(2)==child);
+    CHECK(write(next[1],"G",1)==1 && collect(child,33));
+    CHECK(getpgid(child)==-1 && errno==ESRCH);
+    CHECK(!tcsetpgrp(0,root) && tcgetpgrp(0)==root);
+    CHECK(!close(next[1]) && !close(ready[0]));
+    CHECK(write(1,"groups OK\n",10)==10);
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     if(argc!=2) return 2;
+    if(!strcmp(argv[1],"groups")) return groups();
+    if(!strcmp(argv[1],"group-exec")){
+        CHECK(getpgrp()==getppid() && tcgetpgrp(1)==getpgrp());
+        return 33;
+    }
     if(!strcmp(argv[1],"contention")) return contention();
     if(!strcmp(argv[1],"handoff")) return handoff();
     if(!strcmp(argv[1],"after-exec")) return after_exec();
     if(!strcmp(argv[1],"pipeline")) return pipeline();
     if(!strcmp(argv[1],"pipe")){
         struct termios t={0};
+        CHECK(tcgetpgrp(0)==-1 && errno==ENOTTY);
         CHECK(tcgetattr(0,&t)==-1 && errno==ENOTTY);
         CHECK(tcsetattr(0,TCSANOW,&t)==-1 && errno==ENOTTY);
         CHECK(tcgetattr(-1,&t)==-1 && errno==EBADF);

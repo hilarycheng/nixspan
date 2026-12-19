@@ -3,6 +3,8 @@
 #![no_main]
 extern crate alloc;
 
+#[path = "../src/rust/fd.rs"]
+mod fd;
 #[path = "../src/rust/native.rs"]
 mod native;
 
@@ -63,6 +65,17 @@ fn terminal() -> i32 {
         fn dup(fd: i32) -> i32;
         fn close(fd: i32) -> i32;
     }
+    use fd::AsRawFd;
+    let stdin = fd::Fd::new(0);
+    let Ok(group) = fd::foreground(stdin.as_raw_fd()) else {
+        return 1;
+    };
+    if group <= 0
+        || fd::restore(0, group).is_err()
+        || fd::read(-1, &mut [0]) != Err(fd::Error::BadFd)
+    {
+        return 9;
+    }
     let Some((cols, rows)) = native::terminal_size(0) else {
         return 1;
     };
@@ -84,10 +97,10 @@ fn terminal() -> i32 {
     loop {
         // Split multibyte characters across reads to check byte-stream semantics.
         let end = (used + 2).min(buf.len());
-        let n = match native::input(&mut buf[used..end]) {
+        let n = match fd::read(0, &mut buf[used..end]) {
             Ok(n) => n,
-            Err(native::ReadError::Interrupted) => return 130,
-            Err(native::ReadError::Other) => return 4,
+            Err(fd::Error::Interrupted) => return 130,
+            Err(_) => return 4,
         };
         if n == 0 {
             return 5;

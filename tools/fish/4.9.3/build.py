@@ -105,7 +105,7 @@ def build(work):
     }
     for name, deps in modules.items():
         compile_lib('fish_' + name, '2024', fish / 'crates' / name / 'src/lib.rs', deps)
-    args = common + ['--edition=2024', '--crate-type=staticlib', '-Clto=fat',
+    args = common + ['--edition=2024', '--crate-type=staticlib', '--cfg=nixspan_native', '-Clto=fat',
                      ROOT / 'tests/fish-probe.rs', '-o', work / 'fish-probe.lib']
     for dep in ['fish_widestring', 'fish_fallback', 'fish_wgetopt', 'unix_path', 'unix_str']:
         args.extend(['--extern', f'{dep}={work}/lib{dep}.rlib'])

@@ -205,11 +205,11 @@ fish_shell(){
         trap 'rm -rf -- "$tmp"' EXIT
         exe=$PWD/$out/fish.exe
         script=$(cygpath -am tests/fish-shell.fish)
-        mkdir "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test"
+        mkdir "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test" "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" home"
         (
             cd "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test"
             export MSYS2_ENV_CONV_EXCL='PATH;HOME'
-            HOME=$(cygpath -au "$PWD")
+            HOME=$(cygpath -au "$PWD/../"$'\xe9\xa6\x99\xe6\xb8\xaf'" home")
             export HOME TERM=xterm-256color LANG=C.UTF-8
             PATH=/bin "$exe" -N -P "$script"
             head -c 262144 /dev/zero > expected

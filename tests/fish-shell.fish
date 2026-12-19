@@ -29,8 +29,25 @@ set plain (ls)
 test $status -eq 0; and test "$plain" = 'ls '\u9999\u6e2f''; or exit 66
 set dot (ls .)
 test $status -eq 0; and test "$dot" = 'ls '\u9999\u6e2f''; or exit 67
-ls .. >/dev/null 2>&1
-test $status -ne 0; or exit 68
+printf 'hidden' >? .dotfile; or exit 70
+printf 'visible' >? regular; or exit 71
+printf 'sub' >? 'ls '\u9999\u6e2f'/.nested'; or exit 72
+set details (ls -la 2>&1)
+test $status -eq 0; and test (count $details) -eq 4; or exit 73
+string match -qr '^d[-]{9} +[0-9]+ +nixspan +nixspan +[0-9]+ .* \.$' -- $details; or exit 74
+string match -qr '^[-]{10} +[0-9]+ +nixspan +nixspan +6 .* \.dotfile$' -- $details; or exit 75
+string match -qr '^[-]{10} +[0-9]+ +nixspan +nixspan +7 .* regular$' -- $details; or exit 76
+string match -qr '^d[-]{9} .* ls '\u9999\u6e2f'$' -- $details; or exit 77
+string match -qr ' \.\.$' -- $details; and exit 78
+set sub (ls -la 'ls '\u9999\u6e2f'' 2>&1)
+test $status -eq 0; and test (count $sub) -eq 3; or exit 79
+string match -qr '^d[-]{9} .* \.\.$' -- $sub; or exit 80
+string match -qr '^[-]{10} .* +3 .* \.nested$' -- $sub; or exit 81
+set denied (ls .. 2>&1)
+test $status -eq 1; and test "$denied" = 'ls: lstat ..: Permission denied'; or exit 68
+set absent (ls -la does-not-exist 2>&1)
+test $status -eq 1; and test "$absent" = 'ls: lstat does-not-exist: No such file or directory'; or exit 82
+command rm 'ls '\u9999\u6e2f'/.nested' .dotfile regular; or exit 83
 command rmdir 'ls '\u9999\u6e2f''; or exit 69
 set sorted (printf '%s\n' second first first | sort | uniq)
 test (string join , $sorted) = first,second; or exit 49

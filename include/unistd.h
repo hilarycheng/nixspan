@@ -35,6 +35,8 @@ int close(int fd);
 #endif
 off_t lseek(int,off_t,int);
 char *getcwd(char *,size_t);
+/* Nixspan extension. One at the Native root, zero below it, -1 on error. */
+int nixspan_cwd_is_root(void);
 int symlink(const char *,const char *);
 ssize_t readlink(const char *,char *,size_t);
 int rmdir(const char *);

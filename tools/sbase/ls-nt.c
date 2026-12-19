@@ -2,20 +2,24 @@
 #include <dirent.h>
 #include <errno.h>
 #include <string.h>
-#include <sys/stat.h>
 #include "util.h"
 
 /* ls enters each directory before reading it. Omit the inaccessible parent
  * only at the confined root. Keep the runtime's path checks intact. */
 struct dirent *ls_readdir(DIR *dir)
 {
-    struct dirent *entry;
-    while((entry=readdir(dir))){
-        if(strcmp(entry->d_name,"..")) break;
-        struct stat parent;
-        if(!lstat("..",&parent) || errno!=EACCES) break;
+    for(;;){
+        errno=0;
+        struct dirent *entry=readdir(dir);
+        if(!entry){
+            if(errno) eprintf("readdir:");
+            return NULL;
+        }
+        if(strcmp(entry->d_name,"..")) return entry;
+        int root=nixspan_cwd_is_root();
+        if(root<0) eprintf("getcwd:");
+        if(!root) return entry;
     }
-    return entry;
 }
 
 /* ls saves cwd once per descent and restores it from that same buffer. */

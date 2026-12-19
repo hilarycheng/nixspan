@@ -159,7 +159,7 @@ Provide a Linux launcher that requests an SSH PTY and runs the outer bash.exe wi
 Give each run a new, empty working directory. The optional pixel test uses the same packages as Fish.
 
 ```sh
-nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py ./try-bash --pixels
+nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py ./try-bash --pixels --observer ./connect
 ```
 
 The [reader test](bash-terminal.py) checks actual Tab, history recall, UTF-8 erase, cd, pipelines and noclobber.
@@ -176,7 +176,14 @@ The [rendering test](terminal_display.py) checks the prompt, path, external ls a
 It also tests plain output with NO_COLOR, TERM=dumb and a pipe.
 The recipe requires upstream jobs.c. The builtin check covers PIPESTATUS and the rightmost failure with pipefail.
 The integration check uses Native executables and a background subshell with an explicit wait.
-There is no verified Bash foreground interrupt, suspend or resume support.
+The optional observer is a second SSH entry for the same Windows account. Run against an otherwise idle test installation.
+It checks the live sleep and cat, both exec wrappers, the original Bash PID and an independent tail heartbeat.
+Ctrl+C should give both pipeline stages status 130. The same shell must accept the next command.
+The test checks the heartbeat before and after the interrupt and checks observed process IDs after normal exit.
+The cooked-input test requires both keyboard echo and program output before sending the next line.
+In this mode Ctrl+D or Ctrl+Z followed by Enter means EOF. Both cat stages must exit normally.
+Only one cooked read can be pending. A competing read returns EBUSY.
+These checks do not establish general SIGINT traps, suspend, bg or fg support.
 
 ### Interpreter-only check
 
@@ -405,8 +412,9 @@ Its fork children inherit that group. Queries outside the current process and it
 Changing process groups without a terminal session remains unsupported.
 The runtime does not deliver SIGTTIN or SIGTTOU.
 
-The terminal serializes requests, including blocking reads.
+The tty-run terminal serializes requests, including blocking reads.
 Another process cannot write to that terminal until a pending read completes.
+The standalone Bash launcher has a separate cooked-input path.
 Each command receives a separate channel. Rebuild the launcher and all Native terminal clients together after protocol changes.
 These checks do not cover Fish pipelines, signals to foreground groups or background job isolation.
 

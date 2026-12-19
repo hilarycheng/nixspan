@@ -4,7 +4,7 @@
 /* Win32 -> Native, independent of Native fork/exec. One private mailbox and
    allow-listed set of non-inheritable duplicates per suspended child. */
 enum {
-    NS_LAUNCH=0x314c534e,NS_SHELL=0x3148534e,
+    NS_LAUNCH=0x314c534e,NS_SHELL=0x3248534e,
     NS_CLOSED=0,NS_INPUT,NS_OUTPUT,NS_ERROR,NS_READER,NS_WRITER,
     NS_READ_FILE,NS_WRITE_FILE,NS_APPEND_FILE,
     NS_STREAM_IN,NS_STREAM_OUT,NS_STREAM_ERR,
@@ -19,6 +19,7 @@ typedef struct {
     ULONG kind[3];
     HANDLE stdio[3];
     TtyPort tty;
+    HANDLE interrupt,read_ready;
 } LaunchOffer;
 typedef struct {
     TtyMessage message;

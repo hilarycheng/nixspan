@@ -2,8 +2,9 @@
 #include <windows.h>
 
 /* One foreground session. Never share the shell's command section with it. */
-enum { TTY_INTERRUPTED=-2, TTY_MAGIC=0x3359544e, TTY_CAP=4096, TTY_READ=1, TTY_OUT, TTY_ERR, TTY_SIZE, TTY_GET, TTY_RAW, TTY_LINE, TTY_POLL,
-       TTY_STREAM_READ, TTY_STREAM_OUT, TTY_STREAM_ERR, TTY_STREAM_POLL };
+enum { TTY_INTERRUPTED=-2, TTY_PENDING=-3, TTY_BUSY=-4,
+       TTY_MAGIC=0x3359544e, TTY_CAP=4096, TTY_READ=1, TTY_OUT, TTY_ERR, TTY_SIZE, TTY_GET, TTY_RAW, TTY_LINE, TTY_POLL,
+       TTY_STREAM_READ, TTY_STREAM_OUT, TTY_STREAM_ERR, TTY_STREAM_POLL, TTY_COLLECT };
 typedef struct {
     ULONG magic,parent;
     HANDLE section,request,reply,guard,groups;
@@ -18,4 +19,6 @@ typedef struct {
     char bytes[TTY_CAP];
     ULONG raw,failed,pos,len;
     char pending[TTY_CAP];
+    /* Only the standalone shell controller receives the corresponding event. */
+    LONG interrupt_group;
 } TtyMessage;

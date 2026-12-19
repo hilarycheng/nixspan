@@ -71,6 +71,22 @@ Two private events carry voluntary stops and resumes. A wait-only process handle
 The parent accepts a resume only after observing a stop on the original child handle.
 No Windows PID lookup or forced thread suspension is involved.
 
+Interactive Bash has a private interrupt event. The Win32 callback only records the console group and signals this event.
+Each direct stage starts suspended. The controller assigns its job before resuming it.
+No child inherits the controller's event or its job handles.
+GNU Bash hands off the terminal in each child with SIGTTOU blocked.
+A direct child may claim only its own group from the controller. A private event confirms this claim.
+The parent checks both its private records and the current terminal group before interrupting a pipeline.
+It locks the terminal transaction and group table before terminating only matching job objects.
+Actual STATUS_CONTROL_C_EXIT results map to SIGINT in waitpid. Bash computes the shell status.
+This does not implement arbitrary signal handlers in external programs.
+
+The standalone launcher also supplies one wait-only event for cooked console input.
+A Win32 worker reads a line into a private buffer. Native drops the shared lock while waiting for completion.
+This lets another stage write output before the next line arrives. Raw editing still uses the direct request path.
+The launcher cancels and joins outstanding input before returning to raw mode or releasing the session.
+No worker runs inside the Native interpreter or stays idle between reads.
+
 Only a shell ticket enables lookup of /bin/name. A nested exec retains it only for the same installed shell.
 Command resolution uses the current image path and locks each directory before opening the next component.
 No PATH from Windows, caller-selected install directory or inherited directory handle selects a command.

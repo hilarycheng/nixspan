@@ -28,18 +28,29 @@ _Noreturn void _exit(int rc){RtlExitUserProcess(rc&255);}
 enum { KIDS=8 };
 /* Only the job-aware fork needs a stop/resume handshake. Both events are
    private, auto-reset and inheritable only during that one clone. */
-typedef struct {HANDLE stop,resume,owner;} Control;
+typedef struct {HANDLE stop,resume,owner,foreground;} Control;
 static Control parent_control;
-static struct {pid_t id; HANDLE h; Control control; int stopped,cloned;} children[KIDS];
+static struct {
+    pid_t id,group;
+    HANDLE h,stage;
+    Control control;
+    int stopped,cloned;
+} children[KIDS];
 API NtWaitForMultipleObjects(ULONG,HANDLE *,ULONG,BOOLEAN,PLARGE_INTEGER);
 API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 API NtCreateEvent(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES,ULONG,BOOLEAN);
 API NtSetEvent(HANDLE,PLONG);
+API NtCreateJobObject(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES);
+API NtAssignProcessToJobObject(HANDLE,HANDLE);
+API NtTerminateJobObject(HANDLE,NTSTATUS);
+API NtResumeThread(HANDLE,PULONG);
+#define INTERRUPTED_STATUS ((NTSTATUS)0xc000013a) /* STATUS_CONTROL_C_EXIT */
 static void drop_control(Control *c)
 {
     if(c->stop) NtClose(c->stop);
     if(c->resume) NtClose(c->resume);
     if(c->owner) NtClose(c->owner);
+    if(c->foreground) NtClose(c->foreground);
     *c=(Control){0};
 }
 
@@ -51,7 +62,8 @@ static int create_control(Control *c)
     ULONG rights=SYNCHRONIZE|EVENT_MODIFY_STATE;
     if(NtCreateEvent(&c->stop,rights,&oa,1,FALSE)<0 ||
        NtCreateEvent(&c->resume,rights,&oa,1,FALSE)<0 ||
-       NtDuplicateObject(SELF,SELF,SELF,&c->owner,SYNCHRONIZE,OBJ_INHERIT,0)<0){
+       NtDuplicateObject(SELF,SELF,SELF,&c->owner,SYNCHRONIZE,OBJ_INHERIT,0)<0 ||
+       (rt_interrupt_event && NtCreateEvent(&c->foreground,rights,&oa,0,FALSE)<0)){
         drop_control(c);
         return fail(EAGAIN);
     }
@@ -122,6 +134,49 @@ int rt_fork_child(pid_t pid)
         if(children[i].h && children[i].id==pid) return children[i].cloned;
     return 0;
 }
+
+void rt_job_set_group(pid_t pid,pid_t group)
+{
+    if(!rt_interrupt_event) return;
+    for(int i=0;i<KIDS;i++)
+        if(children[i].stage && children[i].id==pid) children[i].group=group;
+}
+
+/* Bash hands the tty to the new group in each direct child. The private
+   event proves that this stage made that request before executing. */
+int rt_job_claim(void)
+{
+    if(!parent_control.foreground) return fail(EPERM);
+    return NtSetEvent(parent_control.foreground,NULL)<0?fail(EIO):0;
+}
+
+API NtClearEvent(HANDLE);
+void rt_job_reclaim(void)
+{
+    for(int i=0;i<KIDS;i++)
+        if(children[i].control.foreground && NtClearEvent(children[i].control.foreground)<0)
+            _exit(118);
+}
+
+/* Each job contains one direct child and its descendants, including the
+   Native exec wrapper's target. Never reopen a PID or take a job handle
+   from a terminal client. Stop downstream readers before their writers. */
+int rt_interrupt_jobs(pid_t group,int confirmed)
+{
+    if(!rt_interrupt_event || group<=0 || group==getpid()) return fail(EINVAL);
+    LARGE_INTEGER now={0};
+    for(int i=0;!confirmed && i<KIDS;i++)
+        if(children[i].stage && children[i].group==group &&
+           NtWaitForSingleObject(children[i].control.foreground,FALSE,&now)==0) confirmed=1;
+    if(!confirmed) return 0;
+    int stopped=0;
+    for(int i=KIDS-1;i>=0;i--){
+        if(!children[i].stage || children[i].group!=group) continue;
+        if(NtTerminateJobObject(children[i].stage,INTERRUPTED_STATUS)<0) return fail(EIO);
+        stopped++;
+    }
+    return stopped;
+}
 int rt_vacancy(void)
 {
     for(int j=0;j<KIDS;++j) if(!children[j].h) return j;
@@ -134,6 +189,8 @@ pid_t rt_record(int slot,NativeProcessInfo *v)
        x.id>MAXLONG || !v->thread) _exit(115);
     children[slot].id=(pid_t)x.id;
     children[slot].h=v->process;
+    children[slot].stage=NULL;
+    children[slot].group=0;
     children[slot].cloned=0;
     return (pid_t)x.id;
 }
@@ -151,6 +208,8 @@ static pid_t clone_process(int jobs)
     }
     v.length=sizeof(v);
     ULONG flags=2;
+    int interactive=jobs && rt_interrupt_event;
+    if(interactive) flags|=1; /* Assign to a private job before the child can exec. */
 #ifdef RENEW_PROFILE
     if(phase_suspended()) flags|=1;
 #endif
@@ -158,14 +217,17 @@ static pid_t clone_process(int jobs)
     NTSTATUS s=RtlCloneUserProcess(flags,NULL,NULL,NULL,&v);
     MARK(s==0x129?CHILD_RETURN:CLONE_RETURN);
     if(rt_inherit_fds(FALSE)) _exit(118);
-    if(jobs && (rt_inherit(control.stop,FALSE) || rt_inherit(control.resume,FALSE))) _exit(118);
+    if(jobs && (rt_inherit(control.stop,FALSE) || rt_inherit(control.resume,FALSE) ||
+       (control.foreground && rt_inherit(control.foreground,FALSE)))) _exit(118);
     if(s==0x129){
         if(jobs && rt_inherit(control.owner,FALSE)) _exit(118);
         if(getpid()==owner || getppid()!=owner) _exit(119);
         /* Old parent and sibling handles were not inherited. */
+        rt_interrupt_event=NULL;
         parent_control=control;
         for(int j=0;j<KIDS;++j){
             children[j].h=NULL;
+            children[j].stage=NULL;
             children[j].control=(Control){0};
             children[j].stopped=0;
         }
@@ -178,12 +240,32 @@ static pid_t clone_process(int jobs)
         control.owner=NULL;
     }
     pid_t id=rt_record(slot,&v);
+    if(interactive){
+        HANDLE stage=NULL;
+        if(NtCreateJobObject(&stage,JOB_OBJECT_ASSIGN_PROCESS|JOB_OBJECT_TERMINATE,NULL)<0 ||
+           NtAssignProcessToJobObject(stage,v.process)<0){
+            /* This clone has never run. Do not publish an uncontrolled stage. */
+            if(NtTerminateProcess(v.process,125)<0 ||
+               NtWaitForSingleObject(v.process,FALSE,NULL)!=0) _exit(118);
+            if(stage) NtClose(stage);
+            NtClose(v.process);
+            NtClose(v.thread);
+            children[slot].h=NULL;
+            drop_control(&control);
+            return fail(ENOTSUP);
+        }
+        children[slot].stage=stage;
+    }
     children[slot].control=control;
     children[slot].cloned=1;
     rt_tty_fork(owner,id);
     MARK(CHILD_RECORDED);
+    if(interactive){
+        ULONG old;
+        if(NtResumeThread(v.thread,&old)!=0 || old!=1) _exit(116);
+    }
 #ifdef RENEW_PROFILE
-    if(phase_suspended()) phase_resume(&v);
+    else if(phase_suspended()) phase_resume(&v);
 #endif
     NtClose(v.thread);
     MARK(THREAD_CLOSED);
@@ -194,11 +276,12 @@ pid_t rt_job_fork(void){return clone_process(1);}
 
 pid_t waitpid(pid_t pid,int *status,int options)
 {
-    static HANDLE waits[KIDS*2];
-    static int slots[KIDS*2];
+    static HANDLE waits[KIDS*2+1];
+    static int slots[KIDS*2+1];
     static LARGE_INTEGER now;
     if((pid<=0 && pid!=-1) || (options & ~(WNOHANG|WUNTRACED))) return fail(EINVAL);
     int n=0;
+    if(rt_interrupt_event) waits[n++]=rt_interrupt_event;
     for(int i=0;i<KIDS;++i) if(children[i].h && (pid==-1 || children[i].id==pid)){
         waits[n]=children[i].h;slots[n++]=i;
         if((options&WUNTRACED) && children[i].control.stop && !children[i].stopped){
@@ -206,9 +289,14 @@ pid_t waitpid(pid_t pid,int *status,int options)
             slots[n++]=i+KIDS;
         }
     }
-    if(!n) return fail(ECHILD);
+    if(n==(rt_interrupt_event?1:0)) return fail(ECHILD);
     MARK(WAIT_BEGIN);
-    NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,waits,1,FALSE,(options&WNOHANG)?&now:NULL);
+    NTSTATUS r;
+    for(;;){
+        r=NtWaitForMultipleObjects((ULONG)n,waits,1,FALSE,(options&WNOHANG)?&now:NULL);
+        if(r!=0 || !rt_interrupt_event) break;
+        if(rt_tty_interrupt()<0) return -1;
+    }
     MARK(WAIT_RETURN);
     if(r==0x102 && (options&WNOHANG)) return 0;
     if(r<0 || r>=n) return fail(EIO);
@@ -223,9 +311,11 @@ pid_t waitpid(pid_t pid,int *status,int options)
     MARK(EXIT_VERIFIED);
     rt_tty_reap(children[j].id);
     NtClose(children[j].h);children[j].h=NULL;
+    if(children[j].stage) NtClose(children[j].stage);
+    children[j].stage=NULL;
     drop_control(&children[j].control);
     children[j].stopped=0;
     MARK(PROCESS_CLOSED);
-    if(status) *status=(ULONG)x.code<=255?x.code<<8:0xffff;
+    if(status) *status=x.code==INTERRUPTED_STATUS?2:((ULONG)x.code<=255?x.code<<8:0xffff);
     return children[j].id;
 }

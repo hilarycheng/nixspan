@@ -235,6 +235,7 @@ static struct {
 static const char magic[]="!<symlink>";
 static char target_text[CAP],expanded[CAP];
 
+#ifndef NIXSPAN_HOSTED_FILES
 /* Only inspect the final object of no-follow metadata requests. No handle
    opened this way is used as a directory, for data I/O or for mutation. */
 static int reparse_text(HANDLE h)
@@ -284,6 +285,8 @@ static int reparse_text(HANDLE h)
     target_text[bytes]=0;
     return (int)bytes;
 }
+
+#endif
 
 static int system_file(HANDLE h)
 {
@@ -476,8 +479,102 @@ static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG optio
     return acquire_mode(name,h,rights,how,options,!(rights&DELETE) && how!=FILE_CREATE);
 }
 
-static int info(HANDLE h,FILE_STANDARD_INFORMATION *data);
+static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)
+{
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryInformationFile(h,&io,data,sizeof *data,FileStandardInformation);
+    return s<0?error(s):0;
+}
 
+API NtQueryVolumeInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,ULONG);
+
+/* Both descriptor tables use the same path, link and truncation checks.
+   A successful call transfers a non-inheritable synchronous file handle. */
+int rt_open_regular(const char *name,int flags,HANDLE *handle)
+{
+    int acc=flags&3;
+    if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC) ||
+       ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
+    ULONG rights=FILE_READ_ATTRIBUTES|(acc==O_WRONLY?0:FILE_READ_DATA);
+    if(acc) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
+    if(acc && (flags&O_CREAT)) rights|=FILE_WRITE_ATTRIBUTES;
+    ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
+    HANDLE h;
+    if(acquire(name,&h,rights,how,FILE_NON_DIRECTORY_FILE)) return -1;
+    if(acc){
+        FILE_STANDARD_INFORMATION data;
+        if(info(h,&data)){
+            NtClose(h);
+            return -1;
+        }
+        if(data.links!=1){
+            NtClose(h);
+            return fail(EACCES);
+        }
+        if(flags&O_TRUNC){
+            IO_STATUS_BLOCK io;
+            LARGE_INTEGER zero={0};
+            NTSTATUS s=NtSetInformationFile(h,&io,&zero,sizeof zero,(FILE_INFORMATION_CLASS)20);
+            if(s<0){
+                NtClose(h);
+                return error(s);
+            }
+        }
+    }
+    *handle=h;
+    return 0;
+}
+
+static struct timespec stamp(LONGLONG t)
+{
+    struct timespec value;
+    value.tv_sec=t/10000000-11644473600LL;
+    value.tv_nsec=(long)(t%10000000)*100;
+    return value;
+}
+
+static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
+{
+    struct {
+        LONGLONG id,created,accessed,written,changed,allocated,size;
+        ULONG attrs,tag,links,access;
+    } d;
+    static struct { LONGLONG created; ULONG serial,length; WCHAR label[256]; } volume;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryInformationFile(h,&io,&d,sizeof d,(FILE_INFORMATION_CLASS)68);
+    if(s<0) return error(s);
+    s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
+    if(s<0) return error(s);
+    st->st_dev=volume.serial;
+    st->st_uid=getuid();
+    st->st_gid=getgid();
+    st->st_rdev=0;
+    st->st_ino=(unsigned long long)d.id;
+    st->st_mode=d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG;
+    if(attrs) *attrs=d.attrs;
+    st->st_nlink=d.links;
+    st->st_size=d.size;
+    st->st_blocks=d.allocated/512;
+    st->st_blksize=4096;
+    st->st_birthtim=stamp(d.created);
+    st->st_atim=stamp(d.accessed);
+    st->st_mtim=stamp(d.written);
+    st->st_ctim=stamp(d.changed);
+    return 0;
+}
+
+int stat(const char *name,struct stat *st)
+{
+    HANDLE h;
+    if(!st) return fail(EFAULT);
+    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
+    int rc=metadata(h,st,NULL);
+    NtClose(h);
+    return rc;
+}
+
+/* The hosted CRT supplies its own descriptor table and stream lifetimes. */
+#ifndef NIXSPAN_HOSTED_FILES
 /* A directory fd anchors one child name. Never re-resolve it through cwd. */
 static int child_name(int fd,const char *name,HANDLE *parent,UNICODE_STRING *child)
 {
@@ -534,36 +631,9 @@ int openat(int fd,const char *name,int flags,...)
 int open(const char *name,int flags,...)
 {
     if(flags&O_DIRECTORY) return openat(AT_FDCWD,name,flags);
-    int acc=flags&3;
-    if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC) ||
-       ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
-    ULONG rights=FILE_READ_ATTRIBUTES|(acc==O_WRONLY?0:FILE_READ_DATA);
-    if(acc) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
-    if(acc && (flags&O_CREAT)) rights|=FILE_WRITE_ATTRIBUTES;
-    ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
-    HANDLE h;
     if(!rt_available()) return fail(EMFILE);
-    if(acquire(name,&h,rights,how,FILE_NON_DIRECTORY_FILE)) return -1;
-    if(acc){
-        FILE_STANDARD_INFORMATION data;
-        if(info(h,&data)){
-            NtClose(h);
-            return -1;
-        }
-        if(data.links!=1){
-            NtClose(h);
-            return fail(EACCES);
-        }
-        if(flags&O_TRUNC){
-            IO_STATUS_BLOCK io;
-            LARGE_INTEGER zero={0};
-            NTSTATUS s=NtSetInformationFile(h,&io,&zero,sizeof zero,(FILE_INFORMATION_CLASS)20);
-            if(s<0){
-                NtClose(h);
-                return error(s);
-            }
-        }
-    }
+    HANDLE h;
+    if(rt_open_regular(name,flags,&h)) return -1;
     return rt_attach(h,flags);
 }
 
@@ -571,15 +641,6 @@ int creat(const char *name,unsigned mode)
 {
     return open(name,O_WRONLY|O_CREAT|O_TRUNC,mode);
 }
-
-static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)
-{
-    IO_STATUS_BLOCK io;
-    NTSTATUS s=NtQueryInformationFile(h,&io,data,sizeof *data,FileStandardInformation);
-    return s<0?error(s):0;
-}
-
-API NtQueryVolumeInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,ULONG);
 
 static int update_times(HANDLE h,const struct timespec times[2])
 {
@@ -628,59 +689,11 @@ int utimensat(int fd,const char *name,const struct timespec times[2],int flags)
     return rc;
 }
 
-static struct timespec stamp(LONGLONG t)
-{
-    struct timespec value;
-    value.tv_sec=t/10000000-11644473600LL;
-    value.tv_nsec=(long)(t%10000000)*100;
-    return value;
-}
-
-static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
-{
-    struct {
-        LONGLONG id,created,accessed,written,changed,allocated,size;
-        ULONG attrs,tag,links,access;
-    } d;
-    static struct { LONGLONG created; ULONG serial,length; WCHAR label[256]; } volume;
-    IO_STATUS_BLOCK io;
-    NTSTATUS s=NtQueryInformationFile(h,&io,&d,sizeof d,(FILE_INFORMATION_CLASS)68);
-    if(s<0) return error(s);
-    s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
-    if(s<0) return error(s);
-    st->st_dev=volume.serial;
-    st->st_uid=getuid();
-    st->st_gid=getgid();
-    st->st_rdev=0;
-    st->st_ino=(unsigned long long)d.id;
-    st->st_mode=d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG;
-    if(attrs) *attrs=d.attrs;
-    st->st_nlink=d.links;
-    st->st_size=d.size;
-    st->st_blocks=d.allocated/512;
-    st->st_blksize=4096;
-    st->st_birthtim=stamp(d.created);
-    st->st_atim=stamp(d.accessed);
-    st->st_mtim=stamp(d.written);
-    st->st_ctim=stamp(d.changed);
-    return 0;
-}
-
 int fstat(int fd,struct stat *st)
 {
     if(!st) return fail(EFAULT);
     HANDLE h=rt_file(fd);
     return h?metadata(h,st,NULL):-1;
-}
-
-int stat(const char *name,struct stat *st)
-{
-    HANDLE h;
-    if(!st) return fail(EFAULT);
-    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
-    int rc=metadata(h,st,NULL);
-    NtClose(h);
-    return rc;
 }
 
 /* On a link, report its target length and leave its bytes in target_text.
@@ -1046,3 +1059,4 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
     RtlInitUnicodeString(dir,cwd);
     return 0;
 }
+#endif

@@ -561,6 +561,49 @@ Each session had one Fish process and one conhost at sample time.
 | Lightweight | Nixspan | 8.97 / 9.03 | 2.07 / 2.11 | 15.98 / 16.04 | 3.36 / 3.39 |
 | Lightweight | MSYS2 | 14.60 / 14.61 | 9.77 / 9.78 | 21.60 / 21.61 | 11.11 / 11.13 |
 
+## One True Awk
+
+Use Python 3.12+, Bison (yacc), GNU Make and a C compiler on the Linux build host.
+Run from the checkout root.
+
+```sh
+nice -n 10 taskset -c 0 python3 -B tools/awk/20261106/prepare.py
+```
+
+The [recipe](../tools/awk/20261106/prepare.py) verifies the pinned 20261106 source archive.
+Use `--offline` to reuse a verified download. The upstream Makefile builds the parser and dispatch table.
+Copy the following files from `build/awk` to the same relative directory on the Windows build host.
+Keep these local build products together with their generated checksum list.
+
+```text
+awk-20261106.tar.gz  awkgram.tab.h  awkgram.tab.c  proctab.c  generated.sha256
+```
+
+Use the same host make and patch packages as sbase. Build Fish and sbase before the integration check.
+
+```powershell
+.\llvm.cmd awk
+if ($LASTEXITCODE) { throw "Awk build failed" }
+.\llvm.cmd awk-check
+if ($LASTEXITCODE) { throw "Awk integration failed" }
+```
+
+Each Windows build extracts a fresh tree and applies the [LLP64 patch](../tools/awk/20261106/parse-win64.patch).
+It round-trips integer parser tokens through intptr_t because Windows long is 32 bits.
+The [Make adapter](../tools/awk/20261106/nixspan.mk) reuses the upstream object list without executing target generators.
+Only the build uses MSYS2 tools. The executable is a Windows console port using Nixspan and Microsoft CRT.
+The build rejects MSYS2 or Cygwin DLL imports. UTF-8 active code page support is required.
+Run `printf '香港 4\n香港 7\n' | awk '{sum+=$2} END{print "香港",sum}'` in Fish.
+Expect `香港 11`. The [PTY tests](fish-terminal.py) also check Git log with the MinGit pager fallback.
+
+The [Fish checks](awk.fish) exercise scripts, variables, Unicode, CSV, long records, pipes and exit status.
+The PTY tests send a Chinese line directly to Awk and check that Enter ends a two-character record.
+Redirected input retains CR, LF and Ctrl+Z as bytes. Console input uses CRT text mode.
+The fixture requires an NTFS hard link. It verifies that failed writes leave the linked file unchanged.
+Data paths use Native cwd confinement, including absolute paths inside the working directory.
+Shell command execution through system or popen is unsupported. No command interpreter runs.
+Numeric formatting uses the C locale. This suite does not certify every Awk or locale feature.
+
 ## Upstream sbase checks
 
 Use the full MSVC build and the MSYS2 host under `C:\msys64`.

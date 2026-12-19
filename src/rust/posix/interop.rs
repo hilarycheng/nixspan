@@ -1,10 +1,10 @@
-//! Explicit Windows client bindings. Fish resolves these names in its Unix
+//! Explicit console image bindings. Fish resolves these names in its Unix
 //! /bin. Neither Windows PATH nor the working directory selects the image.
 use crate::{Error, Result, path};
 use std::{borrow::Cow, path::PathBuf};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-pub(crate) const CLIENTS: [&str; 2] = ["git", "ssh"];
+pub(crate) const CONSOLE_TOOLS: [&str; 3] = ["git", "ssh", "awk"];
 
 fn system_dir() -> Result<PathBuf> {
     let mut buf = [0u16; 260];
@@ -25,6 +25,10 @@ pub(crate) fn image(name: &str) -> Result<Option<PathBuf>> {
             .ok_or(Error::ENOENT)?
             .join(r"interop\git\ucrt64\bin\git.exe"),
         "ssh" => system_dir()?.join(r"OpenSSH\ssh.exe"),
+        "awk" => path::bin()?
+            .parent()
+            .ok_or(Error::ENOENT)?
+            .join(r"ports\awk.exe"),
         _ => return Ok(None),
     };
     Ok(Some(file))
@@ -72,6 +76,14 @@ impl<'a> Client<'a> {
             name,
             next: Arg::Option,
         }))
+    }
+
+    pub fn wants_pager_default(&self) -> bool {
+        self.name == "git"
+    }
+
+    pub fn posix(&self) -> bool {
+        self.name == "awk"
     }
 
     // Only translate arguments known to be paths. Preserve messages, regexes,

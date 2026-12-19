@@ -12,6 +12,7 @@ HANDLE rt_pipe_handle(int fd);
 int rt_inherit(HANDLE h,BOOLEAN enable);
 extern HANDLE rt_root;
 int rt_available(void);
+int rt_open_regular(const char *,int,HANDLE *);
 int rt_attach(HANDLE h,int flags);
 HANDLE rt_file(int fd);
 void rt_tty_fork(pid_t,pid_t);

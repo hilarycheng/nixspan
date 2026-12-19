@@ -51,14 +51,27 @@ The [Cargo dependency fixture](tests/README.md#locked-fish-cargo-checks) uses a 
 Its [fixed pipeline](tests/fish-bridge.c) checks Rust pipe transfer to a single-threaded Native fork and exec launcher.
 Neither fixture runs the Fish parser. Keep their results separate from [full shell checks](tests/README.md#fish-shell-checks).
 
+### Hosted console ports
+
+The [Awk recipe](tests/README.md#one-true-awk) uses the upstream parser and Microsoft CRT streams.
+The shell exposes this port as /bin/awk and passes Unix argv and environment entries unchanged.
+The launcher validates the fixed image beside the shell and limits its job to one process.
+Regular file opens use the [shared filesystem checks](src/fs.c), including link counts before truncation.
+The CRT adapter rejects embedded shell commands. The filesystem layer currently assumes a single-threaded caller.
+The process manifest selects UTF-8 for argv and the environment.
+For attached consoles the launcher selects UTF-8 while a hosted port uses the corresponding input or output.
+Concurrent ports share the setting. The shell restores the previous page on last release if still unchanged.
+This affects other users of the same console during the command. File and pipe bytes are unchanged.
+
 ### Windows clients and prompt functions
 
-The [client table](src/rust/posix/interop.rs) maps two names in the shell's virtual /bin.
+The [image table](src/rust/posix/interop.rs) also maps two Windows clients in the shell's virtual /bin.
 Git uses the optional MinGit tree next to Fish. SSH uses the Windows system directory.
 The shell never searches the Windows PATH or the working directory for these images.
 Global Git directory options and selected SSH file options accept Unix drive paths.
 Later arguments, including commit messages and remote commands, stay literal.
 The client PATH contains its executable directory and the Windows system directory.
+MinGit has no bundled less. Git receives PAGER=cat when neither PAGER nor GIT_PAGER is exported.
 HOME and JAVA_HOME accept drive paths. This does not add a general Windows command dispatcher.
 
 Clients run with the caller's Windows token and file permissions.
@@ -118,8 +131,8 @@ sponge sync tar tee test tftp time tty
 uudecode uuencode which xargs xinstall yes
 ```
 
-Fish runs a [Native sed pipeline](tests/README.md#native-sed). Prioritize awk and xargs next.
-Track awk and rg separately from sbase.
+Fish runs [Native sed](tests/README.md#native-sed) and [hosted Awk](tests/README.md#one-true-awk).
+Keep xargs in the sbase backlog. Track rg separately.
 Keep system-wide ps and kill distinct from nsh's session-local job controls.
 The client backlog includes nc and telnet.
 Validate Git, SSH client, JDK and Maven interoperability from Fish.

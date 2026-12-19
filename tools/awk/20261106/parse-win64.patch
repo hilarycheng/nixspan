@@ -1,0 +1,8 @@
+--- a/parse.c
++++ b/parse.c
+@@ -279 +279 @@
+-	return (int) (long) p;	/* swearing that p fits, of course */
++	return (int) (intptr_t) p;	/* round-trip an integer token on LLP64 */
+@@ -284 +284 @@
+-	return (Node *) (long) i;
++	return (Node *) (intptr_t) i;

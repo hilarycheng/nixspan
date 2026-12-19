@@ -43,6 +43,7 @@ sha256sum "$out/fish.exe" "$work/reference/usr/bin/fish.exe" /usr/bin/msys-2.0.d
     NIXSPAN_PROMPT=$(cygpath -au tools/fish/4.9.3/prompt.fish)
     GIT_CEILING_DIRECTORIES=$(cygpath -aw "$work")
     export HOME OMF_PATH OMF_CONFIG="$HOME/.config/omf" NIXSPAN_PROMPT GIT_CEILING_DIRECTORIES
+    export NIXSPAN_GIT_PROMPT=1
     export TERM=xterm-256color LANG=C.UTF-8 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=NUL GIT_TERMINAL_PROMPT=0
     cd "$work/plain"
     (

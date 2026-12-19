@@ -70,9 +70,13 @@ class Terminal:
                 pass
             os.waitpid(self.pid, 0)
 
-    def exit(self):
-        self.send('exit 0')
+    def exit(self, expected=0, *, marker=None):
+        self.send(f'exit {expected}')
+        if marker:
+            self.read_until(marker, timeout=12)
         until = time.monotonic() + 12
+        reply = b''
+        confirmed = False
         while time.monotonic() < until:
             if select.select([self.fd], [], [], 0.2)[0]:
                 try:
@@ -81,15 +85,19 @@ class Terminal:
                     if exc.errno != errno.EIO:
                         raise
                     chunk = b''
-                if b'NS_READY_' in chunk:
-                    self.send('exit 0')  # Fish warns about the live background job.
+                # The background job warning can redraw a prompt across reads.
+                reply = (reply + chunk)[-1024:]
+                if not confirmed and re.search(rb'NS_READY_\d+>', reply):
+                    self.send(f'exit {expected}')
+                    confirmed = True
             done, status = os.waitpid(self.pid, os.WNOHANG)
             if done:
                 self.pid = 0
-                if os.waitstatus_to_exitcode(status) != 0:
-                    raise RuntimeError(f'Shell session exited with status {status}')
+                code = os.waitstatus_to_exitcode(status)
+                if code != expected and not (marker and code == 0):
+                    raise RuntimeError(f'Shell exited with {code}, expected {expected}')
                 return
-        raise RuntimeError('The shell did not exit')
+        raise RuntimeError(f'The shell did not exit. Last terminal bytes {reply[-300:]!r}')
 
 
 def observe(connect, shell, ids=None, *, bash=False):
@@ -156,6 +164,15 @@ def exercise_theme(tty, observer, light):
         raise RuntimeError('Clean repository marked dirty')
     prompt('git log -1 --oneline; echo LOG=$status', r'\n[0-9a-f]{7,} .*first\nLOG=0\n')
     prompt('git status --short --branch; echo CLEAN=$status', r'\n## test-prompt\nCLEAN=0\n')
+    if light:
+        hidden = prompt('set -g NIXSPAN_GIT_PROMPT 0; git branch --show-current', r'\ntest-prompt\n')
+        if ' on test-prompt' in hidden.rsplit('⋊>', 1)[-1]:
+            raise RuntimeError('The disabled Git prompt still shows the branch')
+        prompt('set -g NIXSPAN_GIT_PROMPT 1', r'\n.* on test-prompt')
+        if ' on test-prompt' in prompt('set -e NIXSPAN_GIT_PROMPT').rsplit('⋊>', 1)[-1]:
+            raise RuntimeError('Erasing the opt-in should turn off Git lookup')
+        prompt('set -g NIXSPAN_GIT_PROMPT 1', r'\n.* on test-prompt')
+        print('PASS session Git prompt off and on in the same working tree', flush=True)
     prompt('echo changed >> completed.txt; git diff --quiet; echo DIRTY=$status',
            r'DIRTY=1\n.* on test-prompt .*⨯')
     prompt('git status --short | grep -F completed.txt; echo PIPE=$pipestatus',

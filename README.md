@@ -5,6 +5,14 @@ Programs can link the runtime independently of the `nsh` test shell.
 The [Fish 4.9.3 build](tests/README.md#fish-shell-checks) runs the upstream parser and interactive reader on Windows.
 Its Rust SDK launches Native tools from a private `/bin`.
 See [interactive colors and drive completion](tests/README.md#interactive-color-and-drive-completion) for optional Fish settings.
+After `llvm.cmd fish-shell`, start a private session from PowerShell with the [packaged profile](tools/fish/4.9.3/session.fish).
+
+```powershell
+.\build\clang\fish.exe -N -P -i -C 'source (path dirname (status fish-path))/share/nixspan/session.fish'
+```
+
+In a trusted Git repository, `set -g NIXSPAN_GIT_PROMPT 1` enables the branch prompt when MinGit is installed.
+
 [GNU Bash 5.3.20](tests/README.md#gnu-bash) is a second, independent shell with GNU Readline and a Native interpreter.
 It starts in a confined working directory and supports command Tab, PIPESTATUS, pipefail and foreground Ctrl+C.
 Full Bash job control remains unsupported.

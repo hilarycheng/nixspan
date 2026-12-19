@@ -583,22 +583,56 @@ The test VM also reproduced this with a PowerShell stream copy outside Fish.
 The VM-local binary check keeps SSH out of that data path.
 The launcher supports Native `/bin` utilities. Arbitrary Windows executables, job suspension and process replacement remain unsupported.
 
-## Interactive color and drive completion
+### Packaged shells over SSH
 
-The packaged scripts live under `build/clang/share/nixspan`. These settings affect only the current Fish session.
-Use an empty working directory, separate HOME and the PATH, TERM and LANG settings above.
-In a fresh PowerShell session at the checkout root, prepare paths before changing directory.
+The [Linux test launcher](ssh-terminal.py) accepts the absolute path of an existing SSH wrapper for one Windows account.
+The wrapper must forward `-t` and one command to a Windows SSH session using cmd.exe.
+Use a trusted, idle test checkout on a local drive. Supply its root in Unix spelling with simple ASCII directory names.
+Each invocation creates a fresh `ns-pty-*` directory there and leaves its test files for inspection.
+Fish gets a private HOME and a working directory named `香港 git`.
+Use a running guest. The launcher leaves login settings alone and opens no desktop window.
 
-```powershell
-$exe = (Resolve-Path .\build\clang\fish.exe).Path
-$share = (Resolve-Path .\build\clang\share\nixspan).Path.Replace('\', '/')
-$share = '/' + $share.Substring(0,1).ToLowerInvariant() + $share.Substring(2)
-$env:NIXSPAN_STYLE = "$share/interactive.fish"
-$env:NIXSPAN_PROMPT = "$share/prompt.fish"
-# Change to the disposable working directory here.
-& $exe -N -P -i -C 'source $NIXSPAN_STYLE; source $NIXSPAN_PROMPT'
+```sh
+export NIXSPAN_TEST_CONNECT="$PWD/connect"
+export NIXSPAN_TEST_ROOT=/c/Users/test/build-root
+export NIXSPAN_TEST_SESSION=fish
+launch=./tests/ssh-terminal.py
+nice -n 10 taskset -c 0 python3 -B tests/fish-terminal.py "$launch" --observer "$NIXSPAN_TEST_CONNECT"
+nice -n 10 taskset -c 0 python3 -B tests/fish-display.py "$launch" --packaged --pixels
+
+# After staging MinGit
+export NIXSPAN_TEST_SESSION=fish-git
+nice -n 10 taskset -c 0 python3 -B tests/fish-terminal.py "$launch" --light --observer "$NIXSPAN_TEST_CONNECT"
+
+# After building Bash and the Native descriptor tests
+export NIXSPAN_TEST_SESSION=bash
+nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py "$launch" --pixels --observer "$NIXSPAN_TEST_CONNECT"
+export NIXSPAN_TEST_SESSION=bash-fd
+nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py "$launch" --fd-test --observer "$NIXSPAN_TEST_CONNECT"
 ```
 
+## Interactive color and drive completion
+
+Launch Fish directly with its [session profile](../tools/fish/4.9.3/session.fish).
+A Windows batch wrapper can ask to terminate the batch after a foreground Ctrl+C.
+The flags select a private session with no startup files. Up-arrow recall lasts for the session.
+The command uses the caller's current directory, PATH=/bin and LANG=C.UTF-8. It preserves an existing TERM.
+The profile finds the installed scripts through `status fish-path`. No working-directory script supplies the prompt.
+
+```powershell
+$fishSession = (Resolve-Path .\build\clang\fish.exe).Path
+# Enter the desired work directory here.
+& $fishSession -N -P -i -C 'source (path dirname (status fish-path))/share/nixspan/session.fish'
+```
+
+Automatic Git lookup defaults to off in this entry point.
+After [staging MinGit](#windows-clients-and-oh-my-fish), enable it with `set -g NIXSPAN_GIT_PROMPT 1` inside Fish.
+Use `set -g NIXSPAN_GIT_PROMPT 0` before entering an untrusted repository.
+The setting controls prompt redraws. An explicit `git` command works independently.
+Setting NIXSPAN_GIT_PROMPT=1 before launch opts in at the first prompt.
+Sourcing prompt.fish directly opts in if the variable is missing. Erasing it afterward turns off Git lookup.
+
+The packaged scripts live under `build/clang/share/nixspan`. The settings affect only the current Fish session.
 The [interactive profile](../tools/fish/4.9.3/interactive.fish) supplies missing colors for the reader and pager.
 It enables CLICOLOR when unset. Existing color settings take precedence.
 No universal variables, user configuration files or upstream Fish sources change.
@@ -620,6 +654,10 @@ It checks the destination, the Native parent restriction and the bytes in a pipe
 The pixel test starts a second session inside a private X server.
 It checks the rendered prompt, syntax, Native directory name, color reset and plain output in xterm.
 It never sends keys to the desktop.
+
+Use `--packaged` with the [SSH test launcher](ssh-terminal.py) in its default Fish mode.
+Windows OpenSSH can return zero for a nonzero PTY exit. The parent checks the Fish exit code before SSH closes.
+For `--light`, use the fish-git mode. The test toggles the branch display in a real repository.
 
 ## Windows clients and Oh My Fish
 

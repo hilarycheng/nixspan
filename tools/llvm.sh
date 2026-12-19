@@ -267,7 +267,11 @@ fish_shell(){
     # Optional session settings. Never source these into the build user's shell.
     [[ ! -L $out/share && ! -L $out/share/nixspan ]]
     mkdir -p "$out/share/nixspan"
-    cp tools/fish/4.9.3/{interactive,prompt}.fish "$out/share/nixspan/"
+    local profile
+    for profile in interactive prompt session; do
+        [[ ! -L $out/share/nixspan/$profile.fish ]]
+        cp --remove-destination "tools/fish/4.9.3/$profile.fish" "$out/share/nixspan/$profile.fish"
+    done
 
     # Run the actual upstream interpreter in a separate working directory.
     # Keep the MSYS2 build tools out of Fish's PATH. Exercise binary pipes

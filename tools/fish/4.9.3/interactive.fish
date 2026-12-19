@@ -25,3 +25,6 @@ set -q fish_pager_color_description; or set -g fish_pager_color_description yell
 set -q fish_pager_color_progress; or set -g fish_pager_color_progress --reverse
 set -q fish_pager_color_selected_background; or set -g fish_pager_color_selected_background --reverse
 set -q CLICOLOR; or set -gx CLICOLOR 1
+# An assignment preserves the previous status. Check the resulting variable
+# so the first load can be chained with the prompt just like subsequent loads.
+set -q CLICOLOR

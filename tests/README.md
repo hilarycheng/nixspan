@@ -839,6 +839,12 @@ Run `build\clang\runner.exe --fish-ls` for the [long listing regression](ls-meta
 It runs actual Fish in a disposable tree, checks sorted listings and keeps stdout and stderr separate.
 The fixture distinguishes a denied open from a Windows sharing violation (`EBUSY`).
 A directory can allow enumeration even if opening some entries fails. For example, compare `ls` and `ls -la` after `cd /c`.
+Native `getcwd(NULL, 0)` allocates a UTF-8 path. The caller owns the result.
+A nonzero size still limits the allocation. Insufficient space returns ERANGE.
+`access` and `eaccess` probe the requested NT rights with the process token.
+They reject writes to multiply linked files and never create, truncate or execute anything.
+The final operation checks rights again. A successful X_OK check does not validate a PE image.
+
 The Windows runner creates one disposable file with a restricted DACL and independently checks the denied open.
 It holds a private cleanup handle and leaves existing ACLs unchanged.
 

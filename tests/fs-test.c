@@ -31,6 +31,10 @@ int main(int argc,char **argv)
     CHECK(lstat("..",&st)<0 && errno==EACCES);
     CHECK(lstat("missing",&st)<0 && errno==ENOENT);
     CHECK(lstat("work/denied",&st)<0 && errno==EACCES);
+    CHECK(!eaccess("work",R_OK|W_OK|X_OK));
+    CHECK(access("missing",F_OK)<0 && errno==ENOENT);
+    CHECK(access("work/denied",R_OK)<0 && errno==EACCES);
+    CHECK(access("..",F_OK)<0 && errno==EACCES);
     CHECK(!lstat("work",&st) && S_ISDIR(st.st_mode));
 #endif
     CHECK(!stat("work",&st) && S_ISDIR(st.st_mode));
@@ -66,6 +70,9 @@ int main(int argc,char **argv)
     CHECK(system_fd>=0 && read(system_fd,data,4)==4 && !memcmp(data,"safe",4) && !close(system_fd));
     CHECK(lstat("junction/guard.bin",&st)<0 && errno==EACCES);
     CHECK(stat("junction/guard.bin",&st)<0 && errno==EACCES);
+    CHECK(!access("alias.bin",R_OK));
+    CHECK(eaccess("alias.bin",W_OK)<0 && errno==EACCES);
+    CHECK(access("junction/guard.bin",F_OK)<0 && errno==EACCES);
     CHECK(open("alias.bin",O_WRONLY|O_TRUNC)<0 && errno==EACCES);
     CHECK(!stat("../target/guard.bin",&st) && st.st_size==4);
     CHECK(open("../../escape",O_RDONLY)<0 && errno==EACCES);

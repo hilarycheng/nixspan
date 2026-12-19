@@ -25,6 +25,12 @@ int pipe(int ends[2]);
 ssize_t read(int fd,void *buf,size_t count);
 ssize_t write(int fd,const void *buf,size_t count);
 int isatty(int);
+#define F_OK 0
+#define X_OK 1
+#define W_OK 2
+#define R_OK 4
+int access(const char *,int);
+int eaccess(const char *,int);
 int dup(int);
 int dup2(int,int);
 int close(int fd);

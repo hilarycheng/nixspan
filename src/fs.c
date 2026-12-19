@@ -214,7 +214,8 @@ static int error(NTSTATUS s)
     case 0xc0000035: return fail(EEXIST);
     case 0xc0000103: return fail(ENOTDIR);
     case 0xc00000ba: return fail(EISDIR);
-    case 0xc0000022: case 0xc0000043: case 0xc000050b: return fail(EACCES);
+    case 0xc0000022: case 0xc000050b: return fail(EACCES);
+    case 0xc0000043: return fail(EBUSY);
     case 0xc0000101: return fail(ENOTEMPTY);
     case 0xc000007f: return fail(ENOSPC);
     default:return fail(EIO);

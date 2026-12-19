@@ -461,9 +461,11 @@ The build selects these commands instead of invoking the upstream all target.
 
 `uname` reads the Windows release and build from RtlGetVersion. It displays COMPUTERNAME or the placeholder `unknown`.
 The extracted reference tree stays unchanged. Each build unpacks a clean working copy and applies versioned patches with zero fuzz.
-The [ls patch](../tools/sbase/0.1/ls-win64.patch) initializes mode fields when upstream skips stat.
-It preserves 64-bit inode and size output on Win64, where unsigned long has only 32 bits.
+The [Win64 ls patch](../tools/sbase/0.1/ls-win64.patch) preserves 64-bit inode and size output.
 It compares sizes and timestamps without narrowing their differences to int.
+The [ls metadata patch](../tools/sbase/0.1/ls-metadata.patch) initializes each entry and continues after individual metadata failures.
+It reports each failed lookup on stderr, prints unknown fields as `?` for enumerated names and returns nonzero.
+Explicit failed operands produce diagnostics only. Other valid operands still appear.
 The [sed patch](../tools/sbase/0.1/sed-bounds.patch) bounds counted Rune copies and allocation growth.
 It avoids invalid pointer arithmetic during program resizing and substitution of an unmatched group.
 All other command sources remain unchanged. Compile-time symbol overrides are listed in the target recipe.
@@ -561,6 +563,11 @@ Use finite commands for interactive checks. Long-running `tail -f` sessions need
 
 The [filesystem test](fs-test.c) re-enters a lowercase-drive cwd and compares file identities after restoring the Unix path.
 It distinguishes a missing file (`ENOENT`), a denied open (`EACCES`) and the confined root boundary (`EACCES`).
+Run `build.cmd`, `llvm.cmd sbase` and `llvm.cmd fish-shell` in that order.
+Run `build\clang\runner.exe --fish-ls` for the [long listing regression](ls-metadata.fish).
+It runs actual Fish in a disposable tree, checks sorted listings and keeps stdout and stderr separate.
+The fixture distinguishes a denied open from a Windows sharing violation (`EBUSY`).
+A directory can allow enumeration even if opening some entries fails. For example, compare `ls` and `ls -la` after `cd /c`.
 The Windows runner creates one disposable file with a restricted DACL and independently checks the denied open.
 It holds a private cleanup handle and leaves existing ACLs unchanged.
 

@@ -201,6 +201,46 @@ static BOOL path_fixtures(const WCHAR *dir)
     return ok;
 }
 
+/* Run the actual Fish binary from this build. The two restricted handles
+   stay private to this process throughout the test. */
+static int fish_listing(const WCHAR *home)
+{
+    WCHAR image[MAX_PATH],script[MAX_PATH],cmd[MAX_PATH*2+32],unix_home[MAX_PATH];
+    DWORD n=GetModuleFileNameW(NULL,image,MAX_PATH);
+    if(!n || n>=MAX_PATH) return 118;
+    WCHAR *leaf=wcsrchr(image,L'\\');
+    if(!leaf) return 118;
+    *leaf=0;
+    if(swprintf_s(script,MAX_PATH,L"%ls\\..\\..\\tests\\ls-metadata.fish",image)<0 ||
+       wcscat_s(image,MAX_PATH,L"\\fish.exe") ||
+       swprintf_s(cmd,ARRAYSIZE(cmd),L"\"%ls\" -N -P \"%ls\"",image,script)<0 ||
+       wcscpy_s(unix_home,MAX_PATH,home)) return 118;
+    unix_home[1]=unix_home[0];
+    unix_home[0]='/';
+    for(WCHAR *p=unix_home;*p;p++) if(*p=='\\') *p='/';
+    if(!SetEnvironmentVariableW(L"HOME",unix_home) || !SetEnvironmentVariableW(L"PATH",L"/bin"))
+        return 118;
+    HANDLE lock=CreateFileW(L"work\\locked",GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_SYSTEM,NULL);
+    if(lock==INVALID_HANDLE_VALUE) return 119;
+    DWORD bytes,code=120;
+    STARTUPINFOW si={0};
+    PROCESS_INFORMATION pi={0};
+    si.cb=sizeof si;
+    if(WriteFile(lock,"plain system file",17,&bytes,NULL) && bytes==17 &&
+       CreateProcessW(image,cmd,NULL,NULL,FALSE,0,NULL,NULL,&si,&pi)){
+        if(WaitForSingleObject(pi.hProcess,30000)!=WAIT_OBJECT_0){
+            TerminateProcess(pi.hProcess,125);
+            WaitForSingleObject(pi.hProcess,3000);
+        }else if(!GetExitCodeProcess(pi.hProcess,&code)) code=121;
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    CloseHandle(lock);
+    if(!DeleteFileW(L"work\\locked")) return 122;
+    printf("Fish ls metadata, ACL, sharing violation and missing operand: %lu\n",code);
+    return (int)code;
+}
+
 int wmain(int argc,WCHAR **argv)
 {
     BOOL functions=argc==2 && !wcscmp(argv[1],L"--functions-csv");
@@ -212,7 +252,8 @@ int wmain(int argc,WCHAR **argv)
     BOOL libc=argc==2 && !wcscmp(argv[1],L"--libc-bench");
     BOOL fd=argc==2 && !wcscmp(argv[1],L"--fd-bench");
     BOOL process=argc==2 && !wcscmp(argv[1],L"--process-bench");
-    BOOL fs=argc==2 && !wcscmp(argv[1],L"--fs-bench");
+    BOOL listing=argc==2 && !wcscmp(argv[1],L"--fish-ls");
+    BOOL fs=listing || (argc==2 && !wcscmp(argv[1],L"--fs-bench"));
     BOOL alloc=argc==2 && !wcscmp(argv[1],L"--alloc-bench");
     BOOL bench=argc==2 && !wcscmp(argv[1],L"--bench");
     BOOL phases=argc==2 && !wcscmp(argv[1],L"--phases");
@@ -237,11 +278,12 @@ int wmain(int argc,WCHAR **argv)
         if(!leaf || BCryptGenRandom(NULL,(BYTE *)random,sizeof random,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
            swprintf_s(leaf,MAX_PATH-(size_t)(leaf-dir),L"\\fs-%016llX%016llX",random[0],random[1])<0 ||
            !CreateDirectoryW(dir,NULL) || !SetCurrentDirectoryW(dir) || !CreateDirectoryW(L"work",NULL)) return 115;
-        if(!path_fixtures(dir)) return 116;
+        if(!listing && !path_fixtures(dir)) return 116;
         /* Repeat the cwd spelling used by Fish after cd /c/... */
         if(dir[0]>=L'A' && dir[0]<=L'Z') dir[0]=(WCHAR)(dir[0]-L'A'+L'a');
         if(!SetCurrentDirectoryW(dir)) return 115;
-        int rc=denied_fixture()?run(L"fs-test.exe",BENCH,2):116;
+        int rc=116;
+        if(denied_fixture()) rc=listing?fish_listing(dir):run(L"fs-test.exe",BENCH,2);
         if(denied_file!=INVALID_HANDLE_VALUE){
             FILE_DISPOSITION_INFO disposition={TRUE};
             if(!SetFileInformationByHandle(denied_file,FileDispositionInfo,&disposition,sizeof disposition))

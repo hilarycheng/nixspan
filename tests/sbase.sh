@@ -61,6 +61,9 @@ if [[ -z ${2-} || ${2-} == ls ]]; then
     check "touch -d 2050-01-01T00:00:00Z $tmp/dates/late" 0
     check "ls -t $tmp/dates" 0 $'late\nearly\n'
     check "ls -tr $tmp/dates" 0 $'early\nlate\n'
+    check "ls -d $tmp/missing $tmp/dates/early $tmp/dates/late" 1 \
+        "$tmp/dates/early"$'\n'"$tmp/dates/late"$'\n' \
+        "ls: lstat $tmp/missing: No such file or directory"$'\n'
     if [[ ${2-} == ls ]]; then exit 0; fi
 fi
 if [[ -z ${2-} || ${2-} == grep ]]; then

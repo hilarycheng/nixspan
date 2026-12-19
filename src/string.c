@@ -13,6 +13,7 @@ char *strerror(int code)
     case EACCES: return "Permission denied";
     case EAGAIN: return "Resource temporarily unavailable";
     case EBADF: return "Bad file descriptor";
+    case EBUSY: return "Device or resource busy";
     case ECHILD: return "No child processes";
     case EEXIST: return "File exists";
     case EFAULT: return "Bad address";

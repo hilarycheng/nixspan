@@ -668,15 +668,29 @@ Put its bin directory first on PATH. The example assumes a private extraction un
 ```sh
 export PATH="$PWD/build/clients/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
 nice -n 10 taskset -c 0 bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh
+manifest="$PWD/ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256"
+(cd build/clients/stage && sha256sum --strict -c "$manifest")
 ```
 
 The pinned [source archive](https://frippery.org/files/busybox/busybox-w32-FRP-6354-g5f09fb446.tgz) stays under `build/clients`.
 The recipe verifies its SHA-256 before extraction and patches a fresh copy.
+The [artifact hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) cover the tested toolchain and package.
 It overlays [client options](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.config) on the generated Windows minimal configuration.
 It checks the two applet names, PE protections, stack protector symbols and imports before staging.
 The two programs are independent copies of the same Windows console image. Each uses its executable name to select the client.
 Keep `nc.exe`, `telnet.exe` and `busybox-LICENSE` together under `build/clients/stage`. Avoid hard links.
 The package uses BusyBox-w32's own Windows compatibility code. Building it does not establish Fish or Native socket support.
+
+Windows can report zero write quota while cat waits in a synchronous read.
+The [port patch](../ports/busybox-w32/FRP-6354-g5f09fb446/telnet-pipe.patch) drains each decoded batch before returning to the event loop.
+A slow reader can block this client. A failed pipe write ends the session with an error.
+The [standalone check](telnet-pipe.py) requires Python 3 and a local loopback connection.
+It waits for the banner before closing the socket, checks the exact response and tests an early reader exit.
+Use an isolated Wine prefix on Linux. On Windows omit the Wine option.
+
+```sh
+nice -n 10 taskset -c 0 python3 -B tests/telnet-pipe.py build/clients/stage/telnet.exe --wine wine64
+```
 
 ## Windows curl pipelines
 

@@ -1,0 +1,41 @@
+--- a/networking/telnet.c
++++ b/networking/telnet.c
+@@ -67 +67,4 @@
+-#include "common_bufsiz.h"
++#include "common_bufsiz.h"
++#if ENABLE_PLATFORM_MINGW32
++# include <io.h>
++#endif
+@@ -165 +168,2 @@
+-#define DO_TERMIOS      (1 << 3)
++#define DO_TERMIOS      (1 << 3)
++#define PIPE_STDOUT     (1 << 4)
+@@ -708 +712,3 @@
+-static int should_poll_read_fd_net(void *this)
++static int write_to_stdout(void *this);
++
++static int should_poll_read_fd_net(void *this)
+@@ -898 +904,12 @@
+-	conn->rdidx = (conn->rdidx + count) & BUFMASK;
++	conn->rdidx = (conn->rdidx + count) & BUFMASK;
++#if ENABLE_PLATFORM_MINGW32
++	/* A pending synchronous reader can leave WriteQuotaAvailable at zero.
++	 * Drain this bounded batch directly instead of waiting for select(). */
++	if (G.flags & PIPE_STDOUT) {
++		if (fflush(stdout) == EOF)
++			doexit(EXIT_FAILURE);
++		while (conn->size)
++			if (write_to_stdout(conn) <= 0)
++				doexit(EXIT_FAILURE);
++	}
++#endif
+@@ -988 +1005,8 @@
+-	printf("Connected to %s\n", host);
++	printf("Connected to %s\n", host);
++#if ENABLE_PLATFORM_MINGW32
++	if (GetFileType((HANDLE)_get_osfhandle(STDOUT_FILENO)) == FILE_TYPE_PIPE) {
++		G.flags |= PIPE_STDOUT;
++		if (fflush(stdout) == EOF)
++			doexit(EXIT_FAILURE);
++	}
++#endif

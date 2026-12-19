@@ -23,7 +23,7 @@ tar -xzf "$archive" --no-same-owner -C "$work"
 install -Dm644 include/posix/arpa/telnet.h "$work/sdk/arpa/telnet.h"
 cd "$work/busybox-w32"
 [[ $(<.frp_describe) == "$version" ]]
-for change in nc-input telnet-console console-size; do
+for change in nc-input telnet-console telnet-pipe console-size; do
     patch -p1 --batch --forward --fuzz=0 < "$recipe/$change.patch"
 done
 # allnoconfig selects the Windows platform but resets even requested booleans.

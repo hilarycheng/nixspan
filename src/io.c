@@ -156,6 +156,7 @@ typedef struct {
     struct { HANDLE h; int access,file; } fd[FDS];
     /* Optional suffix. Ordinary pipe and file maps keep their original ABI. */
     TtyPort tty;
+    HANDLE read_ready;
 } FdMap;
 
 /* Values 2 through 1+STREAM_ERR describe terminal endpoints without a file handle. */
@@ -225,11 +226,13 @@ int rt_begin_transfer(UNICODE_STRING *data,int same)
     if(tty){
         transfer.tty=*rt_tty_port();
         transfer.tty.parent=transfer.parent;
+        transfer.read_ready=rt_read_ready;
         rt_tty_inherit(&transfer.tty,TRUE);
         any=1;
     }
     data->Buffer=(PWSTR)&transfer;
-    data->MaximumLength=data->Length=tty?sizeof transfer:offsetof(FdMap,tty);
+    data->MaximumLength=data->Length=!tty?offsetof(FdMap,tty):
+        (rt_read_ready?sizeof transfer:offsetof(FdMap,read_ready));
     return any;
 }
 
@@ -286,6 +289,11 @@ static int receive_launch(const LaunchTicket *ticket)
     if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=ticket->magic ||
        offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
     rt_has_bin=offer.magic==NS_SHELL;
+    if((offer.interrupt || offer.read_ready) && (!rt_has_bin || offer.kind[0]!=NS_INPUT ||
+       offer.kind[1]!=NS_OUTPUT || offer.kind[2]!=NS_ERROR ||
+       offer.interrupt==offer.tty.request || offer.interrupt==offer.tty.reply ||
+       offer.read_ready==offer.interrupt || rt_use_interrupt(offer.interrupt) ||
+       rt_use_reader(offer.read_ready,FALSE))) return -1;
     rt_drop_fds();
     for(int i=0;i<3;i++){
         ULONG kind=offer.kind[i];
@@ -337,7 +345,8 @@ int rt_import_fds(void)
         has_tty=1;
         return 0;
     }
-    int extended=p->data.Length==sizeof(FdMap);
+    int reader=p->data.Length==sizeof(FdMap);
+    int extended=reader || p->data.Length==offsetof(FdMap,read_ready);
     if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
     FdMap *map=(FdMap *)p->data.Buffer;
     if((map->magic!=FD_MAP && map->magic!=FD_SHELL_MAP) || map->parent!=(ULONG)getppid()) return -1;
@@ -371,6 +380,7 @@ int rt_import_fds(void)
         object_kind[i]=map->fd[i].file;
         access_flags[i]=map->fd[i].access;
     }
+    if(reader && rt_use_reader(map->read_ready,TRUE)) return -1;
     if(extended) return has_tty?rt_import_tty(&map->tty):-1;
     return rt_clean_handles();
 }

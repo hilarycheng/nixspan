@@ -92,10 +92,16 @@ class Terminal:
         raise RuntimeError('The shell did not exit')
 
 
-def observe(connect, shell, ids=None):
+def observe(connect, shell, ids=None, *, bash=False):
     # Restrict discovery to this installation or the exact PIDs already observed.
     if ids:
         script = f'Get-Process -Id {",".join(map(str, ids))} -ErrorAction SilentlyContinue'
+    elif bash:
+        script = (
+            f'$base=Split-Path -Parent (Get-Process -Id {shell}).Path; '
+            'Get-Process -Name bash,sleep,cat,tail -ErrorAction SilentlyContinue | '
+            "Where-Object { $_.Path -eq ($base + '\\' + $_.Name + '.exe') }"
+        )
     else:
         script = (
             f'$base=Split-Path -Parent (Get-Process -Id {shell}).Path; '
@@ -108,7 +114,7 @@ def observe(connect, shell, ids=None):
     result = subprocess.run([connect, f'powershell.exe -NoProfile -NonInteractive -Command "{script}"'],
                             check=True, timeout=25, capture_output=True)
     return {(name, int(pid)) for name, pid in
-            re.findall(r'(?m)^(fish|cat|sleep|tail|git) (\d+)\r?$', result.stdout.decode())}
+            re.findall(r'(?m)^(fish|bash|cat|sleep|tail|git) (\d+)\r?$', result.stdout.decode())}
 
 
 PROMPT = rb'\x1b\]133;B(?:\x07|\x1b\\)'

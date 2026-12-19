@@ -9,6 +9,7 @@
 int rt_job_pause(void);
 int rt_job_group(pid_t,int);
 int rt_job_continue(pid_t);
+int rt_job_tcsetpgrp(int,pid_t,int);
 int rt_stop_child(pid_t,int);
 _Static_assert(SIGSTOP==19,"Native wait status ABI");
 
@@ -18,6 +19,11 @@ static int invalid(void){errno=EINVAL;return -1;}
 static int valid(int n){return n>0 && n<NSIG;}
 static unsigned bit(int n){return 1u<<n;}
 static unsigned maskable(sigset_t set){return set & ~(1u|bit(SIGKILL)|bit(SIGSTOP));}
+int nx_tcsetpgrp(int fd,pid_t group)
+{
+    int allowed=(blocked&bit(SIGTTOU)) || action[SIGTTOU].sa_handler==SIG_IGN;
+    return rt_job_tcsetpgrp(fd,group,allowed);
+}
 int sigemptyset(sigset_t *s){if(!s) return invalid();*s=0;return 0;}
 int sigfillset(sigset_t *s){if(!s) return invalid();*s=~1u;return 0;}
 int sigaddset(sigset_t *s,int n){if(!s || !valid(n)) return invalid();*s|=bit(n);return 0;}

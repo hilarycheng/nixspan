@@ -7,12 +7,72 @@ from importlib import import_module
 import os
 from pathlib import Path
 import re
+import select
 from terminal_display import check_pixels
 
-Terminal = import_module('fish-terminal').Terminal
+terminal = import_module('fish-terminal')
+Terminal, observe = terminal.Terminal, terminal.observe
 
 
-def check_reader(launcher):
+def interrupt(tty, prompt, observer):
+    started = prompt('echo first > pulse.in; tail -f pulse.in > pulse.out & echo SHELL=$$ HEART=$!',
+                     r'\nSHELL=\d+ HEART=\d+\n')
+    shell, heart = map(int, re.search(r'SHELL=(\d+) HEART=(\d+)', started).groups())
+    prompt('echo second >> pulse.in; jobs -p', rf'\n{heart}\n')
+    tty.send('sleep 90 | cat')
+    ids = set()
+    if observer:
+        for _ in range(3):
+            active = observe(observer, shell, bash=True)
+            if (sorted(name for name, _ in active) == ['bash'] * 4 + ['cat', 'sleep', 'tail']
+                    and {('bash', shell), ('bash', heart)} <= active):
+                break
+        else:
+            raise RuntimeError(f'Expected two foreground stages and the heartbeat. Saw {active}')
+        ids = {pid for _, pid in active}
+        background = {('bash', shell), ('bash', heart)} | {p for p in active if p[0] == 'tail'}
+    else:
+        select.select([], [], [], 1)
+    os.write(tty.fd, b'\x03')
+    prompt()
+    check = 'echo INT=$? "${PIPESTATUS[*]}" SAME=$$; jobs -p'
+    expected = rf'\nINT=130 130 130 SAME={shell}\n{heart}\n'
+    prompt(check, expected)
+    if observer and observe(observer, shell, ids) != background:
+        raise RuntimeError('A foreground stage survived or the heartbeat was lost')
+    # Interrupt a foreground stage waiting for cooked console input.
+    for pipeline in ('cat', 'cat | cat'):
+        tty.send(pipeline)
+        select.select([], [], [], 0.4)
+        for marker in ('INPUT-香港', 'SECOND-繁中'):
+            tty.send(marker)
+            # Require both the keyboard echo and the pipeline output before
+            # the next input. A serialized channel would stall here.
+            tty.read_until((marker + r'\r?\n' + marker + r'\r?\n').encode(), timeout=5)
+        os.write(tty.fd, b'\x03')
+        prompt()
+        stages = ' 130' * (pipeline.count('|') + 1)
+        prompt(check, rf'\nINT=130{stages} SAME={shell}\n{heart}\n')
+    for eof in (b'\x1a\r', b'\x04\r'):
+        tty.send('cat | cat')
+        select.select([], [], [], 0.4)
+        tty.send('EOF-test')
+        tty.read_until(rb'EOF-test\r?\nEOF-test\r?\n', timeout=5)
+        os.write(tty.fd, eof)
+        prompt()
+        prompt(check, rf'\nINT=0 0 0 SAME={shell}\n{heart}\n')
+    print('PASS Ctrl+Z and Ctrl+D with Enter produce EOF in cooked input', flush=True)
+    prompt('echo third >> pulse.in; sleep 2; cat pulse.out', r'\nfirst\nsecond\nthird\n')
+    prompt('echo back | grep back | cat; echo AGAIN="${PIPESTATUS[*]}"', r'\nback\nAGAIN=0 0 0\n')
+    print('PASS foreground interrupts, console input, stage statuses, same Bash and separate heartbeat', flush=True)
+    tty.exit()
+    if observer:
+        if observe(observer, shell, ids):
+            raise RuntimeError('A tested process survived normal exit')
+        print('PASS Windows process cleanup', flush=True)
+
+
+def check_reader(launcher, observer):
     tty = Terminal(launcher)
 
     def prompt(line=None, expect=None):
@@ -84,7 +144,7 @@ def check_reader(launcher):
             raise RuntimeError('A cancelled command ran')
         prompt('echo SURVIVED=$?', r'\nSURVIVED=130\n')
         print('PASS Ctrl+C while editing, status 130 and same shell', flush=True)
-        tty.exit()
+        interrupt(tty, prompt, observer)
     finally:
         tty.close()
 
@@ -92,9 +152,10 @@ def check_reader(launcher):
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('launcher', type=Path)
+    parser.add_argument('--observer', help='Use this separate Windows SSH entry to verify process lifetimes')
     parser.add_argument('--pixels', action='store_true', help='Also check actual xterm glyph colors on Xvfb')
     args = parser.parse_args()
     launch = str(args.launcher.resolve(strict=True))
-    check_reader(launch)
+    check_reader(launch, args.observer)
     if args.pixels:
         check_pixels(launch, 'bash')

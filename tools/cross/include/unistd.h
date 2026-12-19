@@ -4,6 +4,8 @@ int setuid(uid_t);
 int setgid(gid_t);
 #define fork rt_job_fork
 pid_t rt_job_fork(void);
+#define tcsetpgrp nx_tcsetpgrp
+int nx_tcsetpgrp(int,pid_t);
 #define alarm nx_alarm
 unsigned nx_alarm(unsigned);
 char *ttyname(int);

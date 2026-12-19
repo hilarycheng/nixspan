@@ -6,7 +6,8 @@ The [Fish 4.9.3 build](tests/README.md#fish-shell-checks) runs the upstream pars
 Its Rust SDK launches Native tools from a private `/bin`.
 See [interactive colors and drive completion](tests/README.md#interactive-color-and-drive-completion) for optional Fish settings.
 [GNU Bash 5.3.20](tests/README.md#gnu-bash) is a second, independent shell with GNU Readline and a Native interpreter.
-It starts in a confined working directory. Full Bash job control remains unsupported.
+It starts in a confined working directory and supports command Tab, PIPESTATUS, pipefail and foreground Ctrl+C.
+Full Bash job control remains unsupported.
 See the [sbase build and verification steps](tests/README.md#upstream-sbase-checks) and [project goals](DESIGN.md).
 
 ## Build

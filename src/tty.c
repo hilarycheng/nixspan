@@ -11,6 +11,11 @@ static TtyPort port;
 /* Without a tty, a standalone Native invocation owns a logical group.
    Its fork children inherit the group. There is no global PID registry. */
 static pid_t detached_group;
+/* Private record of the controller's last successful tcsetpgrp. Never
+   select an interrupt target solely from writable shared memory. */
+static pid_t confirmed_foreground;
+HANDLE rt_interrupt_event;
+HANDLE rt_read_ready;
 
 const TtyPort *rt_tty_port(void){return &port;}
 
@@ -19,7 +24,8 @@ void rt_tty_inherit(const TtyPort *p,BOOLEAN enable)
     /* Do not continue with a partially inheritable channel. */
     if(rt_inherit(p->section,enable) || rt_inherit(p->request,enable) ||
        rt_inherit(p->reply,enable) || rt_inherit(p->guard,enable) ||
-       rt_inherit(p->groups,enable)) _exit(118);
+       rt_inherit(p->groups,enable) ||
+       (rt_read_ready && p->section==port.section && rt_inherit(rt_read_ready,enable))) _exit(118);
 }
 
 /* Each tty-run creates a new session. The group lock is independent from
@@ -120,10 +126,16 @@ int setpgid(pid_t pid,pid_t group)
     if(groups_lock()) return -1;
     volatile TtyMember *slot=member(pid);
     if(!slot) return groups_done(fail(ESRCH));
-    if(slot->executed) return groups_done(fail(EACCES));
+    if(slot->executed){
+        /* The child may already have joined the group and exec'd before
+           the parent's matching setpgid. Keep the POSIX EACCES result. */
+        if(pid!=self && slot->group==group) rt_job_set_group(pid,group);
+        return groups_done(fail(EACCES));
+    }
     if(pid==message->leader || (group!=pid && !group_exists(group)))
         return groups_done(fail(EPERM));
     slot->group=group;
+    if(pid!=self) rt_job_set_group(pid,group);
     return groups_done(0);
 }
 
@@ -134,20 +146,31 @@ pid_t tcgetpgrp(int fd)
     return groups_done(group>0?group:fail(EIO));
 }
 
-int tcsetpgrp(int fd,pid_t group)
+int rt_job_tcsetpgrp(int fd,pid_t group,int blocked)
 {
     if(!isatty(fd)) return -1;
     if(group<=0) return fail(EINVAL);
     if(groups_lock()) return -1;
     volatile TtyMember *self=member(getpid());
-    /* Only the controller can take the terminal back from the background.
-       Until job-control signals exist, reject other background changes. */
-    if(!self || !group_exists(group) ||
-       (self->pid!=message->leader && self->group!=message->foreground))
-        return groups_done(fail(EPERM));
+    if(!self || !group_exists(group)) return groups_done(fail(EPERM));
+    /* A direct job-aware child with SIGTTOU blocked or ignored can claim
+       only its own group, and never displace a different foreground job. */
+    if(self->pid!=message->leader){
+        if(blocked && self->group==group && group!=message->leader &&
+           getppid()==message->leader &&
+           (message->foreground==message->leader || message->foreground==group)){
+            if(rt_job_claim()) return groups_done(-1);
+        }else if(self->group!=message->foreground) return groups_done(fail(EPERM));
+    }
     message->foreground=group;
+    if(rt_interrupt_event){
+        confirmed_foreground=group;
+        if(group==getpid()) rt_job_reclaim();
+    }
     return groups_done(0);
 }
+
+int tcsetpgrp(int fd,pid_t group){return rt_job_tcsetpgrp(fd,group,0);}
 
 static int foreground(void)
 {
@@ -175,6 +198,29 @@ static int acquire_with_timeout(PLARGE_INTEGER timeout)
 
 static int acquire(void){return acquire_with_timeout(NULL);}
 
+/* Match the usual guard -> groups lock order. A terminating stage must
+   never abandon a tty transaction or poison the group registry. */
+int rt_tty_interrupt(void)
+{
+    if(!message || !rt_interrupt_event) return fail(ENOTTY);
+    if(acquire()) return -1;
+    if(groups_lock()) return finish(-1);
+    pid_t group=InterlockedExchange(&message->interrupt_group,0);
+    int result=0;
+    if(group>0 && group==message->foreground &&
+       message->leader==getpid() && group!=getpid()){
+        result=rt_interrupt_jobs(group,confirmed_foreground==group);
+        if(result>0){
+            /* Exec wrappers cannot reap their own entries after termination. */
+            for(int i=0;i<TTY_MEMBERS;i++)
+                if(message->members[i].group==group && message->members[i].pid!=message->leader)
+                    message->members[i].pid=0;
+            message->pos=message->len=0;
+        }
+    }
+    return finish(groups_done(result));
+}
+
 static int transact(ULONG op,ULONG count)
 {
     message->op=op;
@@ -185,7 +231,9 @@ static int transact(ULONG op,ULONG count)
         return fail(EIO);
     }
     LONG n=message->result;
-    if(n==TTY_INTERRUPTED && op==TTY_READ) return fail(EINTR);
+    if(n==TTY_PENDING && op==TTY_READ && rt_read_ready) return TTY_PENDING;
+    if(n==TTY_BUSY && op==TTY_READ) return fail(EBUSY);
+    if(n==TTY_INTERRUPTED && (op==TTY_READ || op==TTY_COLLECT)) return fail(EINTR);
     if(n<0 || (ULONG)n>count) return fail(EIO);
     return (int)n;
 }
@@ -238,6 +286,15 @@ static ssize_t tty_read(void *buf,size_t count)
     if(pos>len || len>TTY_CAP) return finish(fail(EIO));
     if(pos==len){
         int n=transact(TTY_READ,TTY_CAP);
+        if(n==TTY_PENDING){
+            /* A cooked read may take minutes. Free the shared transaction
+               for pipeline output, including writes by another process. */
+            finish(0);
+            if(NtWaitForSingleObject(rt_read_ready,FALSE,NULL)!=0) return fail(EIO);
+            if(acquire()) return -1;
+            if(foreground()) return finish(-1);
+            n=transact(TTY_COLLECT,TTY_CAP);
+        }
         if(n<=0) return finish(n);
         pos=0;
         message->len=len=(ULONG)n;
@@ -269,9 +326,35 @@ static int take_handle(HANDLE h,BOOLEAN inherit)
            attr.inherit==inherit && !attr.protect && (!inherit || !rt_inherit(h,FALSE));
 }
 
+API NtQueryEvent(HANDLE,ULONG,PVOID,ULONG,PULONG);
+static int take_event(HANDLE h,BOOLEAN inherit,int idle)
+{
+    struct {ULONG type; LONG state;} info;
+    ULONG got;
+    if(!take_handle(h,inherit) ||
+       NtQueryEvent(h,0,&info,sizeof info,&got)<0 || got!=sizeof info ||
+       info.type!=1 || (idle && info.state)) return -1;
+    return 0;
+}
+
+int rt_use_interrupt(HANDLE h)
+{
+    if(rt_interrupt_event || take_event(h,FALSE,1)) return -1;
+    rt_interrupt_event=h;
+    return 0;
+}
+
+int rt_use_reader(HANDLE h,BOOLEAN inherit)
+{
+    if(rt_read_ready || take_event(h,inherit,!inherit)) return -1;
+    rt_read_ready=h;
+    return 0;
+}
+
 static int import_tty(const TtyPort *p,BOOLEAN inherit)
 {
     port=*p;
+    if(rt_read_ready && (rt_read_ready==port.request || rt_read_ready==port.reply)) return -1;
     if(port.magic!=TTY_MAGIC || port.parent!=(ULONG)getppid() ||
        !take_handle(port.section,inherit) || !take_handle(port.request,inherit) ||
        !take_handle(port.reply,inherit) || !take_handle(port.guard,inherit) ||

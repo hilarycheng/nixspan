@@ -9,6 +9,19 @@ static int shell_pid;
 static WCHAR line[32767];
 static WCHAR environment[32767];
 static size_t length,used;
+static SRWLOCK controller_lock=SRWLOCK_INIT;
+static Launch *controller;
+
+/* The console callback can run concurrently with teardown. Only post the
+   notification here. Native owns process handles and decides what to stop. */
+static BOOL WINAPI control(DWORD event)
+{
+    if(event!=CTRL_C_EVENT && event!=CTRL_BREAK_EVENT) return FALSE;
+    AcquireSRWLockShared(&controller_lock);
+    if(controller) ns_console_interrupt(controller);
+    ReleaseSRWLockShared(&controller_lock);
+    return TRUE;
+}
 
 /* Native enforces foreground membership under its session lock. This
    launcher has a single foreground owner and no external job registry. */
@@ -110,11 +123,20 @@ int wmain(int argc,WCHAR **argv)
     if(!child){fputs("bash: Native launch refused\n",stderr);return 125;}
     DWORD code=125;
     if(interactive){
+        if(!ns_arm_interrupt(child)) goto done;
+        controller=child;
+        if(!SetConsoleCtrlHandler(control,TRUE)) goto done;
         DWORD vt=ENABLE_PROCESSED_OUTPUT|ENABLE_VIRTUAL_TERMINAL_PROCESSING;
         if(!SetConsoleMode(h[1],mode[1]|vt) || !SetConsoleMode(h[2],mode[2]|vt)) goto done;
     }
     if(ns_resume(child,shell_pid)) code=ns_wait(child);
 done:
+    if(controller){
+        SetConsoleCtrlHandler(control,FALSE);
+        AcquireSRWLockExclusive(&controller_lock);
+        controller=NULL;
+        ReleaseSRWLockExclusive(&controller_lock);
+    }
     ns_release(child);
     if(interactive){
         for(int i=2;i>=1;i--) if(!SetConsoleMode(h[i],mode[i])) code=125;

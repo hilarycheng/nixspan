@@ -13,6 +13,17 @@
 #include "win32-launch.h"
 #include "win32-terminal.h"
 
+/* Cooked console reads can block indefinitely. Only the Win32 broker may
+   start a thread. The worker never accesses a Native client's shared bytes. */
+typedef struct {
+    HANDLE thread,ready,input;
+    volatile LONG cancel;
+    LONG group;
+    BOOL complete,ok;
+    DWORD units,error;
+    WCHAR line[TTY_CAP/3];
+} ConsoleRead;
+
 struct Launch {
     PROCESS_INFORMATION pi;
     HANDLE job,section,request,reply,streams[3];
@@ -22,7 +33,8 @@ struct Launch {
     BOOL utf8[2];
     BOOL shell,raw;
     DWORD cooked;
-    HANDLE bin;
+    HANDLE bin,interrupt;
+    ConsoleRead *reader;
     struct { unsigned char text[3]; unsigned count; } tail[2];
 };
 
@@ -161,9 +173,34 @@ static BOOL duplicate(Launch *child,HANDLE source,HANDLE *remote)
         DuplicateHandle(GetCurrentProcess(),source,child->pi.hProcess,remote,0,FALSE,DUPLICATE_SAME_ACCESS);
 }
 
+static void discard_read(ConsoleRead *r)
+{
+    if(!r) return;
+    if(r->thread){
+        InterlockedExchange(&r->cancel,1);
+        /* Cancellation can race the worker entering ReadConsoleW. Join it
+           before touching its private buffer or restoring console modes. */
+        for(;;){
+            CancelSynchronousIo(r->thread);
+            DWORD status=WaitForSingleObject(r->thread,25);
+            if(status==WAIT_OBJECT_0) break;
+            if(status!=WAIT_TIMEOUT) ExitProcess(125);
+        }
+        CloseHandle(r->thread);
+        r->thread=NULL;
+    }
+    r->complete=FALSE;
+    if(r->ready) ResetEvent(r->ready);
+}
+
 void ns_release(Launch *child)
 {
     if(!child) return;
+    discard_read(child->reader);
+    if(child->reader){
+        if(child->reader->ready) CloseHandle(child->reader->ready);
+        free(child->reader);
+    }
     if(child->pi.hProcess && !child->joined) TerminateProcess(child->pi.hProcess,125);
     if(child->job) CloseHandle(child->job);
     if(child->pi.hProcess){
@@ -174,6 +211,7 @@ void ns_release(Launch *child)
     if(child->box) UnmapViewOfFile((const void *)child->box);
     if(child->section) CloseHandle(child->section);
     if(child->bin) CloseHandle(child->bin);
+    if(child->interrupt) CloseHandle(child->interrupt);
     if(child->request) CloseHandle(child->request);
     if(child->reply) CloseHandle(child->reply);
     for(int i=0;i<3;i++) if(child->streams[i]) CloseHandle(child->streams[i]);
@@ -307,6 +345,37 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
 Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
 {
     return prepare_native(L"bash",line,env,kind,handles,pid,TRUE);
+}
+
+/* Install the wait endpoint before resuming the interpreter. The controller
+   alone receives it. Its children never inherit this capability. */
+BOOL ns_arm_interrupt(Launch *child)
+{
+    if(!child->shell || !child->box || !child->request || child->interrupt) return FALSE;
+    /* The user-mode SDK omits the Native EVENT_QUERY_STATE access bit. */
+    const DWORD event_query_state=0x0001;
+    child->interrupt=CreateEventW(NULL,FALSE,FALSE,NULL);
+    HANDLE remote;
+    if(!child->interrupt || !DuplicateHandle(GetCurrentProcess(),child->interrupt,
+       child->pi.hProcess,&remote,SYNCHRONIZE|event_query_state,FALSE,0)) return FALSE;
+    child->box->offer.interrupt=remote;
+    ConsoleRead *r=child->reader=calloc(1,sizeof *r);
+    if(!r) return FALSE;
+    r->ready=CreateEventW(NULL,FALSE,FALSE,NULL);
+    if(!r->ready || !DuplicateHandle(GetCurrentProcess(),r->ready,
+       child->pi.hProcess,&remote,SYNCHRONIZE|event_query_state,FALSE,0)) return FALSE;
+    child->box->offer.read_ready=remote;
+    return TRUE;
+}
+
+void ns_console_interrupt(Launch *child)
+{
+    volatile TtyMessage *tty=&child->box->message;
+    LONG group=tty->foreground;
+    if(child->interrupt && group>0 && group!=(LONG)child->pi.dwProcessId){
+        InterlockedExchange(&tty->interrupt_group,group);
+        SetEvent(child->interrupt);
+    }
 }
 
 /* Win32 clients use their own CRT and cannot consume a Native mailbox.
@@ -517,6 +586,7 @@ static LONG shell_input(Launch *child,HANDLE h,DWORD mode,ULONG op,ULONG count)
     }else if(!(mode&ENABLE_LINE_INPUT)) return -1;
     if(!count && (op==TTY_RAW || op==TTY_LINE || op==TTY_GET)){
         if(op==TTY_RAW && !child->raw){
+            discard_read(child->reader);
             if(!SetConsoleMode(h,(mode&~bits)|ENABLE_VIRTUAL_TERMINAL_INPUT)) return -1;
             child->cooked=mode;
             child->raw=TRUE;
@@ -527,6 +597,68 @@ static LONG shell_input(Launch *child,HANDLE h,DWORD mode,ULONG op,ULONG count)
     if(child->raw && op==TTY_POLL && (count==1 || count==4)) return console_raw_poll(h,count);
     if(child->raw && op==TTY_READ && count==TTY_CAP) return console_raw_input(h,tty);
     return -1;
+}
+
+static DWORD WINAPI read_console_line(void *arg)
+{
+    ConsoleRead *r=arg;
+    if(InterlockedCompareExchange(&r->cancel,0,0)) return 0;
+    SetLastError(ERROR_SUCCESS);
+    r->ok=ReadConsoleW(r->input,r->line,ARRAYSIZE(r->line),&r->units,NULL);
+    r->error=GetLastError();
+    return 0;
+}
+
+static LONG start_read(Launch *child,HANDLE input)
+{
+    ConsoleRead *r=child->reader;
+    LONG group=child->box->message.foreground;
+    if(group<=0) return -1;
+    if(r->thread || r->complete){
+        if(group==r->group) return TTY_BUSY;
+        discard_read(r);
+    }
+    r->group=group;
+    r->input=input;
+    r->units=0;
+    r->ok=FALSE;
+    InterlockedExchange(&r->cancel,0);
+    r->thread=CreateThread(NULL,128*1024,read_console_line,r,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL);
+    return r->thread?TTY_PENDING:-1;
+}
+
+static BOOL finish_read(Launch *child)
+{
+    ConsoleRead *r=child->reader;
+    CloseHandle(r->thread);
+    r->thread=NULL;
+    volatile TtyMessage *tty=&child->box->message;
+    if(r->group!=tty->foreground) return TRUE;
+    /* With processed input, Ctrl+C can complete a read with zero units
+       before the console callback runs. Do not race the signal with EOF. */
+    if((!r->ok || !r->units) &&
+       (r->error==ERROR_OPERATION_ABORTED || tty->interrupt_group==r->group)){
+        if(r->group!=(LONG)child->pi.dwProcessId){
+            ns_console_interrupt(child);
+            return TRUE;
+        }
+        r->error=ERROR_OPERATION_ABORTED;
+        r->ok=FALSE;
+    }
+    r->complete=TRUE;
+    return SetEvent(r->ready);
+}
+
+static LONG copy_line(volatile TtyMessage *tty,WCHAR *wide,DWORD n)
+{
+    if(n>TTY_CAP/3) return -1;
+    if(!n || wide[0]==4 || wide[0]==26) return 0;
+    if(n>=2 && wide[n-2]=='\r' && wide[n-1]=='\n') wide[--n-1]='\n';
+    char text[TTY_CAP];
+    int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide,(int)n,text,TTY_CAP,NULL,NULL);
+    if(!bytes) return -1;
+    for(int i=0;i<bytes;i++) tty->bytes[i]=text[i];
+    return bytes;
 }
 
 static LONG serve(Launch *child)
@@ -549,6 +681,13 @@ static LONG serve(Launch *child)
     HANDLE input=GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode;
     if(!(child->allowed&(1u<<NS_INPUT)) || !GetConsoleMode(input,&mode)) return -1;
+    if(op==TTY_COLLECT){
+        ConsoleRead *r=child->reader;
+        if(!r || !r->complete || count!=TTY_CAP || r->group!=tty->foreground) return -1;
+        r->complete=FALSE;
+        if(!r->ok) return r->error==ERROR_OPERATION_ABORTED?TTY_INTERRUPTED:-1;
+        return copy_line(tty,r->line,r->units);
+    }
     if(child->shell && (op!=TTY_READ || child->raw)) return shell_input(child,input,mode,op,count);
     if(op==TTY_GET && !count){tty->raw=(mode&ENABLE_LINE_INPUT)==0;return 0;}
     if(op!=TTY_READ || count!=TTY_CAP || !(mode&ENABLE_LINE_INPUT)) return -1;
@@ -556,31 +695,33 @@ static LONG serve(Launch *child)
     for(int i=0;!ns_foreground((int)child->pi.dwProcessId);i++){
         if(i==20 || WaitForSingleObject(child->pi.hProcess,5)!=WAIT_TIMEOUT) return -1;
     }
+    if(child->reader) return start_read(child,input);
     if(!ReadConsoleW(input,wide,TTY_CAP/3,&n,NULL)) return -1;
-    if(!n || wide[0]==4 || wide[0]==26) return 0;
-    if(n>=2 && wide[n-2]=='\r' && wide[n-1]=='\n') wide[--n-1]='\n';
-    int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide,(int)n,text,TTY_CAP,NULL,NULL);
-    if(!bytes) return -1;
-    for(int i=0;i<bytes;i++) tty->bytes[i]=text[i];
-    return bytes;
+    return copy_line(tty,wide,n);
 }
 
 DWORD ns_wait(Launch *child)
 {
-    HANDLE waits[]={child->pi.hProcess,child->request};
     for(;;){
-        DWORD status=WaitForMultipleObjects(child->request?2:1,waits,FALSE,INFINITE);
+        HANDLE reading=child->reader?child->reader->thread:NULL;
+        HANDLE waits[]={child->pi.hProcess,reading?reading:child->request,child->request};
+        DWORD status=WaitForMultipleObjects(reading?3:child->request?2:1,waits,FALSE,INFINITE);
         if(status==WAIT_OBJECT_0){
             DWORD code;
             /* Restore before reporting the status, even for a background job
                whose process handle stays in the registry until waitpid. */
+            discard_read(child->reader);
             if(!restore_input(child)) return 125;
             for(int i=0;i<2;i++)
                 if(child->tail[i].count && write_terminal(child,i?TTY_ERR:TTY_OUT,0)<0) return 125;
             release_console(child);
             return GetExitCodeProcess(child->pi.hProcess,&code)?code:125;
         }
-        if(status!=WAIT_OBJECT_0+1) return 125;
+        if(reading && status==WAIT_OBJECT_0+1){
+            if(!finish_read(child)) return 125;
+            continue;
+        }
+        if(status!=WAIT_OBJECT_0+(reading?2:1)) return 125;
         child->box->message.result=serve(child);
         if(!SetEvent(child->reply)) return 125;
     }

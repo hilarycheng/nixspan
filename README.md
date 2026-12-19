@@ -1,6 +1,8 @@
-# reNewMsys
+# Nixspan
 
-reNewMsys is a single-threaded C17 runtime for Windows x64 Native programs. It provides a small subset of POSIX process and pipe operations as a static library. A program can link the library and run without the `nsh` test shell. Running upstream Bash and Fish remains a [project goal](DESIGN.md).
+Nixspan provides a small POSIX SDK and a single-threaded C17 runtime for Windows x64 Native programs.
+Programs can link the runtime independently of the `nsh` test shell.
+See the [sbase build and verification steps](tests/README.md#upstream-sbase-checks) and [project goals](DESIGN.md).
 
 ## Build
 

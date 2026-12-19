@@ -1,3 +1,5 @@
 *.cmd text eol=crlf
 *.sh text eol=lf
 *.md text eol=lf
+*.mk text eol=lf
+*.patch text eol=lf

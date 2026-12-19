@@ -1,3 +1,38 @@
 # Goal
 
-Run upstream POSIX tools on Windows x64 with faster shell startup, lower command latency, and less memory use while keeping standard user privileges and Windows security protections enabled.
+Build a lightweight MSYS2-like Unix environment on Windows x64, with Fish as the primary interactive shell.
+Keep the current user's Windows access token and standard security protections.
+Measure performance against the user's existing MSYS2 workflow before claiming an improvement.
+
+## Packaging
+
+Maintain the SDK, runtime, build recipes and small, versioned patches.
+Prefer the original build system. Keep host tools separate from the target sysroot.
+Run Native target tests on Windows. Keep cross-build probes unknown unless measured on the target.
+The next packaging experiment should use a utility that already ships configure.
+Use [sbase](tests/README.md#upstream-sbase-checks) as the Make example.
+
+## Daily workflow acceptance plan
+
+These are planned checks. Record the implementation behind each command in test results.
+
+| Execution path | Checks |
+| --- | --- |
+| Nixspan port | Upstream Fish with Unix paths, history, completions, editing, pipelines, jobs, Ctrl+C and a fast Git prompt. Keep Bash as a separate compatibility goal. |
+| POSIX utilities | Exercise grep, sed, find, awk, rg, sort, uniq, ls, rm, rmdir, mkdir, cp, mv, cat, head and tail. Record which commands run on Nixspan. |
+| Process tools | Verify ps and kill with explicit scope and permissions. The current nsh builtins only manage the shell's own jobs. |
+| Windows interoperability | Invoke Git for Windows, Windows OpenSSH client, JDK and Maven from Fish. Check PATH, JAVA_HOME, mvn.cmd, Unix paths, spaces, argument boundaries and exit status. |
+| Network clients | Exercise nc and telnet clients. Do not install or start remote login servers. |
+| MSYS2 reference | Repeat the same workflows on the existing MSYS2 installation and record versions, plugins and prompt settings. |
+
+Keep MSYS2 reference results separate from Native ports and Windows interoperability.
+The test shell and Windows executable dispatch alone cannot demonstrate Fish compatibility.
+Leave top and htop until last. Neither blocks the first release.
+
+## Benchmark protocol
+
+Use the same machine, repository, Git executable, terminal and comparable Fish settings.
+Record cold first prompt, warm ordinary prompt and Git prompt latency separately.
+Measure clean and dirty repositories. Report sample counts, median and P95.
+Measure idle working set and private committed memory separately, including the terminal broker and any resident helpers.
+Investigate measured differences before attributing latency to a specific component.

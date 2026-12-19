@@ -29,10 +29,10 @@ Supplying C declarations cannot expose Unix Rust modules or change the target st
 Fish's threads/threads.rs registers pthread_atfork, switches signal masks and starts Rust worker threads.
 Its fork_exec/postfork.rs calls fork. The current Native runtime supports only single-threaded callers.
 
-The [transfer test](tests/fish-bridge.c) passes one reader to a single-threaded Native launcher.
+The [transfer test](tests/fish-bridge.c) passes selected pipe endpoints to a single-threaded Native launcher.
 It checks EOF, close-on-exec, a wrong endpoint and child status with a live Rust worker.
-It only launches a fixed test image. It cannot yet run commands from the Fish executor.
-The next step needs bidirectional child I/O and readiness notifications for remote writers.
+The fixed cat and grep pipeline uses a blocking Rust reader for child output.
+The next step needs readiness notifications for remote writers and integration with Fish's executor.
 Keep signal delivery separate from mutex-based pipe notifications.
 Do not run Native fork inside a threaded Windows std process.
 

@@ -68,6 +68,7 @@ Keep the SDK private. Never add its libraries or the build directory to Git or a
 Copy crt0.obj, libc.lib, ntdll.lib, support.lib and cross.sha256 from `build/clang/sysroot/lib` into a private host directory.
 Use the matching checkout for the C headers. On Linux, make lld-link available on PATH.
 The example uses Clang 11, LLVM 20 tools and the installed Rust toolchain's LLD.
+Use Python 3.12 with Unicode 15.0.0 for the generated character tables.
 
 ```sh
 export NIXSPAN_LIBDIR="$PWD/build/bash/sysroot/lib"
@@ -81,10 +82,15 @@ nice -n 10 taskset -c 0 bash tools/cross/bootstrap.sh
 On Windows copy the generated probe.exe into an empty test directory under the checkout.
 From that directory run the existing `build/clang/nsh.exe -c "./probe.exe"` by its absolute path.
 The launcher's only job here is to start a Native executable. It does not run the target shell.
-Check [the test](cross-sdk.c) and require two PASS lines and exit status zero.
+Check [the test](cross-sdk.c) and require three PASS lines and exit status zero.
 The probe exercises real x64 jumps, masked signal delivery, error cases, time, snprintf truncation, fork and wait.
 The [driver](../tools/cross/nixspan-cc) uses a 32-bit Unix wchar_t and a 32-bit Windows long.
 It never searches the host's C headers. The Native NTDLL jump functions are specific to Windows x64.
+
+The [wide-character layer](../tools/cross/utf8.c) starts in C and understands C.UTF-8 for character handling.
+Other locale categories use the C conventions. Case conversion maps one scalar at a time.
+Character widths cover CJK and combining marks. They do not predict full grapheme clusters.
+The probe checks every valid scalar, split and invalid inputs, destination bounds and selected widths.
 
 The [signal interface](../tools/cross/signals.c) supports synchronous raises and pending signals in a single-threaded process.
 A suspend without deliverable signals and attempts to signal other processes return ENOTSUP.

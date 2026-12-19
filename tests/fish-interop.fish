@@ -61,7 +61,11 @@ end
 # Exercise the unmodified Oh My Fish default theme before and after a change.
 set -g fish_function_path "$HOME/.config/fish/functions" $fish_function_path
 source "$OMF_PATH/init.fish"; or exit 30
-functions -q omf git_is_repo git_branch_name git_is_touched; or exit 31
+functions -q omf omf.command omf.version git_is_repo git_branch_name git_is_touched; or exit 31
+contains -- "$OMF_PATH/pkg/omf" $omf_init_path; or exit 48
+string match -rq '^//' -- $omf_init_path $fish_function_path; and exit 49
+test (omf.command ls) = list; or exit 62
+test (omf --version) = 'Oh My Fish version unknown'; or exit 63
 test (git_branch_name) = nixspan-smoke; or exit 32
 git_is_touched; and exit 33
 set -l clean (fish_prompt | string collect)
@@ -75,4 +79,22 @@ set -l dirty (fish_prompt | string collect)
 string match -q '*nixspan-smoke*⨯*' -- "$dirty"; or exit 39
 string match -qr '[0-9]{2}:[0-9]{2}:[0-9]{2}' -- (fish_right_prompt); or exit 40
 echo PASS Oh My Fish default theme, branch and tracked changes
+
+# The optional lightweight prompt uses one status stream, even below the repository root.
+source "$NIXSPAN_PROMPT"; or exit 50
+test (__nixspan_git_prompt) = ' on nixspan-smoke ⨯'; or exit 51
+git add -- '香港 file'; or exit 52
+command mkdir '子目錄 test'; and cd '子目錄 test'; or exit 53
+test (__nixspan_git_prompt) = ' on nixspan-smoke ⨯'; or exit 54
+cd "$here"; or exit 55
+git commit -q -m next; or exit 56
+git branch base HEAD~1; and git branch -q --set-upstream-to=base; or exit 57
+test (__nixspan_git_prompt) = ' on nixspan-smoke ↑'; or exit 58
+git checkout -q --detach; or exit 59
+set -l short (git rev-parse --short=8 HEAD)
+test (__nixspan_git_prompt) = " on $short "; or exit 60
+set -lx GIT_DIR "$here/nonexistent"
+set -l failed (__nixspan_git_prompt)
+test (count $failed) -eq 0; or exit 61
+echo PASS Lightweight prompt, nested directory, staged changes, ahead, detached HEAD and invalid Git directory
 exit 0

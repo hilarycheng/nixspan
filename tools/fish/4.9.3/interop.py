@@ -77,6 +77,11 @@ def prepare(prefix, cache, offline):
                 stage(data, work / 'interop', name)
             if source.parent == work:
                 shutil.copyfile(source, cache / name)
+        # Reconstructing an absolute drive path from split components adds
+        # an extra slash. Never reinterpret a drive name as a UNC server.
+        change = Path(__file__).resolve().with_name(f'omf-{OMF[:8]}-drive-paths.patch')
+        subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1', '-i', change],
+                       cwd=work / 'interop/omf', check=True)
         (work / 'interop').rename(prefix)
     print(f'Staged {GIT}, Oh My Fish {OMF} and default theme {THEME} in {prefix}')
 

@@ -428,9 +428,13 @@ The launcher supports Native `/bin` utilities. Arbitrary Windows executables, jo
 ## Windows clients and Oh My Fish
 
 After building Fish, stage optional packages in a **new** directory on the build host.
-The [recipe](../tools/fish/4.9.3/interop.py) requires Python 3.11 or later and curl.
+The [recipe](../tools/fish/4.9.3/interop.py) requires Python 3.11 or later, curl and patch.
 It verifies the pinned MinGit, Oh My Fish and default theme archives with SHA-256.
 It materializes the five package aliases from the verified Oh My Fish archive.
+The [drive path patch](../tools/fish/4.9.3/omf-043699af-drive-paths.patch) applies to the extracted OMF 043699af copy.
+The package loader used to prepend an extra slash to absolute paths.
+Fish's builtin path command now selects the package directory and its basename.
+The default theme stays unchanged. Re-stage older copies before testing.
 Use `--offline` to reuse cached archives under build/interop.
 
 ```sh
@@ -453,6 +457,8 @@ An 8192-line pipeline sends data from Fish through Git to Native wc.
 The optional, system-provided Windows OpenSSH client reports its version and resolves a temporary configuration using `ssh -G`.
 No connection is made. Missing SSH support prints a skip. No server is required.
 The default theme reports the branch and changes to tracked files. Its right prompt displays the time.
+Verify the OMF package path, command lookup and CLI as well as the visible theme.
+The staged archive has no Git metadata, so the CLI reports “Oh My Fish version unknown”.
 
 For an interactive check, use a fresh terminal with TERM and LANG as above.
 Set PATH to /bin, HOME to a private Unix drive path, and OMF_PATH to the staged omf directory in Unix spelling.
@@ -474,6 +480,86 @@ The PTY test verifies the theme source, editing, in-session recall, file complet
 The observer checks the PIDs of Fish, Native sleep and Git during `sleep 90 | git check-ignore --stdin`.
 The test sends Ctrl+C, expects status 130 for both stages, and checks that the same shell still accepts commands.
 Run it separately from the Native heartbeat test above.
+
+### Lightweight Git prompt
+
+Source [prompt.fish](../tools/fish/4.9.3/prompt.fish) in an isolated Fish session to try the optional prompt.
+The file changes only the current session. It uses Fish builtins outside a Git working tree.
+Inside a working tree it reads one Git status stream. It shows the branch, tracked changes and upstream divergence.
+A detached HEAD shows eight hexadecimal digits. Changes inside submodules and untracked files are excluded.
+It does not retain the list of changes or cache status across commands.
+It checks local .git markers and explicit GIT_DIR. Bare repositories without either marker are outside this check.
+To exercise the prompt through SSH, start the same empty fixture with `-C 'source $NIXSPAN_PROMPT'`.
+Point NIXSPAN_PROMPT at the script using a Unix drive path.
+Run `python3 tests/fish-terminal.py ./try-fish-light --light --observer ./connect`.
+Use trusted repositories. The prompt disables Git's filesystem monitor and optional index writes.
+This does not sandbox Git or its configured filters.
+
+### Paired Fish measurements
+
+Use the same ordinary Windows session, Git image, private HOME, OMF tree and working tree for both shells.
+Run `llvm.cmd fish-interop` first. This checks the full OMF package load and lightweight prompt.
+The [recipe](../tools/fish/4.9.3/benchmark.sh) runs the MSYS2 reference with the installed MSYS2 runtime.
+It extracts the verified MSYS2 Fish 4.9.3-1 executable and PCRE2-32 DLL into a fresh temporary directory.
+The system MSYS2 installation remains unchanged. Cache both package archives under build/upstream for offline use.
+The recipe checks the pinned SHA-256 values before extraction.
+Keep other builds idle during the measurement. Use one CPU at low priority for all runs.
+
+```bat
+set NIXSPAN_BENCH_RUNS=21
+set NIXSPAN_BENCH_REPEAT=3
+llvm.cmd fish-bench > fish-bench.log
+if errorlevel 1 exit /b 1
+```
+
+Use an ASCII or UTF-8 log. Summarize it on the build host.
+
+```sh
+python3 tests/fish-bench.py --runs 21 --repeat 3 < fish-bench.log
+```
+
+The [driver](fish-bench.c) measures the time from CreateProcessW to the end of Fish's OSC 133 prompt.
+It uses a fresh 160 by 32 Windows pseudoconsole for each process.
+First prompt means a new process. It excludes SSH connection setup and pseudoconsole creation.
+The test leaves the operating system file cache intact. It does not measure cold boot.
+Both shells use -N -P -i with the same theme. SSH identity display is disabled for both.
+The driver checks terminal descriptors, prompt source, Fish version and Git resolution.
+It checks the expected branch and change indicator on every measured redraw.
+Each pair alternates launch order across rounds. Each session uses a 101-file fixture.
+One unmeasured `true` warms each directory state. Later samples include sending `true` through ConPTY and repainting the prompt.
+Working set and private committed memory come from the test job after 200 ms of inactivity.
+The totals include the console and any surviving child helpers. They exclude the measurement driver.
+Summed working sets can count shared pages twice.
+The [summary](fish-bench.py) reports medians and nearest-rank P95, rejecting incomplete pairs.
+
+#### Windows VM sample, 2026-12-19
+
+This sample uses a non-elevated Windows 11 session, one CPU and low priority.
+Both shells use Git for Windows 2.56.1.windows.2, Fish 4.9.3 and the same 101-file checkout.
+The MSYS2 reference uses the existing 3.6.12-1 runtime. Both use the corrected OMF package loader.
+The Nixspan binary comes from aab7298. Its SHA-256 starts with 93fae8fdca0d845a.
+The Git binary's SHA-256 starts with e7a4965b06aa75ac.
+These are private sessions with a controlled configuration. Individual user plugins can change the results.
+
+Times show P50 / P95 in milliseconds. First uses 21 new processes per row.
+Each later column uses 63 prompt redraws per row.
+
+| Prompt | Fish build | First | Plain | Clean | Dirty |
+| --- | --- | ---: | ---: | ---: | ---: |
+| OMF default | Nixspan | 116.88 / 120.56 | 35.03 / 38.81 | 92.07 / 111.79 | 73.85 / 78.39 |
+| OMF default | MSYS2 | 400.49 / 488.40 | 258.92 / 335.67 | 774.18 / 860.30 | 640.53 / 742.54 |
+| Lightweight | Nixspan | 48.87 / 53.78 | 17.62 / 18.33 | 48.88 / 51.38 | 48.83 / 51.57 |
+| Lightweight | MSYS2 | 125.31 / 206.36 | 90.33 / 111.03 | 188.76 / 265.50 | 268.78 / 329.61 |
+
+Idle memory shows P50 / P95 in MiB across 21 clean working tree samples.
+Each session had one Fish process and one conhost at sample time.
+
+| Prompt | Fish build | Fish working set | Fish private | Total working set | Total private |
+| --- | --- | ---: | ---: | ---: | ---: |
+| OMF default | Nixspan | 9.44 / 9.47 | 2.62 / 2.66 | 16.46 / 16.48 | 3.91 / 3.94 |
+| OMF default | MSYS2 | 14.12 / 14.14 | 9.05 / 9.08 | 21.13 / 21.16 | 10.39 / 10.43 |
+| Lightweight | Nixspan | 8.97 / 9.03 | 2.07 / 2.11 | 15.98 / 16.04 | 3.36 / 3.39 |
+| Lightweight | MSYS2 | 14.60 / 14.61 | 9.77 / 9.78 | 21.60 / 21.61 | 11.11 / 11.13 |
 
 ## Upstream sbase checks
 

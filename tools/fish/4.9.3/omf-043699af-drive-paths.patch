@@ -1,0 +1,14 @@
+--- a/lib/require.fish
++++ b/lib/require.fish
+@@ -50,3 +50 @@
+-    echo $init | read --delimiter '/' -la components
+-
+-    set path (printf '/%s' $components[1..-2])
++    set path (path dirname -- "$init")
+@@ -57 +55 @@
+-    set package $components[-2]
++    set package (path basename -- "$path")
+@@ -82,2 +80 @@
+-    echo $conf | read --delimiter '/' -la components
+-    set path (printf '/%s' $components[1..-3])
++    set path (path dirname -- (path dirname -- "$conf"))

@@ -228,14 +228,18 @@ fish_interop()(
     exe=$PWD/$out/fish.exe
     script=$(cygpath -am tests/fish-interop.fish)
     mkdir -p "$tmp/香港 git" "$tmp/香港 home/.config/omf"
-    export MSYS2_ENV_CONV_EXCL='PATH;HOME;OMF_PATH;OMF_CONFIG'
+    export MSYS2_ENV_CONV_EXCL='PATH;HOME;OMF_PATH;OMF_CONFIG;NIXSPAN_PROMPT'
     HOME=$(cygpath -au "$tmp/香港 home")
     OMF_PATH=$(cygpath -au "$out/interop/omf")
-    export HOME OMF_PATH OMF_CONFIG="$HOME/.config/omf" TERM=xterm-256color LANG=C.UTF-8
+    NIXSPAN_PROMPT=$(cygpath -au tools/fish/4.9.3/prompt.fish)
+    GIT_CEILING_DIRECTORIES=$(cygpath -aw "$out")
+    export GIT_CEILING_DIRECTORIES
+    export HOME OMF_PATH OMF_CONFIG="$HOME/.config/omf" NIXSPAN_PROMPT TERM=xterm-256color LANG=C.UTF-8
     (cd "$tmp/香港 git"; PATH=/bin "$exe" -N -P "$script")
 )
 case ${1:-all} in
     fish-interop) fish_interop ;;
+    fish-bench) source tools/fish/4.9.3/benchmark.sh ;;
     fish-shell) fish_shell ;;
     fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;
     fish-pipeline)

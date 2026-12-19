@@ -114,7 +114,7 @@ def observe(connect, shell, ids=None):
 PROMPT = rb'\x1b\]133;B(?:\x07|\x1b\\)'
 
 
-def exercise_omf(tty, observer):
+def exercise_theme(tty, observer, light):
     """The launcher must provide a disposable empty directory and a private HOME."""
     def prompt(line=None, expected=None):
         if line is not None:
@@ -129,14 +129,19 @@ def exercise_omf(tty, observer):
     ready = prompt('status is-interactive; echo READY=$status SHELL=$fish_pid VERSION=$version; pwd',
                    r'READY=0 SHELL=\d+ VERSION=4\.9\.3\n/[a-z]/.+/香港 git\n')
     shell = int(re.search(r'SHELL=(\d+)', ready)[1])
-    prompt('functions --details fish_prompt', r'/omf/themes/default/functions/fish_prompt\.fish\n')
+    if light:
+        prompt('functions --details fish_prompt', r'/prompt\.fish\n')
+    else:
+        prompt('functions --details fish_prompt', r'/omf/themes/default/functions/fish_prompt\.fish\n')
+        prompt('omf.command ls; omf --version', r'\nlist\nOh My Fish version [^\n]+\n')
     prompt('set files (ls -A); echo TREE=$status COUNT=(count $files)', r'TREE=0 COUNT=0\n')
     prompt('git rev-parse --git-dir >/dev/null 2>&1; echo OUTSIDE=$status', r'OUTSIDE=128\n')
     prompt('echo edix\x7fting', r'\nediting\n')
     prompt('\x1b[A', r'\nediting\n')
     prompt('echo first >? completed.txt; echo NEW=$status', r'NEW=0\n')
     prompt('cat compl\t', r'\nfirst\n')
-    print('PASS Oh My Fish prompt, interactive editing, history recall and tab completion', flush=True)
+    theme = 'Lightweight' if light else 'Oh My Fish'
+    print(f'PASS {theme} prompt, interactive editing, history recall and tab completion', flush=True)
     prompt('git init -q -b test-prompt; echo INIT=$status', r'INIT=0\n.* on test-prompt')
     prompt('git add -- completed.txt; echo ADD=$status', r'ADD=0\n')
     clean = prompt('git -c user.name=Nixspan -c user.email=test@example.invalid commit -q -m first; echo SAVE=$status',
@@ -230,12 +235,14 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('launcher')
     parser.add_argument('--observer')
-    parser.add_argument('--omf', action='store_true', help='Test the default Oh My Fish theme in a fresh fixture')
+    themes = parser.add_mutually_exclusive_group()
+    themes.add_argument('--omf', action='store_true', help='Test the default Oh My Fish theme in a fresh fixture')
+    themes.add_argument('--light', action='store_true', help='Test the lightweight prompt in a fresh fixture')
     args = parser.parse_args()
     terminal = Terminal(args.launcher)
     try:
-        if args.omf:
-            exercise_omf(terminal, args.observer)
+        if args.omf or args.light:
+            exercise_theme(terminal, args.observer, args.light)
         else:
             exercise(terminal, args.observer)
     finally:

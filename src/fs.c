@@ -501,13 +501,20 @@ static int info(HANDLE h,FILE_STANDARD_INFORMATION *data)
 
 API NtQueryVolumeInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,ULONG);
 
+static int validate_open(int flags)
+{
+    int acc=flags&O_ACCMODE;
+    if(acc==O_ACCMODE || flags&~(O_ACCMODE|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC) ||
+       ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
+    return 0;
+}
+
 /* Both descriptor tables use the same path, link and truncation checks.
    A successful call transfers a non-inheritable synchronous file handle. */
 int rt_open_regular(const char *name,int flags,HANDLE *handle)
 {
-    int acc=flags&3;
-    if(acc==3 || flags&~(3|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC) ||
-       ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
+    if(validate_open(flags)) return -1;
+    int acc=flags&O_ACCMODE;
     ULONG rights=FILE_READ_ATTRIBUTES|(acc==O_WRONLY?0:FILE_READ_DATA);
     if(acc) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
     if(acc && (flags&O_CREAT)) rights|=FILE_WRITE_ATTRIBUTES;
@@ -577,6 +584,23 @@ static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
 }
 
 #ifndef NIXSPAN_HOSTED_FILES
+/* One virtual character device. Match only this complete Unix name.
+   It never resolves a Windows device name or opens a file outside rt_root. */
+static int null_name(const char *name)
+{
+    static const char target[]="/dev/null";
+    if(!name) return 0;
+    for(size_t i=0;i<sizeof target;i++) if(name[i]!=target[i]) return 0;
+    return 1;
+}
+
+static int null_stat(struct stat *st)
+{
+    *st=(struct stat){.st_mode=S_IFCHR|0666,.st_nlink=1,.st_ino=1,.st_rdev=1,
+                      .st_uid=getuid(),.st_gid=getgid(),.st_blksize=4096};
+    return 0;
+}
+
 static int installed(const char *name)
 {
     return rt_has_bin && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
@@ -590,6 +614,7 @@ int stat(const char *name,struct stat *st)
     HANDLE h;
     if(!st) return fail(EFAULT);
 #ifndef NIXSPAN_HOSTED_FILES
+    if(null_name(name)) return null_stat(st);
     if(installed(name)) return command_info(name,st);
 #endif
     if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
@@ -606,6 +631,7 @@ int stat(const char *name,struct stat *st)
 int access(const char *name,int mode)
 {
     if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
+    if(null_name(name)) return mode&X_OK?fail(EACCES):0;
     if(installed(name)){
         if(command_info(name,NULL)) return -1;
         return mode&(R_OK|W_OK)?fail(EACCES):0;
@@ -669,6 +695,10 @@ static int acquire_child(HANDLE parent,UNICODE_STRING *child,HANDLE *h,ULONG rig
 
 int openat(int fd,const char *name,int flags,...)
 {
+    if(fd==AT_FDCWD && null_name(name)){
+        if(flags&O_DIRECTORY) return fail(ENOTDIR);
+        return open(name,flags);
+    }
     if((flags&~O_CLOEXEC)!=O_DIRECTORY) return fail(EINVAL);
     HANDLE h;
     if(fd==AT_FDCWD){
@@ -686,6 +716,11 @@ int open(const char *name,int flags,...)
 {
     if(flags&O_DIRECTORY) return openat(AT_FDCWD,name,flags);
     if(!rt_available()) return fail(EMFILE);
+    if(null_name(name)){
+        if(validate_open(flags)) return -1;
+        if((flags&(O_CREAT|O_EXCL))==(O_CREAT|O_EXCL)) return fail(EEXIST);
+        return rt_attach_null(flags);
+    }
     HANDLE h;
     if(rt_open_regular(name,flags,&h)) return -1;
     return rt_attach(h,flags);
@@ -746,6 +781,7 @@ int utimensat(int fd,const char *name,const struct timespec times[2],int flags)
 int fstat(int fd,struct stat *st)
 {
     if(!st) return fail(EFAULT);
+    if(rt_is_null(fd)) return null_stat(st);
     HANDLE h=rt_file(fd);
     return h?metadata(h,st,NULL):-1;
 }
@@ -778,7 +814,7 @@ static int link_metadata(int fd,const char *name,struct stat *st)
 int fstatat(int fd,const char *name,struct stat *st,int flags)
 {
     if(!st) return fail(EFAULT);
-    if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && installed(name))))
+    if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && (installed(name) || null_name(name)))))
         return stat(name,st);
     if(flags!=AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
     return link_metadata(fd,name,st)<0?-1:0;
@@ -788,7 +824,7 @@ int lstat(const char *name,struct stat *st){return fstatat(AT_FDCWD,name,st,AT_S
 
 ssize_t readlink(const char *name,char *buf,size_t cap)
 {
-    if(!buf || !cap) return fail(EINVAL);
+    if(!buf || !cap || null_name(name)) return fail(EINVAL);
     struct stat st;
     int n=link_metadata(AT_FDCWD,name,&st);
     if(!n) return fail(EINVAL);
@@ -1022,6 +1058,7 @@ int rename(const char *source,const char *dest)
 
 int chdir(const char *name)
 {
+    if(null_name(name)) return fail(ENOTDIR);
     HANDLE h;
     if(acquire(name,&h,FILE_TRAVERSE,FILE_OPEN,FILE_DIRECTORY_FILE)) return -1;
     NtClose(h);
@@ -1034,6 +1071,7 @@ int chdir(const char *name)
 
 off_t lseek(int fd,off_t offset,int origin)
 {
+    if(rt_is_null(fd)) return origin==SEEK_SET || origin==SEEK_CUR || origin==SEEK_END?0:fail(EINVAL);
     HANDLE h=rt_file(fd);
     if(!h) return -1;
     IO_STATUS_BLOCK io;

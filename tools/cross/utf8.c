@@ -2,6 +2,7 @@
    cross the UTF-16 Windows boundary. */
 #include <errno.h>
 #include <locale.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
@@ -226,6 +227,18 @@ int wcwidth(wchar_t c)
     if(!c) return 0;
     const struct Range *r=lookup((wint_t)c);
     return r?r->width:-1;
+}
+
+int wcswidth(const wchar_t *s,size_t n)
+{
+    int width=0;
+    for(size_t i=0;i<n && s[i];i++){
+        int w=wcwidth(s[i]);
+        if(w<0) return -1;
+        if(width>INT_MAX-w){errno=EOVERFLOW;return -1;}
+        width+=w;
+    }
+    return width;
 }
 
 int wcsncmp(const wchar_t *a,const wchar_t *b,size_t n)

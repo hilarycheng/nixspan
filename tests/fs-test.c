@@ -1,5 +1,8 @@
 #include <fcntl.h>
 #include <dirent.h>
+#ifdef NATIVE
+#include <poll.h>
+#endif
 #ifndef NATIVE
 #include <stdio.h>
 #endif
@@ -15,6 +18,42 @@ static const char file[]="phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin";
 static char data[4096];
 static Samples samples;
 
+#ifdef NATIVE
+static int null_device(void)
+{
+    const char *path="/dev/null";
+    struct stat by_name,by_fd;
+    CHECK(!stat(path,&by_name) && S_ISCHR(by_name.st_mode));
+    CHECK(!lstat(path,&by_fd) && S_ISCHR(by_fd.st_mode));
+    CHECK(!access(path,R_OK|W_OK) && access(path,X_OK)<0 && errno==EACCES);
+    CHECK(open(path,O_CREAT|O_WRONLY|O_EXCL,0600)<0 && errno==EEXIST);
+    CHECK(open(path,O_DIRECTORY)<0 && errno==ENOTDIR);
+    CHECK(chdir(path)<0 && errno==ENOTDIR);
+    CHECK(readlink(path,data,sizeof data)<0 && errno==EINVAL);
+    CHECK(unlink(path)<0 && errno==EACCES);
+    CHECK(open("/dev/null:stream",O_RDONLY)<0 && open("/dev/null/../other",O_RDONLY)<0);
+    CHECK(open("/dev/zero",O_RDONLY)<0 && open("NUL",O_RDONLY)<0);
+    int r=open(path,O_RDONLY|O_CLOEXEC);
+    int w=open(path,O_WRONLY|O_CREAT|O_TRUNC,0666);
+    CHECK(r>=0 && w>=0 && r!=w && !isatty(r));
+    CHECK(!fstat(r,&by_fd) && by_fd.st_dev==by_name.st_dev && by_fd.st_ino==by_name.st_ino);
+    CHECK(fcntl(r,F_GETFD)==FD_CLOEXEC && fcntl(w,F_GETFL)==O_WRONLY);
+    CHECK(read(r,data,sizeof data)==0 && write(r,"x",1)<0 && errno==EBADF);
+    CHECK(write(w,data,sizeof data)==sizeof data && read(w,data,1)<0 && errno==EBADF);
+    CHECK(lseek(w,123,SEEK_SET)==0 && lseek(r,0,SEEK_CUR)==0);
+    CHECK(lseek(w,0,17)<0 && errno==EINVAL);
+    CHECK(!close(r) && !close(w));
+    int rw=open(path,O_RDWR|O_APPEND);
+    CHECK(rw>=0 && fcntl(rw,F_GETFL)==(O_RDWR|O_APPEND));
+    struct pollfd ready={rw,POLLIN,0};
+    CHECK(poll(&ready,1,0)==1 && ready.revents==POLLIN);
+    int copy=dup(rw);
+    CHECK(copy>=0 && !close(rw) && read(copy,data,1)==0 && write(copy,data,1)==1);
+    CHECK(!close(copy) && read(copy,data,1)<0 && errno==EBADF);
+    return 0;
+}
+#endif
+
 int main(int argc,char **argv)
 {
     (void)argc;
@@ -24,6 +63,8 @@ int main(int argc,char **argv)
     CHECK(getcwd(cwd,sizeof cwd)==cwd);
     CHECK(!getcwd(data,1) && errno==ERANGE);
 #ifdef NATIVE
+    int device=null_device();
+    if(device) return device;
     CHECK(nixspan_cwd_is_root()==1);
     struct stat root;
     CHECK(!lstat(".",&root) && S_ISDIR(root.st_mode));

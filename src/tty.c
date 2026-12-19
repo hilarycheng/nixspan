@@ -1,6 +1,7 @@
 #include "internal.h"
 #include <sys/ioctl.h>
 #include <stdarg.h>
+#include <termios.h>
 API NtSetEvent(HANDLE,PLONG);
 API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
 
@@ -85,4 +86,28 @@ int ioctl(int fd,unsigned long request,...)
     if(!rows || !cols || rows>32767 || cols>32767) return fail(EIO);
     *out=(struct winsize){(unsigned short)rows,(unsigned short)cols,0,0};
     return 0;
+}
+
+int tcgetattr(int fd,struct termios *out)
+{
+    if(!isatty(fd)) return -1;
+    if(!out) return fail(EFAULT);
+    if(transact(TTY_GET,0)) return -1;
+    ULONG raw=message->raw;
+    if(raw>1) return fail(EIO);
+    *out=(struct termios){raw?0:ICRNL,0,0,raw?0:ICANON|ECHO,{1,0,0,0}};
+    return 0;
+}
+
+int tcsetattr(int fd,int action,const struct termios *in)
+{
+    if(!isatty(fd)) return -1;
+    if(!in) return fail(EFAULT);
+    /* Console output is synchronous. There is no output queue to drain. */
+    if((action!=TCSANOW && action!=TCSADRAIN) || in->c_oflag || in->c_cflag ||
+       in->c_cc[VMIN]!=1 || in->c_cc[VTIME] || in->c_cc[VSUSP] || in->c_cc[VQUIT])
+        return fail(EINVAL);
+    int raw=!in->c_lflag && !in->c_iflag;
+    if(!raw && (in->c_lflag!=(ICANON|ECHO) || in->c_iflag!=ICRNL)) return fail(EINVAL);
+    return transact(raw?TTY_RAW:TTY_LINE,0);
 }

@@ -201,6 +201,20 @@ The single-client channel cannot yet follow fork or exec with live terminal desc
 The API reports failure for these operations.
 The probe exercises console I/O only. Fish's interactive reader and job control still need separate validation.
 
+### Noncanonical input
+
+Run `tty-run tty-test raw` from the same console.
+Type `a香`, Up and Ctrl+C before pressing Enter.
+Expect immediate bytes `61 e9 a6 99 1b 5b 41 03` without console echo.
+Enter emits `0d` and restores line mode.
+Run `tty-run tty-test abandon` to exit with status 17 while still in raw mode.
+The broker must restore echo and line editing for the next command.
+
+The [termios subset](../include/termios.h) supports two input modes and synchronous output.
+Use tcgetattr and clear ICANON, ECHO and ICRNL with VMIN=1 and VTIME=0 for raw input.
+TCSANOW and TCSADRAIN apply those modes. Unsupported settings return EINVAL.
+Raw Ctrl+C delivers byte 3. No signal handler or process group is involved.
+
 ## Upstream sbase checks
 
 Use the full MSVC build and the MSYS2 host under `C:\msys64`.

@@ -129,6 +129,8 @@ libc(){
 fish_probe(){
     local native=$out/sbase
     [[ -d $native && ! -L $native && -f build/fish/fish-probe.lib ]]
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/tty-test.obj" tests/tty-test.c
+    link_native tty-test "$obj/tty-test.obj"
     link_native fish-probe /include:main build/fish/fish-probe.lib
     awk '
         BEGIN {

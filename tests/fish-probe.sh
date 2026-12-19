@@ -3,7 +3,7 @@ cd "$1"
 tmp=$(mktemp -d fish-test.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/香港 path/bin"
-cp sbase/{fish-probe,echo,false,grep,pwd}.exe "$tmp/香港 path/bin/"
+cp sbase/{tty-test,fish-probe,echo,false,grep,pwd}.exe "$tmp/香港 path/bin/"
 (
     cd "$tmp/香港 path"
     bin=$(cygpath -am bin)
@@ -17,6 +17,7 @@ cp sbase/{fish-probe,echo,false,grep,pwd}.exe "$tmp/香港 path/bin/"
         fi
         echo "PASS $1"
     }
+    check 'tty-test pipe' 0
     check 'fish-probe --tty' 1
     check 'echo bytes | fish-probe --tty' 1
     check 'tty-run fish-probe --tty' 126

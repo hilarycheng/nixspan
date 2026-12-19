@@ -45,3 +45,4 @@ int stat(const char *,struct stat *);
 #define UTIME_OMIT 1073741822L
 int futimens(int,const struct timespec [2]);
 int utimensat(int,const char *,const struct timespec [2],int);
+mode_t umask(mode_t);

@@ -1,3 +1,5 @@
+#include <stdio.h>
+#include <string.h>
 #include <unistd.h>
 #include <time.h>
 #include <stddef.h>
@@ -107,5 +109,49 @@ int clock_gettime(int clock,struct timespec *out)
     if(NtQuerySystemTime(&ticks)<0){errno=EIO;return -1;}
     out->tv_sec=ticks/TICKS-EPOCH;
     out->tv_nsec=(long)(ticks%TICKS)*100;
+    return 0;
+}
+
+/* UTC calendar fields. An unsupported conversion never leaves a partial string. */
+size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const struct tm *restrict t)
+{
+    static const char *const months[]={"Jan","Feb","Mar","Apr","May","Jun",
+        "Jul","Aug","Sep","Oct","Nov","Dec"};
+    if(!cap || !dst || !fmt || !t) return 0;
+    size_t used=0;
+    while(*fmt){
+        if(used==cap-1) goto fail;
+        if(*fmt!='%'){dst[used++]=*fmt++;continue;}
+        const char *word=NULL;
+        int field=0,width=2;
+        switch(*++fmt){
+        case '%': word="%";break;
+        case 'b':
+            if((unsigned)t->tm_mon>=12) goto fail;
+            word=months[t->tm_mon];
+            break;
+        case 'Y':
+            if(t->tm_year>INT_MAX-1900) goto fail;
+            width=4;field=t->tm_year+1900;break;
+        case 'm':
+            if((unsigned)t->tm_mon>=12) goto fail;
+            field=t->tm_mon+1;break;
+        case 'd': field=t->tm_mday;break;
+        case 'H': field=t->tm_hour;break;
+        case 'M': field=t->tm_min;break;
+        case 'S': field=t->tm_sec;break;
+        case 'Z': word="UTC";break;
+        default: goto fail;
+        }
+        ++fmt;
+        int n=word?snprintf(dst+used,cap-used,"%s",word):
+                   snprintf(dst+used,cap-used,"%0*d",width,field);
+        if(n<0 || (size_t)n>=cap-used) goto fail;
+        used+=(size_t)n;
+    }
+    dst[used]=0;
+    return used;
+fail:
+    dst[0]=0;
     return 0;
 }

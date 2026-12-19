@@ -10,6 +10,9 @@
 #include <fnmatch.h>
 #include <regex.h>
 #include <strings.h>
+#include <grp.h>
+#include <pwd.h>
+#include <sys/stat.h>
 #endif
 #include <unistd.h>
 #include <sys/mman.h>
@@ -30,6 +33,18 @@ static int strings(void)
           now.tv_nsec>=0 && now.tv_nsec<1000000000);
     CHECK(clock_gettime(-1,&now)<0 && errno==EINVAL);
     CHECK(sysconf(_SC_ARG_MAX)==32766 && sysconf(-1)<0 && errno==EINVAL);
+    CHECK(sysconf(_SC_LOGIN_NAME_MAX)==256 && getuid()==65534 && getgid()==65534);
+    CHECK(geteuid()==getuid() && getegid()==getgid());
+    CHECK(!getpwuid(0) && !getgrgid(0) && !getpwnam("root") && !getgrnam("root"));
+    CHECK(getpwuid(getuid()) && getpwuid(getuid())==getpwnam("nixspan"));
+    CHECK(getgrgid(getgid()) && getgrgid(getgid())==getgrnam("nixspan"));
+    CHECK(umask(0)==(mode_t)-1 && errno==ENOTSUP);
+    volatile size_t excessive=SIZE_MAX/2+1;
+    char *held=malloc(1);
+    CHECK(held);
+    held[0]='a';
+    CHECK(!reallocarray(held,excessive,2) && errno==ENOMEM && held[0]=='a');
+    free(held);
     CHECK(!fnmatch("**/?.[a-z]","d/香.c",0));
     CHECK(!fnmatch("[!0-9][[:digit:]]\\*","a5*",0));
     CHECK(!fnmatch("[]a]x","]x",0) && !fnmatch("abc[","abc[",0));
@@ -43,6 +58,10 @@ static int strings(void)
     time_t epoch=0;
     struct tm *start=localtime(&epoch);
     CHECK(start && start->tm_year==70 && start->tm_mon==0 && start->tm_mday==1);
+    char stamp[20];
+    CHECK(strftime(stamp,sizeof stamp,"%b %d %H:%M",start)==12 && !strcmp(stamp,"Jan 01 00:00"));
+    stamp[12]='!';
+    CHECK(!strftime(stamp,12,"%b %d %H:%M",start) && !stamp[0] && stamp[12]=='!');
 #endif
     char a[]="abcdef";
     CHECK(memmove(a+1,a,5)==a+1 && !strcmp(a,"aabcde"));

@@ -1,3 +1,4 @@
+#include <stddef.h>
 #pragma once
 #ifndef _TIME_T_DEFINED
 typedef long long time_t;
@@ -19,3 +20,4 @@ time_t mktime(struct tm *);
 char *strptime(const char *,const char *,struct tm *);
 #define CLOCK_REALTIME 0
 int clock_gettime(int,struct timespec *);
+size_t strftime(char *restrict,size_t,const char *restrict,const struct tm *restrict);

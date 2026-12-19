@@ -529,8 +529,8 @@ static int metadata(HANDLE h,struct stat *st)
     s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
     if(s<0) return error(s);
     st->st_dev=volume.serial;
-    st->st_uid=(uid_t)-1;
-    st->st_gid=(gid_t)-1;
+    st->st_uid=getuid();
+    st->st_gid=getgid();
     st->st_rdev=0;
     st->st_ino=(unsigned long long)d.id;
     st->st_mode=d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG;

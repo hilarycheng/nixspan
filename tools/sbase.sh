@@ -26,24 +26,13 @@ sbase(){
                    libutf/{rune,runetype,fgetrune,fputrune,utf,utftorunestr,lowerrune,upperrune}
                    libutf/is{space,print,cntrl,alnum,alpha,blank,digit,graph,punct,xdigit}rune)
     local sources=() members=() mixed_sign=("$src/libutil/enmasse.c")
-    # Stage the Windows-specific changes separately from the verified sources.
-    sed -e 's/mask = umask(0);/mask = 0;/' \
-        -e 's/mode = parsemode(.*);/eprintf("Unix modes are unsupported\\n");/' \
-        -e 's/ \[-m mode\]//g' "$src/mkdir.c" > "$obj/mkdir.c"
-    sed -e '/#include "util.h"/a #include "rm-nt.h"' \
-        -e '/for (; \*argv; argc--, argv++)/i\    for (int i=0; i<argc; i++) check_operand(argv[i]);' \
-        "$src/rm.c" > "$obj/rm.c"
-    sed -f tools/sbase/ls.sed "$src/ls.c" > "$obj/ls.c"
-    # long is 32 bits on Win64, so shift a size_t instead.
-    sed 's/1UL <</(size_t)1 <</' "$src/libutil/reallocarray.c" > "$obj/reallocarray.c"
-    sources+=("$obj/reallocarray.c" tools/sbase/copy-check.c tools/sbase/find-nt.c)
-    members+=("$obj/find-nt.obj")
-    members+=("$obj/reallocarray.obj" "$obj/remove.obj")
+    # Compile every command directly from the verified archive.
+    sources+=(tools/sbase/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c)
+    members+=("$obj"/{find-nt,ls-nt,util-nt,remove}.obj)
     members+=("$obj/copy-check.obj" "$obj/fnck.obj" "$obj/copy.obj" "$obj/enmasse.obj" "$obj/unescape.obj")
     for name in "${programs[@]}"; do
         case $name in
-            find) continue ;;
-            mkdir|rm|ls) sources+=("$obj/$name.c") ;;
+            find|rm|ls) continue ;;
             tail|paste|sort) mixed_sign+=("$src/$name.c") ;;
             *) sources+=("$src/$name.c") ;;
         esac
@@ -60,7 +49,10 @@ sbase(){
                    /FI"$obj/fatal.h" /DPATH_MAX=12288 /DNAME_MAX=255 /DSSIZE_MAX=LLONG_MAX
                    /D_POSIX_NAME_MAX=14 /D_POSIX_PATH_MAX=256)
     "${compile[@]}" /clang:-Wno-unused-but-set-parameter /Fo"$obj/" "${sources[@]}"
-    # rm.c and libutil/rm.c need different object names.
+    # Keep operand validation outside the upstream rm parser.
+    "${compile[@]}" /Dmain=upstream_rm /Fo"$obj/rm.obj" "$src/rm.c"
+    "${compile[@]}" /clang:-Wno-sign-compare /clang:-Wno-unused-but-set-global /Dreaddir=ls_readdir \
+        /Dgetcwd=ls_getcwd /Dchdir=ls_chdir /Fo"$obj/ls.obj" "$src/ls.c"
     "${compile[@]}" /clang:-Wno-unused-parameter /Fo"$obj/remove.obj" "$src/libutil/rm.c"
     "${compile[@]}" /Fo"$obj/copy.obj" "$src/libutil/cp.c"
     "${compile[@]}" /clang:-Wno-sign-compare /Fo"$obj/" "${mixed_sign[@]}"
@@ -74,12 +66,21 @@ sbase(){
     for name in "${programs[@]}"; do
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
         local extra=()
-        if [[ $name == cp || $name == mv ]]; then extra+=(/stack:8388608); fi
+        if [[ $name == rm ]]; then extra+=("$obj/rm-nt.obj"); fi
+        if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
         link_native "$name" "$obj/$name.obj" "$obj/libutil.lib" "${extra[@]}"
         awk -v program="$name" '
             BEGIN {
                 want["entry"]="crt0.obj"
                 want["main"]=program ".obj"
+                if (program=="rm") {
+                    want["main"]="rm-nt.obj"
+                    want["upstream_rm"]="rm.obj"
+                }
+                if (program=="ls" || program=="find") {
+                    want["getpwuid"]=want["getgrgid"]="libc:identity.obj"
+                    want["reallocarray"]="libc:heap.obj"
+                }
                 if (program=="echo") want["fputs"]="libc:stream.obj"
                 if (program=="cat") {
                     want["open"]="libc:fs.obj"
@@ -88,7 +89,7 @@ sbase(){
                     want["strerror"]="libc:string.obj"
                 }
                 if (program=="pwd") want["getcwd"]="libc:fs.obj"
-                if (program=="mkdir") want["mkdir"]="libc:fs.obj"
+                if (program=="mkdir") {want["mkdir"]="libc:fs.obj";want["umask"]="libc:identity.obj"}
                 if (program=="find") {
                     want["fnmatch"]="libc:fnmatch.obj"
                     want["clock_gettime"]="libc:calendar.obj"
@@ -122,6 +123,7 @@ sbase(){
                 }
                 if (program=="ls") {
                     want["opendir"]=want["readdir"]="libc:fs.obj"
+                    want["strftime"]="libc:calendar.obj"
                     want["qsort"]="libc:convert.obj"
                 }
                 if (program=="wc") {

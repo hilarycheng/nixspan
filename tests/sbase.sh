@@ -67,7 +67,8 @@ if [[ -z ${2-} || ${2-} == find ]]; then
     check "find $tree/sub -depth -type d" 0 "$tree/sub"$'\n'
     check "find $tree -type f ! -name '*.c'" 0 "$tree/sub/two words"$'\n'
     check "find $tree -name missing" 0
-    check "find $tree -user 0" 1 '' $'find: Unix users are unsupported\n'
+    check "find $tree -user 0" 0
+    check "find $tree -user nixspan -group 65534 -name a1.c" 0 "$tree/a1.c"$'\n'
     check "find $tree -perm 777" 1 '' $'find: Unix modes are unsupported\n'
     check "find .. -print" 1 '' $'find: failed to stat ..: Permission denied\n'
     deep=$tmp/deep
@@ -173,11 +174,18 @@ check "ls -Ap $tree" 0 $'.hidden/\nalpha\nsub/\n香港 測試/\n'
 check "ls -r $tree" 0 $'香港 測試\nsub\nalpha\n'
 check "ls -R $tree/sub" 0 $'deep\n\n'"$tree/sub/deep:"$'\nfile\n'
 check "ls -l $tree/alpha > $tmp/details" 0
-[[ $(<"$tmp/details") == '-????????? '*" 5 "*"Z $tree/alpha" ]]
+[[ $(<"$tmp/details") == '---------- '*"nixspan "*"nixspan "*" 5 "*" $tree/alpha" ]]
+check "ls -ln $tree/alpha > $tmp/numeric" 0
+[[ $(<"$tmp/numeric") == *"65534 "*"65534 "*" $tree/alpha" ]]
+printf '%01024d' 0 > "$tmp/kib"
+check "ls -lh $tmp/kib > $tmp/human" 0
+[[ $(<"$tmp/human") == *" 1.0K "*" $tmp/kib" ]]
 check "ls -la > $tmp/top" 0
-[[ $(<"$tmp/top") == *"Z sbase"* ]]
+[[ $(<"$tmp/top") == *" sbase"* ]]
 check "ls -a $tree" 0 $'.\n..\n.hidden\nalpha\nsub\n香港 測試\n'
 check "ls $tree | wc -l" 0 $'3\n'
+check "rm -rf -- $tree/alpha $tree/sub/.." 1 '' "rm: refusing to remove $tree/sub/.."$'\n'
+[[ -f "$tree/alpha" && -f "$tree/sub/deep/file" ]]
 check "rm $tree/alpha" 0
 [[ ! -e $tree/alpha ]]
 check "rm $tree/alpha" 1 '' "rm: stat $tree/alpha: No such file or directory"$'\n'

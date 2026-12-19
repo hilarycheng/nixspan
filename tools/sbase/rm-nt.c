@@ -1,3 +1,5 @@
+#include <sys/stat.h>
+#include "util.h"
 #include <string.h>
 
 /* Reject dot operands before upstream recurse() can visit their contents. */
@@ -15,4 +17,17 @@ static void check_operand(char *name)
             eprintf("refusing to remove %s\n",name);
         name[n]=0;
     }
+}
+
+int upstream_rm(int,char **);
+
+int main(int argc,char **argv)
+{
+    argv0=argv[0];
+    int first=1;
+    while(first<argc && argv[first][0]=='-' && argv[first][1]){
+        if(!strcmp(argv[first++],"--")) break;
+    }
+    for(int i=first;i<argc;i++) check_operand(argv[i]);
+    return upstream_rm(argc,argv);
 }

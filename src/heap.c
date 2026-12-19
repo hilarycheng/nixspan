@@ -53,3 +53,12 @@ void *realloc(void *p,size_t n)
     if(!q) errno=ENOMEM;
     return q;
 }
+
+void *reallocarray(void *p,size_t count,size_t size)
+{
+    if(size && count>PTRDIFF_MAX/size){
+        errno=ENOMEM;
+        return NULL;
+    }
+    return realloc(p,count*size);
+}

@@ -26,7 +26,11 @@ Install the Visual Studio C++ x64 build tools and the Windows SDK. From the proj
 .\build.cmd
 ```
 
-Use `.\build.cmd lib` to build only `build\renew.lib`. The full build also creates `build\runner.exe`, `build\nsh.exe`, and their companion executables in `build\native\`. Keep these relative paths intact. Neither command runs tests.
+Use `.\build.cmd lib` to build only `build\renew.lib`.
+For LLVM builds, `.\build.cmd launchers` builds just `build\runner.exe` and `build\nsh.exe` with MSVC.
+Run it before `.\llvm.cmd sbase` on a clean checkout. LLVM builds the accompanying Native programs.
+The full MSVC build also creates those programs under `build\native\`.
+Keep these relative paths intact. The MSVC build commands do not run tests.
 
 ## Run the standalone example
 

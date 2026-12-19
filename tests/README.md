@@ -876,12 +876,13 @@ Numeric formatting uses the C locale. This suite does not certify every Awk or l
 
 ## Upstream sbase checks
 
-Use the full MSVC build and the MSYS2 host under `C:\msys64`.
+Use the MSVC launchers and the MSYS2 host under `C:\msys64`.
+The full MSVC build also supplies both launchers. The `libc` target omits `nsh.exe`.
 Run the bootstrap once per build directory, or reuse an existing LLVM host directory.
 Set `NIXSPAN_LLVM_HOST` to its project-relative path with forward slashes to skip the bootstrap step.
 
 ```powershell
-.\build.cmd
+.\build.cmd launchers
 .\llvm.cmd bootstrap
 .\llvm.cmd sbase
 ```

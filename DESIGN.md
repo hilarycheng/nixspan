@@ -28,7 +28,7 @@ Apply explicit patches only to that copy. Keep generated files, build products a
 | Awk 20261106 | `parse-win64` round-trips integer tokens through intptr_t on LLP64. Only the parser knows this representation. | Share hosted streams, path checks and file policy. |
 | sbase 0.1 | `ls-win64` fixes formatting and comparisons. `ls-metadata` handles individual errors. `ls-color` controls display. `sed-bounds` protects counted copies and growth. `date-format` checks formatting failure. `hostname-short` adds -s. | Share stat errors, terminal detection, checked allocation, strftime and gethostname. Keep each program's response local. |
 | GNU Bash 5.3.20 | Control build with zero Nixspan source patches. Apply only GNU updates 001–020 and select object flags in `rules.mk`. | The SDK supplies envp, signals, descriptors and terminal operations. |
-| BusyBox-w32 FRP-6354 | `nc-input` handles read errors and rejects disabled options. `telnet-console` adapts the port's termios structure and removes unsupported suspend. `console-size` keeps its ioctl helper available without extra applets. | Share [Telnet constants](include/posix/arpa/telnet.h). This [client build](tests/README.md#cross-build-the-network-clients) uses the upstream Windows socket layer. |
+| BusyBox-w32 FRP-6354 | `nc-input` handles read errors and rejects disabled options. `telnet-console` adapts termios and removes unsupported suspend. `telnet-pipe` drains decoded data into a synchronous pipe before waiting again. `console-size` keeps the ioctl helper available without extra applets. | Share [Telnet constants](include/posix/arpa/telnet.h). This [client build](tests/README.md#cross-build-the-network-clients) uses the upstream Windows socket layer. |
 
 ## Packaging
 

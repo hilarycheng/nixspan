@@ -57,7 +57,7 @@ static int start_job(char *s)
     }
     for(int i=0;i<BACKGROUND;i++){
         if(jobs[i].pid) continue;
-        pid_t id=rt_spawnvp(args[0],args);
+        pid_t id=rt_spawnvp(args[0],args,NULL);
         if(id<0) return errno==ENOENT?127:126;
         for(size_t j=0;j<=n;j++) jobs[i].name[j]=args[0][j];
         latest=jobs[i].pid=id;
@@ -148,6 +148,15 @@ static int pipeline(char *a,char *b)
     int l=collect(x),r=collect(y);
     return r?r:l;
 }
+static int tty_command(char *s)
+{
+    char *args[ARG_LIMIT+1];
+    if(nsh_arguments(s,args)<1 || !args[0][0]) return 2;
+    if(!term->tty.section) return 126;
+    pid_t pid=rt_spawnvp(args[0],args,&term->tty);
+    return pid<0?(errno==ENOENT?127:126):collect(pid);
+}
+
 static int command(char *s)
 {
     if(eq(s,"ps")) return list_jobs();
@@ -186,7 +195,18 @@ void serve(void)
     ssize_t n=read(0,line,LINE-1);
     if(n<0 || n>=LINE) _exit(120);
     line[n]=0;
-    char *p=line;
+    /* A terminal client owns the entire request. Never share a line with
+       another client, a pipeline, a redirection or a background job. */
+    char *p=trim(line);
+    const char *prefix="tty-run";
+    size_t k=0;
+    while(prefix[k] && p[k]==prefix[k]) ++k;
+    if(!prefix[k] && space(p[k])){
+        reap();
+        term->status=last=tty_command(p+k);
+        term->exit_now=once;
+        return;
+    }
     while(*p && !term->exit_now){
         char *s=p,quote=0;
         int complex=0;

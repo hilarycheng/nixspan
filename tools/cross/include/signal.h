@@ -37,6 +37,7 @@ struct sigaction { nx_handler_t sa_handler; sigset_t sa_mask; int sa_flags; };
 nx_handler_t signal(int,nx_handler_t);
 int raise(int);
 int kill(pid_t,int);
+int killpg(pid_t,int);
 int sigemptyset(sigset_t *);
 int sigfillset(sigset_t *);
 int sigaddset(sigset_t *,int);

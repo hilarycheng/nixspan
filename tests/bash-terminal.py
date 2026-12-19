@@ -43,6 +43,13 @@ def check_reader(launcher):
 
         prompt('echo READY | grep READY | cat; echo RC=$?', r'\nREADY\nRC=0\n')
         prompt('echo READY | grep absent; echo RC=$?', r'\nRC=1\n')
+        prompt('false | true; echo OFF=$? "${PIPESTATUS[*]}"', r'\nOFF=0 1 0\n')
+        prompt('set -o pipefail; echo ready | grep absent | cat; echo ON=$? "${PIPESTATUS[*]}"',
+               r'\nON=1 0 1 0\n')
+        prompt('(exit 17) | (exit 23) | true; echo LAST=$? "${PIPESTATUS[*]}"; set +o pipefail',
+               r'\nLAST=23 17 23 0\n')
+        prompt('(exit 28) & bg=$!; wait "$bg"; echo WAIT=$?', r'\nWAIT=28\n')
+        print('PASS GNU Bash per-stage status, pipefail and background wait', flush=True)
         prompt("test \"$(command ls -d 'Dotted Dir' | cat)\" = 'Dotted Dir'; echo PIPE=$?", r'\nPIPE=0\n')
         prompt("command ls -d 'Dotted Dir' > capture; read -r name < capture; "
                "test \"$name\" = 'Dotted Dir'; echo FILE=$?", r'\nFILE=0\n')

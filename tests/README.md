@@ -82,7 +82,7 @@ nice -n 10 taskset -c 0 bash tools/cross/bootstrap.sh
 On Windows copy the generated probe.exe into an empty test directory under the checkout.
 From that directory run the existing `build/clang/nsh.exe -c "./probe.exe"` by its absolute path.
 The launcher's only job here is to start a Native executable. It does not run the target shell.
-Check [the test](cross-sdk.c) and require four PASS lines and exit status zero.
+Check [the test](cross-sdk.c) and require six PASS lines and exit status zero.
 The probe exercises real x64 jumps, masked signal delivery, error cases, time, snprintf truncation, fork and wait.
 The [driver](../tools/cross/nixspan-cc) uses a 32-bit Unix wchar_t and a 32-bit Windows long.
 It never searches the host's C headers. The Native NTDLL jump functions are specific to Windows x64.
@@ -93,8 +93,12 @@ Character widths cover CJK and combining marks. They do not predict full graphem
 The probe checks every valid scalar, split and invalid inputs, destination bounds and selected widths.
 
 The [signal interface](../tools/cross/signals.c) supports synchronous raises and pending signals in a single-threaded process.
-A suspend without deliverable signals and attempts to signal other processes return ENOTSUP.
-No asynchronous delivery, terminal job control or general Windows PID authority is implied.
+A job-aware fork lets the child voluntarily raise SIGSTOP.
+The parent observes the stop once with WUNTRACED. WNOHANG never reports it again before a resume.
+SIGCONT uses private events for a reported, stopped child. The group form selects only eligible direct children.
+A wait-only parent handle releases the child with ECHILD if the parent exits.
+Other cross-process signals and a sigsuspend without deliverable signals return ENOTSUP.
+This does not grant access to arbitrary Windows processes or provide asynchronous signal delivery.
 
 The [checked string adapters](../tools/cross/checked.c) retain object sizes known to Clang at the call site.
 Five negative tests expect the child to abort before writing outside the destination.
@@ -165,7 +169,8 @@ Combining characters can have zero width. This calculation does not model every 
 It checks Ctrl+C during editing, nested shell command lookup and the Native boundary.
 The [rendering test](terminal_display.py) checks the prompt, path, external ls and color reset under a private Xvfb display.
 It also tests plain output with NO_COLOR, TERM=dumb and a pipe.
-This minimal build uses Bash's nojobs implementation. Only the final pipeline status is reliable.
+The recipe requires upstream jobs.c. The builtin check covers PIPESTATUS and the rightmost failure with pipefail.
+The integration check uses Native executables and a background subshell with an explicit wait.
 There is no verified Bash foreground interrupt, suspend or resume support.
 
 ### Interpreter-only check
@@ -390,7 +395,9 @@ The parent hands off the terminal and verifies group inheritance across exec.
 It then reaps the child and reclaims the terminal.
 Each tty-run session tracks up to 16 live or unreaped processes, including exec wrappers.
 The session table coordinates cooperating clients. It provides no security boundary between them.
-Without a terminal session, getpgrp returns an error with ENOSYS.
+Without a terminal, a standalone Native invocation starts its own logical group.
+Its fork children inherit that group. Queries outside the current process and its direct clones return ENOSYS.
+Changing process groups without a terminal session remains unsupported.
 The runtime does not deliver SIGTTIN or SIGTTOU.
 
 The terminal serializes requests, including blocking reads.

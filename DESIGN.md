@@ -65,6 +65,11 @@ The interpreter handles editing, completions, command parsing, fork and pipeline
 The console selects only the session settings. It skips startup files and leaves history off disk.
 A separate launch ticket permits a bounded job of up to 16 processes, including Native exec wrappers.
 Each Native parent accepts up to eight direct children. The launcher restores the console modes on normal exit.
+GNU jobs.c records every pipeline stage. Bash computes PIPESTATUS and pipefail from the actual wait results.
+Only the cross SDK selects the cooperative fork protocol. Ordinary Native forks allocate no control events.
+Two private events carry voluntary stops and resumes. A wait-only process handle detects parent exit.
+The parent accepts a resume only after observing a stop on the original child handle.
+No Windows PID lookup or forced thread suspension is involved.
 
 Only a shell ticket enables lookup of /bin/name. A nested exec retains it only for the same installed shell.
 Command resolution uses the current image path and locks each directory before opening the next component.

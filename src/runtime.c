@@ -26,7 +26,79 @@ pid_t getpid(void){return (pid_t)who(SELF).id;}
 pid_t getppid(void){return (pid_t)who(SELF).ppid;}
 _Noreturn void _exit(int rc){RtlExitUserProcess(rc&255);}
 enum { KIDS=8 };
-static struct {pid_t id; HANDLE h;} children[KIDS];
+/* Only the job-aware fork needs a stop/resume handshake. Both events are
+   private, auto-reset and inheritable only during that one clone. */
+typedef struct {HANDLE stop,resume,owner;} Control;
+static Control parent_control;
+static struct {pid_t id; HANDLE h; Control control; int stopped,cloned;} children[KIDS];
+API NtWaitForMultipleObjects(ULONG,HANDLE *,ULONG,BOOLEAN,PLARGE_INTEGER);
+API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
+API NtCreateEvent(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES,ULONG,BOOLEAN);
+API NtSetEvent(HANDLE,PLONG);
+static void drop_control(Control *c)
+{
+    if(c->stop) NtClose(c->stop);
+    if(c->resume) NtClose(c->resume);
+    if(c->owner) NtClose(c->owner);
+    *c=(Control){0};
+}
+
+static int create_control(Control *c)
+{
+    OBJECT_ATTRIBUTES oa={0};
+    oa.Length=sizeof oa;
+    oa.Attributes=OBJ_INHERIT;
+    ULONG rights=SYNCHRONIZE|EVENT_MODIFY_STATE;
+    if(NtCreateEvent(&c->stop,rights,&oa,1,FALSE)<0 ||
+       NtCreateEvent(&c->resume,rights,&oa,1,FALSE)<0 ||
+       NtDuplicateObject(SELF,SELF,SELF,&c->owner,SYNCHRONIZE,OBJ_INHERIT,0)<0){
+        drop_control(c);
+        return fail(EAGAIN);
+    }
+    return 0;
+}
+
+/* A child enters this point voluntarily. Never suspend a thread holding
+   a shared descriptor or tty lock. Stop notifications do not reap it. */
+int rt_job_pause(void)
+{
+    if(!parent_control.stop) return fail(ENOTSUP);
+    /* Never strand a stopped child when its parent exits. The inherited
+       process handle permits waiting only, never signalling or querying. */
+    HANDLE handles[]={parent_control.resume,parent_control.owner};
+    if(NtSetEvent(parent_control.stop,NULL)<0) return fail(EIO);
+    NTSTATUS s=NtWaitForMultipleObjects(2,handles,1,FALSE,NULL);
+    if(s==1) return fail(ECHILD);
+    return s?fail(EIO):0;
+}
+
+int rt_job_continue(pid_t id)
+{
+    if(rt_stop_child(id,0)) return -1;
+    for(int i=0;i<KIDS;i++){
+        if(!children[i].h || children[i].id!=id) continue;
+        if(!children[i].stopped) return fail(ENOTSUP);
+        if(NtSetEvent(children[i].control.resume,NULL)<0) return fail(EIO);
+        children[i].stopped=0;
+        return 0;
+    }
+    return fail(ECHILD);
+}
+/* Group membership is a filter only. The owned child handle and a pending
+   stop are still required to send a resume event. */
+int rt_job_group(pid_t group,int resume)
+{
+    if(group<=0) return fail(EINVAL);
+    int found=0;
+    for(int i=0;i<KIDS;i++){
+        pid_t id=children[i].id;
+        if(!children[i].h || getpgid(id)!=group || rt_stop_child(id,0)) continue;
+        if(!resume) return 0;
+        if(children[i].stopped && !rt_job_continue(id)) found=1;
+    }
+    return found?0:fail(resume?ENOTSUP:ESRCH);
+}
+
 API NtTerminateProcess(HANDLE,NTSTATUS);
 int rt_stop_child(pid_t id,int signal_number)
 {
@@ -44,6 +116,12 @@ int rt_stop_child(pid_t id,int signal_number)
     }
     return fail(ECHILD);
 }
+int rt_fork_child(pid_t pid)
+{
+    for(int i=0;i<KIDS;i++)
+        if(children[i].h && children[i].id==pid) return children[i].cloned;
+    return 0;
+}
 int rt_vacancy(void)
 {
     for(int j=0;j<KIDS;++j) if(!children[j].h) return j;
@@ -56,15 +134,21 @@ pid_t rt_record(int slot,NativeProcessInfo *v)
        x.id>MAXLONG || !v->thread) _exit(115);
     children[slot].id=(pid_t)x.id;
     children[slot].h=v->process;
+    children[slot].cloned=0;
     return (pid_t)x.id;
 }
-pid_t fork(void)
+static pid_t clone_process(int jobs)
 {
     static NativeProcessInfo v;
+    Control control={0};
     int slot=rt_vacancy();
     if(slot<0) return -1;
     int owner=getpid();
     if(rt_inherit_fds(TRUE)) return fail(EAGAIN);
+    if(jobs && create_control(&control)){
+        if(rt_inherit_fds(FALSE)) _exit(118);
+        return -1;
+    }
     v.length=sizeof(v);
     ULONG flags=2;
 #ifdef RENEW_PROFILE
@@ -74,14 +158,28 @@ pid_t fork(void)
     NTSTATUS s=RtlCloneUserProcess(flags,NULL,NULL,NULL,&v);
     MARK(s==0x129?CHILD_RETURN:CLONE_RETURN);
     if(rt_inherit_fds(FALSE)) _exit(118);
+    if(jobs && (rt_inherit(control.stop,FALSE) || rt_inherit(control.resume,FALSE))) _exit(118);
     if(s==0x129){
+        if(jobs && rt_inherit(control.owner,FALSE)) _exit(118);
         if(getpid()==owner || getppid()!=owner) _exit(119);
-        for(int j=0;j<KIDS;++j) children[j].h=NULL;
+        /* Old parent and sibling handles were not inherited. */
+        parent_control=control;
+        for(int j=0;j<KIDS;++j){
+            children[j].h=NULL;
+            children[j].control=(Control){0};
+            children[j].stopped=0;
+        }
         rt_tty_fork(owner,getpid());
         return 0;
     }
-    if(s) return fail(EAGAIN);
+    if(s){drop_control(&control);return fail(EAGAIN);}
+    if(control.owner){
+        if(NtClose(control.owner)<0) _exit(118);
+        control.owner=NULL;
+    }
     pid_t id=rt_record(slot,&v);
+    children[slot].control=control;
+    children[slot].cloned=1;
     rt_tty_fork(owner,id);
     MARK(CHILD_RECORDED);
 #ifdef RENEW_PROFILE
@@ -91,29 +189,42 @@ pid_t fork(void)
     MARK(THREAD_CLOSED);
     return id;
 }
-API NtWaitForMultipleObjects(ULONG,HANDLE *,ULONG,BOOLEAN,PLARGE_INTEGER);
+pid_t fork(void){return clone_process(0);}
+pid_t rt_job_fork(void){return clone_process(1);}
+
 pid_t waitpid(pid_t pid,int *status,int options)
 {
-    static HANDLE waits[KIDS];
-    static int slots[KIDS];
+    static HANDLE waits[KIDS*2];
+    static int slots[KIDS*2];
     static LARGE_INTEGER now;
-    if((pid<=0 && pid!=-1) || (options & ~WNOHANG)) return fail(EINVAL);
+    if((pid<=0 && pid!=-1) || (options & ~(WNOHANG|WUNTRACED))) return fail(EINVAL);
     int n=0;
     for(int i=0;i<KIDS;++i) if(children[i].h && (pid==-1 || children[i].id==pid)){
         waits[n]=children[i].h;slots[n++]=i;
+        if((options&WUNTRACED) && children[i].control.stop && !children[i].stopped){
+            waits[n]=children[i].control.stop;
+            slots[n++]=i+KIDS;
+        }
     }
     if(!n) return fail(ECHILD);
     MARK(WAIT_BEGIN);
-    NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,waits,1,FALSE,options?&now:NULL);
+    NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,waits,1,FALSE,(options&WNOHANG)?&now:NULL);
     MARK(WAIT_RETURN);
-    if(r==0x102 && options) return 0;
+    if(r==0x102 && (options&WNOHANG)) return 0;
     if(r<0 || r>=n) return fail(EIO);
-    int j=slots[r];
+    int j=slots[r]%KIDS;
     Id x=who(children[j].h);
     if(x.id!=(ULONG_PTR)children[j].id || x.ppid!=(ULONG_PTR)getpid()) _exit(114);
+    if(slots[r]>=KIDS){
+        children[j].stopped=1;
+        if(status) *status=(19<<8)|127; /* SIGSTOP */
+        return children[j].id;
+    }
     MARK(EXIT_VERIFIED);
     rt_tty_reap(children[j].id);
     NtClose(children[j].h);children[j].h=NULL;
+    drop_control(&children[j].control);
+    children[j].stopped=0;
     MARK(PROCESS_CLOSED);
     if(status) *status=(ULONG)x.code<=255?x.code<<8:0xffff;
     return children[j].id;

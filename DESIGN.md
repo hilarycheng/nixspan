@@ -137,6 +137,27 @@ Native /dev/null uses a descriptor with discard and EOF operations. It never ope
 Its stat information describes the virtual device. Native handle transfer carries only a tag and validated access flags.
 See the [terminal checks](tests/README.md#gnu-bash) for the current limits on Bash job control.
 
+### Optional Bash console clients
+
+This package is experimental. Its broker and client pipelines still need end-to-end Windows verification.
+
+The optional [client package](tests/README.md#bash-client-package) uses the same upstream GNU Bash interpreter.
+Each adapter in `bin` is a Native executable. The launcher passes the client key in a private shell ticket.
+The shared terminal section contains no client key. Only nested Bash and installed adapters retain the key across exec.
+The [host](src/core/client-host.c) asks Windows for the connecting process and verifies membership in the launcher's job.
+It also checks the token, installed image name and Native PE before offering a session proof.
+The [adapter](src/core/client-entry.c) verifies that proof before sending arguments and descriptors.
+The host selects one of three fixed console images. It accepts neither an executable path nor a PID from the request.
+The kernel checks and retained handles authorize launches. Treat the session's Native code and installation as trusted.
+
+The console wait loop handles up to eight clients without a new listener thread.
+Only the selected standard streams reach each single-process client job. Closed or incompatible streams fail.
+When an adapter exits, the host closes its client job. An interrupted pipeline can therefore release its sockets.
+The host checks the launch directory against the session root and blocks reparse traversal.
+Windows clients retain the account's Windows file permissions. Native path confinement cannot restrict a Windows client's own file operations.
+Use shell redirection for Unix paths. This package supplies a fixed client environment and does not forward general Bash exports.
+Unsupported launch requests return status 126. The package supplies no general Win32 executable search.
+
 ### Hosted console ports
 
 The [Awk recipe](tests/README.md#one-true-awk) uses the upstream parser and Microsoft CRT streams.

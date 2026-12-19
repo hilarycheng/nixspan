@@ -13,8 +13,8 @@ def command(root, session):
     if (len(root) > 150 or not re.fullmatch(r'/[a-z](?:/[A-Za-z0-9_][A-Za-z0-9_. -]*)+', root)
             or any(p.endswith((' ', '.')) for p in root.split('/'))):
         raise ValueError('Use a simple drive path like /c/Users/test/build-root')
-    if session not in ('fish', 'fish-git', 'bash', 'bash-fd'):
-        raise ValueError('Expected fish, fish-git, bash or bash-fd')
+    if session not in ('fish', 'fish-git', 'bash', 'bash-fd', 'bash-clients'):
+        raise ValueError('Expected fish, fish-git, bash, bash-fd or bash-clients')
     drive = root[1] + ':' + root[2:].replace('/', '\\')
     slot = 'ns-pty-' + secrets.token_hex(12)
     # Make the top directory separately. A collision must stop the launch.
@@ -22,7 +22,11 @@ def command(root, session):
     if session.startswith('bash'):
         if session == 'bash-fd':
             steps.append(r'copy /b ..\build\clang\native\fd-test.exe fd-test.exe >nul')
-        steps.append(r'..\build\clang\bash\bash.exe -i')
+        if session == 'bash-clients':
+            steps.append(r'..\build\clang\bash-clients\bash.exe -i'
+                         ' & if errorlevel 37 if not errorlevel 38 echo NS_EXIT_37')
+        else:
+            steps.append(r'..\build\clang\bash\bash.exe -i')
     else:
         home = f'{root}/{slot}/home'
         git = '1' if session == 'fish-git' else ''

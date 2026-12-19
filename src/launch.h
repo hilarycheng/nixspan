@@ -1,5 +1,6 @@
 #pragma once
 #include "tty.h"
+#include "core/client-port.h"
 
 /* Win32 -> Native, independent of Native fork/exec. One private mailbox and
    allow-listed set of non-inheritable duplicates per suspended child. */
@@ -14,6 +15,12 @@ typedef struct {
     ULONG magic,parent;
     WCHAR name[NS_NAME];
 } LaunchTicket;
+/* Only the optional shell gets this extended process parameter. The
+   terminal section is shared with ordinary commands and must stay keyless. */
+typedef struct {
+    LaunchTicket shell;
+    ClientKey clients;
+} ClientTicket;
 typedef struct {
     ULONG magic,parent,child;
     ULONG kind[3];

@@ -12,6 +12,11 @@
 #include "core/nt-client.h"
 #include "win32-launch.h"
 #include "win32-terminal.h"
+#ifdef NIXSPAN_CLIENTS
+#include "core/client-host.h"
+#else
+enum { CLIENT_WAITS=0 };
+#endif
 
 /* Cooked console reads can block indefinitely. Only the Win32 broker may
    start a thread. The worker never accesses a Native client's shared bytes. */
@@ -34,6 +39,9 @@ struct Launch {
     BOOL shell,raw;
     DWORD cooked;
     HANDLE bin,interrupt;
+#ifdef NIXSPAN_CLIENTS
+    ClientHost *clients;
+#endif
     ConsoleRead *reader;
     struct { unsigned char text[3]; unsigned count; } tail[2];
 };
@@ -195,6 +203,9 @@ static void discard_read(ConsoleRead *r)
 void ns_release(Launch *child)
 {
     if(!child) return;
+#ifdef NIXSPAN_CLIENTS
+    if(child->clients) client_host_close(child->clients);
+#endif
     discard_read(child->reader);
     if(child->reader){
         if(child->reader->ready) CloseHandle(child->reader->ready);
@@ -285,6 +296,15 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
        descendants, including Native exec wrappers. */
     limits.BasicLimitInformation.ActiveProcessLimit=shell?TTY_MEMBERS:1;
     UNICODE_STRING data={sizeof ticket,sizeof ticket,(PWSTR)&ticket};
+#ifdef NIXSPAN_CLIENTS
+    ClientTicket boot={0};
+    if(shell){
+        boot.shell=ticket;
+        if(!client_host_key(&boot.clients)) goto fail;
+        data.Buffer=(PWSTR)&boot;
+        data.Length=data.MaximumLength=sizeof boot;
+    }
+#endif
     if(!child->box || !child->job ||
        !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,&limits,sizeof limits) ||
        start_native(&child->pi,path,env,line,&data)<0 || !owned_image(&child->pi,path) ||
@@ -322,6 +342,12 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     }
     if((child->allowed || child->streams[0] || child->streams[1] || child->streams[2]) &&
        !prepare_tty(child,&offer.tty)) goto fail;
+#ifdef NIXSPAN_CLIENTS
+    if(shell){
+        child->clients=client_host_open(child->job,child->allowed,child->streams,&boot.clients);
+        if(!child->clients) goto fail;
+    }
+#endif
     child->box->offer=offer;
     *pid=(int)child->pi.dwProcessId;
     CloseHandle(image);
@@ -399,8 +425,8 @@ static BOOL windows_stream(HANDLE source,ULONG kind,int index,HANDLE *out)
     return DuplicateHandle(GetCurrentProcess(),source,GetCurrentProcess(),out,0,TRUE,DUPLICATE_SAME_ACCESS);
 }
 
-Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,const ULONG kind[3],
-                           const HANDLE handles[3],int *pid)
+static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,const ULONG kind[3],
+                              const HANDLE handles[3],int *pid,const WCHAR *cwd)
 {
     /* Only the SDK's fixed client table supplies path. argv[0] is never a
        search key. Hold both the directory and image through verification. */
@@ -452,7 +478,7 @@ Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,
                                   &child->job,sizeof child->job,NULL,NULL) ||
        !CreateProcessW(path,line,NULL,NULL,TRUE,CREATE_SUSPENDED|CREATE_UNICODE_ENVIRONMENT|
                        EXTENDED_STARTUPINFO_PRESENT|CREATE_NEW_PROCESS_GROUP,
-                       env,NULL,&si.StartupInfo,&child->pi) ||
+                       env,cwd,&si.StartupInfo,&child->pi) ||
        !owned_image(&child->pi,path) || child->pi.dwProcessId>INT_MAX ||
        !ordinary_user(&identity,child->pi.hProcess,FALSE) ||
        !IsProcessInJob(child->pi.hProcess,child->job,&child->joined) || !child->joined) goto done;
@@ -471,6 +497,34 @@ done:
     if(!ok){ns_release(child);return NULL;}
     return child;
 }
+
+Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,const ULONG kind[3],
+                           const HANDLE handles[3],int *pid)
+{
+    return prepare_windows(path,helpers,line,env,kind,handles,pid,NULL);
+}
+
+#ifdef NIXSPAN_CLIENTS
+BOOL ns_native_adapter(const WCHAR *path)
+{
+    HANDLE image=lock_path(path,FALSE);
+    if(!image) return FALSE;
+    BOOL ok=compatible_image(image,IMAGE_SUBSYSTEM_NATIVE,FALSE);
+    CloseHandle(image);
+    return ok;
+}
+
+Launch *ns_start_client(const WCHAR *path,ClientRequest *request,WCHAR *env,const HANDLE handles[3])
+{
+    HANDLE directory=lock_path(request->cwd,TRUE);
+    if(!directory) return NULL;
+    int pid=0;
+    Launch *child=prepare_windows(path,0,request->line,env,request->kind,handles,&pid,request->cwd);
+    CloseHandle(directory);
+    if(child && !ns_resume(child,pid)){ns_release(child);return NULL;}
+    return child;
+}
+#endif
 
 int ns_resume(Launch *child,int group)
 {
@@ -711,8 +765,12 @@ DWORD ns_wait(Launch *child)
 {
     for(;;){
         HANDLE reading=child->reader?child->reader->thread:NULL;
-        HANDLE waits[]={child->pi.hProcess,reading?reading:child->request,child->request};
-        DWORD status=WaitForMultipleObjects(reading?3:child->request?2:1,waits,FALSE,INFINITE);
+        HANDLE waits[3+CLIENT_WAITS]={child->pi.hProcess,reading?reading:child->request,child->request};
+        DWORD base=reading?3:child->request?2:1,total=base;
+#ifdef NIXSPAN_CLIENTS
+        if(child->clients) total+=client_host_collect(child->clients,waits+base);
+#endif
+        DWORD status=WaitForMultipleObjects(total,waits,FALSE,INFINITE);
         if(status==WAIT_OBJECT_0){
             DWORD code;
             /* Restore before reporting the status, even for a background job
@@ -728,6 +786,12 @@ DWORD ns_wait(Launch *child)
             if(!finish_read(child)) return 125;
             continue;
         }
+#ifdef NIXSPAN_CLIENTS
+        if(status>=WAIT_OBJECT_0+base && status<WAIT_OBJECT_0+total){
+            if(!client_host_step(child->clients,waits[status-WAIT_OBJECT_0])) return 125;
+            continue;
+        }
+#endif
         if(status!=WAIT_OBJECT_0+(reading?2:1)) return 125;
         child->box->message.result=serve(child);
         if(!SetEvent(child->reply)) return 125;

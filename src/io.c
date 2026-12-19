@@ -313,6 +313,48 @@ API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_
 API NtQueryPerformanceCounter(PLARGE_INTEGER,PLARGE_INTEGER);
 API NtDelayExecution(BOOLEAN,PLARGE_INTEGER);
 
+/* MS-FSCC FilePipeLocalInformation, class 24. */
+typedef struct {
+    ULONG type,config,max_instances,instances,quota,available;
+    ULONG out_quota,remaining,state,end;
+} PipeInfo;
+
+static NTSTATUS pipe_info(HANDLE h,PipeInfo *info)
+{
+    IO_STATUS_BLOCK io={0};
+    NTSTATUS status=NtQueryInformationFile(h,&io,info,sizeof *info,(FILE_INFORMATION_CLASS)24);
+    if(!status && io.Information!=sizeof *info) return (NTSTATUS)0xc0000004;
+    return status;
+}
+
+/* Adopt only a synchronous, non-inheritable byte pipe reader from the
+   launcher. The caller retains ownership on failure. */
+int rt_receive_reader(HANDLE h)
+{
+    if((LONG_PTR)h<=0 || ((ULONG_PTR)h&3)) return fail(EBADF);
+    for(int i=0;i<FDS;i++) if(files[i]==h) return fail(EBADF);
+    struct { BOOLEAN inherit,protect; } attr;
+    if(NtQueryObject(h,(OBJECT_INFORMATION_CLASS)4,&attr,sizeof attr,NULL)<0 ||
+       attr.inherit || attr.protect) return fail(EACCES);
+    IO_STATUS_BLOCK io={0};
+    ULONG mode=0,access=0;
+    PipeInfo info={0};
+    /* CreatePipe can use a duplex pipe with a read-only server handle.
+       Validate the actual granted access independently of the pipe configuration. */
+    if(NtQueryInformationFile(h,&io,&mode,sizeof mode,(FILE_INFORMATION_CLASS)16) ||
+       io.Information!=sizeof mode || !(mode&FILE_SYNCHRONOUS_IO_NONALERT) ||
+       NtQueryInformationFile(h,&io,&access,sizeof access,(FILE_INFORMATION_CLASS)8) ||
+       io.Information!=sizeof access || !(access&FILE_READ_DATA) || (access&FILE_WRITE_DATA) ||
+       pipe_info(h,&info) || info.type || (info.config!=0 && info.config!=2) || info.end!=1 ||
+       (info.state!=3 && info.state!=4)) return fail(EINVAL);
+    int fd=vacant(3);
+    if(fd>=FDS) return fail(EMFILE);
+    files[fd]=h;
+    access_flags[fd]=O_RDONLY;
+    descriptor_flags[fd]=FD_CLOEXEC;
+    return fd;
+}
+
 static int readable(int fd)
 {
     if(fd<0) return 0;
@@ -320,15 +362,10 @@ static int readable(int fd)
     if(terminal[fd]==1) return rt_tty_readable();
     if(terminal[fd] || (access_flags[fd]&O_ACCMODE)==O_WRONLY) return fail(ENOSYS);
     if(regular[fd]) return POLLIN;
-    /* MS-FSCC FilePipeLocalInformation, class 24. */
-    struct {
-        ULONG type,config,max_instances,instances,quota,available;
-        ULONG out_quota,remaining,state,end;
-    } info={0};
-    IO_STATUS_BLOCK io={0};
-    NTSTATUS status=NtQueryInformationFile(files[fd],&io,&info,sizeof info,(FILE_INFORMATION_CLASS)24);
+    PipeInfo info={0};
+    NTSTATUS status=pipe_info(files[fd],&info);
     if(broken(status)) return POLLHUP;
-    if(status || io.Information!=sizeof info) return fail(EIO);
+    if(status) return fail(EIO);
     if(info.state!=3 && info.state!=4) return fail(EIO);
     return (info.available?POLLIN:0) | (info.state==4?POLLHUP:0);
 }

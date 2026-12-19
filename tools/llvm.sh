@@ -157,10 +157,13 @@ fish_cargo(){
     mkdir -p "$native"
     link_native pcre2-test /stack:8388608 "$inputs/pcre2-test.obj" "$inputs/pcre2-32.lib"
     "$out/nsh.exe" --path "$(cygpath -am "$native")" -c pcre2-test
-    # This second image deliberately uses Windows std and the Win32 CRT.
+    "${cc[@]}" "${platform[@]}" /Fo"$obj/bridge-native.obj" tests/fish-bridge.c
+    (native=$out/native; link_native fish-bridge "$obj/bridge-native.obj")
+    "${cc[@]}" /UNATIVE /MD /Isrc /Itests /Fo"$obj/bridge-host.obj" tests/fish-bridge.c
+    # The Windows std image only starts the fixed Native test launcher.
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /include:main /out:"$out/fish-cargo.exe" \
-        "$inputs/fish-cargo.lib" advapi32.lib kernel32.lib ole32.lib oleaut32.lib \
+        "$inputs/fish-cargo.lib" "$obj/bridge-host.obj" bcrypt.lib advapi32.lib kernel32.lib ole32.lib oleaut32.lib \
         legacy_stdio_definitions.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib msvcrt.lib
     "$tools/llvm-readobj.exe" --coff-imports "$out/fish-cargo.exe" |
         awk '$1=="Name:" { print $2; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }

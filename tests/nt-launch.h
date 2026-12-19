@@ -1,5 +1,5 @@
 #pragma once
-#include "nt-client.h"
+#include "core/nt-client.h"
 #include "output.h"
 static LaunchUser identity;
 static BOOL ordinary(HANDLE proc,BOOL parent)

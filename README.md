@@ -44,7 +44,7 @@ cl.exe /nologo /TC /std:c17 /utf-8 /W4 /WX /O2 /GS /sdl /guard:cf /MT /Iinclude 
 | [src/startup.c](src/startup.c) | Native entry point and return from main |
 | [src/runtime.c](src/runtime.c) | Process IDs, fork, wait, exit, and errno |
 | [src/io.c](src/io.c) | Pipe descriptors, handle inheritance, and optional terminal callbacks |
-| [src/nt-process.h](src/nt-process.h) | Private x64 NT process declarations shared by the runtime and launcher |
+| [src/core/nt-process.h](src/core/nt-process.h) | Private x64 NT process declarations shared by the runtime and launcher |
 | [tests/nsh/terminal.h](tests/nsh/terminal.h) | Request and reply format used only by nsh |
 | [tests/](tests/README.md) | API checks, the nsh test shell, and helper programs |
 

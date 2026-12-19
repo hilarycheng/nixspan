@@ -1,5 +1,5 @@
 #pragma once
-#include "nt-process.h"
+#include "core/nt-process.h"
 #include "posix.h"
 #include "tty.h"
 #define API NTSYSAPI NTSTATUS NTAPI

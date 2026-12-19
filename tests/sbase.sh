@@ -35,6 +35,25 @@ if [[ -z ${2-} || ${2-} == uname ]]; then
     check "uname -rv | grep -Eq '^[0-9]+[.][0-9]+ [0-9]+$'" 0
     if [[ ${2-} == uname ]]; then exit 0; fi
 fi
+if [[ -z ${2-} || ${2-} == sed ]]; then
+    lines=$tmp/sed-lines
+    printf 'first\n'$'\xe9\xa6\x99\xe6\xb8\xaf'' 12\nlast 345' > "$lines"
+    check "sed -n '2p' $lines" 0 $'\u9999\u6e2f 12\n'
+    check "sed -n '\$p' $lines" 0 $'last 345\n'
+    check "sed -n '/^"$'\xe9\xa6\x99\xe6\xb8\xaf'"/,/last/p' $lines" 0 $'\u9999\u6e2f 12\nlast 345\n'
+    check "sed 's/[0-9][0-9]*/(&)/g' $lines" 0 $'first\n\u9999\u6e2f (12)\nlast (345)\n'
+    check "sed -En 's/^(.+) ([0-9]+)$/\\2:\\1/p' $lines" 0 $'12:\u9999\u6e2f\n345:last\n'
+    check "echo.exe ababab | sed 's/\\(ab\\)/[\\1]/g'" 0 $'[ab][ab][ab]\n'
+    check "echo.exe ab | sed -E 's/(a|ab)/[&]/'" 0 $'[ab]\n'
+    check "echo.exe ac | sed -E 's/a(b)?c/X\\1Y/'" 0 $'XY\n'
+    check "echo.exe abc | sed 's/^/first-/g'" 0 $'first-abc\n'
+    check "echo.exe "$'\xe9\xa6\x99\xe6\xb8\xaf'" | sed 'y/"$'\xe9\xa6\x99\xe6\xb8\xaf'"/"$'\xe4\xb8\xad\xe6\x96\x87'"/'" 0 $'\u4e2d\u6587\n'
+    printf '#n\n1p\n3p\n' > "$tmp/script"
+    check "sed -f $tmp/script $lines" 0 $'first\nlast 345\n'
+    check "sed -n 'p' $lines | grep "$'\xe9\xa6\x99\xe6\xb8\xaf'"" 0 $'\u9999\u6e2f 12\n'
+    check "sed -E 's/a{256}/bad/' $lines" 1 '' $'sed: invalid regex: pattern limit or allocation failure\n'
+    if [[ ${2-} == sed ]]; then exit 0; fi
+fi
 if [[ -z ${2-} || ${2-} == ls ]]; then
     # A 79-year difference overflows a signed 32-bit seconds comparison.
     mkdir "$tmp/dates"

@@ -80,20 +80,20 @@ Investigate measured differences before attributing latency to a specific compon
 
 Run `python3 tools/sbase/backlog.py` after downloading the pinned sbase 0.1 archive.
 It checks the archive digest and subtracts the target recipe from upstream BIN.
-The current baseline builds 39 of 97 programs. The remaining 58 are listed below.
+The current baseline builds 40 of 97 programs. The remaining 57 are listed below.
 
 ```text
 cal chgrp chmod chown chroot cksum cols cron
 date dd du ed env expr flock getconf
 hostname kill link ln logger logname md5sum mkfifo
 mknod mktemp nice nl nohup od printf readlink
-renice sed seq setsid sha1sum sha224sum sha256sum sha384sum
-sha512-224sum sha512-256sum sha512sum sponge sync tar tee test
-tftp time tty uudecode uuencode which whoami xargs
-xinstall yes
+renice seq setsid sha1sum sha224sum sha256sum sha384sum sha512-224sum
+sha512-256sum sha512sum sponge sync tar tee test tftp
+time tty uudecode uuencode which whoami xargs xinstall
+yes
 ```
 
-After Fish accepts commands and runs its own pipeline, prioritize sed, awk and xargs.
+Fish runs a [Native sed pipeline](tests/README.md#native-sed). Prioritize awk and xargs next.
 Track awk and rg separately from sbase.
 Keep system-wide ps and kill distinct from nsh's session-local job controls.
 The client backlog includes nc and telnet.

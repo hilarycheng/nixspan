@@ -2,14 +2,14 @@
 #include <stdlib.h>
 #include "pattern.h"
 
-/* Boolean Thompson machine. Relative branches keep repeated fragments relocatable.
+/* Thompson machine. Relative branches keep repeated fragments relocatable.
  * Compilation limits bound stack depth, offsets and both execution queues. */
-enum { MAX_CODE=2048, MAX_PATTERN=4096, MAX_DEPTH=32, MAX_REPEAT=255 };
-enum { CHAR_OP, ANY, SET, BOL, EOL, LEFT, RIGHT, BOUNDARY, SPLIT, JUMP, ACCEPT };
+enum { MAX_CODE=2048, MAX_PATTERN=4096, MAX_DEPTH=32, MAX_REPEAT=255, MAX_GROUPS=32 };
+enum { CHAR_OP, ANY, SET, BOL, EOL, LEFT, RIGHT, BOUNDARY, SPLIT, JUMP, LOOP, OPEN, CLOSE, OPTIONAL_END, ACCEPT };
 typedef struct { int op,arg; } Inst;
 typedef struct {
     const char *start,*p;
-    int extended,n,error;
+    int extended,n,error,groups,nosub;
     Inst *code;
 } Parser;
 
@@ -19,11 +19,21 @@ typedef struct {
     int count;
 } List;
 
+/* Each active path saves a branch target or the previous capture value.
+ * The iterative closure visits each instruction at most once per character. */
+typedef struct {
+    int pc,tag;
+    regmatch_t previous;
+} Frame;
 struct nx_regex {
     char *pattern;
     Inst *code;
     int fold;
     List lists[2];
+    int length,groups;
+    size_t width;
+    Frame *stack;
+    regmatch_t *rows;
 };
 
 static int emit(Parser *s,int op,int arg)
@@ -88,9 +98,13 @@ static int repeat(Parser *s,int start)
     for(int i=0;i<low+optional;i++){
         if(i>=low && !emit(s,SPLIT,width+1+(high<0))) return 0;
         if(i) memcpy(s->code+s->n,body,(size_t)width*sizeof(Inst));
+        /* A trailing optional copy must not erase an existing capture
+         * by matching an additional zero bytes. Its split can skip it. */
+        if(i>=low && low && body[0].op==OPEN && body[width-1].op==CLOSE)
+            s->code[s->n+width-1].op=OPTIONAL_END;
         s->n+=width;
     }
-    return high>=0 || emit(s,JUMP,-width-1);
+    return high>=0 || emit(s,low?JUMP:LOOP,-width-1);
 }
 
 static int expression(Parser *,int);
@@ -99,7 +113,11 @@ static int atom(Parser *s,int depth,int first)
 {
     if(take(s,'(')){
         if(depth>=MAX_DEPTH){s->error=REG_ESPACE;return 0;}
-        return expression(s,depth+1) && take(s,')');
+        int group=++s->groups;
+        if(!s->nosub && group>MAX_GROUPS){s->error=REG_ESPACE;return 0;}
+        if(!s->nosub && !emit(s,OPEN,group)) return 0;
+        if(!expression(s,depth+1) || !take(s,')')) return 0;
+        return s->nosub || emit(s,CLOSE,group);
     }
     if(at(s,'*') || at(s,'+') || at(s,'?') || at(s,'{')) return 0;
     int c=symbol(&s->p);
@@ -149,21 +167,25 @@ void regfree(regex_t *re)
 {
     if(!re || !re->program) return;
     struct nx_regex *r=re->program;
+    free(r->stack);
+    free(r->rows);
     free(r->lists[0].ids);
     free(r->pattern);
     free(r->code);
     free(r);
     re->program=NULL;
+    re->re_nsub=0;
 }
 
 int regcomp(regex_t *re,const char *pattern,int flags)
 {
     if(!re || !pattern || (flags&~(REG_EXTENDED|REG_NOSUB|REG_ICASE))) return REG_BADPAT;
     re->program=NULL;
+    re->re_nsub=0;
     if(strnlen(pattern,MAX_PATTERN+1)>MAX_PATTERN) return REG_ESPACE;
     Inst *code=malloc(MAX_CODE*sizeof(Inst));
     if(!code) return REG_ESPACE;
-    Parser s={pattern,pattern,flags&REG_EXTENDED,0,0,code};
+    Parser s={pattern,pattern,flags&REG_EXTENDED,0,0,0,flags&REG_NOSUB,code};
     if(!expression(&s,0) || *s.p || !emit(&s,ACCEPT,0)){
         free(code);
         return s.error?s.error:REG_BADPAT;
@@ -171,7 +193,7 @@ int regcomp(regex_t *re,const char *pattern,int flags)
     /* Prove every branch stays inside the program before allocating the
      * queues. All other instructions fall through to the next slot. */
     for(int i=0;i<s.n;i++){
-        if(code[i].op!=SPLIT && code[i].op!=JUMP) continue;
+        if(code[i].op!=SPLIT && code[i].op!=JUMP && code[i].op!=LOOP) continue;
         if(code[i].arg< -i || code[i].arg>=s.n-i){
             free(code);
             return REG_BADPAT;
@@ -181,6 +203,9 @@ int regcomp(regex_t *re,const char *pattern,int flags)
     if(!r){free(code);return REG_ESPACE;}
     re->program=r;
     r->fold=flags&REG_ICASE;
+    r->length=s.n;
+    r->groups=s.groups;
+    re->re_nsub=(size_t)s.groups;
     size_t n=(size_t)s.n;
     r->code=realloc(code,n*sizeof(Inst));
     if(!r->code) r->code=code;
@@ -190,6 +215,18 @@ int regcomp(regex_t *re,const char *pattern,int flags)
     unsigned char *seen=(unsigned char *)(ids+2*n);
     r->lists[0]=(List){ids,seen,0};
     r->lists[1]=(List){ids+n,seen+n,0};
+    if(!s.nosub){
+        /* One slot per consuming instruction plus the unanchored start.
+         * All factors are bounded by MAX_CODE and MAX_GROUPS at compile time.
+         * Never allocate on the hot path or lose a match to a late OOM. */
+        size_t slots=1;
+        for(int i=0;i<s.n;i++)
+            if(r->code[i].op==CHAR_OP || r->code[i].op==ANY || r->code[i].op==SET) slots++;
+        r->width=slots*(size_t)(s.groups+1);
+        r->stack=malloc(n*sizeof *r->stack);
+        r->rows=malloc(2*r->width*sizeof *r->rows);
+        if(!r->stack || !r->rows){regfree(re);return REG_ESPACE;}
+    }
     return 0;
 }
 
@@ -208,10 +245,18 @@ static void clear_list(List *list)
     list->count=0;
 }
 
-int regexec(const regex_t *re,const char *text,size_t n,void *matches,int flags)
+static int consumes(const struct nx_regex *r,Inst inst,int c)
 {
-    if(!re || !re->program || !text || n || matches || flags) return REG_BADPAT;
-    struct nx_regex *r=re->program;
+    if(!c) return 0;
+    if(inst.op==ANY) return 1;
+    if(inst.op==CHAR_OP) return r->fold?tolower(c)==tolower(inst.arg):c==inst.arg;
+    const char *set=r->pattern+inst.arg;
+    return bracket(&set,c,0,r->fold)>0;
+}
+
+/* grep asks for REG_NOSUB. Keep its compact unordered queues and early exit. */
+static int boolean_match(struct nx_regex *r,const char *text,int flags)
+{
     List *active=r->lists,*next=active+1;
     int before=0;
     const char *p=text;
@@ -222,34 +267,144 @@ int regexec(const regex_t *re,const char *text,size_t n,void *matches,int flags)
         for(int i=0;i<active->count;i++){
             int pc=active->ids[i];
             Inst inst=r->code[pc];
-            int hit=0;
             switch(inst.op){
             case ACCEPT:
                 clear_list(active);
                 clear_list(next);
                 return 0;
-            case JUMP: add(active,pc+inst.arg);continue;
+            case JUMP: case LOOP: add(active,pc+inst.arg);continue;
             case SPLIT: add(active,pc+inst.arg);add(active,pc+1);continue;
-            case BOL: if(first) add(active,pc+1);continue;
-            case EOL: if(!c) add(active,pc+1);continue;
+            case OPEN: case CLOSE: case OPTIONAL_END: add(active,pc+1);continue;
+            case BOL: if(first && !(flags&REG_NOTBOL)) add(active,pc+1);continue;
+            case EOL: if(!c && !(flags&REG_NOTEOL)) add(active,pc+1);continue;
             case LEFT: if(!before && word) add(active,pc+1);continue;
             case RIGHT: if(before && !word) add(active,pc+1);continue;
             case BOUNDARY: if(before!=word) add(active,pc+1);continue;
-            case CHAR_OP: hit=r->fold?tolower(c)==tolower(inst.arg):c==inst.arg;break;
-            case ANY: hit=1;break;
-            case SET:{
-                const char *set=r->pattern+inst.arg;
-                hit=bracket(&set,c,0,r->fold)>0;
+            case CHAR_OP: case ANY: case SET:
+                if(consumes(r,inst,c)) add(next,pc+1);
                 break;
             }
-            }
-            if(c && hit) add(next,pc+1);
         }
         clear_list(active);
         if(!c) return REG_NOMATCH;
         List *tmp=active;active=next;next=tmp;
         before=word;
     }
+}
+
+/* Expand each seed in start-position order. The first path to a state wins
+ * ties, with the left alternative and greedy repetition visited first.
+ * An earlier start supersedes a later match, even if it finishes later.
+ * Keep extending that start until no path can produce a longer match. */
+static int capture_match(struct nx_regex *r,const char *text,size_t n,regmatch_t *out,int flags)
+{
+    const regmatch_t unset={-1,-1};
+    regmatch_t tags[MAX_GROUPS+1],best[MAX_GROUPS+1];
+    size_t used=(size_t)r->groups+1;
+    if(used>n) used=n;
+    size_t bytes=used*sizeof *tags;
+    Frame *stack=r->stack;
+    unsigned short *seeds=r->lists[0].ids,*next=r->lists[1].ids;
+    unsigned char *seen=r->lists[0].seen,epoch=0;
+    regmatch_t *rows=r->rows,*dest=r->rows+r->width;
+    int count=0,before=0,found=0;
+    const char *p=text;
+    for(;;){
+        regoff_t offset=p-text;
+        int c=symbol(&p);
+        int word=isalpha(c) || isdigit(c) || c=='_';
+        if(epoch==255){
+            memset(seen,0,(size_t)r->length);
+            epoch=0;
+        }
+        ++epoch;
+        int queued=0;
+        if(!found){
+            seeds[count]=0;
+            regmatch_t *start=rows+(size_t)count*used;
+            start[0]=(regmatch_t){offset,-1};
+            for(size_t i=1;i<used;i++) start[i]=unset;
+            ++count;
+        }
+        for(int i=0;i<count;i++){
+            memcpy(tags,rows+(size_t)i*used,bytes);
+            if(found && tags[0].rm_so>best[0].rm_so) break;
+            int top=0,pc=seeds[i];
+            for(;;){
+                if(seen[pc]!=epoch){
+                    seen[pc]=epoch;
+                    Inst inst=r->code[pc];
+                    int k=inst.arg;
+                    switch(inst.op){
+                    case ACCEPT:
+                        if(!found || tags[0].rm_so<best[0].rm_so || offset>best[0].rm_eo){
+                            memcpy(best,tags,bytes);
+                            best[0].rm_eo=offset;
+                            found=1;
+                        }
+                        break;
+                    case SPLIT:
+                        stack[top++]=(Frame){pc+k,0,{0,0}};
+                        ++pc;
+                        continue;
+                    case JUMP: pc+=k;continue;
+                    case LOOP:
+                        /* A nullable star can participate once on empty input.
+                         * Preserve its tags without following the zero-length cycle. */
+                        pc=seen[pc+k]==epoch?pc+1:pc+k;
+                        continue;
+                    case OPEN: case CLOSE: case OPTIONAL_END:
+                        if((size_t)k<used){
+                            if(inst.op==OPTIONAL_END && tags[k].rm_so==offset) break;
+                            stack[top++]=(Frame){-1,k,tags[k]};
+                            if(inst.op==OPEN) tags[k]=(regmatch_t){offset,-1};
+                            else tags[k].rm_eo=offset;
+                        }
+                        ++pc;
+                        continue;
+                    case BOL: if(!offset && !(flags&REG_NOTBOL)){++pc;continue;}break;
+                    case EOL: if(!c && !(flags&REG_NOTEOL)){++pc;continue;}break;
+                    case LEFT: if(!before && word){++pc;continue;}break;
+                    case RIGHT: if(before && !word){++pc;continue;}break;
+                    case BOUNDARY: if(before!=word){++pc;continue;}break;
+                    case CHAR_OP: case ANY: case SET:
+                        if(consumes(r,inst,c)){
+                            next[queued]=(unsigned short)(pc+1);
+                            memcpy(dest+(size_t)queued*used,tags,bytes);
+                            ++queued;
+                        }
+                        break;
+                    }
+                }
+                while(top && stack[top-1].pc<0){
+                    --top;
+                    tags[stack[top].tag]=stack[top].previous;
+                }
+                if(!top) break;
+                pc=stack[--top].pc;
+            }
+        }
+        if(!c || (found && !queued)) break;
+        count=queued;
+        unsigned short *tmp=seeds;seeds=next;next=tmp;
+        regmatch_t *swap=rows;rows=dest;dest=swap;
+        before=word;
+    }
+    /* Boolean and tagged execution share the queue storage between calls. */
+    memset(seen,0,(size_t)r->length);
+    if(!found) return REG_NOMATCH;
+    memcpy(out,best,bytes);
+    for(size_t i=used;i<n;i++) out[i]=unset;
+    return 0;
+}
+
+int regexec(const regex_t *re,const char *text,size_t n,regmatch_t *matches,int flags)
+{
+    if(!re || !re->program || !text || (flags&~(REG_NOTBOL|REG_NOTEOL))) return REG_BADPAT;
+    struct nx_regex *r=re->program;
+    if(!n || !r->rows) return boolean_match(r,text,flags);
+    if(!matches || n>(size_t)-1/sizeof *matches) return REG_BADPAT;
+    return capture_match(r,text,n,matches,flags);
 }
 
 size_t regerror(int code,const regex_t *re,char *buf,size_t size)

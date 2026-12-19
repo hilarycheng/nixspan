@@ -2,7 +2,7 @@
 setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0" || exit /b 1
 if not "%~2"=="" exit /b 2
-if not "%~1"=="" if /i not "%~1"=="nsh" if /i not "%~1"=="process" if /i not "%~1"=="libc" if /i not "%~1"=="lib" exit /b 2
+if not "%~1"=="" if /i not "%~1"=="nsh" if /i not "%~1"=="process" if /i not "%~1"=="libc" if /i not "%~1"=="lib" if /i not "%~1"=="launchers" exit /b 2
 if /i "%VSCMD_ARG_TGT_ARCH%"=="x64" goto compile
 set "vswhere=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%vswhere%" exit /b 2
@@ -17,6 +17,7 @@ set "CC=cl.exe /nologo /TC /std:c17 /utf-8 /W4 /WX /O2 /GS /sdl /guard:cf /D_WIN
 set "LD=/link /INCREMENTAL:NO /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT /GUARD:CF /CETCOMPAT /WX"
 if not exist build\native mkdir build\native
 if not exist build\native exit /b 1
+if /i "%~1"=="launchers" goto launchers
 set "NCC=%CC% /MT /Iinclude /Isrc /Itests /DNATIVE /Fo:build\native\"
 set "NTLD=%LD% ntdll.lib /SUBSYSTEM:NATIVE /ENTRY:entry"
 %CC% /MT /Iinclude /Fo:build\native\ /c src\runtime.c src\io.c src\tty.c src\startup.c src\heap.c src\mapping.c src\fs.c src\env.c src\args.c src\exec.c || exit /b 1
@@ -48,6 +49,7 @@ for %%a in (0:empty 1:true 2:send 3:recv) do for /f "tokens=1,2 delims=:" %%i in
 %CC% /DNATIVE /MT /DOP=%%i /Fo:build\native\%%j.obj /Fe:build\native\%%j.exe tests\nsh\helper.c %NTLD% || exit /b 1
 )
 dumpbin /dependents build\native\fd-test.exe build\native\process-test.exe build\native\fs-test.exe build\native\alloc.exe build\native\alloc-bench.exe build\native\fork.exe build\native\check.exe build\native\bench.exe build\native\core.exe build\native\phases.exe
+:launchers
 %CC% /MT /Isrc /Itests /Fo:build\native\broker.obj /Fe:build\nsh.exe tests\nsh\broker.c %LD% advapi32.lib ntdll.lib bcrypt.lib || exit /b 1
 :runner
 %CC% /MT /Isrc /Fo:build\native\runner.obj /Fe:build\runner.exe tests\runner.c %LD% advapi32.lib ntdll.lib bcrypt.lib dbghelp.lib || exit /b 1

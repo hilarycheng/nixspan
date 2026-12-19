@@ -58,7 +58,7 @@ typedef struct {
 
 void phase_mark(enum Phase point);
 #ifdef RENEW_PROFILE
-#include "nt-process.h"
+#include "core/nt-process.h"
 int phase_suspended(void);
 void phase_resume(const NativeProcessInfo *info);
 int phase_measure(PhaseSample *row,int pause,WriteTimes *writes);

@@ -13,7 +13,7 @@ Implement reusable POSIX behaviour once in the SDK. Keep program-specific change
 | --- | --- |
 | Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. Start with [Awk](ports/awk/20261106/prepare.py). Fish, Bash and sbase still live under `tools/`. |
 | Public POSIX SDK | `include/posix/` overlays `include/libc/` and `include/` for the cross compiler. `src/posix/` builds into posix.lib. Shared C functions also live in `src/stream.c`, `src/identity.c` and `src/calendar.c`. The Rust SDK lives in `src/rust/posix/`. |
-| Windows core | Private NT declarations, handle transfer, token checks and console transport belong under `src/core/`. Today they live in `src/nt-*.h`, `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Split mixed files at the SDK boundary. |
+| Windows core | `src/core/` owns private NT process declarations and the launcher’s token and image checks. Handle transfer and console transport still span `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Keep these internals out of public headers. |
 | Build host | `tools/cross/` contains the compiler driver, bootstrap, Unicode generator, import definition and sysroot export. Make and Patch in `tools/sbase/host.sh` serve multiple ports. |
 
 Keep original archives in the ignored build cache. Verify each pinned digest before extracting a fresh working copy.

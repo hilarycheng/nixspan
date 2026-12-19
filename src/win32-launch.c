@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <wchar.h>
-#include "nt-client.h"
+#include "core/nt-client.h"
 #include "win32-launch.h"
 #include "win32-terminal.h"
 

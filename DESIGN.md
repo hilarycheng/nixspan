@@ -4,6 +4,31 @@ Build a lightweight MSYS2-like Unix environment on Windows x64, with Fish as the
 Keep the current user's Windows access token and standard security protections.
 Measure performance against the user's existing MSYS2 workflow before claiming an improvement.
 
+## Source ownership
+
+Dependencies flow from ports → POSIX/SDK → private Windows core. Host tools prepare inputs and build the sysroot.
+Implement reusable POSIX behaviour once in the SDK. Keep program-specific changes small and reviewable.
+
+| Owner | Current location and migration |
+| --- | --- |
+| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. Start with [Awk](ports/awk/20261106/prepare.py). Fish, Bash and sbase still live under `tools/`. |
+| Public POSIX SDK | `include/`, `include/libc/` and `src/rust/posix/` expose shared interfaces. C implementations include `src/stream.c`, `src/identity.c` and `src/calendar.c`. Group target headers and implementations under `include/posix/` and `src/posix/` as they move. |
+| Windows core | Private NT declarations, handle transfer, token checks and console transport belong under `src/core/`. Today they live in `src/nt-*.h`, `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Split mixed files at the SDK boundary. |
+| Build host | Keep the compiler driver, bootstrap, generators and sysroot export in `tools/cross/`. Its current `include/` and target C sources belong to the POSIX SDK. Make and Patch in `tools/sbase/host.sh` serve multiple ports. |
+
+Keep original archives in the ignored build cache. Verify each pinned digest before extracting a fresh working copy.
+Apply explicit patches only to that copy. Keep generated files, build products and upstream trees out of Git.
+
+### Patch ownership
+
+| Port | What stays local | What can be shared |
+| --- | --- | --- |
+| Fish 4.9.3 | `shell-sdk` binds Cargo dependencies. `shell-spawn` selects spawn and rejects process replacement. `shell-std` adapts paths, terminal fields and temp directories. | `cargo-windows` bridges OS strings, errno and private directory creation. Keep those primitives, process groups and TTY semantics in the Rust SDK. |
+| Fish fixtures and OMF | `nixspan` adapts no_std components. `common`, `readable` and `stdio` connect test descriptors. `omf-043699af-drive-paths` fixes the package loader. | Reuse descriptor and poll support. Keep fixture wiring and OMF path assembly outside the runtime. |
+| Awk 20261106 | `parse-win64` round-trips integer tokens through intptr_t on LLP64. Only the parser knows this representation. | Share hosted streams, path checks and file policy. |
+| sbase 0.1 | `ls-win64` fixes formatting and comparisons. `ls-metadata` handles individual errors. `ls-color` controls display. `sed-bounds` protects counted copies and growth. `date-format` checks formatting failure. `hostname-short` adds -s. | Share stat errors, terminal detection, checked allocation, strftime and gethostname. Keep each program's response local. |
+| GNU Bash 5.3.20 | Control build with zero Nixspan source patches. Apply only GNU updates 001–020 and select object flags in `rules.mk`. | The SDK supplies envp, signals, descriptors and terminal operations. |
+
 ## Packaging
 
 Maintain the SDK, runtime, build recipes and small, versioned patches.

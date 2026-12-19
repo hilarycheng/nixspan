@@ -330,7 +330,7 @@ case ${1:-all} in
     process) process ;;
     shell) shell ;;
     libc) libc ;;
-    awk|awk-check) source tools/awk.sh ;;
+    awk|awk-check) source ports/awk/20261106/build.sh ;;
     sbase) runtime; core; shell; source tools/sbase.sh; sbase; bash tests/sbase.sh "$out" ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;

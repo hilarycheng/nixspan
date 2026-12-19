@@ -760,10 +760,10 @@ Use Python 3.12+, Bison (yacc), GNU Make and a C compiler on the Linux build hos
 Run from the checkout root.
 
 ```sh
-nice -n 10 taskset -c 0 python3 -B tools/awk/20261106/prepare.py
+nice -n 10 taskset -c 0 python3 -B ports/awk/20261106/prepare.py
 ```
 
-The [recipe](../tools/awk/20261106/prepare.py) verifies the pinned 20261106 source archive.
+The [host recipe](../ports/awk/20261106/prepare.py) verifies the pinned 20261106 source archive.
 Use `--offline` to reuse a verified download. The upstream Makefile builds the parser and dispatch table.
 Copy the following files from `build/awk` to the same relative directory on the Windows build host.
 Keep these local build products together with their generated checksum list.
@@ -781,9 +781,9 @@ if ($LASTEXITCODE) { throw "Awk build failed" }
 if ($LASTEXITCODE) { throw "Awk integration failed" }
 ```
 
-Each Windows build extracts a fresh tree and applies the [LLP64 patch](../tools/awk/20261106/parse-win64.patch).
+The [Windows recipe](../ports/awk/20261106/build.sh) extracts a fresh tree and applies the [LLP64 patch](../ports/awk/20261106/parse-win64.patch).
 It round-trips integer parser tokens through intptr_t because Windows long is 32 bits.
-The [Make adapter](../tools/awk/20261106/nixspan.mk) reuses the upstream object list without executing target generators.
+The [Make adapter](../ports/awk/20261106/nixspan.mk) reuses the upstream object list without executing target generators.
 Only the build uses MSYS2 tools. The executable is a Windows console port using Nixspan and Microsoft CRT.
 The build rejects MSYS2 or Cygwin DLL imports. UTF-8 active code page support is required.
 Run `printf '香港 4\n香港 7\n' | awk '{sum+=$2} END{print "香港",sum}'` in Fish.

@@ -14,9 +14,10 @@ awk_port()(
     bsdtar -xf "$archive" -C "$work"
     source="$work/awk-$commit"
     cp "$src"/{awkgram.tab.c,awkgram.tab.h,proctab.c} "$source"
-    "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "tools/awk/$version/parse-win64.patch"
-    port=$(cygpath -am tools/awk)
-    "$work/usr/bin/make.exe" -j1 -s -C "$source" -f "$port/$version/nixspan.mk" \
+    local recipe=ports/awk/$version
+    "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/parse-win64.patch"
+    port=$(cygpath -am "$recipe")
+    "$work/usr/bin/make.exe" -j1 -s -C "$source" -f "$port/nixspan.mk" \
         -o proctab.c -o awkgram.tab.c -o awkgram.tab.h NX_PORT="$port" \
         NX_SRC="$(cygpath -am src)" NX_SDK="$(cygpath -am include)" nixspan-objs
     "${cc[@]}" /UNATIVE /MD /Gy /DNIXSPAN_HOSTED_FILES /Isrc /Iinclude /Fo"$work/" src/fs.c src/hosted-fs.c

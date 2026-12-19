@@ -573,10 +573,19 @@ It holds a private cleanup handle and leaves existing ACLs unchanged.
 
 `lstat` reports the final Nixspan system-file symlink and its UTF-8 target length, even for dangling links.
 The tests also cover intermediate directory links and a trailing slash that requires a directory.
-These fixtures use the MSYS-style `!<symlink>` format. Windows reparse points, including junctions, remain blocked.
+These fixtures use the MSYS-style `!<symlink>` format.
+The SYSTEM attribute alone is insufficient. A readable ordinary system file retains its regular type.
+A recognized but malformed link payload fails. Permission and sharing failures propagate.
+
+For Windows junctions, `lstat` and `readlink` open only the final reparse point, without resolving its target.
+The runtime checks the response length and UTF-16 offsets and translates drive paths to Unix spelling.
+The same decoder accepts Windows symbolic links with drive or relative targets. Unknown reparse tags and UNC targets remain unsupported.
+The Windows test creates a junction and separately attempts an unprivileged symbolic link.
+A reported skip means the host denied creating the symbolic link. It does not count as a passing Windows symlink test.
+Traversal through a Windows reparse point, including `stat`, `chdir` and intermediate components, stays blocked.
 The runtime supports read-only directory opens with `openat` and `O_DIRECTORY`.
 For directory descriptors, `fstatat` requires `AT_SYMLINK_NOFOLLOW`.
-These descriptor-relative operations accept a single child name and reject Windows reparse points.
+These descriptor-relative operations accept a single child name. Directory opens reject Windows reparse points.
 The existing descriptor limit bounds recursive deletion depth.
 Run the filesystem and libc checks after a full LLVM build.
 

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include <winioctl.h>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <stdint.h>
@@ -8,6 +9,7 @@
 NTSYSAPI ULONG NTAPI RtlGetCurrentDirectory_U(ULONG,PWSTR);
 API RtlUTF8ToUnicodeN(PWSTR,ULONG,PULONG,const char *,ULONG);
 API RtlUnicodeToUTF8N(char *,ULONG,PULONG,PCWSTR,ULONG);
+API NtFsControlFile(HANDLE,HANDLE,PIO_APC_ROUTINE,PVOID,PIO_STATUS_BLOCK,ULONG,PVOID,ULONG,PVOID,ULONG);
 API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 
@@ -233,6 +235,56 @@ static struct {
 static const char magic[]="!<symlink>";
 static char target_text[CAP],expanded[CAP];
 
+/* Only inspect the final object of no-follow metadata requests. No handle
+   opened this way is used as a directory, for data I/O or for mutation. */
+static int reparse_text(HANDLE h)
+{
+    static struct {
+        ULONG tag;
+        USHORT length,reserved,offset,size,print,print_size;
+        WCHAR body[(MAXIMUM_REPARSE_DATA_BUFFER_SIZE-16)/2];
+    } data;
+    IO_STATUS_BLOCK io={0};
+    NTSTATUS s=NtFsControlFile(h,NULL,NULL,NULL,&io,FSCTL_GET_REPARSE_POINT,
+                               NULL,0,&data,sizeof data);
+    if(s<0) return error(s);
+    if(s || io.Information<16 || io.Information>sizeof data ||
+       (size_t)data.length+8!=io.Information) return fail(EIO);
+    /* Both recognized tags hold byte offsets into a UTF-16 path buffer.
+       Use the substitute name. The optional display name is not authoritative. */
+    ULONG skip=0;
+    int relative=0;
+    if(data.tag==IO_REPARSE_TAG_SYMLINK){
+        if(data.length<12 || data.body[1] || data.body[0]>1) return fail(EINVAL);
+        relative=data.body[0];
+        skip=4;
+    }else if(data.tag!=IO_REPARSE_TAG_MOUNT_POINT) return fail(ENOTSUP);
+    ULONG available=data.length-8u-skip;
+    if(!data.size || ((data.size|data.offset)&1) ||
+       (ULONG)data.offset+data.size>available) return fail(EINVAL);
+    const WCHAR *name=data.body+(skip+data.offset)/2;
+    ULONG len=data.size/2;
+    for(ULONG i=0;i<len;i++) if(!name[i]) return fail(EINVAL);
+    if(relative){
+        if(name[0]=='\\' || name[0]=='/' || (len>=2 && name[1]==':')) return fail(EINVAL);
+    }else{
+        if(len<7 || name[0]!='\\' || name[1]!='?' || name[2]!='?' || name[3]!='\\' ||
+           !drive_letter(name[4]) || name[5]!=':' || name[6]!='\\') return fail(ENOTSUP);
+        name+=4;
+        len-=4;
+    }
+    ULONG bytes;
+    s=RtlUnicodeToUTF8N(target_text,CAP-1,&bytes,name,len*2);
+    if(s) return fail(s==(NTSTATUS)0xc0000023?ENAMETOOLONG:EILSEQ);
+    if(!relative){
+        target_text[1]=(char)(target_text[0]|32);
+        target_text[0]='/';
+    }
+    for(ULONG i=0;i<bytes;i++) if(target_text[i]=='\\') target_text[i]='/';
+    target_text[bytes]=0;
+    return (int)bytes;
+}
+
 static int system_file(HANDLE h)
 {
     struct { LONGLONG time[4]; ULONG attrs; } basic;
@@ -242,6 +294,19 @@ static int system_file(HANDLE h)
     return (basic.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_DIRECTORY))==FILE_ATTRIBUTE_SYSTEM;
 }
 
+static int file_id(HANDLE h,ino_t *out)
+{
+    LARGE_INTEGER id={0};
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryInformationFile(h,&io,&id,sizeof id,(FILE_INFORMATION_CLASS)6);
+    if(s<0) return error(s);
+    if(io.Information!=sizeof id) return fail(EIO);
+    *out=(ino_t)id.QuadPart;
+    return 0;
+}
+
+/* Positive byte length for a link, zero for unrelated system files.
+   A complete magic prefix requires a well-formed link payload. */
 static int decode_link_at(HANDLE parent,UNICODE_STRING *u,const ino_t *expected)
 {
     OBJECT_ATTRIBUTES oa={0};
@@ -257,20 +322,23 @@ static int decode_link_at(HANDLE parent,UNICODE_STRING *u,const ino_t *expected)
     if(expected){
         /* lstat keeps its metadata handle open. Do not combine metadata from
            one object with the link payload from a replacement at the same name. */
-        LARGE_INTEGER id={0};
-        s=NtQueryInformationFile(h,&io,&id,sizeof id,(FILE_INFORMATION_CLASS)6);
-        if(s<0 || io.Information!=sizeof id || (ino_t)id.QuadPart!=*expected){
+        ino_t id;
+        int rc=file_id(h,&id);
+        if(rc || id!=*expected){
             NtClose(h);
-            return s<0?error(s):fail(EAGAIN);
+            return rc?-1:fail(EAGAIN);
         }
     }
     int marked=system_file(h);
     if(marked!=1){NtClose(h);return marked<0?-1:fail(EINVAL);}
     s=NtReadFile(h,NULL,NULL,NULL,&io,&link_data,sizeof link_data,NULL,NULL);
     NtClose(h);
-    if(s<0 || io.Information<16 || io.Information>=sizeof link_data ||
+    if((ULONG)s==0xc0000011) return 0;
+    if(s<0) return error(s);
+    if(io.Information<10) return 0;
+    for(int j=0;j<10;j++) if(link_data.cookie[j]!=magic[j]) return 0;
+    if(io.Information<16 || io.Information>=sizeof link_data ||
        io.Information%2 || link_data.bom!=0xfeff) return fail(EINVAL);
-    for(int j=0;j<10;j++) if(link_data.cookie[j]!=magic[j]) return fail(EINVAL);
     ULONG n=((ULONG)io.Information-14)/2;
     if(link_data.target[n]) return fail(EINVAL);
     for(ULONG i=0;i<n;i++) if(!link_data.target[i]) return fail(EINVAL);
@@ -323,7 +391,9 @@ static int follow_prefix(UNICODE_STRING *u)
         NtClose(h);
         if(marked<0) return -1;
         if(marked){
-            if(decode_link(&part)<0 || expand_link(u,j)) return -1;
+            int bytes=decode_link(&part);
+            if(!bytes) return fail(ENOTDIR);
+            if(bytes<0 || expand_link(u,j)) return -1;
             return 1;
         }
     }
@@ -349,6 +419,7 @@ static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     oa.ObjectName=&u;
     oa.RootDirectory=rt_root;
+    if(resolved && !(options&FILE_DIRECTORY_FILE)) options|=FILE_OPEN_REPARSE_POINT;
     IO_STATUS_BLOCK io;
     for(int depth=0;depth<=32;depth++){
         NTSTATUS s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
@@ -374,8 +445,23 @@ static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
         }
         int marked=system_file(*h);
         if(!marked) return 0;
-        NtClose(*h);
-        if(marked<0 || decode_link(&u)<0 || expand_link(&u,u.Length/2)) return -1;
+        if(marked<0){NtClose(*h);return -1;}
+        /* A SYSTEM attribute alone does not establish that a file is a link.
+           Keep the original handle for ordinary read-only system files. */
+        int readonly=how==FILE_OPEN && !(rights&~(FILE_READ_DATA|FILE_READ_ATTRIBUTES));
+        int bytes;
+        if(readonly){
+            ino_t id;
+            if(file_id(*h,&id)){NtClose(*h);return -1;}
+            bytes=decode_link_at(rt_root,&u,&id);
+            if(!bytes) return 0;
+            NtClose(*h);
+        }else{
+            NtClose(*h);
+            bytes=decode_link(&u);
+        }
+        if(!bytes) return fail(EACCES);
+        if(bytes<0 || expand_link(&u,u.Length/2)) return -1;
     }
     return fail(ELOOP);
 }
@@ -550,7 +636,7 @@ static struct timespec stamp(LONGLONG t)
     return value;
 }
 
-static int metadata(HANDLE h,struct stat *st)
+static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
 {
     struct {
         LONGLONG id,created,accessed,written,changed,allocated,size;
@@ -568,6 +654,7 @@ static int metadata(HANDLE h,struct stat *st)
     st->st_rdev=0;
     st->st_ino=(unsigned long long)d.id;
     st->st_mode=d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG;
+    if(attrs) *attrs=d.attrs;
     st->st_nlink=d.links;
     st->st_size=d.size;
     st->st_blocks=d.allocated/512;
@@ -583,7 +670,7 @@ int fstat(int fd,struct stat *st)
 {
     if(!st) return fail(EFAULT);
     HANDLE h=rt_file(fd);
-    return h?metadata(h,st):-1;
+    return h?metadata(h,st,NULL):-1;
 }
 
 int stat(const char *name,struct stat *st)
@@ -591,7 +678,32 @@ int stat(const char *name,struct stat *st)
     HANDLE h;
     if(!st) return fail(EFAULT);
     if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
-    int rc=metadata(h,st);
+    int rc=metadata(h,st,NULL);
+    NtClose(h);
+    return rc;
+}
+
+/* On a link, report its target length and leave its bytes in target_text.
+   Regular files return zero. All failures retain their original errno. */
+static int link_metadata(int fd,const char *name,struct stat *st)
+{
+    HANDLE h,parent;
+    UNICODE_STRING u;
+    if(fd==AT_FDCWD){
+        if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&u)) return -1;
+        parent=rt_root;
+    }else if(child_name(fd,name,&parent,&u) ||
+             acquire_child(parent,&u,&h,0,FILE_OPEN_REPARSE_POINT)) return -1;
+    ULONG attrs=0;
+    int rc=metadata(h,st,&attrs);
+    if(!rc && (attrs&FILE_ATTRIBUTE_REPARSE_POINT))
+        rc=reparse_text(h);
+    else if(!rc && (attrs&FILE_ATTRIBUTE_SYSTEM) && S_ISREG(st->st_mode))
+        rc=decode_link_at(parent,&u,&st->st_ino);
+    if(rc>0){
+        st->st_mode=S_IFLNK;
+        st->st_size=rc;
+    }
     NtClose(h);
     return rc;
 }
@@ -601,27 +713,7 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
     if(!st) return fail(EFAULT);
     if(!flags && fd==AT_FDCWD) return stat(name,st);
     if(flags!=AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
-    HANDLE h,parent;
-    UNICODE_STRING u;
-    if(fd==AT_FDCWD){
-        if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&u)) return -1;
-        parent=rt_root;
-    }else if(child_name(fd,name,&parent,&u) || acquire_child(parent,&u,&h,0,0)) return -1;
-    int rc=metadata(h,st);
-    if(!rc){
-        int marked=system_file(h);
-        if(marked<0) rc=-1;
-        else if(marked){
-            int n=decode_link_at(parent,&u,&st->st_ino);
-            if(n<0) rc=-1;
-            else{
-                st->st_mode=S_IFLNK;
-                st->st_size=n;
-            }
-        }
-    }
-    NtClose(h);
-    return rc;
+    return link_metadata(fd,name,st)<0?-1:0;
 }
 
 int lstat(const char *name,struct stat *st){return fstatat(AT_FDCWD,name,st,AT_SYMLINK_NOFOLLOW);}
@@ -629,9 +721,9 @@ int lstat(const char *name,struct stat *st){return fstatat(AT_FDCWD,name,st,AT_S
 ssize_t readlink(const char *name,char *buf,size_t cap)
 {
     if(!buf || !cap) return fail(EINVAL);
-    UNICODE_STRING u;
-    if(resolve(name,&u)) return -1;
-    int n=decode_link(&u);
+    struct stat st;
+    int n=link_metadata(AT_FDCWD,name,&st);
+    if(!n) return fail(EINVAL);
     if(n<0) return -1;
     size_t count=min(cap,(size_t)n);
     volatile char *dst=buf;

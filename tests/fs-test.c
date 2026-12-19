@@ -7,6 +7,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <errno.h>
+#include <string.h>
 #include "metrics.h"
 
 #define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
@@ -42,6 +43,27 @@ int main(int argc,char **argv)
     CHECK(!lstat("..",&st) && st.st_ino==root.st_ino && st.st_dev==root.st_dev);
     CHECK(lstat("denied",&st)<0 && errno==EACCES);
     CHECK(lstat("absent",&st)<0 && errno==ENOENT);
+    CHECK(!lstat("junction",&st) && S_ISLNK(st.st_mode));
+    size_t prefix=strlen(cwd);
+    CHECK(prefix+7<sizeof data && st.st_size==(off_t)prefix+7);
+    CHECK(readlink("junction",data,sizeof data)==(ssize_t)prefix+7);
+    CHECK(!memcmp(data,cwd,prefix) && !memcmp(data+prefix,"/target",7));
+    data[2]='!';
+    CHECK(readlink("junction",data,2)==2 && data[2]=='!' && !memcmp(data,cwd,2));
+    CHECK(stat("junction",&st)<0 && errno==EACCES);
+    CHECK(lstat("junction/",&st)<0 && errno==EACCES);
+    CHECK(chdir("junction")<0 && errno==EACCES);
+    if(lstat("win-link.skip",&st)<0){
+        CHECK(errno==ENOENT);
+        CHECK(!lstat("win-link",&st) && S_ISLNK(st.st_mode) && st.st_size==10);
+        CHECK(readlink("win-link",data,sizeof data)==10 && !memcmp(data,"system.ini",10));
+        CHECK(stat("win-link",&st)<0 && errno==EACCES);
+    }
+    CHECK(!lstat("system.ini",&st) && S_ISREG(st.st_mode) && st.st_size==4);
+    CHECK(!stat("system.ini",&st) && S_ISREG(st.st_mode) && st.st_size==4);
+    CHECK(readlink("system.ini",data,sizeof data)<0 && errno==EINVAL);
+    int system_fd=open("system.ini",O_RDONLY);
+    CHECK(system_fd>=0 && read(system_fd,data,4)==4 && !memcmp(data,"safe",4) && !close(system_fd));
     CHECK(lstat("junction/guard.bin",&st)<0 && errno==EACCES);
     CHECK(stat("junction/guard.bin",&st)<0 && errno==EACCES);
     CHECK(open("alias.bin",O_WRONLY|O_TRUNC)<0 && errno==EACCES);
@@ -154,6 +176,7 @@ int main(int argc,char **argv)
     CHECK(close(parent)<0 && errno==EBADF);
     parent=open(".",O_DIRECTORY);
     CHECK(parent>=0 && openat(parent,"junction",O_DIRECTORY)<0);
+    CHECK(!fstatat(parent,"junction",&entry,AT_SYMLINK_NOFOLLOW) && S_ISLNK(entry.st_mode));
     CHECK(!close(parent));
 #endif
     CHECK(!rename("scratch/a","scratch/b"));
@@ -197,6 +220,7 @@ int main(int argc,char **argv)
     CHECK(!lstat("here/phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin",&entry) && entry.st_ino==handle.st_ino);
     CHECK(!symlink("absent","inner-link"));
     CHECK(!lstat("here/inner-link",&entry) && S_ISLNK(entry.st_mode) && entry.st_size==6);
+    CHECK(readlink("here/inner-link",text,sizeof text)==6 && !memcmp(text,"absent",6));
     CHECK(stat("here/inner-link",&entry)<0 && errno==ENOENT);
     CHECK(lstat("here/denied",&entry)<0 && errno==EACCES);
     CHECK(!unlink("inner-link"));

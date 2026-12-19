@@ -1,0 +1,126 @@
+# Sourced by tools/llvm.sh after building the sysroot and nsh.
+sbase(){
+    local src=build/upstream/sbase-0.1
+    local archive=$src.tar.gz
+    local hash=86f6bb67bcc7df3ba7a3f11da72eaeb2cf58c23e9a35a7dbcd316395d934c634
+    # Keep upstream true.exe and its object separate from the nsh helper.
+    local obj=$out/obj/sbase native=$out/sbase
+    local dir name imports
+    for dir in build/upstream "$src" "$obj" "$native"; do
+        [[ ! -L $dir ]]
+        mkdir -p "$dir"
+    done
+    [[ ! -L $archive ]]
+    if [[ ! -f $archive ]]; then
+        curl -fsSL --proto '=https' --retry 2 --remove-on-error "https://dl.suckless.org/sbase/${archive##*/}" -o "$archive"
+    fi
+    echo "$hash  $archive" | sha256sum -c -
+    bsdtar -xf "$archive" -C build/upstream
+    cp "$src/LICENSE" "$native/LICENSE"
+
+    local programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
+                    basename dirname unlink head tail rev uniq printenv sleep)
+    local helpers=(libutil/{eprintf,fshut,putword,concat,writeall,mkdirp,strlcpy,ealloc,recurse}
+                   libutil/{strtonum,strlcat}
+                   libutf/{rune,runetype,fgetrune,isspacerune,isprintrune,iscntrlrune})
+    local sources=() members=()
+    # Stage the Windows-specific changes separately from the verified sources.
+    sed -e 's/mask = umask(0);/mask = 0;/' \
+        -e 's/mode = parsemode(.*);/eprintf("Unix modes are unsupported\\n");/' \
+        -e 's/ \[-m mode\]//g' "$src/mkdir.c" > "$obj/mkdir.c"
+    sed -e '/#include "util.h"/a #include "rm-nt.h"' \
+        -e '/for (; \*argv; argc--, argv++)/i\    for (int i=0; i<argc; i++) check_operand(argv[i]);' \
+        "$src/rm.c" > "$obj/rm.c"
+    sed -f tools/sbase/ls.sed "$src/ls.c" > "$obj/ls.c"
+    # long is 32 bits on Win64, so shift a size_t instead.
+    sed 's/1UL <</(size_t)1 <</' "$src/libutil/reallocarray.c" > "$obj/reallocarray.c"
+    sources+=("$obj/reallocarray.c" tools/sbase/copy-check.c)
+    members+=("$obj/reallocarray.obj" "$obj/remove.obj")
+    members+=("$obj/copy-check.obj" "$obj/fnck.obj" "$obj/copy.obj" "$obj/enmasse.obj")
+    for name in "${programs[@]}"; do
+        case $name in
+            mkdir|rm|ls) sources+=("$obj/$name.c") ;;
+            tail) ;; # separately compiled for a signed read count comparison
+            *) sources+=("$src/$name.c") ;;
+        esac
+    done
+    for name in "${helpers[@]}"; do
+        sources+=("$src/$name.c")
+        members+=("$obj/${name##*/}.obj")
+    done
+    # getcwd converts up to 4096 UTF-16 units to UTF-8.
+    # Upstream echo decrements argc and walks argv to its NULL terminator.
+    # libutil/eprintf.c always exits. Tell Clang about it before parsing touch.c.
+    printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$obj/fatal.h"
+    local compile=("${cc[@]}" /I"$sys/include" /Itools/sbase /I"$src" /I"$src/libutil"
+                   /FI"$obj/fatal.h" /DPATH_MAX=12288)
+    "${compile[@]}" /clang:-Wno-unused-but-set-parameter /Fo"$obj/" "${sources[@]}"
+    # rm.c and libutil/rm.c need different object names.
+    "${compile[@]}" /clang:-Wno-unused-parameter /Fo"$obj/remove.obj" "$src/libutil/rm.c"
+    "${compile[@]}" /Fo"$obj/copy.obj" "$src/libutil/cp.c"
+    "${compile[@]}" /clang:-Wno-sign-compare /Fo"$obj/enmasse.obj" "$src/libutil/enmasse.c"
+    "${compile[@]}" /clang:-Wno-sign-compare /Fo"$obj/tail.obj" "$src/tail.c"
+    "${compile[@]}" /Dfnck=upstream_fnck /Fo"$obj/fnck.obj" "$src/libutil/fnck.c"
+    "$tools/llvm-lib.exe" /out:"$obj/libutil.lib" "${members[@]}"
+    for name in "${programs[@]}"; do
+        # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
+        local extra=()
+        if [[ $name == cp || $name == mv ]]; then extra+=(/stack:8388608); fi
+        link_native "$name" "$obj/$name.obj" "$obj/libutil.lib" "${extra[@]}"
+        "$tools/llvm-readobj.exe" --coff-imports "$native/$name.exe" > "$obj/$name.imports"
+        imports=$(awk '$1=="Name:" {print tolower($2)}' "$obj/$name.imports")
+        if [[ $imports != ntdll.dll ]]; then
+            echo "$name.exe: unexpected imports: $imports" >&2
+            return 1
+        fi
+        awk -v program="$name" '
+            BEGIN {
+                want["entry"]="crt0.obj"
+                want["main"]=program ".obj"
+                if (program=="echo") want["fputs"]="libc:stream.obj"
+                if (program=="cat") {
+                    want["open"]="libc:fs.obj"
+                    want["read"]=want["write"]="libc:io.obj"
+                    want["perror"]="libc:stream.obj"
+                    want["strerror"]="libc:string.obj"
+                }
+                if (program=="pwd") want["getcwd"]="libc:fs.obj"
+                if (program=="mkdir") want["mkdir"]="libc:fs.obj"
+                if (program=="cp") want["creat"]="libc:fs.obj"
+                if (program=="mv") want["rename"]="libc:fs.obj"
+                if (program=="touch") {
+                    want["futimens"]=want["utimensat"]="libc:fs.obj"
+                    want["strptime"]="libc:calendar.obj"
+                }
+                if (program=="rmdir" || program=="unlink") want[program]="libc:fs.obj"
+                if (program=="basename" || program=="dirname") want[program]="libc:string.obj"
+                if (program=="head" || program=="rev" || program=="uniq") want["getline"]="libc:stream.obj"
+                if (program=="sleep" || program=="tail") want["sleep"]="libc:calendar.obj"
+                if (program=="printenv") want["getenv"]="libc:env.obj"
+                if (program=="rm") {
+                    want["openat"]=want["unlinkat"]=want["fstatat"]="libc:fs.obj"
+                    want["fdopendir"]="libc:fs.obj"
+                }
+                if (program=="ls") {
+                    want["opendir"]=want["readdir"]="libc:fs.obj"
+                    want["qsort"]="libc:convert.obj"
+                }
+                if (program=="wc") {
+                    want["bsearch"]="libc:convert.obj"
+                    want["printf"]="libc:format.obj"
+                }
+            }
+            $2 in want && $4==want[$2] { delete want[$2] }
+            END {
+                for (symbol in want) {
+                    print program, "expected", symbol, "from", want[symbol] > "/dev/stderr"
+                    failed=1
+                }
+                exit failed
+            }
+        ' "$obj/$name.map"
+        echo "$name.exe imports $imports"
+    done
+}
+sbase
+bash tests/sbase.sh "$out"

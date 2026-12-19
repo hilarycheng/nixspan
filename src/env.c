@@ -7,10 +7,11 @@ static char initial[CAP];
 static char *items[LIMIT+1];
 static char *owned[LIMIT];
 static size_t count;
+#undef environ
+char **environ=items;
 char ***__cdecl __p__environ(void)
 {
-    static char **base=items;
-    return &base;
+    return &environ;
 }
 
 int rt_env_init(void)

@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
@@ -13,6 +14,14 @@ static FILE streams[35]={
 FILE *const stdin=&streams[0];
 FILE *const stdout=&streams[1];
 FILE *const stderr=&streams[2];
+
+void perror(const char *prefix)
+{
+    int code=errno;
+    if(prefix && *prefix) fprintf(stderr,"%s: ",prefix);
+    fprintf(stderr,"%s\n",strerror(code));
+    errno=code;
+}
 
 static int mode_flags(const char *mode)
 {
@@ -167,3 +176,28 @@ int fputs(const char *p,FILE *s)
     return fwrite(p,1,len,s)==len?0:EOF;
 }
 int puts(const char *p){return fputs(p,stdout)==EOF?EOF:putchar('\n');}
+
+ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict stream)
+{
+    if(!line || !capacity || !stream){errno=EINVAL;return -1;}
+    size_t n=0;
+    for(;;){
+        if(!*line || *capacity<n+2){
+            if(n>=(size_t)LLONG_MAX/2){errno=EOVERFLOW;return -1;}
+            size_t size=n?2*(n+1):128;
+            char *p=realloc(*line,size);
+            if(!p) return -1;
+            *line=p;
+            *capacity=size;
+        }
+        int c=fgetc(stream);
+        if(c==EOF){
+            if(!n || ferror(stream)) return -1;
+            break;
+        }
+        (*line)[n++]=(char)c;
+        if(c=='\n') break;
+    }
+    (*line)[n]=0;
+    return (ssize_t)n;
+}

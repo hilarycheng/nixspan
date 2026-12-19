@@ -16,6 +16,23 @@ The checks cover parent and child IDs, memory isolation after `fork()`, blocking
 
 These are integration checks. A failed assertion reports the line number in `check.c`. A launcher or runtime error can also produce a nonzero exit code.
 
+### Windows OpenSSH
+
+Run the same checks from a standard user SSH session without a desktop login.
+Check the session ID and run the benchmark to exercise shared memory in both launchers.
+
+```powershell
+(Get-Process -Id $PID).SessionId
+.\build\runner.exe --bench
+if ($LASTEXITCODE) { throw "Native benchmark failed" }
+.\build\nsh.exe --check
+if ($LASTEXITCODE) { throw "Shell API checks failed" }
+```
+
+For session 0, the Native child opens `\BaseNamedObjects\<name>`.
+For desktop sessions, it opens `\Sessions\<id>\BaseNamedObjects\<name>`.
+Both launchers still require medium integrity and a non-elevated token.
+
 ## Compare platforms
 
 Run each command separately outside the sandbox. WSL needs a non-root Linux account and GCC. MSYS2 needs the MSYS build of GCC. The [build script](compare.sh) uses the local MSYS SDK under `build/msys-sdk/usr` when present, then falls back to the system compiler if the local compiler is absent. Adjust the MSYS2 installation path if necessary.
@@ -50,4 +67,80 @@ The [test shell](nsh/shell.c) accepts an interactive session or one command with
 
 The first three commands should exit silently with status zero. The pipeline transfers one byte between [helper programs](nsh/helper.c). In the interactive session, enter `pid` twice to check that the core stays alive. Enter `exit` to leave. Verbose mode writes the core PID, status, and elapsed time to standard error.
 
-The shell accepts only `./empty.exe`, `./true.exe`, `./send.exe`, and `./recv.exe` as external commands. The launcher locates them beside the native core. With `--fork`, a child starts the target in a separate process and forwards its exit status. The target receives a new PID.
+The launcher reserves the four helper paths `./empty.exe`, `./true.exe`, `./send.exe`, and `./recv.exe`.
+It locates them beside the Native core.
+With `--fork`, a child starts the helper in a separate process and forwards its exit status.
+Use `--path` to search an absolute directory under the working directory for other Native programs.
+
+## Upstream sbase checks
+
+Use the full MSVC build and the MSYS2 host under `C:\msys64`.
+Run the bootstrap once per build directory, or reuse an existing LLVM host directory.
+Set `NIXSPAN_LLVM_HOST` to its project-relative path with forward slashes to skip the bootstrap step.
+
+```powershell
+.\build.cmd
+.\llvm.cmd bootstrap
+.\llvm.cmd sbase
+```
+
+The [sbase build](../tools/sbase.sh) downloads [sbase 0.1](https://dl.suckless.org/sbase/) on first use.
+For offline builds, put the archive in `build/upstream/sbase-0.1.tar.gz`.
+The build checks SHA-256 before extraction and uses Clang and LLD.
+It compiles these upstream commands directly from the archive.
+
+| Group | Programs |
+| --- | --- |
+| Process and environment | `true`, `false`, `printenv`, `sleep` |
+| Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq` |
+| Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir` |
+
+It stages the Windows ports of `mkdir`, `rm` and `ls` under `build/clang/obj/sbase`.
+The private regex header only declares an opaque type for unused prototypes.
+The build checks the linker maps and requires each utility to import only `ntdll.dll`.
+The regular `llvm.cmd all` target skips sbase.
+
+The [integration tests](sbase.sh) check exit codes, output, diagnostics, UTF-8 word counts, pipes and redirection.
+They compare a binary copy across multiple reads.
+Use the explicit executable names for `echo.exe`, `true.exe`, `false.exe` and `pwd.exe` to bypass shell builtins.
+
+```powershell
+$bin = (Resolve-Path .\build\clang\sbase).Path
+.\build\clang\nsh.exe --path $bin -c 'echo.exe Hello Nixspan | cat'
+.\build\clang\nsh.exe --path $bin -c 'echo.exe Hello Nixspan | wc'
+```
+
+Expect `Hello Nixspan` and `1 2 14` respectively.
+
+### Filesystem ports
+
+Run these checks in a disposable directory under the shell's initial working directory.
+The suite creates a fresh tree for each run and verifies that recursive deletion preserves a sibling file.
+
+| Command | Windows behavior |
+| --- | --- |
+| `mkdir -p` | Creates missing parents. Directories inherit Windows ACLs. Explicit Unix modes (`-m`) return an error. |
+| `rm -r` | Traverses one child name per directory handle. Rejects final `.` and `..` operands before traversal. |
+| `ls -la` | Shows UTC timestamps. Unknown Unix permissions, owners and groups appear as `?`. The confined root omits its parent. |
+| `cp -r` | Checks directory identities before descending and limits nesting to 64 levels. |
+| `cp -p`, `cp -a` | Rejects Unix ownership and mode preservation before creating the destination. |
+| `mv` | Uses Native rename within the working tree on one volume. |
+| `touch` | Uses UTC for numeric dates, including dates without a zone. Windows timestamps have 100 ns precision. |
+
+The [copy checks](../tools/sbase/copy-check.c) run before the upstream same-file check.
+The bootstrap renames that helper symbol at compile time and keeps the original source intact.
+The [calendar implementation](../src/calendar.c) supports the numeric formats used by `touch`.
+The shell captures output until command completion and enforces a 30-second timeout.
+Use finite commands for interactive checks. Long-running `tail -f` sessions need a streaming shell.
+
+The runtime supports read-only directory opens with `openat` and `O_DIRECTORY`.
+For directory descriptors, `fstatat` requires `AT_SYMLINK_NOFOLLOW`.
+These descriptor-relative operations accept a single child name and reject Windows reparse points.
+The existing descriptor limit bounds recursive deletion depth.
+Run the filesystem and libc checks after a full LLVM build.
+
+```powershell
+.\llvm.cmd all
+.\build\clang\runner.exe --fs-bench
+.\build\clang\runner.exe --libc-bench
+```

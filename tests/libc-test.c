@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
+#include <time.h>
 #include <unistd.h>
 #include <sys/mman.h>
 #include "metrics.h"
@@ -13,6 +14,18 @@ static volatile size_t sink;
 
 static int strings(void)
 {
+#ifdef NATIVE
+    errno=EIO;
+    CHECK(!strcmp(strerror(ENOENT),"No such file or directory") && errno==EIO);
+    CHECK(!strcmp(strerror(-1),"Unknown error"));
+    struct tm date={0};
+    CHECK(strptime("202402291234.56","%Y%m%d%H%M.%S",&date));
+    CHECK(mktime(&date)==1709210096 && date.tm_yday==59 && date.tm_wday==4);
+    CHECK(!strptime("20230229","%Y%m%d",&date));
+    time_t epoch=0;
+    struct tm *start=localtime(&epoch);
+    CHECK(start && start->tm_year==70 && start->tm_mon==0 && start->tm_mday==1);
+#endif
     char a[]="abcdef";
     CHECK(memmove(a+1,a,5)==a+1 && !strcmp(a,"aabcde"));
     CHECK(memmove(a,a+1,5)==a && !strcmp(a,"abcdee"));
@@ -45,6 +58,31 @@ static int batch(int which)
         else sink=length(source);
     }
     CHECK(which?!memcmp(dest,source,sizeof dest):sink==255);
+    return 0;
+}
+
+static int compare_int(const void *a,const void *b)
+{
+    int x=*(const int *)a,y=*(const int *)b;
+    return (x>y)-(x<y);
+}
+
+static int searches(void)
+{
+    int values[]={INT_MIN,-4,0,2,7,INT_MAX};
+    size_t count=sizeof values/sizeof values[0];
+    for(size_t i=0;i<count;i++){
+        int key=values[i];
+        CHECK(bsearch(&key,values,count,sizeof key,compare_int)==&values[i]);
+    }
+    int key=1;
+    CHECK(!bsearch(&key,values,count,sizeof key,compare_int));
+    CHECK(!bsearch(&key,values,0,sizeof key,compare_int));
+    int items[]={INT_MAX,7,-4,0,2,INT_MIN,7};
+    qsort(items,7,sizeof *items,compare_int);
+    CHECK(!memcmp(items,values,5*sizeof *items) && items[5]==7 && items[6]==INT_MAX);
+    qsort(items,0,sizeof *items,compare_int);
+    CHECK(items[0]==INT_MIN);
     return 0;
 }
 
@@ -207,6 +245,7 @@ int main(int argc,char **argv)
 {
     (void)argc;(void)argv;
     int rc=strings();
+    if(!rc) rc=searches();
     if(!rc) rc=batch(0);
     if(!rc) rc=batch(1);
     if(!rc) rc=conversions();

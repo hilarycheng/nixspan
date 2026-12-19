@@ -5,6 +5,52 @@
 
 typedef unsigned long long U;
 
+static void swap_item(unsigned char *a,unsigned char *b,size_t size)
+{
+    while(size--){
+        unsigned char t=*a;
+        *a++=*b;
+        *b++=t;
+    }
+}
+
+/* In-place heapsort bounds stack usage even for already sorted directories. */
+void qsort(void *base,size_t count,size_t size,int (*compare)(const void *,const void *))
+{
+    unsigned char *a=base;
+    size_t start=count/2;
+    while(count>1){
+        if(start) --start;
+        else swap_item(a,a+(--count)*size,size);
+        size_t root=start;
+        while(root<count/2){
+            size_t child=root*2+1;
+            if(child+1<count && compare(a+child*size,a+(child+1)*size)<0) ++child;
+            if(compare(a+root*size,a+child*size)>=0) break;
+            swap_item(a+root*size,a+child*size,size);
+            root=child;
+        }
+    }
+}
+
+void *bsearch(const void *key,const void *base,size_t count,size_t size,
+              int (*compare)(const void *,const void *))
+{
+    const unsigned char *first=base;
+    while(count){
+        size_t mid=count/2;
+        const unsigned char *item=first+mid*size;
+        int order=compare(key,item);
+        if(!order) return (void *)item;
+        if(order<0) count=mid;
+        else{
+            first=item+size;
+            count-=mid+1;
+        }
+    }
+    return NULL;
+}
+
 static unsigned digit(unsigned char c)
 {
     if(c>='0' && c<='9') return c-'0';
@@ -74,3 +120,5 @@ int atoi(const char *s){return (int)strtol(s,NULL,10);}
 long atol(const char *s){return strtol(s,NULL,10);}
 long long atoll(const char *s){return strtoll(s,NULL,10);}
 _Noreturn void exit(int code){_exit(code);}
+_Noreturn void abort(void){_exit(134);}
+long long llabs(long long n){return n<0?-n:n;}

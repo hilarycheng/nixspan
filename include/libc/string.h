@@ -14,3 +14,4 @@ char *strrchr(const char *,int);
 char *strstr(const char *,const char *);
 char *strdup(const char *);
 char *strndup(const char *,size_t);
+char *strerror(int);

@@ -2,7 +2,7 @@ set -euo pipefail
 export PATH=/usr/bin:/bin:$PATH
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == MSYS_NT* && $EUID != 0 ]]
-tools=build/llvm-host/clang64/bin
+tools=${NIXSPAN_LLVM_HOST:-build/llvm-host}/clang64/bin
 export PATH="$PWD/$tools:/clang64/bin:/usr/bin:/bin:$PATH"
 export MSYS2_ARG_CONV_EXCL='*'
 export MSYS2_ENV_CONV_EXCL='INCLUDE;LIB;LIBPATH'
@@ -29,7 +29,7 @@ runtime(){
     mkdir -p "$sys/include/sys"
     cp include/sys/*.h "$sys/include/sys/"
     local base=(runtime io heap mapping fs env args exec)
-    local libc=(string convert stream format)
+    local libc=(string convert calendar stream format)
     local members=() unit
     local sources=()
     for unit in "${base[@]}"; do sources+=("src/$unit.c"); done
@@ -107,6 +107,7 @@ case ${1:-all} in
     process) process ;;
     shell) shell ;;
     libc) libc ;;
+    sbase) runtime; core; shell; source tools/sbase.sh ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;
 esac

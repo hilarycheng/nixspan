@@ -46,9 +46,8 @@ static int response(DWORD limit)
 }
 static int setup(int clone,int check,const WCHAR *search)
 {
-    DWORD session,n=GetModuleFileNameW(NULL,path,MAX_PATH);
-    if(!n || n>=MAX_PATH-32 || !wcsrchr(path,L'\\') ||
-        !ProcessIdToSessionId(GetCurrentProcessId(),&session) || !session) return 0;
+    DWORD n=GetModuleFileNameW(NULL,path,MAX_PATH);
+    if(!n || n>=MAX_PATH-32 || !wcsrchr(path,L'\\')) return 0;
     WCHAR *leaf=wcsrchr(path,L'\\')+1;
     const WCHAR *images[]={L"empty.exe",L"true.exe",L"send.exe",L"recv.exe",L"core.exe"};
     for(unsigned i=0;i<ARRAYSIZE(images);++i) {
@@ -81,9 +80,9 @@ static int setup(int clone,int check,const WCHAR *search)
     for(DWORD i=0;i<len;++i) if(cwd[i]==L'\\') cwd[i]=L'/';
     if(!WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,cwd,-1,term->cwd,LINE,NULL,NULL)) return 0;
     UINT sys=GetSystemWindowsDirectoryW(root,MAX_PATH);
-    if(!sys || sys>=MAX_PATH ||
-       swprintf_s(env,768,L"NSH_SESSION=\\Sessions\\%lu\\BaseNamedObjects\\%ls%cSystemRoot=%ls",
-                  session,name+6,0,root)<0) return 0;
+    WCHAR mapping[180];
+    if(!sys || sys>=MAX_PATH || !local_section_path(mapping,ARRAYSIZE(mapping),name) ||
+       swprintf_s(env,768,L"NSH_SESSION=%ls%cSystemRoot=%ls",mapping,0,root)<0) return 0;
     if(!create_nt(&pi,path,env,NULL)) return 0;
     verified=owned_image(&pi,path);
     if(!verified || !ordinary(pi.hProcess,FALSE) || !AssignProcessToJobObject(job,pi.hProcess)) return 0;

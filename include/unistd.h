@@ -33,5 +33,7 @@ int symlink(const char *,const char *);
 ssize_t readlink(const char *,char *,size_t);
 int rmdir(const char *);
 int unlink(const char *);
+int unlinkat(int,const char *,int);
 int rename(const char *,const char *);
 int chdir(const char *);
+unsigned sleep(unsigned);

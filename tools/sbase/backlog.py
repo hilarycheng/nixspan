@@ -14,7 +14,7 @@ with (root / 'build/upstream/sbase-0.1.tar.gz').open('rb') as src:
     with tarfile.open(fileobj=src) as tar:
         make = tar.extractfile('sbase-0.1/Makefile').read().decode()
 bins = re.search(r'^BIN\s*=(.*)$', make.replace('\\\n', ' '), re.M)[1].split()
-built = re.search(r'local programs=\(([^)]+)\)', recipe)[1].split()
+built = re.search(r'sbase_programs=\(([^)]+)\)', recipe)[1].split()
 if set(built) - set(bins) or len(set(bins)) != len(bins) or len(set(built)) != len(built):
     raise SystemExit('Unexpected or duplicate tool')
 missing = sorted(set(bins) - set(built))

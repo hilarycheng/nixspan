@@ -121,6 +121,50 @@ export RANLIB=llvm-ranlib-20 NM=llvm-nm-20 STRIP=llvm-strip-20
 nice -n 10 taskset -c 0 bash tools/bash/5.3.20/build.sh
 ```
 
+### Standalone console
+
+Copy the resulting Native image into the same relative path on Windows.
+In the non-elevated Windows build environment run the following commands.
+
+```powershell
+.\llvm.cmd sbase
+.\llvm.cmd bash
+$bash = (Resolve-Path .\build\clang\bash\bash.exe).Path
+# Start in a new, empty directory owned by the testing user.
+& $bash --version
+& $bash -c 'echo hello | grep hello | cat'
+& $bash -i
+```
+
+The outer bash.exe is the fixed console launcher. The interpreter is bin/bash.exe.
+Only the named [sbase programs](../tools/sbase.sh) are staged alongside it.
+The build runs [builtin](bash-core.bash) and [integration](bash-shell.bash) checks before installation.
+It verifies the SHA-256 of a 256 KiB binary stream through two Native cat processes.
+Use a fresh build location for a running shell. Never rebuild over its active installation.
+
+The launcher accepts `-i`, `--version`, `-c command` or a single script path.
+With no arguments it selects interactive mode. This requires a terminal on all three standard streams.
+It uses `--noprofile --norc`, PATH=/bin, C.UTF-8 and a session HOME at the starting directory.
+It avoids loading an existing inputrc or saving history. NO_COLOR and TERM=dumb disable automatic color.
+Commands use the Native filesystem boundary. Entering the parent of the initial directory fails.
+Bash cannot navigate all of /c like the separate Windows Rust Fish port.
+
+Provide a Linux launcher that requests an SSH PTY and runs the outer bash.exe with `-i`.
+Give each run a new, empty working directory. The optional pixel test uses the same packages as Fish.
+
+```sh
+nice -n 10 taskset -c 0 python3 -B tests/bash-terminal.py ./try-bash --pixels
+```
+
+The [reader test](bash-terminal.py) checks actual Tab, UTF-8 erase, cd, shell pipelines, exit status and noclobber.
+It checks Ctrl+C during editing, nested shell command lookup and the Native boundary.
+The [rendering test](terminal_display.py) checks the prompt, path, external ls and color reset under a private Xvfb display.
+It also tests plain output with NO_COLOR, TERM=dumb and a pipe.
+This minimal build uses Bash's nojobs implementation. Only the final pipeline status is reliable.
+There is no verified Bash foreground interrupt, suspend or resume support.
+
+### Interpreter-only check
+
 For a script-only check, copy `build/bash/bash.exe` and [bash-core.bash](bash-core.bash) into a new, empty test directory.
 Use the absolute path to the existing Native launcher from that directory.
 Run `nsh.exe -c "./bash.exe --noprofile --norc bash-core.bash"`.
@@ -297,9 +341,11 @@ tty-run fish-probe --poll
 The C test checks timeout, duplicate descriptors, invalid inputs and the last writer closing.
 The pipeline passes four bytes through an inherited pipe to upstream Fish's FdReadableSet.
 Expect `Native Fish FdReadableSet OK`. The producer and consumer run under nsh.
-For poll-raw, type `a香` and Enter. Expect `61 e9 a6 99 0d`.
+For poll-raw, type `A香😀` and Enter. Expect `41 e9 a6 99 f0 9f 98 80 0d`.
 For the last command, enter `香港 A` within 30 seconds. Expect width 6.
 Each raw read checks readiness first, including buffered UTF-8 continuation bytes.
+FIONREAD returns the length of the next scalar or its remaining bytes. Cooked mode returns ENOTSUP.
+Use `llvm.cmd tty` to build the standalone Native test without the Rust fixture.
 
 The Native [poll subset](../include/poll.h) handles POLLIN on readable files, pipe readers and foreground raw input.
 Pipe checks query [FilePipeLocalInformation](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-fscc/de9abdc7-b974-4ec3-a4dc-42853777f412).
@@ -891,6 +937,7 @@ The same decoder accepts Windows symbolic links with drive or relative targets. 
 The Windows test creates a junction and separately attempts an unprivileged symbolic link.
 A reported skip means the host denied creating the symbolic link. It does not count as a passing Windows symlink test.
 Traversal through a Windows reparse point, including `stat`, `chdir` and intermediate components, stays blocked.
+Both STATUS_UNTRUSTED_MOUNT_POINT and STATUS_REPARSE_POINT_ENCOUNTERED map to EACCES.
 The runtime supports read-only directory opens with `openat` and `O_DIRECTORY`.
 For directory descriptors, `fstatat` requires `AT_SYMLINK_NOFOLLOW`.
 These descriptor-relative operations accept a single child name. Directory opens reject Windows reparse points.

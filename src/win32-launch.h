@@ -1,0 +1,8 @@
+#pragma once
+#include "launch.h"
+typedef struct Launch Launch;
+Launch *ns_prepare_shell(const WCHAR *,WCHAR *,const ULONG [3],const HANDLE [3],int *);
+void ns_release(Launch *);
+int ns_resume(Launch *,int);
+DWORD ns_wait(Launch *);
+int ns_foreground(int);

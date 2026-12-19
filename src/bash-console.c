@@ -1,0 +1,127 @@
+/* Standalone console entry for the adjacent Native GNU Bash. The shell owns
+   parsing, editing, fork and exec. This process only brokers the terminal. */
+#include <windows.h>
+#include <stdio.h>
+#include <wchar.h>
+#include "win32-launch.h"
+
+static int shell_pid;
+static WCHAR line[32767];
+static WCHAR environment[32767];
+static size_t length,used;
+
+/* Native enforces foreground membership under its session lock. This
+   launcher has a single foreground owner and no external job registry. */
+int ns_foreground(int pid){return pid>0 && pid==shell_pid;}
+
+static int emit(WCHAR c)
+{
+    if(length>=ARRAYSIZE(line)-1) return 0;
+    line[length++]=c;
+    return 1;
+}
+
+/* Inverse of rt_arguments. Quote all arguments, doubling trailing slashes. */
+static int argument(const WCHAR *s)
+{
+    if((length && !emit(' ')) || !emit('"')) return 0;
+    for(;;){
+        size_t n=0;
+        while(*s=='\\'){n++;s++;}
+        if(!*s || *s=='"') n=n*2+(*s=='"');
+        for(size_t i=0;i<n;i++) if(!emit('\\')) return 0;
+        if(!*s) break;
+        if(!emit(*s++)) return 0;
+    }
+    return emit('"');
+}
+
+static int variable(const WCHAR *s)
+{
+    size_t n=wcslen(s)+1;
+    if(n>=ARRAYSIZE(environment)-used) return 0;
+    wmemcpy(environment+used,s,n);
+    used+=n;
+    return 1;
+}
+
+static int settings(int interactive)
+{
+    WCHAR value[4096]=L"HOME=";
+    DWORD n=GetCurrentDirectoryW(ARRAYSIZE(value)-5,value+5);
+    if(n<3 || n>=ARRAYSIZE(value)-5 || value[6]!=':' || value[7]!='\\') return 0;
+    WCHAR drive=value[5]|32;
+    if(drive<'a' || drive>'z') return 0;
+    value[5]='/';
+    value[6]=drive;
+    for(size_t i=7;i<5+(size_t)n;i++) if(value[i]=='\\') value[i]='/';
+    if(!variable(value) || !variable(L"PATH=/bin") || !variable(L"LANG=C.UTF-8") ||
+       !variable(L"HISTFILE=") || !variable(L"INPUTRC=/dev/null") ||
+       !variable(L"SHELL=/bin/bash")) return 0;
+    WCHAR term[32];
+    DWORD size=GetEnvironmentVariableW(L"TERM",term,ARRAYSIZE(term));
+    int dumb=size==4 && !wcscmp(term,L"dumb");
+    if(!variable(dumb?L"TERM=dumb":L"TERM=xterm-256color")) return 0;
+    if(!interactive) return 1;
+    if(!dumb && !variable(L"TERMCAP=xterm-256color|xterm:am:xn:co#80:li#24:it#8:"
+                           L"cr=^M:le=^H:nd=\\E[C:up=\\E[A:do=^J:ce=\\E[K:cd=\\E[J:"
+                           L"cl=\\E[H\\E[2J:dc=\\E[P:ku=\\E[A:kd=\\E[B:kr=\\E[C:kl=\\E[D:"
+                           L"kh=\\E[H:@7=\\E[F:kD=\\E[3~:so=\\E[7m:se=\\E[27m:")) return 0;
+    if(dumb || GetEnvironmentVariableW(L"NO_COLOR",NULL,0))
+        return variable(L"NO_COLOR=1") && variable(L"PS1=bash-\\v \\w $ ");
+    return variable(L"CLICOLOR=1") &&
+           variable(L"PS1=\\[\\e[1;32m\\]bash-\\v\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ ");
+}
+
+static ULONG endpoint(HANDLE h,int index,DWORD *mode)
+{
+    if(GetConsoleMode(h,mode)) return NS_INPUT+(ULONG)index;
+    DWORD kind=GetFileType(h);
+    if(kind==FILE_TYPE_PIPE) return NS_STREAM_IN+(ULONG)index;
+    if(kind==FILE_TYPE_CHAR || kind==FILE_TYPE_DISK) return index?NS_WRITE_FILE:NS_READ_FILE;
+    return NS_CLOSED;
+}
+
+int wmain(int argc,WCHAR **argv)
+{
+    if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)) return 125;
+    int interactive=argc==1 || (argc==2 && !wcscmp(argv[1],L"-i"));
+    if(!interactive && !((argc==3 && !wcscmp(argv[1],L"-c")) ||
+       (argc==2 && (argv[1][0]!='-' || !wcscmp(argv[1],L"--version"))))){
+        fputs("Usage: bash [-i | --version | -c command | script]\n",stderr);
+        return 2;
+    }
+    HANDLE h[]={GetStdHandle(STD_INPUT_HANDLE),GetStdHandle(STD_OUTPUT_HANDLE),GetStdHandle(STD_ERROR_HANDLE)};
+    ULONG kind[3];
+    DWORD mode[3]={0};
+    for(int i=0;i<3;i++){
+        kind[i]=endpoint(h[i],i,&mode[i]);
+        if(!kind[i] || (interactive && kind[i]>NS_ERROR)){
+            fputs("bash: interactive use needs a console on all three streams\n",stderr);
+            return 2;
+        }
+    }
+    if(!argument(L"bash") || !argument(L"--noprofile") || !argument(L"--norc") ||
+       !settings(interactive)) return 125;
+    if(interactive){
+        if(!argument(L"-i")) return 125;
+    }else for(int i=1;i<argc;i++) if(!argument(argv[i])) return 2;
+    Launch *child=ns_prepare_shell(line,environment,kind,h,&shell_pid);
+    if(!child){fputs("bash: Native launch refused\n",stderr);return 125;}
+    DWORD code=125;
+    if(interactive){
+        DWORD vt=ENABLE_PROCESSED_OUTPUT|ENABLE_VIRTUAL_TERMINAL_PROCESSING;
+        if(!SetConsoleMode(h[1],mode[1]|vt) || !SetConsoleMode(h[2],mode[2]|vt)) goto done;
+    }
+    if(ns_resume(child,shell_pid)) code=ns_wait(child);
+done:
+    ns_release(child);
+    if(interactive){
+        for(int i=2;i>=1;i--) if(!SetConsoleMode(h[i],mode[i])) code=125;
+    }
+    if(code>255){
+        fprintf(stderr,"bash: Native process exited with status 0x%08lx\n",code);
+        return 125;
+    }
+    return (int)code;
+}

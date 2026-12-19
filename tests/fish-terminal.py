@@ -87,7 +87,7 @@ class Terminal:
             if done:
                 self.pid = 0
                 if os.waitstatus_to_exitcode(status) != 0:
-                    raise RuntimeError(f'Fish session exited with status {status}')
+                    raise RuntimeError(f'Shell session exited with status {status}')
                 return
         raise RuntimeError('The shell did not exit')
 

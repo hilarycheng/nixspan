@@ -10,7 +10,7 @@ Maintain the SDK, runtime, build recipes and small, versioned patches.
 Prefer the original build system. Keep host tools separate from the target sysroot.
 Run Native target tests on Windows. Keep cross-build probes unknown unless measured on the target.
 The [Native cross compiler](tests/README.md#native-cross-compiler) separates configure's build helpers from target programs.
-Use a real target probe before caching any execution results. GNU Bash is the next independent shell.
+Use a real target probe before caching any execution results.
 Use [sbase](tests/README.md#upstream-sbase-checks) as the Make example.
 The [Fish component probe](tests/README.md#native-fish-component-checks) tests Rust libraries on the Native ABI.
 The full shell connects the Rust Windows target to the Nixspan SDK.
@@ -56,6 +56,28 @@ The [interactive profile](tests/README.md#interactive-color-and-drive-completion
 The profile leaves Fish completion and editing to the upstream reader.
 Native ls uses directory type hints for display only and checks the actual output descriptor before coloring.
 Pipes and redirected files receive no automatic ANSI decoration.
+
+### GNU Bash 5.3.20
+
+The [Bash recipe](tools/bash/5.3.20/build.sh) targets the Native ABI with GNU Readline.
+The [console entry](src/bash-console.c) starts the real interpreter in the adjacent bin directory.
+The interpreter handles editing, completions, command parsing, fork and pipelines.
+The console selects only the session settings. It skips startup files and leaves history off disk.
+A separate launch ticket permits a bounded job of up to 16 processes, including Native exec wrappers.
+Each Native parent accepts up to eight direct children. The launcher restores the console modes on normal exit.
+
+Only a shell ticket enables lookup of /bin/name. A nested exec retains it only for the same installed shell.
+Command resolution uses the current image path and locks each directory before opening the next component.
+No PATH from Windows, caller-selected install directory or inherited directory handle selects a command.
+The runtime rejects reparse traversal, hard-linked files, reserved names and non-Native images.
+Command lookup and execution do not confer permission to read or write the installation through /bin.
+The starting directory remains the Native filesystem boundary, including for absolute drive paths.
+These checks protect runtime operations. Native code itself runs with the caller's token.
+
+In raw mode FIONREAD reports the bytes in the next available scalar or its buffered remainder.
+The console keeps at most three trailing UTF-8 bytes per shell output stream.
+Byte streams and redirected files bypass console conversion.
+See the [terminal checks](tests/README.md#gnu-bash) for the current limits on Bash job control.
 
 ### Hosted console ports
 

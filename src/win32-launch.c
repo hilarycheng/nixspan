@@ -10,16 +10,21 @@
 #include <stdlib.h>
 #include <wchar.h>
 #include "nt-client.h"
-#include "launch.h"
+#include "win32-launch.h"
+#include "win32-terminal.h"
 
-typedef struct {
+struct Launch {
     PROCESS_INFORMATION pi;
     HANDLE job,section,request,reply,streams[3];
     volatile LaunchMailbox *box;
     ULONG allowed;
     BOOL joined;
     BOOL utf8[2];
-} Launch;
+    BOOL shell,raw;
+    DWORD cooked;
+    HANDLE bin;
+    struct { unsigned char text[3]; unsigned count; } tail[2];
+};
 
 /* The CRT manifest covers argv, not byte-oriented console I/O. Keep the
    setting local to this console and only while a port has a matching tty.
@@ -54,12 +59,20 @@ static BOOL console_utf8(Launch *child,int output,BOOL enable)
     return ok;
 }
 
+static BOOL restore_input(Launch *child)
+{
+    if(!child->raw) return TRUE;
+    if(!SetConsoleMode(GetStdHandle(STD_INPUT_HANDLE),child->cooked)) return FALSE;
+    child->raw=FALSE;
+    return TRUE;
+}
+
 static void release_console(Launch *child)
 {
+    restore_input(child);
     for(int i=0;i<2;i++) if(child->utf8[i]) console_utf8(child,i,FALSE);
 }
 
-int ns_foreground(int pid);
 
 /* Fish requests the library-owned name. Refuse caller buffers without a capacity. */
 char *ctermid(char *buf)
@@ -160,6 +173,7 @@ void ns_release(Launch *child)
     if(child->pi.hThread) CloseHandle(child->pi.hThread);
     if(child->box) UnmapViewOfFile((const void *)child->box);
     if(child->section) CloseHandle(child->section);
+    if(child->bin) CloseHandle(child->bin);
     if(child->request) CloseHandle(child->request);
     if(child->reply) CloseHandle(child->reply);
     for(int i=0;i<3;i++) if(child->streams[i]) CloseHandle(child->streams[i]);
@@ -186,8 +200,8 @@ static BOOL prepare_tty(Launch *child,TtyPort *port)
 
 /* Arguments and environment are already checked, terminated UTF-16 buffers.
    Resolve commands relative to the shell's locked installation, never cwd. */
-Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
-                   const HANDLE handles[3],int *pid)
+static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
+                              const HANDLE handles[3],int *pid,BOOL shell)
 {
     LaunchUser identity={0};
     HANDLE dir=NULL,image=NULL;
@@ -205,15 +219,17 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
     }
     WCHAR *leaf=wcsrchr(path,L'\\')+1;
     size_t prefix=(size_t)(leaf-path);
-    if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,L"sbase")) return NULL;
+    if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"sbase")) return NULL;
     Launch *child=calloc(1,sizeof *child);
     if(!child) return NULL;
     dir=lock_path(path,TRUE);
-    if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,L"sbase\\%ls.exe",name)<0) goto fail;
+    if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin\\%ls.exe":L"sbase\\%ls.exe",name)<0)
+        goto fail;
+    child->shell=shell;
     image=lock_path(path,FALSE);
     if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_NATIVE,FALSE)) goto fail;
     ticket.parent=GetCurrentProcessId();
-    ticket.magic=NS_LAUNCH;
+    ticket.magic=shell?NS_SHELL:NS_LAUNCH;
     if(BCryptGenRandom(NULL,(BYTE *)nonce,sizeof nonce,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
        swprintf_s(key,ARRAYSIZE(key),L"Local\\NixSpan%016llX%016llX",nonce[0],nonce[1])<0 ||
        !local_section_path(ticket.name,ARRAYSIZE(ticket.name),key)) goto fail;
@@ -228,7 +244,9 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
     child->job=CreateJobObjectW(NULL,NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
     limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    limits.BasicLimitInformation.ActiveProcessLimit=1;
+    /* Only the separately selected shell may fork. The job retains all
+       descendants, including Native exec wrappers. */
+    limits.BasicLimitInformation.ActiveProcessLimit=shell?TTY_MEMBERS:1;
     UNICODE_STRING data={sizeof ticket,sizeof ticket,(PWSTR)&ticket};
     if(!child->box || !child->job ||
        !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,&limits,sizeof limits) ||
@@ -236,7 +254,7 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
        child->pi.dwProcessId>INT_MAX || !ordinary_user(&identity,child->pi.hProcess,FALSE) ||
        !AssignProcessToJobObject(child->job,child->pi.hProcess)) goto fail;
     child->joined=TRUE;
-    offer.magic=NS_LAUNCH;
+    offer.magic=ticket.magic;
     offer.parent=ticket.parent;
     offer.child=child->pi.dwProcessId;
     for(int i=0;i<3;i++){
@@ -270,13 +288,25 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
     child->box->offer=offer;
     *pid=(int)child->pi.dwProcessId;
     CloseHandle(image);
-    CloseHandle(dir);
+    if(shell) child->bin=dir;
+    else CloseHandle(dir);
     return child;
 fail:
     ns_release(child);
     if(image) CloseHandle(image);
     if(dir) CloseHandle(dir);
     return NULL;
+}
+
+Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
+                   const HANDLE handles[3],int *pid)
+{
+    return prepare_native(name,line,env,kind,handles,pid,FALSE);
+}
+
+Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
+{
+    return prepare_native(L"bash",line,env,kind,handles,pid,TRUE);
 }
 
 /* Win32 clients use their own CRT and cannot consume a Native mailbox.
@@ -369,7 +399,7 @@ done:
 
 int ns_resume(Launch *child,int group)
 {
-    if(!child->box) return ResumeThread(child->pi.hThread)==1;
+    if(!child->box || child->shell) return ResumeThread(child->pi.hThread)==1;
     volatile TtyMessage *tty=&child->box->message;
     tty->leader=(int)GetCurrentProcessId();
     tty->foreground=group;
@@ -445,6 +475,60 @@ static LONG serve_stream(Launch *child,ULONG op,ULONG count,char *buf)
     return (LONG)n;
 }
 
+/* Readline writes a byte at a time. Hold at most one incomplete UTF-8
+   scalar per shell stream. Files and byte pipes never enter this path. */
+static LONG write_terminal(Launch *child,ULONG op,ULONG count)
+{
+    const int index=op==TTY_OUT?0:1;
+    HANDLE h=GetStdHandle(index?STD_ERROR_HANDLE:STD_OUTPUT_HANDLE);
+    if(!(child->allowed&(1u<<(index?NS_ERROR:NS_OUTPUT)))) return -1;
+    unsigned char bytes[TTY_CAP+3];
+    WCHAR wide[TTY_CAP+3];
+    unsigned start=child->tail[index].count;
+    if(start>3 || count>TTY_CAP) return -1;
+    for(unsigned i=0;i<start;i++) bytes[i]=child->tail[index].text[i];
+    for(ULONG i=0;i<count;i++) bytes[start+i]=(unsigned char)child->box->message.bytes[i];
+    unsigned n=start+count;
+    unsigned pending=0;
+    if(child->shell && n && count){
+        unsigned i=n-1;
+        while(i && n-i<4 && (bytes[i]&0xc0)==0x80) --i;
+        unsigned c=bytes[i];
+        unsigned width=c<0xc2 || c>0xf4?1:c<0xe0?2:c<0xf0?3:4;
+        if(width>n-i) pending=n-i;
+    }
+    unsigned complete=n-pending;
+    if(complete){
+        int chars=MultiByteToWideChar(CP_UTF8,0,(const char *)bytes,(int)complete,wide,TTY_CAP+3);
+        DWORD written;
+        if(!chars || !WriteConsoleW(h,wide,(DWORD)chars,&written,NULL) || written!=(DWORD)chars) return -1;
+    }
+    for(unsigned i=0;i<pending;i++) child->tail[index].text[i]=bytes[complete+i];
+    child->tail[index].count=pending;
+    return (LONG)count;
+}
+
+static LONG shell_input(Launch *child,HANDLE h,DWORD mode,ULONG op,ULONG count)
+{
+    volatile TtyMessage *tty=&child->box->message;
+    DWORD bits=ENABLE_LINE_INPUT|ENABLE_ECHO_INPUT|ENABLE_PROCESSED_INPUT;
+    if(child->raw){
+        if((mode&bits) || !(mode&ENABLE_VIRTUAL_TERMINAL_INPUT)) return -1;
+    }else if(!(mode&ENABLE_LINE_INPUT)) return -1;
+    if(!count && (op==TTY_RAW || op==TTY_LINE || op==TTY_GET)){
+        if(op==TTY_RAW && !child->raw){
+            if(!SetConsoleMode(h,(mode&~bits)|ENABLE_VIRTUAL_TERMINAL_INPUT)) return -1;
+            child->cooked=mode;
+            child->raw=TRUE;
+        }else if(op==TTY_LINE && !restore_input(child)) return -1;
+        tty->raw=child->raw?1u:0u;
+        return 0;
+    }
+    if(child->raw && op==TTY_POLL && (count==1 || count==4)) return console_raw_poll(h,count);
+    if(child->raw && op==TTY_READ && count==TTY_CAP) return console_raw_input(h,tty);
+    return -1;
+}
+
 static LONG serve(Launch *child)
 {
     volatile TtyMessage *tty=&child->box->message;
@@ -454,14 +538,7 @@ static LONG serve(Launch *child)
     DWORD n;
     if(count>TTY_CAP) return -1;
     if(op>=TTY_STREAM_READ && op<=TTY_STREAM_POLL) return serve_stream(child,op,count,text);
-    if((op==TTY_OUT || op==TTY_ERR) && count){
-        if(!(child->allowed&(1u<<(op==TTY_OUT?NS_OUTPUT:NS_ERROR)))) return -1;
-        HANDLE output=GetStdHandle(op==TTY_OUT?STD_OUTPUT_HANDLE:STD_ERROR_HANDLE);
-        for(ULONG i=0;i<count;i++) text[i]=tty->bytes[i];
-        int chars=MultiByteToWideChar(CP_UTF8,0,text,(int)count,wide,TTY_CAP);
-        if(!chars || !WriteConsoleW(output,wide,(DWORD)chars,&n,NULL) || n!=(DWORD)chars) return -1;
-        return (LONG)count;
-    }
+    if((op==TTY_OUT || op==TTY_ERR) && count) return write_terminal(child,op,count);
     if(op==TTY_SIZE && count==0){
         CONSOLE_SCREEN_BUFFER_INFO info;
         if(!GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE),&info)) return -1;
@@ -472,6 +549,7 @@ static LONG serve(Launch *child)
     HANDLE input=GetStdHandle(STD_INPUT_HANDLE);
     DWORD mode;
     if(!(child->allowed&(1u<<NS_INPUT)) || !GetConsoleMode(input,&mode)) return -1;
+    if(child->shell && (op!=TTY_READ || child->raw)) return shell_input(child,input,mode,op,count);
     if(op==TTY_GET && !count){tty->raw=(mode&ENABLE_LINE_INPUT)==0;return 0;}
     if(op!=TTY_READ || count!=TTY_CAP || !(mode&ENABLE_LINE_INPUT)) return -1;
     /* The shell gives the terminal to the group just after spawn. */
@@ -496,6 +574,9 @@ DWORD ns_wait(Launch *child)
             DWORD code;
             /* Restore before reporting the status, even for a background job
                whose process handle stays in the registry until waitpid. */
+            if(!restore_input(child)) return 125;
+            for(int i=0;i<2;i++)
+                if(child->tail[i].count && write_terminal(child,i?TTY_ERR:TTY_OUT,0)<0) return 125;
             release_console(child);
             return GetExitCodeProcess(child->pi.hProcess,&code)?code:125;
         }

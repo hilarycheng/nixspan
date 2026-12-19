@@ -126,11 +126,14 @@ libc(){
         }
     ' "$obj/libc-test.map"
 }
+tty_test(){
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/tty-test.obj" tests/tty-test.c
+    link_native tty-test "$obj/tty-test.obj"
+}
 fish_probe(){
     local native=$out/sbase
     [[ -d $native && ! -L $native && -f build/fish/fish-probe.lib ]]
-    "${cc[@]}" "${sdk[@]}" /Fo"$obj/tty-test.obj" tests/tty-test.c
-    link_native tty-test "$obj/tty-test.obj"
+    tty_test
     link_native fish-probe /include:main build/fish/fish-probe.lib
     awk '
         BEGIN {
@@ -180,6 +183,60 @@ fish_cargo(){
     rm -- "$tmp/err"
     rmdir "$tmp/香港 test" "$tmp"
 }
+bash_shell()(
+    local shell=$out/bash image work name
+    source tools/sbase.sh
+    [[ -f build/bash/bash.exe && ! -L build/bash && ! -L build/bash/bash.exe ]]
+    [[ ! -L $shell && ! -L $shell/bin && ! -L $out/sbase && ! -L $out/sbase/LICENSE ]]
+    work=$(mktemp -d "$out/bash-stage.XXXXXXXX")
+    trap 'rm -rf -- "$work"' EXIT
+    mkdir "$work/bin"
+    # Ignore build probes and stale utilities. Check exactly the images being installed.
+    for name in bash "${sbase_programs[@]}"; do
+        image=$out/sbase/$name.exe
+        if [[ $name == bash ]]; then image=build/bash/bash.exe; fi
+        [[ -f $image && ! -L $image ]]
+        cp "$image" "$work/bin/"
+        check_native "$work/bin/$name.exe"
+    done
+    cp "$out/sbase/LICENSE" "$work/sbase-LICENSE"
+    "${cc[@]}" /UNATIVE /Isrc /Fo"$obj/" src/bash-console.c src/win32-launch.c
+    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+        /guard:cf /cetcompat /subsystem:console /threads:1 /manifest:embed /manifestinput:tools/utf8.manifest \
+        /out:"$work/bash.exe" "$obj/bash-console.obj" "$obj/win32-launch.obj" \
+        advapi32.lib bcrypt.lib ntdll.lib kernel32.lib
+    "$tools/llvm-readobj.exe" --coff-imports --file-headers --coff-load-config "$work/bash.exe" |
+        awk '$1=="Name:" { print $2; count++; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }
+             $1=="Subsystem:" && $2=="IMAGE_SUBSYSTEM_WINDOWS_CUI" { win=1 }
+             $1=="GuardCFCheckDispatch:" && $2 ~ /^0x[1-9a-fA-F]/ { cfg=1 }
+             END {exit bad || !count || !win || !cfg}'
+    mkdir "$work/香港 test"
+    cp tests/bash-{core,shell}.bash "$work/香港 test/"
+    (
+        cd "$work/香港 test"
+        local status=0
+        ../bash.exe bash-core.bash || status=$?
+        [[ $status == 37 ]]
+        ../bash.exe bash-shell.bash
+        [[ $(../bash.exe -c 'echo command | grep command') == command ]]
+        head -c 262144 /dev/zero > expected
+        cat expected | ../bash.exe -c 'cat | cat' | cat > received
+        [[ $(sha256sum < expected) == "$(sha256sum < received)" ]]
+        echo "PASS GNU Bash binary pipeline"
+    )
+    # Never merge an unknown executable into the command search directory.
+    shopt -s nullglob dotglob
+    for image in "$shell"/bin/*; do
+        [[ -f $image && ! -L $image && -f $work/bin/${image##*/} ]] ||
+            { echo "Unexpected installed entry: $image" >&2; exit 1; }
+    done
+    mkdir -p "$shell/bin"
+    for image in "$work"/bin/* "$work/sbase-LICENSE" "$work/bash.exe"; do
+        name=${image#"$work"/}
+        [[ ! -L $shell/$name ]]
+        mv -fT -- "$image" "$shell/$name"
+    done
+)
 fish_shell(){
     local inputs=build/fish
     [[ -d $inputs && ! -L $inputs && -f $inputs/fish-shell.lib && -f $inputs/pcre2-32.lib ]]
@@ -246,12 +303,14 @@ case ${1:-all} in
     fish-interop) fish_interop ;;
     fish-bench) source tools/fish/4.9.3/benchmark.sh ;;
     fish-shell) fish_shell ;;
+    bash) bash_shell ;;
     fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;
     fish-pipeline)
         [[ -f $out/sbase/cat.exe && -f $out/sbase/grep.exe ]] || { echo "Run llvm.cmd sbase first" >&2; exit 1; }
         export NIXSPAN_TEST_PIPELINE=1
         runtime; core; shell; fish_cargo ;;
     fish-probe) runtime; core; shell; fish_probe ;;
+    tty) runtime; core; shell; tty_test ;;
     sdk) runtime ;;
     cross-sdk) runtime; source tools/cross/export.sh ;;
     core) core ;;
@@ -261,7 +320,7 @@ case ${1:-all} in
     shell) shell ;;
     libc) libc ;;
     awk|awk-check) source tools/awk.sh ;;
-    sbase) runtime; core; shell; source tools/sbase.sh ;;
+    sbase) runtime; core; shell; source tools/sbase.sh; sbase; bash tests/sbase.sh "$out" ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;
 esac

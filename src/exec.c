@@ -3,21 +3,19 @@
 API NtResumeThread(HANDLE,PULONG);
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
 int rt_pack(char *const [],char *const [],UNICODE_STRING *,WCHAR **);
-int rt_lock_image(const char *,UNICODE_STRING *,UNICODE_STRING *,UNICODE_STRING *);
-void rt_unlock_image(void);
 
 static int launch_image(const char *name,char *const argv[],char *const envp[],int spawn,const TtyPort *tty)
 {
     UNICODE_STRING image,dos,line,dir;
     WCHAR *env;
-    int slot=rt_vacancy();
-    if(slot<0 || rt_pack(argv,envp,&line,&env) || rt_lock_image(name,&image,&dos,&dir)) return -1;
+    int same=0,slot=rt_vacancy();
+    if(slot<0 || rt_pack(argv,envp,&line,&env) || rt_lock_image(name,&image,&dos,&dir,&same)) return -1;
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
     static NativeProcessInfo child;
     UNICODE_STRING data;
     /* A background job has no access to the parent shell's streams or handles. */
     TtyPort port={0};
-    int inherit=spawn?rt_clean_handles():rt_begin_transfer(&data);
+    int inherit=spawn?rt_clean_handles():rt_begin_transfer(&data,same);
     if(inherit<0){rt_unlock_image();return -1;}
     if(tty){
         port=*tty;

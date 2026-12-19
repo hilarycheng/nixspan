@@ -17,6 +17,9 @@
 
 #define CHECK(expr) do { if(!(expr)) {fprintf(stderr,"FAIL line %d errno %d\n",__LINE__,errno);return 1;} } while(0)
 
+_Static_assert(sizeof(wchar_t)==4 && sizeof(wint_t)==4,"Unicode ABI");
+_Static_assert(WINT_MAX==WEOF && WINT_MAX>0x10ffff && WINT_MIN==0,"wint_t limits");
+
 static jmp_buf basic;
 static sigjmp_buf saved;
 static volatile sig_atomic_t hits;

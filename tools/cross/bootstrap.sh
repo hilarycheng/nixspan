@@ -9,10 +9,11 @@ work=$(mktemp -d "$lib/cross.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cc=tools/cross/nixspan-cc
 "${DLLTOOL:-llvm-dlltool}" -m i386:x86-64 -d tools/cross/jump.def -l "$work/jump.lib"
+"${PYTHON:-python3}" tools/cross/unicode.py > "$work/unicode.inc"
 objects=()
 for src in tools/cross/*.c; do
     obj="$work/$(basename "$src" .c).o"
-    "$cc" -Os -Wall -Wextra -Werror -c "$src" -o "$obj"
+    "$cc" -I"$work" -Os -Wall -Wextra -Werror -c "$src" -o "$obj"
     objects+=("$obj")
 done
 "${AR:-llvm-ar}" rcs "$work/posix.lib" "${objects[@]}"

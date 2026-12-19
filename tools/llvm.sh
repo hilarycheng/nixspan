@@ -56,7 +56,7 @@ runtime(){
     mkdir -p "$sys/include/sys"
     cp include/sys/*.h "$sys/include/sys/"
     local base=(runtime io heap mapping fs env args exec)
-    local libc=(string convert calendar fnmatch stream format)
+    local libc=(string convert calendar fnmatch regex stream format)
     local members=() unit
     local sources=()
     for unit in "${base[@]}"; do sources+=("src/$unit.c"); done

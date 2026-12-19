@@ -192,7 +192,7 @@ int nsh_line(const char *p,int capture)
     static Job list[JOB_LIMIT];
     static char buffer[8192];
     size_t n=0;
-    while(p[n]) if(++n>=4096) return 2;
+    while(p[n]) if(++n>=4096) return NSH_SYNTAX;
     char *dst=buffer;
     int count=1,argc=0;
     Job *job=list;
@@ -200,10 +200,10 @@ int nsh_line(const char *p,int capture)
     for(;;){
         while(*p==' ' || *p=='\t') ++p;
         if(!*p || *p=='|'){
-            if(!argc) return 2;
+            if(!argc) return NSH_SYNTAX;
             job->args[argc]=NULL;
             if(!*p) break;
-            if(++count>JOB_LIMIT) return 2;
+            if(++count>JOB_LIMIT) return NSH_SYNTAX;
             ++p;
             ++job;
             job->count=argc=0;
@@ -212,7 +212,7 @@ int nsh_line(const char *p,int capture)
         int dest=-1;
         if((*p=='1' || *p=='2') && p[1]=='>') dest=*p++-'0';
         if(*p=='>' || *p=='<'){
-            if(job->count==REDIRECT_LIMIT) return 2;
+            if(job->count==REDIRECT_LIMIT) return NSH_SYNTAX;
             Redirect *r=&job->redirs[job->count++];
             char op=*p++;
             r->dest=dest>=0?dest:(op=='>');
@@ -220,18 +220,18 @@ int nsh_line(const char *p,int capture)
             r->append=0;
             if(op=='>' && *p=='&'){
                 ++p;
-                if((*p!='1' && *p!='2') || (p[1] && !special(p[1]))) return 2;
+                if((*p!='1' && *p!='2') || (p[1] && !special(p[1]))) return NSH_SYNTAX;
                 r->source=*p++-'0';
             }else{
                 if(op=='>' && *p=='>'){r->append=1;++p;}
                 while(*p==' ' || *p=='\t') ++p;
                 r->path=token(&p,&dst);
-                if(!r->path || !*r->path) return 2;
+                if(!r->path || !*r->path) return NSH_SYNTAX;
             }
         }else{
-            if(argc==ARG_LIMIT) return 2;
+            if(argc==ARG_LIMIT) return NSH_SYNTAX;
             char *s=token(&p,&dst);
-            if(!s) return 2;
+            if(!s) return NSH_SYNTAX;
             job->args[argc++]=s;
         }
     }

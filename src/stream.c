@@ -7,9 +7,16 @@
 #include <stdint.h>
 #include <string.h>
 
-struct nx_stream {int fd,active,readable,writable,eof,error;};
+struct nx_stream {
+    int fd,active,readable,writable,eof,error;
+    const unsigned char *memory;
+    unsigned char *buffer;
+    size_t pos,end;
+};
 static FILE streams[35]={
-    {0,1,1,0,0,0},{1,1,0,1,0,0},{2,1,0,1,0,0}
+    {.fd=0,.active=1,.readable=1},
+    {.fd=1,.active=1,.writable=1},
+    {.fd=2,.active=1,.writable=1}
 };
 FILE *const stdin=&streams[0];
 FILE *const stdout=&streams[1];
@@ -46,15 +53,24 @@ static FILE *attach(int fd,int flags)
     for(size_t i=3;i<sizeof streams/sizeof streams[0];i++){
         FILE *s=&streams[i];
         if(s->active) continue;
-        s->fd=fd;
-        s->active=1;
+        *s=(FILE){.fd=fd,.active=1};
         s->readable=(flags&O_ACCMODE)!=O_WRONLY;
         s->writable=(flags&O_ACCMODE)!=O_RDONLY;
-        s->eof=s->error=0;
         return s;
     }
     errno=EMFILE;
     return NULL;
+}
+
+FILE *fmemopen(void *restrict data,size_t size,const char *restrict mode)
+{
+    if(!data || size>PTRDIFF_MAX || mode_flags(mode)!=O_RDONLY){
+        errno=EINVAL;
+        return NULL;
+    }
+    FILE *s=attach(-1,O_RDONLY);
+    if(s){s->memory=data;s->end=size;}
+    return s;
 }
 
 FILE *fdopen(int fd,const char *mode)
@@ -79,36 +95,66 @@ FILE *fopen(const char *name,const char *mode)
     return s;
 }
 
+static int active(FILE *s)
+{
+    if(!s || !s->active){errno=EBADF;return 0;}
+    return 1;
+}
+
 int fileno(FILE *s)
 {
-    if(!s || !s->active){errno=EBADF;return -1;}
+    if(!active(s) || s->memory){errno=EBADF;return -1;}
     return s->fd;
 }
 
 int fclose(FILE *s)
 {
-    int fd=fileno(s);
-    if(fd<0) return EOF;
+    if(!active(s)) return EOF;
     s->active=0;
-    return close(fd)?EOF:0;
+    free(s->buffer);
+    return s->memory || !close(s->fd)?0:EOF;
 }
 
-int fflush(FILE *s){return s && fileno(s)<0?EOF:0;}
+int fflush(FILE *s)
+{
+    if(!s) return 0;
+    if(!active(s)) return EOF;
+    if(s->buffer && s->pos<s->end){
+        int saved=errno;
+        if(lseek(s->fd,-(off_t)(s->end-s->pos),SEEK_CUR)>=0) s->pos=s->end=0;
+        /* Pipes cannot rewind. Keep any unread bytes in the stream. */
+        errno=saved;
+    }
+    return 0;
+}
 int feof(FILE *s){return s->eof;}
 int ferror(FILE *s){return s->error;}
 void clearerr(FILE *s){s->eof=s->error=0;}
 
 int fseek(FILE *s,long offset,int origin)
 {
-    if(fileno(s)<0 || lseek(s->fd,offset,origin)<0) return -1;
+    if(!active(s)) return -1;
+    if(s->memory){
+        if(origin!=SEEK_CUR && origin!=SEEK_END && origin!=SEEK_SET){errno=EINVAL;return -1;}
+        size_t base=origin==SEEK_CUR?s->pos:origin==SEEK_END?s->end:0;
+        if(offset< -(off_t)base || offset>(off_t)(s->end-base)){errno=EINVAL;return -1;}
+        s->pos=(size_t)((off_t)base+offset);
+    }else{
+        off_t delta=offset;
+        if(origin==SEEK_CUR) delta-=(off_t)(s->end-s->pos);
+        if(lseek(s->fd,delta,origin)<0) return -1;
+        s->pos=s->end=0;
+    }
     s->eof=0;
     return 0;
 }
 
 long ftell(FILE *s)
 {
-    if(fileno(s)<0) return -1;
-    off_t pos=lseek(s->fd,0,SEEK_CUR);
+    if(!active(s)) return -1;
+    off_t pos=s->memory?(off_t)s->pos:lseek(s->fd,0,SEEK_CUR);
+    if(pos<0) return -1;
+    if(!s->memory) pos-=(off_t)(s->end-s->pos);
     if(pos>LONG_MAX){errno=EOVERFLOW;return -1;}
     return (long)pos;
 }
@@ -117,7 +163,7 @@ void rewind(FILE *s){fseek(s,0,SEEK_SET);clearerr(s);}
 
 static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
 {
-    if(!size || !count || fileno(s)<0) return 0;
+    if(!size || !count || !active(s)) return 0;
     if(count>PTRDIFF_MAX/size || !buf || !(output?s->writable:s->readable)){
         s->error=1;
         errno=count>PTRDIFF_MAX/size?EOVERFLOW:!buf?EFAULT:EBADF;
@@ -125,6 +171,16 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
     }
     if(!output && s->eof) return 0;
     size_t total=size*count,done=0;
+    if(!output && s->pos<s->end){
+        done=s->end-s->pos;
+        if(done>total) done=total;
+        memcpy(buf,(s->memory?s->memory:s->buffer)+s->pos,done);
+        s->pos+=done;
+    }
+    if(s->memory){
+        if(done<total) s->eof=1;
+        return done/size;
+    }
     while(done<total){
         unsigned char *p=(unsigned char *)buf+done;
         ssize_t n=output?write(s->fd,p,total-done):read(s->fd,p,total-done);
@@ -179,27 +235,48 @@ int fputs(const char *p,FILE *s)
 }
 int puts(const char *p){return fputs(p,stdout)==EOF?EOF:putchar('\n');}
 
-ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict stream)
+ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
 {
-    if(!line || !capacity || !stream){errno=EINVAL;return -1;}
+    if(!line || !capacity || !s){errno=EINVAL;return -1;}
+    if(!active(s) || !s->readable){s->error=1;errno=EBADF;return -1;}
+    if(s->eof) return -1;
+    /* Keep read-ahead private to read-only streams. Update streams retain
+     * the descriptor position for a subsequent write. */
+    if(!s->memory && !s->buffer){
+        s->buffer=malloc(s->writable?1:BUFSIZ);
+        if(!s->buffer){s->error=1;return -1;}
+    }
     size_t n=0;
     for(;;){
-        if(n>(size_t)PTRDIFF_MAX-2){stream->error=1;errno=EOVERFLOW;return -1;}
-        if(!*line || *capacity<n+2){
+        if(s->pos==s->end){
+            ssize_t got=s->memory?0:read(s->fd,s->buffer,s->writable?1:BUFSIZ);
+            if(got<0){s->error=1;return -1;}
+            if(!got){
+                s->eof=1;
+                if(!n) return -1;
+                break;
+            }
+            s->pos=0;
+            s->end=(size_t)got;
+        }
+        const unsigned char *p=(s->memory?s->memory:s->buffer)+s->pos;
+        size_t amount=s->end-s->pos;
+        const unsigned char *lf=memchr(p,'\n',amount);
+        if(lf) amount=(size_t)(lf-p)+1;
+        if(amount>(size_t)PTRDIFF_MAX-1-n){s->error=1;errno=EOVERFLOW;return -1;}
+        size_t need=n+amount+1;
+        if(!*line || *capacity<need){
             size_t size=128;
-            if(n) size=n+1>(size_t)PTRDIFF_MAX/2?(size_t)PTRDIFF_MAX:2*(n+1);
-            char *p=realloc(*line,size);
-            if(!p){stream->error=1;return -1;}
-            *line=p;
+            while(size<need) size=size>(size_t)PTRDIFF_MAX/2?need:size*2;
+            char *larger=realloc(*line,size);
+            if(!larger){s->error=1;return -1;}
+            *line=larger;
             *capacity=size;
         }
-        int c=fgetc(stream);
-        if(c==EOF){
-            if(!n || ferror(stream)) return -1;
-            break;
-        }
-        (*line)[n++]=(char)c;
-        if(c=='\n') break;
+        memcpy(*line+n,p,amount);
+        s->pos+=amount;
+        n+=amount;
+        if(lf) break;
     }
     (*line)[n]=0;
     return (ssize_t)n;

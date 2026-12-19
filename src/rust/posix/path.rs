@@ -52,7 +52,11 @@ pub fn host<P: AsRef<Path>>(path: P) -> Result<PathBuf> {
         _ => {}
     }
     if s.starts_with("/bin/") {
-        return Ok(bin()?.join(format!("{}.exe", command(s)?)));
+        let name = command(s)?;
+        if let Some(image) = crate::interop::image(name)? {
+            return Ok(image);
+        }
+        return Ok(bin()?.join(format!("{name}.exe")));
     }
     let drive = |b: u8| b.is_ascii_alphabetic();
     let b = s.as_bytes();

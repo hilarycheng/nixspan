@@ -425,6 +425,56 @@ The test VM also reproduced this with a PowerShell stream copy outside Fish.
 The VM-local binary check keeps SSH out of that data path.
 The launcher supports Native `/bin` utilities. Arbitrary Windows executables, job suspension and process replacement remain unsupported.
 
+## Windows clients and Oh My Fish
+
+After building Fish, stage optional packages in a **new** directory on the build host.
+The [recipe](../tools/fish/4.9.3/interop.py) requires Python 3.11 or later and curl.
+It verifies the pinned MinGit, Oh My Fish and default theme archives with SHA-256.
+It materializes the five package aliases from the verified Oh My Fish archive.
+Use `--offline` to reuse cached archives under build/interop.
+
+```sh
+nice -n 10 taskset -c 0 python3 tools/fish/4.9.3/interop.py build/interop/stage
+```
+
+Copy the resulting git and omf directories under `build\clang\interop` on Windows.
+Keep the MinGit directory layout intact. MinGit includes its own helper programs.
+The Fish executable and the Native utilities do not import the MSYS2 runtime.
+From an ordinary Windows session with the original build PATH, run the [scripted test](fish-interop.fish).
+
+```powershell
+.\llvm.cmd fish-interop
+if ($LASTEXITCODE) { throw "Fish client checks failed" }
+```
+
+This test creates a disposable repository with spaces and Traditional Chinese characters.
+It checks conflicting cwd names, Git directory options, literal messages, quotes, trailing backslashes and exit codes.
+An 8192-line pipeline sends data from Fish through Git to Native wc.
+The optional, system-provided Windows OpenSSH client reports its version and resolves a temporary configuration using `ssh -G`.
+No connection is made. Missing SSH support prints a skip. No server is required.
+The default theme reports the branch and changes to tracked files. Its right prompt displays the time.
+
+For an interactive check, use a fresh terminal with TERM and LANG as above.
+Set PATH to /bin, HOME to a private Unix drive path, and OMF_PATH to the staged omf directory in Unix spelling.
+Create `$HOME/.config/omf` and set OMF_CONFIG to that path.
+Set GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=NUL and GIT_TERMINAL_PROMPT=0 for this isolated test.
+Start the installed executable in an empty directory named `香港 git` outside any repository.
+
+```powershell
+& $fishExe -N -P -i -C 'set -g fish_function_path $HOME/.config/fish/functions $fish_function_path; source $OMF_PATH/init.fish'
+```
+
+On Linux, supply an SSH launcher which sets these variables and creates a new fixture for each run.
+
+```sh
+python3 tests/fish-terminal.py ./try-fish-omf --omf --observer ./connect
+```
+
+The PTY test verifies the theme source, editing, in-session recall, file completion and clean and dirty prompts.
+The observer checks the PIDs of Fish, Native sleep and Git during `sleep 90 | git check-ignore --stdin`.
+The test sends Ctrl+C, expects status 130 for both stages, and checks that the same shell still accepts commands.
+Run it separately from the Native heartbeat test above.
+
 ## Upstream sbase checks
 
 Use the full MSVC build and the MSYS2 host under `C:\msys64`.

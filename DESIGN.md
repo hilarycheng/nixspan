@@ -36,7 +36,7 @@ The Rust monitor waits for process exit and dispatches SIGCHLD from a normal thr
 The shell tracks logical groups of its own children. PIDs alone grant no access to other Windows processes.
 Do not run Native fork inside a threaded Windows std process.
 
-The experimental shell accepts up to 256 logical descriptors and 64 live Native children.
+The experimental shell accepts up to 256 logical descriptors and 64 live external stages.
 Only descriptors 0, 1 and 2 cross the spawn boundary.
 The shell uses the caller's Windows token. Fish file access follows Windows ACLs.
 The Rust SDK creates private files and directories with protected owner-only DACLs.
@@ -50,6 +50,29 @@ The [Native component test](tests/README.md#native-fish-component-checks) uses c
 The [Cargo dependency fixture](tests/README.md#locked-fish-cargo-checks) uses a separate, smaller descriptor table.
 Its [fixed pipeline](tests/fish-bridge.c) checks Rust pipe transfer to a single-threaded Native fork and exec launcher.
 Neither fixture runs the Fish parser. Keep their results separate from [full shell checks](tests/README.md#fish-shell-checks).
+
+### Windows clients and prompt functions
+
+The [client table](src/rust/posix/interop.rs) maps two names in the shell's virtual /bin.
+Git uses the optional MinGit tree next to Fish. SSH uses the Windows system directory.
+The shell never searches the Windows PATH or the working directory for these images.
+Global Git directory options and selected SSH file options accept Unix drive paths.
+Later arguments, including commit messages and remote commands, stay literal.
+The client PATH contains its executable directory and the Windows system directory.
+HOME and JAVA_HOME accept drive paths. This does not add a general Windows command dispatcher.
+
+Clients run with the caller's Windows token and file permissions.
+They use their own runtime and can start their own helpers within a 16-process job.
+The client job has no Native filesystem confinement. Use trusted tools and repositories.
+The launcher checks a locked, non-reparse console image and verifies the suspended process.
+The Windows SSH client can have servicing hard links. It must match the system path and TrustedInstaller owner.
+Other images retain the single-link check. Only explicit copies of the three standard handles cross the client boundary.
+Windows creates the suspended process inside its job. Closing the job terminates any remaining helpers.
+The Native launcher retains its separate handle-transfer protocol and single-process limit.
+
+The [interop checks](tests/README.md#windows-clients-and-oh-my-fish) source upstream Oh My Fish and its default theme.
+The theme calls Git for branch and tracked-change information.
+These checks cover a private session. They do not establish persistent history or a prompt speed advantage.
 
 ## Daily workflow acceptance plan
 

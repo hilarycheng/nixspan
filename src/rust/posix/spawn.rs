@@ -159,7 +159,11 @@ fn quote(out: &mut Vec<u16>, text: &str) -> Result<()> {
     append(out, 34)
 }
 // SAFETY: the caller supplies a null-terminated vector of live, terminated C strings.
-unsafe fn pack(v: *const *mut c_char, env: bool) -> Result<Vec<u16>> {
+unsafe fn pack(
+    v: *const *mut c_char,
+    env: bool,
+    mut client: Option<&mut crate::interop::Client<'_>>,
+) -> Result<Vec<u16>> {
     if v.is_null() {
         return Err(Error::EINVAL);
     }
@@ -189,8 +193,18 @@ unsafe fn pack(v: *const *mut c_char, env: bool) -> Result<Vec<u16>> {
             if !s.split_once('=').is_some_and(|(key, _)| !key.is_empty()) {
                 return Err(Error::EINVAL);
             }
-            for unit in s.encode_utf16().chain([0]) {
+            let entry = match client.as_deref() {
+                Some(c) => c.environment(s)?,
+                None => s.into(),
+            };
+            for unit in entry.encode_utf16().chain([0]) {
                 append(&mut units, unit)?
+            }
+        } else if let Some(c) = client.as_deref_mut() {
+            if i == 0 {
+                quote(&mut units, &c.image)?
+            } else {
+                quote(&mut units, &c.argument(s)?)?
             }
         } else {
             quote(&mut units, s)?
@@ -228,9 +242,11 @@ pub unsafe fn posix_spawn(
         if mask & !(1 << crate::signal::SIGINT | 1 << crate::signal::SIGQUIT) != 0 {
             return Err(Error::ENOTSUP);
         }
-        let line = unsafe { pack(argv, false) }?;
-        let env = unsafe { pack(envp, true) }?;
-        process::start(name, &line, &env, stdio, group, mask)
+        let mut client = crate::interop::Client::lookup(name)?;
+        let mut line = unsafe { pack(argv, false, client.as_mut()) }?;
+        let env = unsafe { pack(envp, true, client.as_mut()) }?;
+        let image = client.as_ref().map_or(name, |c| c.image.as_str());
+        process::start(image, client.is_some(), &mut line, &env, stdio, group, mask)
     };
     match call() {
         Ok(child) => {

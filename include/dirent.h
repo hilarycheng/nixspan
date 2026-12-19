@@ -1,6 +1,9 @@
 #pragma once
 typedef struct rt_dir DIR;
-struct dirent { unsigned long long d_ino; char d_name[1024]; };
+#define DT_UNKNOWN 0
+#define DT_DIR 4
+#define DT_REG 8
+struct dirent { unsigned long long d_ino; char d_name[1024]; unsigned char d_type; };
 DIR *opendir(const char *);
 DIR *fdopendir(int);
 struct dirent *readdir(DIR *);

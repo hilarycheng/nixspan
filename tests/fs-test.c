@@ -119,9 +119,16 @@ int main(int argc,char **argv)
     errno=0;
     while((item=readdir(dir))!=NULL){
         size_t j=0;
+#ifdef NATIVE
+        if(!strcmp(item->d_name,".")) CHECK(item->d_type==DT_DIR);
+        if(!strcmp(item->d_name,"junction")) CHECK(item->d_type==DT_UNKNOWN);
+#endif
         while(file[j] && item->d_name[j]==file[j]) ++j;
         if(!file[j] && !item->d_name[j]){
             CHECK(item->d_ino==handle.st_ino);
+#ifdef NATIVE
+            CHECK(item->d_type==DT_REG);
+#endif
             ++found;
         }
     }

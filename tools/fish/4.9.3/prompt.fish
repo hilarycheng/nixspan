@@ -48,13 +48,17 @@ end
 
 function fish_prompt
     set -l last_status $status
-    if test "$last_status" -eq 0
-        set_color cyan
+    if test "$TERM" = dumb; or test -n "$NO_COLOR"
+        printf '⋊> '
     else
-        set_color red
+        if test "$last_status" -eq 0
+            set_color cyan
+        else
+            set_color red
+        end
+        printf '⋊> '
+        set_color normal
     end
-    printf '⋊> '
-    set_color normal
     printf '%s' (prompt_pwd)
     __nixspan_git_prompt
     printf ' '

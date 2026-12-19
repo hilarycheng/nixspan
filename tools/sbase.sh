@@ -31,7 +31,7 @@ sbase()(
     bsdtar -xf "$archive" -C "$work"
     source=$work/sbase-0.1
     local change
-    for change in ls-win64 ls-metadata sed-bounds date-format hostname-short; do
+    for change in ls-win64 ls-metadata ls-color sed-bounds date-format hostname-short; do
         "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"
     done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"

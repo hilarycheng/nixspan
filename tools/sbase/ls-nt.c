@@ -2,7 +2,16 @@
 #include <dirent.h>
 #include <errno.h>
 #include <string.h>
+#include <stdlib.h>
 #include "util.h"
+
+/* Use only the fixed palette. Never emit an environment string as VT. */
+int ls_use_color(void)
+{
+    const char *enable=getenv("CLICOLOR"),*term=getenv("TERM"),*disable=getenv("NO_COLOR");
+    return enable && !strcmp(enable,"1") && term && *term && strcmp(term,"dumb") &&
+        !(disable && *disable) && isatty(STDOUT_FILENO);
+}
 
 /* ls enters each directory before reading it. Omit the inaccessible parent
  * only at the confined root. Keep the runtime's path checks intact. */

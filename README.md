@@ -5,7 +5,7 @@ Programs can link the runtime independently of the `nsh` test shell.
 The [Fish 4.9.3 build](tests/README.md#fish-shell-checks) runs the upstream parser and interactive reader on Windows.
 Its Rust SDK launches Native tools from a private `/bin`.
 See [interactive colors and drive completion](tests/README.md#interactive-color-and-drive-completion) for optional Fish settings.
-After `llvm.cmd fish-shell`, start a private session from PowerShell with the [packaged profile](tools/fish/4.9.3/session.fish).
+After `llvm.cmd fish-shell`, start a private session from PowerShell with the [packaged profile](ports/fish/4.9.3/session.fish).
 
 ```powershell
 .\build\clang\fish.exe -N -P -i -C 'source (path dirname (status fish-path))/share/nixspan/session.fish'
@@ -48,6 +48,9 @@ cl.exe /nologo /TC /std:c17 /utf-8 /W4 /WX /O2 /GS /sdl /guard:cf /MT /Iinclude 
 
 | Path | Purpose |
 | --- | --- |
+| [ports/](ports/) | Versioned recipes, source pins, package profiles and patches |
+| [tools/](tools/) | Build drivers, shared host tools and cross compiler setup |
+| [include/posix/](include/posix/) and [src/posix/](src/posix/) | Target POSIX headers and implementation for the cross SDK |
 | [unistd.h](include/unistd.h), [sys/wait.h](include/sys/wait.h), [sys/types.h](include/sys/types.h) | Public process, descriptor, pipe, and wait declarations |
 | [src/startup.c](src/startup.c) | Native entry point and return from main |
 | [src/runtime.c](src/runtime.c) | Process IDs, fork, wait, exit, and errno |

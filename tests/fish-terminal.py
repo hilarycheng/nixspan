@@ -148,11 +148,21 @@ def exercise_theme(tty, observer, light):
                    r'SAVE=0\n.* on test-prompt')
     if '⨯' in clean.rsplit('\n', 1)[-1]:
         raise RuntimeError('Clean repository marked dirty')
+    prompt('git log -1 --oneline; echo LOG=$status', r'\n[0-9a-f]{7,} .*first\nLOG=0\n')
+    prompt('git status --short --branch; echo CLEAN=$status', r'\n## test-prompt\nCLEAN=0\n')
     prompt('echo changed >> completed.txt; git diff --quiet; echo DIRTY=$status',
            r'DIRTY=1\n.* on test-prompt .*⨯')
     prompt('git status --short | grep -F completed.txt; echo PIPE=$pipestatus',
            r'\n M completed.txt\nPIPE=0 PIPE=0\n')
     print('PASS Git for Windows, clean and dirty branch prompts and Native grep', flush=True)
+    if 'PORT=0\n' in prompt('command -q awk; echo PORT=$status'):
+        prompt('printf "\u9999\u6e2f 4\\nHK 8\\n\u9999\u6e2f 11\\n" | awk \'$1=="\u9999\u6e2f"{s+=$2} END{print "\u9999\u6e2f",s}\'; echo A=$pipestatus',
+               '\\n\u9999\u6e2f 15\\nA=0 A=0\\n')
+        prompt('awk \'BEGIN{print "\u4e2d\u6587 pipe"}\' | cat; echo A=$pipestatus', '\\n\u4e2d\u6587 pipe\\nA=0 A=0\\n')
+        tty.send("""awk 'BEGIN{print "WAIT" "2026"; fflush()} {print "READ=" length($0) ":" $0 "."; exit}'""")
+        tty.read_until(rb'WAIT2026')
+        prompt('\u9999\u6e2f', '\\nREAD=2:\u9999\u6e2f\\.\\n')
+        print('PASS Awk UTF-8 console input, output and Native pipe', flush=True)
     if observer:
         tty.send('sleep 90 | git check-ignore --stdin')
         # The observer opens a different connection. It can arrive before

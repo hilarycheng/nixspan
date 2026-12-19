@@ -254,6 +254,7 @@ case ${1:-all} in
     process) process ;;
     shell) shell ;;
     libc) libc ;;
+    awk|awk-check) source tools/awk.sh ;;
     sbase) runtime; core; shell; source tools/sbase.sh ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;

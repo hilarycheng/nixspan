@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <sys/utsname.h>
 
+#ifndef NIXSPAN_HOSTED_FILES
 int rt_nt_version(unsigned *,unsigned *,unsigned *);
 
 int gethostname(char *dst,size_t len)
@@ -42,6 +43,8 @@ int uname(struct utsname *u)
        snprintf(u->version,sizeof u->version,"%u",build)<0) return -1;
     return 0;
 }
+
+#endif
 
 /* Single synthetic display identity until SID mapping exists. Never use
  * these values to authorize access. NT performs checks using the real token. */

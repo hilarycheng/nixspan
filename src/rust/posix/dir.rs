@@ -68,7 +68,7 @@ impl DIR {
                     continue;
                 };
                 if path::command(&format!("/bin/{stem}")).is_err()
-                    || crate::interop::CLIENTS.contains(&stem)
+                    || crate::interop::CONSOLE_TOOLS.contains(&stem)
                 {
                     continue;
                 }
@@ -93,8 +93,8 @@ impl DIR {
             }
             return Ok(&raw mut self.entry);
         }
-        while self.bin && self.client < crate::interop::CLIENTS.len() {
-            let name = crate::interop::CLIENTS[self.client];
+        while self.bin && self.client < crate::interop::CONSOLE_TOOLS.len() {
+            let name = crate::interop::CONSOLE_TOOLS[self.client];
             self.client += 1;
             let Ok(meta) = fs::symlink_metadata(format!("/bin/{name}")) else {
                 continue;

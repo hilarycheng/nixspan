@@ -18,7 +18,46 @@ typedef struct {
     volatile LaunchMailbox *box;
     ULONG allowed;
     BOOL joined;
+    BOOL utf8[2];
 } Launch;
+
+/* The CRT manifest covers argv, not byte-oriented console I/O. Keep the
+   setting local to this console and only while a port has a matching tty.
+   The shell owns restoration even after Ctrl+C or a failed child launch. */
+static SRWLOCK page_lock=SRWLOCK_INIT;
+static struct { ULONG users; UINT saved; } pages[2];
+
+static BOOL console_utf8(Launch *child,int output,BOOL enable)
+{
+    BOOL ok=TRUE;
+    AcquireSRWLockExclusive(&page_lock);
+    if(enable){
+        UINT cp=output?GetConsoleOutputCP():GetConsoleCP();
+        if(!cp || (pages[output].users && cp!=CP_UTF8)) ok=FALSE;
+        else if(!pages[output].users){
+            pages[output].saved=cp;
+            if(cp!=CP_UTF8) ok=output?SetConsoleOutputCP(CP_UTF8):SetConsoleCP(CP_UTF8);
+        }
+        if(ok){
+            pages[output].users++;
+            child->utf8[output]=TRUE;
+        }
+    }else if(child->utf8[output]){
+        child->utf8[output]=FALSE;
+        if(!--pages[output].users && pages[output].saved!=CP_UTF8 &&
+           (output?GetConsoleOutputCP():GetConsoleCP())==CP_UTF8){
+            UINT cp=pages[output].saved;
+            ok=output?SetConsoleOutputCP(cp):SetConsoleCP(cp);
+        }
+    }
+    ReleaseSRWLockExclusive(&page_lock);
+    return ok;
+}
+
+static void release_console(Launch *child)
+{
+    for(int i=0;i<2;i++) if(child->utf8[i]) console_utf8(child,i,FALSE);
+}
 
 int ns_foreground(int pid);
 
@@ -124,6 +163,7 @@ void ns_release(Launch *child)
     if(child->request) CloseHandle(child->request);
     if(child->reply) CloseHandle(child->reply);
     for(int i=0;i<3;i++) if(child->streams[i]) CloseHandle(child->streams[i]);
+    release_console(child);
     free(child);
 }
 
@@ -257,7 +297,7 @@ static BOOL windows_stream(HANDLE source,ULONG kind,int index,HANDLE *out)
     return DuplicateHandle(GetCurrentProcess(),source,GetCurrentProcess(),out,0,TRUE,DUPLICATE_SAME_ACCESS);
 }
 
-Launch *ns_prepare_windows(const WCHAR *path,WCHAR *line,WCHAR *env,const ULONG kind[3],
+Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,const ULONG kind[3],
                            const HANDLE handles[3],int *pid)
 {
     /* Only the SDK's fixed client table supplies path. argv[0] is never a
@@ -287,7 +327,7 @@ Launch *ns_prepare_windows(const WCHAR *path,WCHAR *line,WCHAR *env,const ULONG 
     /* Git can start helpers. Bound the whole client tree and close it on
        cancellation or when the shell releases the stage. */
     limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    limits.BasicLimitInformation.ActiveProcessLimit=16;
+    limits.BasicLimitInformation.ActiveProcessLimit=helpers?16:1;
     if(!child->job || !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,
                                                 &limits,sizeof limits)) goto done;
     InitializeProcThreadAttributeList(NULL,2,0,&bytes);
@@ -311,6 +351,10 @@ Launch *ns_prepare_windows(const WCHAR *path,WCHAR *line,WCHAR *env,const ULONG 
        !owned_image(&child->pi,path) || child->pi.dwProcessId>INT_MAX ||
        !ordinary_user(&identity,child->pi.hProcess,FALSE) ||
        !IsProcessInJob(child->pi.hProcess,child->job,&child->joined) || !child->joined) goto done;
+    if(!helpers){
+        if(kind[0]==NS_INPUT && !console_utf8(child,0,TRUE)) goto done;
+        if((kind[1]<=NS_ERROR || kind[2]<=NS_ERROR) && !console_utf8(child,1,TRUE)) goto done;
+    }
     *pid=(int)child->pi.dwProcessId;
     ok=TRUE;
 done:
@@ -450,6 +494,9 @@ DWORD ns_wait(Launch *child)
         DWORD status=WaitForMultipleObjects(child->request?2:1,waits,FALSE,INFINITE);
         if(status==WAIT_OBJECT_0){
             DWORD code;
+            /* Restore before reporting the status, even for a background job
+               whose process handle stays in the registry until waitpid. */
+            release_console(child);
             return GetExitCodeProcess(child->pi.hProcess,&code)?code:125;
         }
         if(status!=WAIT_OBJECT_0+1) return 125;

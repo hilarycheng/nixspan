@@ -25,6 +25,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn ns_prepare_windows(
         image: *const u16,
+        helpers: i32,
         line: *mut u16,
         env: *const u16,
         kind: *const u32,
@@ -71,16 +72,24 @@ static REAP: Condvar = Condvar::new();
 const SIGNALED: u32 = 0x40000000;
 const MAX_CHILDREN: usize = 64;
 
+pub(crate) enum Image<'a> {
+    Native(&'a str),
+    Port(&'a str),
+    Client(&'a str),
+}
+
 pub(crate) fn start(
-    name: &str,
-    windows: bool,
+    image: Image<'_>,
     line: &mut [u16],
     env: &[u16],
     stdio: [Option<Arc<Open>>; 3],
     group: Option<i32>,
     mask: u64,
 ) -> Result<i32> {
-    let name: Vec<_> = name.encode_utf16().chain([0]).collect();
+    let path = match image {
+        Image::Native(s) | Image::Port(s) | Image::Client(s) => s,
+    };
+    let name: Vec<_> = path.encode_utf16().chain([0]).collect();
     let mut kinds = [0; 3];
     let mut handles = [ptr::null_mut(); 3];
     let mut foreign = false;
@@ -112,9 +121,10 @@ pub(crate) fn start(
     }
     let mut pid = 0;
     let raw = unsafe {
-        if windows {
+        if !matches!(image, Image::Native(_)) {
             ns_prepare_windows(
                 name.as_ptr(),
+                matches!(image, Image::Client(_)) as i32,
                 line.as_mut_ptr(),
                 env.as_ptr(),
                 kinds.as_ptr(),

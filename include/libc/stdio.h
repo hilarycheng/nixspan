@@ -29,6 +29,8 @@ size_t fread(void *restrict,size_t,size_t,FILE *restrict);
 size_t fwrite(const void *restrict,size_t,size_t,FILE *restrict);
 int fgetc(FILE *);
 int fputc(int,FILE *);
+int getc(FILE *);
+int putc(int,FILE *);
 int getchar(void);
 int putchar(int);
 char *fgets(char *restrict,int,FILE *restrict);

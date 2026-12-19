@@ -29,6 +29,44 @@ check(){
     fi
     echo "PASS $line"
 }
+# Text and field operations run through the same Native shell as interactive use.
+printf 'pear\napple\npear\nbanana\n' > "$tmp/fruit"
+printf '10\n2\n-3.25\n1.5\n0\n' > "$tmp/numbers"
+printf 'a\nb\nd\n' > "$tmp/left"
+printf 'a\nc\nd\n' > "$tmp/right"
+printf '1,red\n2,blue\n' > "$tmp/color"
+printf '1,apple\n2,berry\n' > "$tmp/name"
+check "sort $tmp/fruit | uniq" 0 $'apple\nbanana\npear\n'
+check "sort -n $tmp/numbers" 0 $'-3.25\n0\n1.5\n2\n10\n'
+check "sort -ru $tmp/fruit" 0 $'pear\nbanana\napple\n'
+check "sort -C $tmp/fruit" 1
+check "cut -d , -f 2 $tmp/color" 0 $'red\nblue\n'
+check 'echo.exe "香港ABC" | cut -c 2-3' 0 $'港A\n'
+check "paste -d , $tmp/left $tmp/right" 0 $'a,a\nb,c\nd,d\n'
+check "paste -s -d , $tmp/left" 0 $'a,b,d\n'
+check "comm -12 $tmp/left $tmp/right" 0 $'a\nd\n'
+check "join -t , $tmp/color $tmp/name" 0 $'1,red,apple\n2,blue,berry\n'
+check 'echo.exe "Hello 香港" | tr a-z A-Z' 0 $'HELLO 香港\n'
+check 'echo.exe "aaabbc" | tr -s a-z' 0 $'abc\n'
+check 'echo.exe "a123b" | tr -d 0-9' 0 $'ab\n'
+printf 'a\tb\n' > "$tmp/tab"
+check "expand -t 4 $tmp/tab" 0 $'a   b\n'
+check "expand -t 4 $tmp/tab | unexpand -t 4" 0 $'a\tb\n'
+check 'echo.exe abcdefg | fold -w 3' 0 $'abc\ndef\ng\n'
+check "cmp $tmp/left $tmp/left" 0
+check "cmp -s $tmp/left $tmp/right" 1
+check "cmp $tmp/left $tmp/right" 1 "$tmp/left $tmp/right differ: byte 3, line 2"$'\n'
+check "split -l 2 $tmp/fruit $tmp/part" 0
+check "cat $tmp/partaa $tmp/partab | cmp - $tmp/fruit" 0
+check "split -b 3 -d $tmp/left $tmp/chunk" 0
+check "cat $tmp/chunk00 $tmp/chunk01 | cmp - $tmp/left" 0
+printf '\001x\000Hello\000World\000' > "$tmp/raw"
+check "strings $tmp/raw" 0 $'Hello\nWorld\n'
+printf 'build test\ntest ship\n' > "$tmp/deps"
+check "tsort $tmp/deps" 0 $'build\ntest\nship\n'
+check 'pathchk -p file.txt' 0
+check 'pathchk -P "docs/-file"' 1 '' $'pathchk: docs/-file: leading \'-\' in component of filename\n'
+
 check true.exe 0
 check false.exe 1
 check 'echo.exe "Hello Nixspan" | cat' 0 $'Hello Nixspan\n'

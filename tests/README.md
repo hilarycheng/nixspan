@@ -93,6 +93,8 @@ It compiles these upstream commands directly from the archive.
 | --- | --- |
 | Process and environment | `true`, `false`, `printenv`, `sleep` |
 | Text and streams | `echo`, `cat`, `wc`, `head`, `tail`, `rev`, `uniq` |
+| Sorting and fields | `sort`, `tsort`, `comm`, `join`, `cut`, `paste` |
+| Conversion and comparison | `tr`, `fold`, `expand`, `unexpand`, `strings`, `split`, `cmp`, `pathchk` |
 | Paths and files | `pwd`, `basename`, `dirname`, `cp`, `mv`, `touch`, `unlink`, `rmdir` |
 
 It stages the Windows ports of `mkdir`, `rm` and `ls` under `build/clang/obj/sbase`.
@@ -111,6 +113,12 @@ $bin = (Resolve-Path .\build\clang\sbase).Path
 ```
 
 Expect `Hello Nixspan` and `1 2 14` respectively.
+
+For example, run `sort input.txt | uniq -c` inside the shell.
+Numeric sort accepts signed decimal keys, fractions and decimal exponents.
+The runtime retains up to 18 significant decimal digits before conversion to double.
+It does not implement hexadecimal floats, special values or correctly rounded conversion for every decimal.
+The upstream sort reads its input into memory. Use bounded inputs for large-file comparisons.
 
 ### Filesystem ports
 

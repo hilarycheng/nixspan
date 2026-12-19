@@ -2,8 +2,20 @@
 #include <limits.h>
 #include <errno.h>
 #include <unistd.h>
+#include <ctype.h>
+#include <float.h>
+#include <stdint.h>
 
 typedef unsigned long long U;
+
+/* Validate the byte span before calculating offsets into an array. */
+static int array_span(size_t count,size_t size)
+{
+    if(!count) return 0;
+    if(!size){errno=EINVAL;return 0;}
+    if(count>PTRDIFF_MAX/size){errno=EOVERFLOW;return 0;}
+    return 1;
+}
 
 static void swap_item(unsigned char *a,unsigned char *b,size_t size)
 {
@@ -17,6 +29,7 @@ static void swap_item(unsigned char *a,unsigned char *b,size_t size)
 /* In-place heapsort bounds stack usage even for already sorted directories. */
 void qsort(void *base,size_t count,size_t size,int (*compare)(const void *,const void *))
 {
+    if(!array_span(count,size)) return;
     unsigned char *a=base;
     size_t start=count/2;
     while(count>1){
@@ -36,6 +49,7 @@ void qsort(void *base,size_t count,size_t size,int (*compare)(const void *,const
 void *bsearch(const void *key,const void *base,size_t count,size_t size,
               int (*compare)(const void *,const void *))
 {
+    if(!array_span(count,size)) return NULL;
     const unsigned char *first=base;
     while(count){
         size_t mid=count/2;
@@ -114,6 +128,55 @@ unsigned long strtoul(const char *s,char **end,int base)
 {
     int neg=0;
     return (unsigned long)parse(s,end,base,ULONG_MAX,0,&neg);
+}
+
+/* Decimal keys for sort -n. Keep up to 18 significant digits in a signed
+ * integer, then apply the decimal exponent in bounded steps. */
+double strtod(const char *restrict text,char **restrict end)
+{
+    const char *p=text;
+    if(end) *end=(char *)text;
+    while(isspace((unsigned char)*p)) ++p;
+    int negative=*p=='-';
+    if(*p=='+' || *p=='-') ++p;
+    long long mantissa=0,scale=0;
+    int point=0,seen=0;
+    while(isdigit(*p) || (*p=='.' && !point)){
+        if(*p=='.'){point=1;++p;continue;}
+        seen=1;
+        if(mantissa<100000000000000000LL){
+            mantissa=mantissa*10+(*p-'0');
+            if(point) --scale;
+        }else if(!point) ++scale;
+        ++p;
+    }
+    if(!seen) return 0;
+    if(*p=='e' || *p=='E'){
+        const char *q=p+1;
+        int minus=*q=='-';
+        if(*q=='-' || *q=='+') ++q;
+        if(isdigit(*q)){
+            long long exponent=0;
+            while(isdigit(*q)){
+                if(exponent<LLONG_MAX/100) exponent=exponent*10+(*q-'0');
+                ++q;
+            }
+            scale+=minus?-exponent:exponent;
+            p=q;
+        }
+    }
+    if(end) *end=(char *)p;
+    double value=(double)mantissa;
+    if(mantissa){
+        static const double powers[]={1e1,1e2,1e4,1e8,1e16,1e32,1e64,1e128,1e256};
+        if(scale>400) scale=400;
+        if(scale< -400) scale=-400;
+        unsigned n=(unsigned)(scale<0?-scale:scale);
+        for(unsigned i=0;n;n>>=1,++i)
+            if(n&1) value=scale<0?value/powers[i]:value*powers[i];
+        if(value>DBL_MAX || value<DBL_MIN) errno=ERANGE;
+    }
+    return negative?-value:value;
 }
 
 int atoi(const char *s){return (int)strtol(s,NULL,10);}

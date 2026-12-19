@@ -4,7 +4,7 @@ use crate::{Error, Result, path};
 use std::{borrow::Cow, path::PathBuf};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-pub(crate) const CONSOLE_TOOLS: [&str; 3] = ["git", "ssh", "awk"];
+pub(crate) const CONSOLE_TOOLS: &[&str] = &["git", "ssh", "curl", "awk"];
 
 fn system_dir() -> Result<PathBuf> {
     let mut buf = [0u16; 260];
@@ -25,6 +25,7 @@ pub(crate) fn image(name: &str) -> Result<Option<PathBuf>> {
             .ok_or(Error::ENOENT)?
             .join(r"interop\git\ucrt64\bin\git.exe"),
         "ssh" => system_dir()?.join(r"OpenSSH\ssh.exe"),
+        "curl" => system_dir()?.join("curl.exe"),
         "awk" => path::bin()?
             .parent()
             .ok_or(Error::ENOENT)?
@@ -135,7 +136,11 @@ impl<'a> Client<'a> {
                 .parent()
                 .ok_or(Error::EINVAL)?;
             let system = system_dir()?;
-            let path = std::env::join_paths([dir, &system]).map_err(|_| Error::EINVAL)?;
+            let path = if dir == system {
+                system.into_os_string()
+            } else {
+                std::env::join_paths([dir, &system]).map_err(|_| Error::EINVAL)?
+            };
             return Ok(format!("PATH={}", path.to_str().ok_or(Error::EILSEQ)?).into());
         }
         if (key.eq_ignore_ascii_case("HOME") || key.eq_ignore_ascii_case("JAVA_HOME"))

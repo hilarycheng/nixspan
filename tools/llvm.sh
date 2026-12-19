@@ -296,6 +296,30 @@ fish_shell(){
         )
     )
 }
+fish_curl()(
+    local tmp exe script
+    [[ -f $out/fish.exe ]]
+    tmp=$(mktemp -d "$out/curl-test.XXXXXXXX")
+    trap 'rm -rf -- "$tmp"' EXIT
+    "${cc[@]}" /UNATIVE /Isrc /Fo"$tmp/" tests/client-images.c src/win32-launch.c
+    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+        /guard:cf /cetcompat /subsystem:console /threads:1 /out:"$tmp/check.exe" \
+        "$tmp/client-images.obj" "$tmp/win32-launch.obj" advapi32.lib bcrypt.lib ntdll.lib kernel32.lib
+    (cd "$tmp"; ./check.exe)
+    exe=$PWD/$out/fish.exe
+    script=$(cygpath -am tests/fish-curl.fish)
+    mkdir "$tmp/home" "$tmp/香港 curl"
+    export MSYS2_ENV_CONV_EXCL='PATH;HOME'
+    HOME=$(cygpath -au "$tmp/home")
+    export HOME TERM=xterm-256color LANG=C.UTF-8
+    (
+        cd "$tmp/香港 curl"
+        { printf '\000\032\377\r\n'; head -c 262144 /dev/zero; printf '\200\000end'; } > payload
+        PATH=/bin "$exe" -N -P "$script"
+        [[ $(sha256sum < payload) == "$(sha256sum < received)" ]]
+        echo "PASS Windows curl binary stream through Native cat"
+    )
+)
 fish_interop()(
     local tmp exe script
     [[ -f $out/interop/git/ucrt64/bin/git.exe && -f $out/interop/omf/init.fish ]] ||
@@ -315,6 +339,7 @@ fish_interop()(
     (cd "$tmp/香港 git"; PATH=/bin "$exe" -N -P "$script")
 )
 case ${1:-all} in
+    fish-curl) fish_curl ;;
     fish-interop) fish_interop ;;
     fish-bench) source ports/fish/4.9.3/benchmark.sh ;;
     fish-shell) fish_shell ;;

@@ -1,16 +1,15 @@
 """Cross-build locked Fish dependencies. Use --check-shell for the full Cargo diagnostic."""
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 
 sys.dont_write_bytecode = True
-from build import FISH_SHA256, HERE, OUT, ROOT, TARGET, VERSION, unpack
+from build import FISH_SHA256, HERE, OUT, ROOT, TARGET, VERSION, cargo_target, unpack
 
 
-def run(work, check):
+def run(work):
     archive = f'fish-{VERSION}.tar.xz'
     unpack(work, archive, f'https://github.com/fish-shell/fish-shell/releases/download/{VERSION}/{archive}',
            FISH_SHA256)
@@ -18,22 +17,8 @@ def run(work, check):
     for patch in ['cargo-windows.patch', 'common.patch', 'readable.patch', 'stdio.patch']:
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
                         '-i', HERE / patch], cwd=fish, check=True)
-    target = work / 'target'
-    flags = ['-ffreestanding', '-fno-builtin', '-fstack-protector-strong',
-             '-Werror=implicit-function-declaration', '-Xclang', '-cfguard']
-    for directory in ['include/freestanding', 'include/libc', 'include']:
-        flags.append('-I' + str(ROOT / directory))
-    rust = ['--check-cfg=cfg(nixspan_native)', '-Cpanic=abort', '-Ccontrol-flow-guard=yes', '-Coverflow-checks=yes',
-            '-Copt-level=s', '-Ccodegen-units=1', '-Cembed-bitcode=yes']
-    env = dict(os.environ, NIXSPAN_FISH_SRC=str(fish / 'src'), NIXSPAN_RUST_SDK=str(ROOT / 'src/rust'),
-               CC_x86_64_pc_windows_msvc='clang-11', AR_x86_64_pc_windows_msvc='llvm-lib-20',
-               CFLAGS_x86_64_pc_windows_msvc=' '.join(flags), PCRE2_SYS_STATIC='1',
-               CARGO_PROFILE_DEV_DEBUG='0', CARGO_TARGET_DIR=str(target), RUSTFLAGS=' '.join(rust))
+    target, flags, rust, env = cargo_target(work, fish)
     common = ['--locked', '-j1', '--target', TARGET]
-    if check:
-        subprocess.run(['cargo', 'check', *common, '--keep-going', '--no-default-features',
-                        '--bin', 'fish'], cwd=fish, env=env, check=True)
-        return
     crates = ['fish-widestring', 'fish-tempfile', 'fish-build-helper', 'fish-util', 'fish-common', 'pcre2']
     args = ['cargo', 'build', *common, '--message-format=json-render-diagnostics']
     # pcre2 belongs to the root fish dependency graph, outside the workspace.
@@ -72,4 +57,8 @@ if __name__ == '__main__':
         sys.exit('usage: cargo.py [--check-shell]')
     OUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-        run(Path(tmp), bool(sys.argv[1:]))
+        if sys.argv[1:]:
+            from shell import run as full_shell
+            full_shell(Path(tmp), check=True)
+        else:
+            run(Path(tmp))

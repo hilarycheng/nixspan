@@ -11,13 +11,6 @@ API RtlUnicodeToUTF8N(char *,ULONG,PULONG,PCWSTR,ULONG);
 API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 
-typedef struct {
-    LARGE_INTEGER allocation,EndOfFile;
-    ULONG links;
-    BOOLEAN deleting,Directory;
-} FILE_STANDARD_INFORMATION;
-#define FilePositionInformation ((FILE_INFORMATION_CLASS)14)
-#define FileStandardInformation ((FILE_INFORMATION_CLASS)5)
 enum { CAP=4096 };
 static WCHAR cwd[CAP],path[CAP],input[CAP];
 static size_t used,rootlen;
@@ -28,11 +21,21 @@ static void copy_units(volatile WCHAR *dst,const WCHAR *src,size_t n)
     for(size_t j=0;j<n;j++) dst[j]=src[j];
 }
 
+/* Windows preserves the spelling of the inherited drive. Match absolute
+   /c/... paths without case-folding any component of the confined root. */
+static WCHAR drive_letter(WCHAR c)
+{
+    if(c>='a' && c<='z') return (WCHAR)(c-'a'+'A');
+    return c>='A' && c<='Z'?c:0;
+}
+
 static int init_dir(void)
 {
     if(used) return 0;
     ULONG n=RtlGetCurrentDirectory_U(sizeof cwd,cwd);
-    if(n<6 || n>=sizeof cwd || cwd[1]!=':') return fail(EIO);
+    if(n<6 || n>=sizeof cwd || (n&1) || cwd[1]!=':' || cwd[2]!='\\') return fail(EIO);
+    cwd[0]=drive_letter(cwd[0]);
+    if(!cwd[0]) return fail(EIO);
     if(n/2>CAP-6) return fail(ENAMETOOLONG);
     used=n/2;
     while(used>3 && cwd[used-1]=='\\') --used;
@@ -155,9 +158,9 @@ static int resolve(const char *name,UNICODE_STRING *out)
         if(n==2){input[2]='\\';n=3;}
     }
     if(n>=3 && input[1]==':' && input[2]=='\\'){
-        WCHAR drive=input[0]|32;
-        if(drive<'a' || drive>'z') return fail(EINVAL);
-        path[len++]=(WCHAR)(drive-32);path[len++]=':';path[len++]='\\';
+        WCHAR drive=drive_letter(input[0]);
+        if(!drive) return fail(EINVAL);
+        path[len++]=drive;path[len++]=':';path[len++]='\\';
         i=3;
     }else{
         if(input[0]=='\\') return fail(EACCES);

@@ -203,7 +203,7 @@ int wmain(int argc,WCHAR **argv)
     if(functions) csv=TRUE;
     if(argc!=1 && !libc && !fd && !process && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
-    fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",level);
+    fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",identity.level);
     if(libc) return run(L"libc-test.exe",BENCH,5);
     if(fd) return run(L"fd-test.exe",BENCH,4);
     if(process) return run(L"process-test.exe",BENCH,3);

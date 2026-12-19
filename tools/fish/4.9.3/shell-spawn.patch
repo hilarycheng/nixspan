@@ -1,0 +1,31 @@
+--- a/build.rs
++++ b/build.rs
+@@ -79 +79,4 @@
+-            if matches!(target_os().as_str(), "openbsd" | "android") {
++            if target_os() == "windows" {
++                // The Nixspan Rust SDK provides the spawn API directly.
++                true
++            } else if matches!(target_os().as_str(), "openbsd" | "android") {
+--- a/src/exec.rs
++++ b/src/exec.rs
+@@ -459,0 +460,5 @@
++    // Nixspan cannot fork the multithreaded Win32 host. Its spawn backend
++    // sets up the child group and file actions before releasing the child.
++    if cfg!(windows) {
++        return true;
++    }
+@@ -483,0 +489,6 @@
++    if cfg!(windows) {
++        // Replacing this threaded process is unsupported. Preserve the shell's
++        // descriptors and signal handlers, and let the caller set failure status.
++        eprintln!("exec: process replacement is unavailable on Nixspan");
++        return;
++    }
+--- a/src/threads/threads.rs
++++ b/src/threads/threads.rs
+@@ -2,0 +3 @@
++#[cfg(not(windows))]
+@@ -36,0 +38 @@
++    #[cfg(not(windows))]
+@@ -39,0 +42 @@
++    #[cfg(not(windows))]

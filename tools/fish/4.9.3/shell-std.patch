@@ -1,0 +1,21 @@
+--- a/src/bin/fish.rs
++++ b/src/bin/fish.rs
+@@ -556 +556 @@
+-        match File::open(path) {
++        match File::open(&path) {
+--- a/src/key.rs
++++ b/src/key.rs
+@@ -197 +197 @@
+-        if c == char::from(tm.c_cc[SpecialCharacterIndices::VERASE as usize]) {
++        if c == char::from(tm.control_chars[SpecialCharacterIndices::VERASE as usize]) {
+--- a/crates/tempfile/src/lib.rs
++++ b/crates/tempfile/src/lib.rs
+@@ -110,4 +110 @@
+-    mod private_dir {
+-        include!(concat!(env!("NIXSPAN_RUST_SDK"), "/private_dir.rs"));
+-    }
+-    let base = std::env::temp_dir().canonicalize()?;
++    let base = std::fs::canonicalize(std::env::temp_dir())?;
+@@ -116 +113 @@
+-        match private_dir::create(&path) {
++        match std::fs::DirBuilder::new().create(&path) {

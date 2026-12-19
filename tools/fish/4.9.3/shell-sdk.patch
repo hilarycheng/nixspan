@@ -1,0 +1,62 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -139 +139 @@
+-libc.workspace = true
++libc = { package = "nixspan-libc", path = "../posix/libc" }
+@@ -142 +142,2 @@
+-nix.workspace = true
++nix = { package = "nixspan-posix", path = "../posix" }
++std = { package = "nixspan-std", path = "../posix/std" }
+--- a/crates/common/Cargo.toml
++++ b/crates/common/Cargo.toml
+@@ -12,2 +12,3 @@
+-libc.workspace = true
+-nix.workspace = true
++libc = { package = "nixspan-libc", path = "../../../posix/libc" }
++nix = { package = "nixspan-posix", path = "../../../posix" }
++std = { package = "nixspan-std", path = "../../../posix/std" }
+--- a/crates/tempfile/Cargo.toml
++++ b/crates/tempfile/Cargo.toml
+@@ -9,0 +10 @@
++std = { package = "nixspan-std", path = "../../../posix/std" }
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -353 +352,0 @@
+- "libc",
+@@ -356 +355,3 @@
+- "nix 0.31.3",
++ "nixspan-libc",
++ "nixspan-posix",
++ "nixspan-std",
+@@ -402,2 +403,3 @@
+- "libc",
+- "nix 0.31.3",
++ "nixspan-libc",
++ "nixspan-posix",
++ "nixspan-std",
+@@ -511,0 +514 @@
++ "nixspan-std",
+@@ -901,0 +905,23 @@
++name = "nixspan-libc"
++version = "0.1.0"
++dependencies = [
++ "nixspan-posix",
++]
++
++[[package]]
++name = "nixspan-posix"
++version = "0.1.0"
++dependencies = [
++ "bitflags",
++ "libc",
++ "windows-sys 0.61.2",
++]
++
++[[package]]
++name = "nixspan-std"
++version = "0.1.0"
++dependencies = [
++ "nixspan-posix",
++]
++
++[[package]]

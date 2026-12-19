@@ -94,3 +94,15 @@ int unsetenv(const char *name)
     }
     return 0;
 }
+
+API RtlGetVersion(PRTL_OSVERSIONINFOW);
+int rt_nt_version(unsigned *major,unsigned *minor,unsigned *build)
+{
+    RTL_OSVERSIONINFOW v={0};
+    v.dwOSVersionInfoSize=sizeof v;
+    if(RtlGetVersion(&v)<0) return fail(EIO);
+    *major=v.dwMajorVersion;
+    *minor=v.dwMinorVersion;
+    *build=v.dwBuildNumber;
+    return 0;
+}

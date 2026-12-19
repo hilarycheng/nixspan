@@ -695,6 +695,15 @@ Use an isolated Wine prefix on Linux. On Windows omit the Wine option.
 nice -n 10 taskset -c 0 python3 -B tests/telnet-pipe.py build/clients/stage/telnet.exe --wine wine64
 ```
 
+The [nc check](nc-loopback.py) verifies a refused connection and a binary exchange on IPv4 loopback.
+The peer waits for EOF before sending a different reply. Both directions include every byte value.
+Use a regular input file for this check. Wine can reject `PeekNamedPipe` on inherited Linux pipes.
+This test checks half-close and redirected output. Use Windows for the shell pipeline checks.
+
+```sh
+nice -n 10 taskset -c 0 python3 -B tests/nc-loopback.py build/clients/stage/nc.exe --wine wine64
+```
+
 ### Fish client lookup
 
 For a fresh Fish package, copy the three staged files into `build\clang\ports`.

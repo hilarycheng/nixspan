@@ -365,12 +365,35 @@ static int receive_file(HANDLE h,int fd,ULONG kind)
     return 0;
 }
 
+API NtSetEvent(HANDLE,PLONG);
+#ifdef NX_PROMPT_TIMING
+#include "lifecycle/child.h"
+#endif
+
+static int await_offer(const LaunchTicket *ticket,const volatile LaunchMailbox *box)
+{
+    WarmGate gate=box->gate;
+    if(gate.magic!=NS_WARM || gate.parent!=ticket->parent || gate.child!=(ULONG)getpid() ||
+       (LONG_PTR)gate.ready<=0 || (LONG_PTR)gate.release<=0 || gate.ready==gate.release ||
+       (((ULONG_PTR)gate.ready|(ULONG_PTR)gate.release)&3)) return -1;
+    LARGE_INTEGER timeout={.QuadPart=-50000000LL};
+    NTSTATUS status=NtSetEvent(gate.ready,NULL);
+    if(!status) status=NtWaitForSingleObject(gate.release,FALSE,&timeout);
+#ifdef NX_PROMPT_TIMING
+    life_ticks[0]=life_counter();
+#endif
+    NtClose(gate.ready);
+    NtClose(gate.release);
+    return status || rt_clean_handles()?-1:0;
+}
+
 static int receive_launch(const LaunchTicket *ticket)
 {
 #ifdef NX_LIFE_TRACE
     if(ticket->trace_version!=NS_TRACE_VERSION) return -1;
 #endif
-    if((ticket->magic!=NS_LAUNCH && ticket->magic!=NS_SHELL) || ticket->parent!=(ULONG)getppid() ||
+    ULONG expected=ticket->magic==NS_WARM?NS_LAUNCH:ticket->magic;
+    if((expected!=NS_LAUNCH && expected!=NS_SHELL) || ticket->parent!=(ULONG)getppid() ||
        !ticket->name[0] || ticket->name[NS_NAME-1] || rt_clean_handles()) return -1;
     UNICODE_STRING name;
     RtlInitUnicodeString(&name,ticket->name);
@@ -384,11 +407,14 @@ static int receive_launch(const LaunchTicket *ticket)
     NTSTATUS status=NtMapViewOfSection(section,SELF,&view,0,0,NULL,&size,2,0,PAGE_READONLY);
     NtClose(section);
     if(status<0) return -1;
-    if(size<sizeof(LaunchMailbox)){NtUnmapViewOfSection(SELF,view);return -1;}
+    if(size<sizeof(LaunchMailbox) || (ticket->magic==NS_WARM && await_offer(ticket,view))){
+        NtUnmapViewOfSection(SELF,view);
+        return -1;
+    }
     /* Validate a private snapshot. Do not consult shared memory twice. */
     rt_mounts=((volatile const LaunchMailbox *)view)->mounts;
     LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
-    if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=ticket->magic ||
+    if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=expected ||
        offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
     if(validate_mounts()) return -1;
     if(offer.magic==NS_SHELL && remember_shell()) return -1;

@@ -44,6 +44,13 @@ def check(lab):
                 p.stdout.endswith(prefix + '\nSTATUS0\n' + top + '\nSTATUS0\n'):
             raise RuntimeError(p.stdout)
 
+    for change, state in [('', 'hit'), ('set -lx NX_TEST_CHANGE 1; ', 'fresh'), ('cd ..; ', 'fresh')]:
+        p = run(nested, scope + commands[9] + '; ' + change + commands[10])
+        if (p.returncode or p.stdout.count('STATUS0\n') != 2 or
+                not p.stdout.endswith(top + '\nSTATUS0\n') or
+                f'prompt-pool 1 10 {state}\n' not in p.stderr):
+            raise RuntimeError(('Invalid prompt handoff', change, p.stdout, p.stderr))
+
     def rejected(cwd, query='rev-parse --git-dir', **extra):
         p = run(cwd, scope + 'command git ' + query, **extra)
         if not p.returncode or p.stdout or re.search(r' (?:fresh|hit)$', p.stderr, re.M):
@@ -57,7 +64,7 @@ def check(lab):
     rejected(nested, GIT_CEILING_DIRECTORIES=top)
     (nested/'.git').write_text('gitdir: ../../.git\n', encoding='utf-8')
     rejected(nested)
-    print('PASS: root, nested, 11 native queries, rejected overrides, ceilings and gitfile')
+    print('PASS: root, nested, 11 native queries, handoff, cwd/env changes, rejected overrides, ceilings and gitfile')
     costs = run(repo, 'command path-cost')
     measurements = [[], [], []]
     for line in costs.stdout.splitlines():

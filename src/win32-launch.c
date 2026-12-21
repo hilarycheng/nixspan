@@ -57,6 +57,7 @@ struct Launch {
     long long life[12];
 #ifdef NX_PROMPT_TIMING
     PromptTimes prompt;
+    long long warm_ready;
 #endif
 #endif
     PROCESS_INFORMATION pi;
@@ -69,7 +70,7 @@ struct Launch {
     DWORD cooked;
     HANDLE bin,interrupt;
 #ifdef NX_PROMPT_POOL
-    HANDLE marker;
+    HANDLE marker,release;
 #endif
 #ifdef NIXSPAN_CLIENTS
     ClientHost *clients;
@@ -264,6 +265,7 @@ void ns_release(Launch *child)
     if(child->bin) CloseHandle(child->bin);
 #ifdef NX_PROMPT_POOL
     if(child->marker) CloseHandle(child->marker);
+    if(child->release) CloseHandle(child->release);
 #endif
     if(child->interrupt) CloseHandle(child->interrupt);
     if(child->request) CloseHandle(child->request);
@@ -326,7 +328,7 @@ static BOOL bind_native(Launch *child,LaunchOffer *offer,const ULONG kind[3],con
 /* Arguments and environment are already checked, terminated UTF-16 buffers.
    Resolve commands relative to the shell's locked installation, never cwd. */
 static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
-                              const HANDLE handles[3],int *pid,BOOL shell,const WCHAR *cwd)
+                              const HANDLE handles[3],int *pid,BOOL shell,const WCHAR *cwd,BOOL warm)
 {
 #ifdef NX_LIFE_PARENT
     long long begin=life_now();
@@ -370,7 +372,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_NATIVE,FALSE)) goto fail;
     LIFE_POINT(2);
     ticket.parent=GetCurrentProcessId();
-    ticket.magic=shell?NS_SHELL:NS_LAUNCH;
+    ticket.magic=shell?NS_SHELL:warm?NS_WARM:NS_LAUNCH;
     if(BCryptGenRandom(NULL,(BYTE *)nonce,sizeof nonce,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
        swprintf_s(key,ARRAYSIZE(key),L"Local\\NixSpan%016llX%016llX",nonce[0],nonce[1])<0 ||
        !local_section_path(ticket.name,ARRAYSIZE(ticket.name),key)) goto fail;
@@ -422,7 +424,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
         if(!child->clients) goto fail;
     }
 #endif
-    child->box->mounts=session;
+    if(!warm) child->box->mounts=session;
     child->box->offer=offer;
     *pid=(int)child->pi.dwProcessId;
     CloseHandle(image);
@@ -441,12 +443,12 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
                    const HANDLE handles[3],int *pid)
 {
     BOOL bash=session.count && name && !wcscmp(name,L"bash");
-    return prepare_native(name,line,env,kind,handles,pid,bash,NULL);
+    return prepare_native(name,line,env,kind,handles,pid,bash,NULL,FALSE);
 }
 
 Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
 {
-    return prepare_native(L"bash",line,env,kind,handles,pid,TRUE,NULL);
+    return prepare_native(L"bash",line,env,kind,handles,pid,TRUE,NULL,FALSE);
 }
 
 /* Install the wait endpoint before resuming the interpreter. The controller
@@ -623,11 +625,16 @@ int ns_resume(Launch *child,int group)
     tty->members[0].pid=tty->leader;
     tty->members[0].group=group;
     LIFE_POINT(9);
-    DWORD previous=ResumeThread(child->pi.hThread);
+    BOOL ok;
+#ifdef NX_PROMPT_POOL
+    if(child->release) ok=SetEvent(child->release);
+    else
+#endif
+    ok=ResumeThread(child->pi.hThread)==1;
 #ifdef NX_PROMPT_TIMING
     child->prompt.resumed=life_now();
 #endif
-    return previous==1;
+    return ok;
 }
 
 HANDLE ns_process(const Launch *child){return child->pi.hProcess;}

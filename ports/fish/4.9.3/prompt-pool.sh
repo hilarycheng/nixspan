@@ -6,9 +6,15 @@ git_image=${NIXSPAN_PROMPT_GIT:-build/git/nxgit.exe}
 [[ -f $git_image && ! -L $git_image ]]
 cp -- "$git_image" "$lab/bin/nxgit.exe"
 check_native "$lab/bin/nxgit.exe"
+daemon_image=${NIXSPAN_DAEMON_IMAGE:-${git_image%/*}/nxgitd.exe}
+if [[ -e $daemon_image ]]; then
+    [[ -f $daemon_image && ! -L $daemon_image ]]
+    cp -- "$daemon_image" "$lab/bin/nxgitd.exe"
+    check_native "$lab/bin/nxgitd.exe"
+fi
 for name in fish fish-prompt; do
     options=()
-    if [[ $name == fish-prompt ]]; then options+=(/DNX_PROMPT_POOL); fi
+    if [[ $name == fish-prompt ]]; then options+=(/DNX_PROMPT_POOL /DNX_FISH_PREWARM /DNX_FISH_DAEMON); fi
     "${cc[@]}" /UNATIVE /MD /Isrc "${options[@]}" /Fo"$lab/$name.obj" src/win32-launch.c
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /stack:8388608 /include:main /out:"$lab/bin/$name.exe" \

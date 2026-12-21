@@ -45,19 +45,20 @@ static Launch *prompt_start(size_t query,WCHAR *env,const WCHAR *cwd,const ULONG
     return prepare_native(L"nxgit",line,env,kind,handles,pid,FALSE,cwd,warm?NS_WARM:NS_LAUNCH);
 }
 
-static BOOL prompt_mount(Launch *child,const WCHAR *cwd,const WCHAR *ceiling)
+static BOOL prompt_repository(const WCHAR *cwd,const WCHAR *ceiling,NsMount *mount,
+                              HANDLE *marker,HANDLE *repo,BOOL *missing)
 {
-    int matched;
-    if(ns_find(&session,cwd,1,&matched)>=0) return TRUE;
     WCHAR drive[]={cwd[0],':','\\',0};
-    if(session.count>=NS_MOUNTS || GetDriveTypeW(drive)!=DRIVE_FIXED) return FALSE;
+    if(GetDriveTypeW(drive)!=DRIVE_FIXED) return FALSE;
     NsMount m={0};
     if(wcscpy_s(m.base,NS_BASE,cwd) || wcscpy_s(m.key,NS_POINT,cwd)) return FALSE;
     m.key[1]=cwd[0]+('a'-'A');
     m.key[0]='/';
     for(WCHAR *p=m.key+2;*p;p++) if(*p=='\\') *p='/';
     if(!components(m.key+3)) return FALSE;
-    size_t stop=2;
+    int boundary=0;
+    ns_find(&session,cwd,1,&boundary);
+    size_t stop=boundary>2?(size_t)boundary-1:2;
     if(ceiling && *ceiling){
         WCHAR limit[MAX_PATH];
         if(wcscpy_s(limit,ARRAYSIZE(limit),ceiling) || wcschr(limit,';')) return FALSE;
@@ -70,24 +71,42 @@ static BOOL prompt_mount(Launch *child,const WCHAR *cwd,const WCHAR *ceiling)
         if(n>2 && limit[n-1]=='/') limit[--n]=0;
         if(n<2 || limit[1]!=':' || (n>2 && (limit[2]!='/' || !components(limit+3)))) return FALSE;
         if((limit[0]|32)==m.key[1] && !_wcsnicmp(m.key+2,limit+2,n-2) &&
-           (!m.key[n] || m.key[n]=='/')) stop=n;
+           (!m.key[n] || m.key[n]=='/') && n>stop) stop=n;
     }
     for(;;){
         size_t n=wcslen(m.base);
         if(n+6>NS_BASE) return FALSE;
         wcscpy_s(m.base+n,NS_BASE-n,L"\\.git");
-        child->marker=lock_path(m.base,TRUE);
+        *marker=lock_path(m.base,TRUE);
         DWORD error=GetLastError();
         m.base[n]=0;
-        if(child->marker) break;
+        if(*marker) break;
         if(error!=ERROR_FILE_NOT_FOUND && error!=ERROR_PATH_NOT_FOUND) return FALSE;
         WCHAR *slash=wcsrchr(m.base,L'\\');
-        if(!slash || (size_t)(slash-m.base)<=stop) return FALSE;
+        if(!slash || (size_t)(slash-m.base)<=stop){
+            if(missing && slash) *missing=TRUE;
+            return FALSE;
+        }
         *slash=0;
     }
-    child->bin=lock_path(m.base,TRUE);
-    if(!child->bin) return FALSE;
+    *repo=lock_path(m.base,TRUE);
+    if(!*repo){
+        CloseHandle(*marker);
+        *marker=NULL;
+        return FALSE;
+    }
     m.key[wcslen(m.base)]=0;
+    *mount=m;
+    return TRUE;
+}
+
+static BOOL prompt_mount(Launch *child,const WCHAR *cwd,const WCHAR *ceiling)
+{
+    int matched;
+    if(ns_find(&session,cwd,1,&matched)>=0) return TRUE;
+    NsMount m;
+    if(session.count>=NS_MOUNTS ||
+       !prompt_repository(cwd,ceiling,&m,&child->marker,&child->repo,NULL)) return FALSE;
     child->box->mounts.entry[session.count]=m;
     child->box->mounts.count=session.count+1;
     return TRUE;
@@ -96,6 +115,13 @@ static BOOL prompt_mount(Launch *child,const WCHAR *cwd,const WCHAR *ceiling)
 static unsigned __stdcall prompt_worker(void *data)
 {
     PromptSlot *slot=data;
+#ifdef NX_FISH_PREWARM
+    if(slot->query==SIZE_MAX){
+        slot->child=ns_prewarm(L"nxgit");
+        if(slot->child && WaitForSingleObject(slot->take,750)!=WAIT_OBJECT_0) prompt_drop(slot);
+        return 0;
+    }
+#endif
     ULONG closed[3]={0};
     int pid=0;
     slot->dir=lock_path(slot->cwd,TRUE);
@@ -163,6 +189,28 @@ static void prompt_queue(size_t query,const WCHAR *cwd,const WCHAR *path,const W
     else prompt_free(s);
 }
 
+static BOOL prompt_cwd(WCHAR cwd[MAX_PATH])
+{
+    DWORD len=GetCurrentDirectoryW(MAX_PATH,cwd);
+    if(!len || len>=MAX_PATH) return FALSE;
+    if(!wcsncmp(cwd,L"\\\\?\\",4)) {
+        wmemmove(cwd,cwd+4,len-3);
+        len-=4;
+    }
+    if(len<4 || cwd[1]!=':' || cwd[2]!='\\') return FALSE;
+    if(cwd[0]>='a' && cwd[0]<='z') cwd[0]-=32;
+    if(cwd[0]<'A' || cwd[0]>'Z' || cwd[len-1]=='\\') return FALSE;
+    return TRUE;
+}
+
+#ifdef NX_FISH_PREWARM
+#include "fish-prewarm.h"
+#endif
+
+#ifdef NX_FISH_DAEMON
+#include "fish-daemon.h"
+#endif
+
 static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const ULONG kind[3],
                           const HANDLE handles[3],int *pid,BOOL *handled)
 {
@@ -181,7 +229,8 @@ static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const U
     BOOL enabled=FALSE,unsupported=FALSE;
     BOOL native_only=!wcscmp(git_precreate,L"native");
     size_t depth=native_only?0:(size_t)(git_precreate[0]-'0');
-    if((!depth && !native_only) || depth>PROMPT_LIMIT) return NULL;
+    BOOL daemon=FALSE;
+    if(depth>PROMPT_LIMIT) return NULL;
     while(env[units]){
         const WCHAR *v=env+units;
         size_t n=wcslen(v);
@@ -191,6 +240,9 @@ static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const U
             if(ceiling) unsupported=TRUE;
             ceiling=v+24;
         }
+#ifdef NX_FISH_DAEMON
+        if(!wcscmp(v,L"NIXSPAN_PROMPT_DAEMON=1")) daemon=TRUE;
+#endif
         if(!_wcsnicmp(v,key,ARRAYSIZE(key)-1)){
             if(enabled || wcscmp(v+ARRAYSIZE(key)-1,L"1")) unsupported=TRUE;
             enabled=TRUE;
@@ -199,24 +251,36 @@ static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const U
         if(units>=32766) unsupported=TRUE;
     }
     units++;
-    if(!enabled) return NULL;
+    if(!enabled || (!depth && !native_only && !daemon)) return NULL;
     *handled=TRUE;
     if(unsupported || query==ARRAYSIZE(prompt_args)) return NULL;
     WCHAR cwd[MAX_PATH],image[MAX_PATH];
-    DWORD len=GetCurrentDirectoryW(ARRAYSIZE(cwd),cwd);
-    if(!len || len>=ARRAYSIZE(cwd)) return NULL;
-    if(!wcsncmp(cwd,L"\\\\?\\",4)) {
-        wmemmove(cwd,cwd+4,len-3);
-        len-=4;
-    }
-    if(len<4 || cwd[1]!=':' || cwd[2]!='\\') return NULL;
-    if(cwd[0]>='a' && cwd[0]<='z') cwd[0]-=32;
-    if(cwd[0]<'A' || cwd[0]>'Z' || cwd[len-1]=='\\') return NULL;
-    len=GetModuleFileNameW(NULL,image,ARRAYSIZE(image));
+    if(!prompt_cwd(cwd)) return NULL;
+    DWORD len=GetModuleFileNameW(NULL,image,ARRAYSIZE(image));
     if(!len || len>=ARRAYSIZE(image)) return NULL;
     WCHAR *base=wcsrchr(image,L'\\');
     if(!base || wcscpy_s(base,ARRAYSIZE(image)-(size_t)(base-image),L"\\nxgit.exe")) return NULL;
     if(!TryAcquireSRWLockExclusive(&prompt_lock)) return NULL;
+#ifdef NX_FISH_DAEMON
+    if(daemon){
+        prompt_seen=FALSE;
+        if(!query) prompt_fill(0,"cleanup");
+        Launch *reply=daemon_dispatch(query,cwd,ceiling,env,kind,handles,pid);
+        if(reply){
+            ReleaseSRWLockExclusive(&prompt_lock);
+            return reply;
+        }
+    }else if(git_session.worker){
+        daemon_close();
+    }
+#endif
+#ifdef NX_FISH_PREWARM
+    if(git_prewarm && depth){
+        Launch *bound=prompt_dispatch(query,depth,cwd,ceiling,env,kind,handles,pid);
+        ReleaseSRWLockExclusive(&prompt_lock);
+        return bound;
+    }
+#endif
     Launch *child=NULL;
     for(size_t i=0;i<PROMPT_LIMIT;i++){
         PromptSlot *slot=prompt_slots[i];

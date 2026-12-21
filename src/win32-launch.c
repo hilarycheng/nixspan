@@ -70,7 +70,13 @@ struct Launch {
     DWORD cooked;
     HANDLE bin,interrupt;
 #ifdef NX_PROMPT_POOL
-    HANDLE marker;
+    HANDLE marker,repo;
+#ifdef NX_FISH_PREWARM
+    BOOL prompt_bound;
+#ifdef NX_FISH_DAEMON
+    struct PromptResult *result;
+#endif
+#endif
 #endif
     HANDLE release,late_image,late_dir;
     WCHAR late_path[MAX_PATH];
@@ -170,6 +176,9 @@ static HANDLE lock_path(const WCHAR *path,BOOL directory)
     return lock_path_access(path,directory,0);
 }
 
+#ifdef NX_FISH_PREWARM
+static void prompt_seed(BOOL startup);
+#endif
 #include "core/session.h"
 
 /* Serviced clients can have hard links in the Windows component store.
@@ -251,6 +260,9 @@ void ns_release(Launch *child)
 #ifdef NIXSPAN_CLIENTS
     if(child->clients) client_host_close(child->clients);
 #endif
+#ifdef NX_FISH_DAEMON
+    free(child->result);
+#endif
     discard_read(child->reader);
     if(child->reader){
         if(child->reader->ready) CloseHandle(child->reader->ready);
@@ -268,6 +280,7 @@ void ns_release(Launch *child)
     if(child->bin) CloseHandle(child->bin);
 #ifdef NX_PROMPT_POOL
     if(child->marker) CloseHandle(child->marker);
+    if(child->repo) CloseHandle(child->repo);
 #endif
     if(child->release) CloseHandle(child->release);
     if(child->late_dir) CloseHandle(child->late_dir);
@@ -456,7 +469,11 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
                    const HANDLE handles[3],int *pid)
 {
     BOOL bash=session.count && name && !wcscmp(name,L"bash");
-    return prepare_native(name,line,env,kind,handles,pid,bash,NULL,NS_LAUNCH);
+    Launch *child=prepare_native(name,line,env,kind,handles,pid,bash,NULL,NS_LAUNCH);
+#ifdef NX_FISH_PREWARM
+    if(child && !bash) prompt_seed(FALSE);
+#endif
+    return child;
 }
 
 Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
@@ -632,8 +649,16 @@ Launch *ns_start_client(const WCHAR *path,ClientRequest *request,WCHAR *env,cons
 
 int ns_resume(Launch *child,int group)
 {
-    if(child->late_image && (group!=(int)child->pi.dwProcessId ||
-       InterlockedCompareExchange(&child->late_state,3,2)!=2)) return FALSE;
+#ifdef NX_FISH_DAEMON
+    if(child->result) return group==(int)GetCurrentProcessId() || group==child->result->pid;
+#endif
+    if(child->late_image){
+        BOOL valid=group==(int)child->pi.dwProcessId;
+#ifdef NX_FISH_PREWARM
+        if(child->prompt_bound && group==(int)GetCurrentProcessId()) valid=TRUE;
+#endif
+        if(!valid || InterlockedCompareExchange(&child->late_state,3,2)!=2) return FALSE;
+    }
     if(!child->box || child->shell) return ResumeThread(child->pi.hThread)==1;
     volatile TtyMessage *tty=&child->box->message;
     tty->leader=(int)GetCurrentProcessId();
@@ -651,7 +676,12 @@ int ns_resume(Launch *child,int group)
 }
 
 HANDLE ns_process(const Launch *child){return child->pi.hProcess;}
-int ns_terminate(const Launch *child,DWORD status){return TerminateJobObject(child->job,status);}
+int ns_terminate(const Launch *child,DWORD status){
+#ifdef NX_FISH_DAEMON
+    if(child->result) return 1;
+#endif
+    return TerminateJobObject(child->job,status);
+}
 
 static BOOL stream_eof(DWORD error)
 {
@@ -879,6 +909,18 @@ static LONG serve(Launch *child)
 #endif
 DWORD ns_wait(Launch *child)
 {
+#ifdef NX_FISH_DAEMON
+    if(child->result){
+        struct PromptResult *r=child->result;
+        if(r->size){
+            int sent=ns_pipe_write(child->streams[1],r->text,r->size);
+            CloseHandle(child->streams[1]);
+            child->streams[1]=NULL;
+            if(sent!=(int)r->size) return 125;
+        }
+        return r->code;
+    }
+#endif
     for(;;){
         HANDLE reading=child->reader?child->reader->thread:NULL;
         HANDLE waits[3+CLIENT_WAITS]={child->pi.hProcess,reading?reading:child->request,child->request};

@@ -23,10 +23,13 @@ def decode(line, index, elapsed):
     tag, pid, code, freq, *values = line.split()
     q = list(map(int, values))
     if (tag != b'LIFE' or int(pid) <= 0 or int(code) != EXPECTED[index+1] or
-            len(q) != 33 or int(freq) <= 0 or q[22] != index or q[23] not in (0, 1)):
+            len(q) not in (33, 34) or int(freq) <= 0 or q[22] != index or q[23] not in (0, 1)):
         raise ValueError(('Invalid lifecycle record', index, line))
     parent, child = q[:12], q[12:22]
-    hit, begin, wait, ready, bound, mounted, queued, resumed, enter, done = q[23:]
+    hit, begin, wait, ready, bound, mounted, queued, resumed, enter, done = q[23:33]
+    warmed = q[33] if len(q) == 34 else 0
+    if warmed and (not hit or not parent[8] <= warmed <= ready):
+        raise ValueError(('Invalid prewarm handoff', index, line))
     if not hit:
         wait = ready = begin
     points = [begin, wait, ready, bound, mounted, queued, parent[9], child[0],
@@ -40,11 +43,12 @@ def decode(line, index, elapsed):
     outside = elapsed - sum(spans)
     if outside < -0.002:
         raise ValueError(('Fish time shorter than nested trace', elapsed, index, outside))
-    row = dict(query=index, command=QUERIES[index], hit=hit, fish_ms=elapsed)
+    row = dict(query=index, command=QUERIES[index], hit=hit, prewarmed=int(bool(warmed)), fish_ms=elapsed)
     row.update(zip(PHASES, spans + [outside]))
     row.update(resume_call=(resumed-parent[9])*scale,
                create=(parent[6]-parent[5])*scale,
-               late=max(0, parent[8]-wait)*scale if hit else 0,
+               warmup=(warmed-parent[8])*scale if warmed else 0,
+               late=max(0, (warmed or parent[8])-wait)*scale if hit else 0,
                fds=(child[1]-child[0])*scale, env=(child[2]-child[1])*scale,
                argv=(child[3]-child[2])*scale, path=child[6]*scale, metadata=child[8]*scale)
     return row
@@ -84,8 +88,8 @@ def report(rows, path):
         writer.writeheader()
         writer.writerows(rows)
     print(path)
-    print('Hits', len(hits), '/', len(rows))
-    for key in ('fish_ms', *PHASES, 'resume_call', 'create', 'late'):
+    print('Hits', len(hits), '/', len(rows), 'prewarmed', sum(r['prewarmed'] for r in hits))
+    for key in ('fish_ms', *PHASES, 'resume_call', 'create', 'warmup', 'late'):
         values = [r[key] for r in hits]
         print(key, 'mean', round(statistics.mean(values), 4),
               'median', round(statistics.median(values), 4))
@@ -128,7 +132,12 @@ def main():
         raise RuntimeError((p.returncode, p.stdout[-100:], p.stderr[:160]))
     raw = (repo/profile).read_bytes()
     (out/'fish.tsv').write_bytes(raw)
-    report(analyze(raw, p.stderr, args.rounds, function), out/'timing.csv')
+    rows = analyze(raw, p.stderr, args.rounds, function)
+    config = (lab/'trace/etc/nixspan.conf').read_text(encoding='utf-8')
+    enabled = bool(re.search(r'^[ \t]*git_prewarm[ \t]*=[ \t]*1[ \t]*$', config, re.M))
+    if any(r['prewarmed'] != (r['hit'] and enabled) for r in rows):
+        raise ValueError('Configured prewarm mode does not match the handoff')
+    report(rows, out/'timing.csv')
 
 
 if __name__ == '__main__':

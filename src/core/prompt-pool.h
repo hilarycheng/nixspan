@@ -38,11 +38,11 @@ static void prompt_drop(PromptSlot *slot)
 }
 
 static Launch *prompt_start(size_t query,WCHAR *env,const WCHAR *cwd,const ULONG kind[3],
-                            const HANDLE handles[3],int *pid)
+                            const HANDLE handles[3],int *pid,BOOL warm)
 {
     WCHAR line[192];
     if(swprintf_s(line,ARRAYSIZE(line),L"\"nxgit\" %ls",prompt_args[query])<0) return NULL;
-    return prepare_native(L"nxgit",line,env,kind,handles,pid,FALSE,cwd);
+    return prepare_native(L"nxgit",line,env,kind,handles,pid,FALSE,cwd,warm);
 }
 
 static BOOL prompt_mount(Launch *child,const WCHAR *cwd,const WCHAR *ceiling)
@@ -93,6 +93,28 @@ static BOOL prompt_mount(Launch *child,const WCHAR *cwd,const WCHAR *ceiling)
     return TRUE;
 }
 
+static BOOL prompt_warm(Launch *child)
+{
+    HANDLE ready=CreateEventW(NULL,FALSE,FALSE,NULL);
+    if(!ready) return FALSE;
+    child->release=CreateEventW(NULL,FALSE,FALSE,NULL);
+    WarmGate gate={.magic=NS_WARM,.parent=GetCurrentProcessId(),.child=child->pi.dwProcessId};
+    BOOL ok=FALSE;
+    if(child->release &&
+       DuplicateHandle(GetCurrentProcess(),ready,child->pi.hProcess,&gate.ready,EVENT_MODIFY_STATE,FALSE,0) &&
+       DuplicateHandle(GetCurrentProcess(),child->release,child->pi.hProcess,&gate.release,SYNCHRONIZE,FALSE,0)){
+        child->box->gate=gate;
+        HANDLE waits[]={child->pi.hProcess,ready};
+        if(ResumeThread(child->pi.hThread)==1)
+            ok=WaitForMultipleObjects(2,waits,FALSE,2000)==WAIT_OBJECT_0+1;
+    }
+#ifdef NX_PROMPT_TIMING
+    if(ok) child->warm_ready=life_now();
+#endif
+    CloseHandle(ready);
+    return ok;
+}
+
 static unsigned __stdcall prompt_worker(void *data)
 {
     PromptSlot *slot=data;
@@ -101,8 +123,9 @@ static unsigned __stdcall prompt_worker(void *data)
     slot->dir=lock_path(slot->cwd,TRUE);
     slot->image=lock_path(slot->path,FALSE);
     if(slot->dir && slot->image)
-        slot->child=prompt_start(slot->query,slot->env,slot->cwd,closed,NULL,&pid);
-    if(!slot->child || WaitForSingleObject(slot->take,750)!=WAIT_OBJECT_0) prompt_drop(slot);
+        slot->child=prompt_start(slot->query,slot->env,slot->cwd,closed,NULL,&pid,git_prewarm);
+    if(!slot->child || (git_prewarm && !prompt_warm(slot->child)) ||
+       WaitForSingleObject(slot->take,750)!=WAIT_OBJECT_0) prompt_drop(slot);
     return 0;
 }
 
@@ -144,6 +167,7 @@ static Launch *prompt_take(PromptSlot *slot,const WCHAR *cwd,const WCHAR *env,si
        WaitForSingleObject(child->pi.hProcess,0)!=WAIT_TIMEOUT) return NULL;
     LaunchOffer offer={.magic=NS_LAUNCH,.parent=GetCurrentProcessId(),.child=child->pi.dwProcessId};
     if(!bind_native(child,&offer,kind,handles)) return NULL;
+    if(child->release) child->box->mounts=session;
     child->box->offer=offer;
     slot->child=NULL;
     *pid=(int)child->pi.dwProcessId;
@@ -241,7 +265,7 @@ static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const U
         prompt_slots[i]=NULL;
     }
     BOOL hit=child!=NULL;
-    if(!child) child=prompt_start(query,env,cwd,kind,handles,pid);
+    if(!child) child=prompt_start(query,env,cwd,kind,handles,pid,FALSE);
 #ifdef NX_PROMPT_TIMING
     times.bound=life_now();
 #endif

@@ -3,7 +3,7 @@
 typedef struct {
     DWORD pid,code;
 #ifdef NX_PROMPT_TIMING
-    long long data[33];
+    long long data[34];
 #else
     long long data[22];
 #endif
@@ -70,6 +70,7 @@ static void life_record(const Launch *child,DWORD code)
     r->data[30]=p->resumed;
     r->data[31]=child->box->message.builtin_start;
     r->data[32]=child->box->message.builtin_end;
+    r->data[33]=child->warm_ready;
 #endif
     if(life_count==wanted){
         life_dump();

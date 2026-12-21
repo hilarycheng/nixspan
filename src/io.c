@@ -1,10 +1,11 @@
 #include "internal.h"
-#include "launch.h"
+#include "core/warm.h"
 API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 API NtOpenSection(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES);
 API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
 API NtUnmapViewOfSection(HANDLE,PVOID);
 #include <stdarg.h>
+#include <stdlib.h>
 #include <fcntl.h>
 #include <poll.h>
 API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULONG,ULONG,
@@ -387,12 +388,43 @@ static int await_offer(const LaunchTicket *ticket,const volatile LaunchMailbox *
     return status || rt_clean_handles()?-1:0;
 }
 
-static int receive_launch(const LaunchTicket *ticket)
+_Static_assert(NS_FDS==RT_FDS,"descriptor limits");
+
+static int receive_extra(const LaunchOffer *offer,const NsBinding *binding)
+{
+    for(int i=3;i<NS_FDS;i++){
+        NsFd f=binding->extra[i-3];
+        HANDLE h=f.handle;
+        if(!f.kind && !h) continue;
+        if(f.kind<NS_READER || f.kind>NS_APPEND_FILE || (LONG_PTR)h<=0 || ((ULONG_PTR)h&3))
+            return -1;
+        for(int j=0;j<3;j++) if(h==offer->stdio[j]) return -1;
+        for(int j=3;j<i;j++) if(h==files[j]) return -1;
+        if(f.kind>=NS_READ_FILE){
+            if(receive_file(h,i,f.kind)) return -1;
+        }else{
+            int tmp=rt_receive_pipe(h,f.kind==NS_READER?O_RDONLY:O_WRONLY);
+            if(tmp<0) return -1;
+            if(tmp!=i){
+                files[i]=h;
+                access_flags[i]=access_flags[tmp];
+                files[tmp]=NULL;
+                descriptor_flags[tmp]=access_flags[tmp]=0;
+            }
+            descriptor_flags[i]=0;
+        }
+    }
+    return 0;
+}
+
+static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
 {
 #ifdef NX_LIFE_TRACE
     if(ticket->trace_version!=NS_TRACE_VERSION) return -1;
 #endif
-    ULONG expected=ticket->magic==NS_WARM?NS_LAUNCH:ticket->magic;
+    int late=ticket->magic==NS_LATE;
+    int warm=late || ticket->magic==NS_WARM;
+    ULONG expected=warm?NS_LAUNCH:ticket->magic;
     if((expected!=NS_LAUNCH && expected!=NS_SHELL) || ticket->parent!=(ULONG)getppid() ||
        !ticket->name[0] || ticket->name[NS_NAME-1] || rt_clean_handles()) return -1;
     UNICODE_STRING name;
@@ -403,20 +435,39 @@ static int receive_launch(const LaunchTicket *ticket)
     HANDLE section;
     if(NtOpenSection(&section,SECTION_MAP_READ,&oa)<0) return -1;
     PVOID view=NULL;
-    SIZE_T size=sizeof(LaunchMailbox);
+    SIZE_T size=late?sizeof(NsWarmMailbox):sizeof(LaunchMailbox);
     NTSTATUS status=NtMapViewOfSection(section,SELF,&view,0,0,NULL,&size,2,0,PAGE_READONLY);
     NtClose(section);
     if(status<0) return -1;
-    if(size<sizeof(LaunchMailbox) || (ticket->magic==NS_WARM && await_offer(ticket,view))){
+    if(size<(late?sizeof(NsWarmMailbox):sizeof(LaunchMailbox)) ||
+       (warm && await_offer(ticket,view))){
         NtUnmapViewOfSection(SELF,view);
         return -1;
     }
     /* Validate a private snapshot. Do not consult shared memory twice. */
     rt_mounts=((volatile const LaunchMailbox *)view)->mounts;
     LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
+    NsBinding *binding=NULL;
+    if(late){
+        binding=malloc(sizeof *binding);
+        if(!binding){
+            NtUnmapViewOfSection(SELF,view);
+            return -1;
+        }
+        const volatile NsBinding *source=&((const volatile NsWarmMailbox *)view)->binding;
+        const volatile BYTE *bytes=(const volatile BYTE *)source;
+        for(size_t j=0;j<offsetof(NsBinding,text);j++) ((BYTE *)binding)[j]=bytes[j];
+        if(binding->args<=NS_VECTOR && binding->env<=NS_VECTOR)
+            for(ULONG j=0;j<binding->args+binding->env;j++) binding->text[j]=source->text[j];
+    }
     if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=expected ||
        offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
     if(validate_mounts()) return -1;
+    if(late){
+        if(!ns_valid_vectors(binding) || !ns_valid_cwd(binding->cwd,&rt_mounts) ||
+           rt_bind_cwd(binding->cwd)) return -1;
+        *late_data=binding;
+    }
     if(offer.magic==NS_SHELL && remember_shell()) return -1;
     if((offer.interrupt || offer.read_ready) && (!rt_shell_image || offer.kind[0]!=NS_INPUT ||
        offer.kind[1]!=NS_OUTPUT || offer.kind[2]!=NS_ERROR ||
@@ -457,10 +508,11 @@ static int receive_launch(const LaunchTicket *ticket)
         files[tmp]=NULL;
         descriptor_flags[tmp]=access_flags[tmp]=0;
     }
+    if(late && receive_extra(&offer,binding)) return -1;
     return has_tty?rt_receive_tty(&offer.tty):rt_clean_handles();
 }
 
-int rt_import_fds(void)
+int rt_import_fds(NsBinding **late_data)
 {
     typedef struct { BYTE prefix[0xe0]; UNICODE_STRING data; } Params;
     Params *p=(Params *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
@@ -468,11 +520,11 @@ int rt_import_fds(void)
     if(!p->data.Buffer || p->data.Length>p->data.MaximumLength) return -1;
     _Static_assert(sizeof(TtyPort)<sizeof(LaunchTicket) && sizeof(LaunchTicket)<sizeof(ClientTicket) &&
                    sizeof(ClientTicket)<offsetof(FdMap,tty),"distinct transfer formats");
-    if(p->data.Length==sizeof(LaunchTicket)) return receive_launch((const LaunchTicket *)p->data.Buffer);
+    if(p->data.Length==sizeof(LaunchTicket)) return receive_launch((const LaunchTicket *)p->data.Buffer,late_data);
     if(p->data.Length==sizeof(ClientTicket)){
         const ClientTicket *ticket=(const ClientTicket *)p->data.Buffer;
         if(ticket->shell.magic!=NS_SHELL || !client_enabled(&ticket->clients) ||
-           receive_launch(&ticket->shell)) return -1;
+           receive_launch(&ticket->shell,late_data)) return -1;
         clients=ticket->clients;
         return 0;
     }

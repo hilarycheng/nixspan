@@ -393,6 +393,7 @@ fish_interop()(
     (cd "$tmp/香港 git"; PATH=/bin "$exe" -N -P "$script")
 )
 case ${1:-all} in
+    generic-warm) source tests/lifecycle/generic-warm.sh ;;
     creation) source tests/lifecycle/creation.sh ;;
     lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;
     precreate) source tests/lifecycle/precreate.sh ;;

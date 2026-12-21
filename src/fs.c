@@ -37,10 +37,28 @@ static WCHAR drive_letter(WCHAR c)
     return c>='A' && c<='Z'?c:0;
 }
 
+static int init_dir_from(ULONG n);
+
+#ifndef NIXSPAN_HOSTED_FILES
+int rt_bind_cwd(const WCHAR *s)
+{
+    if(used) return -1;
+    size_t n=0;
+    while(n<NS_BASE && s[n]) n++;
+    if(!n || n>=NS_BASE) return -1;
+    copy_units(cwd,s,n+1);
+    return init_dir_from((ULONG)n*2);
+}
+#endif
+
 static int init_dir(void)
 {
     if(used) return 0;
-    ULONG n=RtlGetCurrentDirectory_U(sizeof cwd,cwd);
+    return init_dir_from(RtlGetCurrentDirectory_U(sizeof cwd,cwd));
+}
+
+static int init_dir_from(ULONG n)
+{
     if(n<6 || n>=sizeof cwd || (n&1) || cwd[1]!=':' || cwd[2]!='\\') return fail(EIO);
     cwd[0]=drive_letter(cwd[0]);
     if(!cwd[0]) return fail(EIO);

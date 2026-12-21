@@ -14,12 +14,12 @@ char ***__cdecl __p__environ(void)
     return &environ;
 }
 
-int rt_env_init(void)
+int rt_env_init(const WCHAR *bound)
 {
     typedef struct { RTL_USER_PROCESS_PARAMETERS params; PVOID env; } Parameters;
     _Static_assert(sizeof(RTL_USER_PROCESS_PARAMETERS)==128,"x64 parameters");
     Parameters *p=(Parameters *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
-    const WCHAR *w=p->env;
+    const WCHAR *w=bound?bound:p->env;
     ULONG pos=0;
     while(w && *w){
         ULONG n=0,bytes;

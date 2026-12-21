@@ -499,7 +499,23 @@ static int follow_prefix(UNICODE_STRING *u)
 
 /* A metadata lookup can follow a directory link in the prefix while
    retaining the final component. Mutation paths keep their own policies. */
+#ifdef NX_LIFE_TRACE
+#include "lifecycle/child.h"
+static int timed_acquire(const char *,HANDLE *,ULONG,ULONG,ULONG,int,UNICODE_STRING *);
 static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
+                        int follow,UNICODE_STRING *resolved)
+{
+    long long start=life_counter();
+    int rc=timed_acquire(name,h,rights,how,options,follow,resolved);
+    life_ticks[6]+=life_counter()-start;
+    life_ticks[7]++;
+    return rc;
+}
+#define ACQUIRE_IMPL timed_acquire
+#else
+#define ACQUIRE_IMPL acquire_path
+#endif
+static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
                         int follow,UNICODE_STRING *resolved)
 {
     UNICODE_STRING u;
@@ -640,7 +656,21 @@ static struct timespec stamp(LONGLONG t)
     return value;
 }
 
+#ifdef NX_LIFE_TRACE
+static int timed_metadata(HANDLE,struct stat *,ULONG *);
 static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
+{
+    long long start=life_counter();
+    int rc=timed_metadata(h,st,attrs);
+    life_ticks[8]+=life_counter()-start;
+    life_ticks[9]++;
+    return rc;
+}
+#define METADATA_IMPL timed_metadata
+#else
+#define METADATA_IMPL metadata
+#endif
+static int METADATA_IMPL(HANDLE h,struct stat *st,ULONG *attrs)
 {
     struct {
         LONGLONG id,created,accessed,written,changed,allocated,size;

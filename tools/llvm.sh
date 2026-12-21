@@ -393,6 +393,7 @@ fish_interop()(
     (cd "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" git"; PATH=/bin "$exe" -N -P "$script")
 )
 case ${1:-all} in
+    lifecycle) source tests/lifecycle/build.sh ;;
     fish-curl) fish_curl ;;
     fish-interop) fish_interop ;;
     fish-bench) source ports/fish/4.9.3/benchmark.sh ;;

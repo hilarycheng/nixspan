@@ -1,5 +1,8 @@
 #pragma once
 #include "nt-process.h"
+#ifdef NX_LIFE_HOST
+#include "lifecycle/host.h"
+#endif
 typedef struct { BYTE user[SECURITY_MAX_SID_SIZE]; DWORD level; } LaunchUser;
 
 /* Resolve the Win32 Local\ mapping for a Native child. SSH runs in session 0. */
@@ -47,7 +50,13 @@ static inline NTSTATUS start_native(PROCESS_INFORMATION *pi, const WCHAR *path, 
     if (s>=0) {
         s=RtlCreateProcessParametersEx(&params,&dos,NULL,NULL,&line,environment,NULL,NULL,NULL,ticket,1);
         if (s>=0) {
+#ifdef NX_LIFE_HOST
+            life_before_create=life_now();
+#endif
             s=RtlCreateUserProcess(&file,0,params,NULL,NULL,NULL,FALSE,NULL,NULL,&info);
+#ifdef NX_LIFE_HOST
+            life_after_create=life_now();
+#endif
             RtlDestroyProcessParameters(params);
         }
         RtlFreeUnicodeString(&file);

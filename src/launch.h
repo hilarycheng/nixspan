@@ -15,6 +15,9 @@ enum {
 typedef struct {
     ULONG magic,parent;
     WCHAR name[NS_NAME];
+#ifdef NX_LIFE_TRACE
+    ULONG trace_version;
+#endif
 } LaunchTicket;
 /* Only the optional shell gets this extended process parameter. The
    terminal section is shared with ordinary commands and must stay keyless. */

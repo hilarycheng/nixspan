@@ -37,7 +37,7 @@ if [[ -z ${2-} || ${2-} == uname ]]; then
 fi
 if [[ -z ${2-} || ${2-} == prompt ]]; then
     check "date -u -d 0" 0 $'Thu Jan  1 00:00:00 UTC 1970\n'
-    check "date -d 1709210096 '+%F %T %z %s'" 0 $'2024-02-29 12:34:56 +0000 1709210096\n'
+    check "date -u -d 1709210096 '+%F %T %z %s'" 0 $'2024-02-29 12:34:56 +0000 1709210096\n'
     check "date -d 0 +%Q" 1 '' $'date: unsupported or oversized date format\n'
     check "date 010100002024" 1 '' $'date: clock_settime: Operation not supported\n'
     check "whoami" 0 $'nixspan\n'
@@ -221,7 +221,7 @@ check "ls -Ap $tree" 0 $'.hidden/\nalpha\nsub/\n香港 測試/\n'
 check "ls -r $tree" 0 $'香港 測試\nsub\nalpha\n'
 check "ls -R $tree/sub" 0 $'deep\n\n'"$tree/sub/deep:"$'\nfile\n'
 check "ls -l $tree/alpha > $tmp/details" 0
-[[ $(<"$tmp/details") == '---------- '*"nixspan "*"nixspan "*" 5 "*" $tree/alpha" ]]
+[[ $(<"$tmp/details") == '-rw-'[r-][w-]'-'[r-][w-]'- '*"nixspan "*"nixspan "*" 5 "*" $tree/alpha" ]]
 check "ls -ln $tree/alpha > $tmp/numeric" 0
 [[ $(<"$tmp/numeric") == *"65534 "*"65534 "*" $tree/alpha" ]]
 printf '%01024d' 0 > "$tmp/kib"
@@ -260,12 +260,13 @@ check "touch \"$work/src/中文 檔\" $work/src/sub/file" 0
 [[ -f "$work/src/中文 檔" && ! -s "$work/src/中文 檔" ]]
 check "touch -d 2024-02-29T12:34:56Z $work/src/sub/file" 0
 [[ $(stat -c %Y "$work/src/sub/file") == 1709210096 ]]
+local_epoch=$(env -u TZ date -d "2023-12-31 23:59:58" +%s)
 check "touch -t 202312312359.58 $work/ref" 0
-[[ $(stat -c %Y "$work/ref") == 1704067198 ]]
+[[ $(stat -c %Y "$work/ref") == "$local_epoch" ]]
 check "touch -a -T 1 $work/ref" 0
-[[ $(stat -c %Y "$work/ref") == 1704067198 ]]
+[[ $(stat -c %Y "$work/ref") == "$local_epoch" ]]
 check "touch -r $work/ref $work/twin" 0
-[[ $(stat -c %Y "$work/twin") == 1704067198 ]]
+[[ $(stat -c %Y "$work/twin") == "$local_epoch" ]]
 check "touch -m -T 0 $work/twin" 0
 [[ $(stat -c %Y "$work/twin") == 0 ]]
 check "touch -d 2023-02-29T12:34:56Z $work/bad" 1 '' $'touch: strptime 2023-02-29T12:34:56: Invalid date format\n'

@@ -1,0 +1,12 @@
+--- a/touch.c
++++ b/touch.c
+@@ -89,0 +90,2 @@
++	if (zulu && setenv("TZ", "UTC0", 1) < 0)
++		eprintf("setenv:");
+@@ -92,6 +93,0 @@
+-	if (zulu) {
+-		t.tm_hour += t.tm_gmtoff / 60;
+-		t.tm_gmtoff = 0;
+-		t.tm_zone = "Z";
+-	}
+-

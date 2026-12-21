@@ -13,7 +13,7 @@ RANLIB = llvm-ranlib.exe
 CFLAGS = /nologo /TC /std:c17 /O2 /W4 /WX /utf-8 /GS /guard:cf /sdl /MT \
          /clang:-fno-builtin /clang:-Wno-unused-but-set-parameter /clang:-Wno-deprecated \
          /DNATIVE /D_WIN32_WINNT=0x0A00 /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE \
-         /I"$(NX_SDK)" /I"$(NX_PORT)" /I. /Ilibutil /FI"$(NX_FATAL)" \
+         /I"$(NX_PORT)" /I"$(NX_SDK)" /I. /Ilibutil /FI"$(NX_FATAL)" \
          /DPATH_MAX=12288 /DNAME_MAX=255 /DSSIZE_MAX=LLONG_MAX /D_POSIX_NAME_MAX=14 /D_POSIX_PATH_MAX=256
 rm.o: CFLAGS += /Dmain=upstream_rm
 ls.o: CFLAGS += /clang:-Wno-sign-compare /clang:-Wno-unused-but-set-global \

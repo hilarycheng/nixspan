@@ -48,7 +48,15 @@ static int remember_shell(void)
     return 0;
 }
 
-enum { FDS=32 };
+#include <sys/resource.h>
+enum { FDS=RT_FDS };
+int getrlimit(int resource,struct rlimit *limit)
+{
+    if(!limit) return fail(EFAULT);
+    if(resource!=RLIMIT_NOFILE) return fail(ENOTSUP);
+    *limit=(struct rlimit){FDS,FDS};
+    return 0;
+}
 static HANDLE files[FDS];
 enum { RT_REGULAR=1, RT_NULL=2 };
 static int object_kind[FDS];

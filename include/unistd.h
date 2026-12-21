@@ -46,6 +46,9 @@ int nixspan_cwd_is_root(void);
 int symlink(const char *,const char *);
 ssize_t readlink(const char *,char *,size_t);
 int rmdir(const char *);
+int link(const char *,const char *);
+int fsync(int);
+int ftruncate(int,off_t);
 int unlink(const char *);
 int unlinkat(int,const char *,int);
 int rename(const char *,const char *);
@@ -55,6 +58,8 @@ int gethostname(char *,size_t);
 int sethostname(const char *,size_t);
 unsigned sleep(unsigned);
 #define _SC_ARG_MAX 0
+#define _SC_OPEN_MAX 4
+#define _SC_PAGESIZE 30
 #define _POSIX_ARG_MAX 4096
 long sysconf(int);
 #define _SC_LOGIN_NAME_MAX 256

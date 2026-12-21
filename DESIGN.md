@@ -197,6 +197,18 @@ Check OMF command discovery independently from the visible theme.
 The optional [lightweight prompt](ports/fish/4.9.3/prompt.fish) reads one Git status stream for a trusted working tree.
 These checks use private sessions. Persistent history requires a separate test.
 
+## Reusable Native workers (proposal)
+
+Aim for end-to-end latency close to Linux for the same short commands and pipelines on the same hardware.
+
+A user-space process manager keeps a pool of Windows workers per shell session.
+It assigns each command a virtual PID and attaches it to an idle worker with resident program code.
+Each command gets its own arguments, environment, working directory and descriptors.
+On exit, the runtime detaches the command, closes its handles and resets writable state before reusing the worker.
+
+Only mutually trusted apps may share a worker.
+Apps that need a security boundary between them run in separate Windows processes.
+
 ## Daily workflow acceptance plan
 
 These are planned checks. Record the implementation behind each command in test results.

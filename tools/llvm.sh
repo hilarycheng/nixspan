@@ -393,6 +393,7 @@ fish_interop()(
     (cd "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" git"; PATH=/bin "$exe" -N -P "$script")
 )
 case ${1:-all} in
+    generic-warm) source tests/lifecycle/generic-warm.sh ;;
     creation) source tests/lifecycle/creation.sh ;;
     lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;
     precreate) source tests/lifecycle/precreate.sh ;;

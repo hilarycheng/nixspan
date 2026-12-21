@@ -8,8 +8,35 @@ static char *args[MAX_ARGS+1];
 static char storage[LINE_CAP*3+1];
 static WCHAR word[LINE_CAP+1];
 
-int rt_arguments(char ***result)
+static int store_argument(int index,const WCHAR *value,ULONG n,ULONG *pos)
 {
+    ULONG bytes=0;
+    if(*pos>=sizeof storage) return fail(E2BIG);
+    ULONG room=(ULONG)sizeof storage-*pos-1;
+    if(n && RtlUnicodeToUTF8N(storage+*pos,room,&bytes,value,n*2)!=0)
+        return fail(EILSEQ);
+    if(bytes>room) return fail(E2BIG);
+    args[index]=storage+*pos;
+    *pos+=bytes;
+    storage[(*pos)++]=0;
+    return 0;
+}
+
+int rt_arguments(char ***result,const WCHAR *bound,ULONG argc)
+{
+    if(bound){
+        ULONG offset=0;
+        if(argc>MAX_ARGS) return fail(E2BIG);
+        for(ULONG i=0;i<argc;i++){
+            ULONG n=0;
+            while(bound[n]) n++;
+            if(store_argument((int)i,bound,n,&offset)) return -1;
+            bound+=n+1;
+        }
+        args[argc]=NULL;
+        *result=args;
+        return (int)argc;
+    }
     UNICODE_STRING line=NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters->CommandLine;
     const WCHAR *s=line.Buffer;
     if(line.Length>line.MaximumLength || line.Length%sizeof(WCHAR) ||
@@ -38,15 +65,7 @@ int rt_arguments(char ***result)
                 if(i<end && (quoted || (s[i]!=' ' && s[i]!='\t'))) word[n++]=s[i++];
             }
         }
-        ULONG bytes=0;
-        if(offset>=sizeof storage) return fail(E2BIG);
-        ULONG room=(ULONG)sizeof storage-offset-1;
-        if(n && RtlUnicodeToUTF8N(storage+offset,room,&bytes,word,n*2)!=0)
-            return fail(EILSEQ);
-        if(bytes>room) return fail(E2BIG);
-        args[count++]=storage+offset;
-        offset+=bytes;
-        storage[offset++]=0;
+        if(store_argument(count++,word,n,&offset)) return -1;
     }
     args[count]=NULL;
     *result=args;

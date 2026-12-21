@@ -29,13 +29,23 @@ for set in control parent trace; do
     target=$set
     file=fish
     if [[ $set == parent ]]; then extra=(/DNX_LIFE_HOST /DNX_LIFE_PARENT); target=control; file=measured; fi
-    if [[ $set == trace ]]; then extra=(/DNX_LIFE_HOST /DNX_LIFE_PARENT /DNX_LIFE_TRACE); fi
+    if [[ $set == trace ]]; then
+        extra=(/DNX_LIFE_HOST /DNX_LIFE_PARENT /DNX_LIFE_TRACE)
+        if [[ $1 == prompt-timing ]]; then
+            extra+=(/DNX_PROMPT_POOL /DNX_PROMPT_TIMING)
+            : > "$lab/prompt-timing"
+            printf '[performance]\ngit_precreate = 1\n' >> "$lab/trace/etc/nixspan.conf"
+            mkdir -p "$lab/trace/interop/git/ucrt64/bin"
+            : > "$lab/trace/interop/git/ucrt64/bin/git.exe"
+        fi
+    fi
     "${cc[@]}" /UNATIVE /MD /Isrc /Itests "${extra[@]}" /Fo"$obj/$set.obj" src/win32-launch.c
     "${host[@]}" /include:main /out:"$lab/$target/bin/$file.exe" build/fish/{fish-shell,pcre2-32}.lib \
         "$obj/$set.obj" bcrypt.lib advapi32.lib kernel32.lib ole32.lib oleaut32.lib \
         legacy_stdio_definitions.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib msvcrt.lib
 done
 cc+=(/DNX_LIFE_TRACE)
+if [[ $1 == prompt-timing ]]; then cc+=(/DNX_PROMPT_TIMING); fi
 native=$lab/trace/bin
 runtime
 link_native nxempty "$obj/empty.obj"

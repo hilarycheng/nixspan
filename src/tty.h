@@ -23,5 +23,8 @@ typedef struct {
     LONG interrupt_group;
 #ifdef NX_LIFE_TRACE
     long long life[10];
+#ifdef NX_PROMPT_TIMING
+    long long builtin_start,builtin_end;
+#endif
 #endif
 } TtyMessage;

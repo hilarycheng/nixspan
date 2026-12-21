@@ -170,6 +170,9 @@ static void prompt_queue(size_t query,const WCHAR *cwd,const WCHAR *path,const W
 static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const ULONG kind[3],
                           const HANDLE handles[3],int *pid,BOOL *handled)
 {
+#ifdef NX_PROMPT_TIMING
+    PromptTimes times={.begin=life_now()};
+#endif
     const WCHAR *leaf=wcsrchr(path,L'\\');
     if(!leaf || _wcsicmp(leaf,L"\\git.exe")) return NULL;
     const WCHAR *args=line[0]=='"'?wcschr(line+1,'"'):NULL;
@@ -224,21 +227,41 @@ static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const U
         if(!slot) continue;
         if(query && slot->query>query && slot->query<=query+depth &&
            WaitForSingleObject(slot->thread,0)==WAIT_TIMEOUT) continue;
+#ifdef NX_PROMPT_TIMING
+        if(slot->query==query) times.wait=life_now();
+#endif
         if(!SetEvent(slot->take) || WaitForSingleObject(slot->thread,5000)!=WAIT_OBJECT_0) continue;
-        if(depth && slot->query==query) child=prompt_take(slot,cwd,env,units,kind,handles,pid);
+        if(depth && slot->query==query){
+#ifdef NX_PROMPT_TIMING
+            times.ready=life_now();
+#endif
+            child=prompt_take(slot,cwd,env,units,kind,handles,pid);
+        }
         prompt_free(slot);
         prompt_slots[i]=NULL;
     }
     BOOL hit=child!=NULL;
     if(!child) child=prompt_start(query,env,cwd,kind,handles,pid);
+#ifdef NX_PROMPT_TIMING
+    times.bound=life_now();
+#endif
     if(child && !prompt_mount(child,cwd,ceiling)){
         ns_release(child);
         child=NULL;
     }
+#ifdef NX_PROMPT_TIMING
+    times.mounted=life_now();
+#endif
     if(child && query)
         for(size_t j=query+1;j<ARRAYSIZE(prompt_args) && j<=query+depth;j++)
             prompt_queue(j,cwd,image,env,units);
     ReleaseSRWLockExclusive(&prompt_lock);
+#ifdef NX_PROMPT_TIMING
+    times.queued=life_now();
+    times.query=(long long)query;
+    times.hit=hit;
+    if(child) child->prompt=times;
+#endif
     if(GetEnvironmentVariableW(L"NIXSPAN_POOL_TRACE",NULL,0))
         fprintf(stderr,"prompt-pool %zu %zu %s\n",depth,query,!child?"denied":hit?"hit":"fresh");
     return child;

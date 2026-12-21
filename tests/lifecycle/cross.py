@@ -26,6 +26,19 @@ def prepare(dest):
     (dest/'control/bin/nxempty').chmod(0o700)
 
 
+def instrument_git(src, prompt):
+    native.replace(src/'common-main.c', 'result = cmd_main(argc, argv);',
+                   'extern void life_git_ready(void);\n\tlife_git_ready();\n\tresult = cmd_main(argc, argv);')
+    if prompt:
+        call = 'status = p->fn(argc, argv, prefix, no_repo ? NULL : repo);'
+        native.replace(src/'git.c', call,
+                       'extern void life_builtin_start(void), life_builtin_end(void);\n'
+                       '\tlife_builtin_start();\n\t' + call + '\n\tlife_builtin_end();')
+        entry = 'int common_exit(const char *file, int line, int code)\n{'
+        native.replace(src/'common-exit.c', entry, entry +
+                       '\n\textern void life_builtin_end(void);\n\tlife_builtin_end();')
+
+
 def build(dest, lab):
     lib = native.LIB
     if lib != dest/'lib' or (lib/'libc.lib').exists():
@@ -51,8 +64,7 @@ def build(dest, lab):
             raise SystemExit('Unexpected Linux fixture count')
         shutil.copyfile(src/'git', dest/'control/bin/nxgit')
         (dest/'control/bin/nxgit').chmod(0o700)
-        native.replace(src/'common-main.c', 'result = cmd_main(argc, argv);',
-                       'extern void life_git_ready(void);\n\tlife_git_ready();\n\tresult = cmd_main(argc, argv);')
+        instrument_git(src, (lab/'prompt-timing').is_file())
         native.native(src)
     shutil.copyfile(cache/'nxgit.exe', lab/'trace/bin/nxgit.exe')
 

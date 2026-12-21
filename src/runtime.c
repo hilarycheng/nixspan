@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "core/zone-history.h"
 #ifdef RENEW_PROFILE
 #include "phases.h"
 #define MARK(point) phase_mark(point)

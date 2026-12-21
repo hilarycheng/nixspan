@@ -126,7 +126,14 @@ pub unsafe fn endpwent() {
     USER.with(|cell| *cell.borrow_mut() = None)
 }
 pub unsafe fn localtime_r(t: *const libc::time_t, out: *mut libc::tm) -> *mut libc::tm {
-    if unsafe { libc::localtime_s(out, t) } == 0 {
+    unsafe extern "C" {
+        fn ns_localtime(seconds: i64, tz: *const c_char, out: *mut libc::tm) -> i32;
+    }
+    if t.is_null() || out.is_null() {
+        return ptr::null_mut();
+    }
+    let tz = std::env::var("TZ").ok().and_then(|s| CString::new(s).ok());
+    if unsafe { ns_localtime(*t, tz.as_ref().map_or(ptr::null(), |s| s.as_ptr()), out) } == 0 {
         out
     } else {
         ptr::null_mut()

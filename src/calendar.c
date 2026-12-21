@@ -6,14 +6,34 @@
 #include <errno.h>
 #include <limits.h>
 
-/* Nixspan uses UTC until the runtime has timezone data. */
-typedef struct { short year,month,day,hour,minute,second,millis,weekday; } Fields;
+#include <stdlib.h>
+#include "core/timezone.h"
 __declspec(dllimport) long __stdcall NtQuerySystemTime(long long *);
-__declspec(dllimport) void __stdcall RtlTimeToTimeFields(const long long *,Fields *);
-__declspec(dllimport) unsigned char __stdcall RtlTimeFieldsToTime(const Fields *,long long *);
+static Zone zone;
+static char cached[256];
+static int ready,system_zone;
+static struct tm shared;
 
-#define EPOCH 11644473600LL
-#define TICKS 10000000LL
+static int cached_year;
+static void load_zone(int year)
+{
+    const char *p=getenv("TZ");
+    system_zone=!p;
+    ready=1;
+    if(p && strnlen(p,sizeof cached)>=sizeof cached){p="";ready=0;}
+    if(p) memcpy(cached,p,strlen(p)+1);
+    cached_year=year;
+    tz_load(p,&zone,year);
+}
+
+void tzset(void){load_zone(tz_year(time(NULL)));}
+
+static void ensure_zone(time_t stamp)
+{
+    const char *p=getenv("TZ");
+    int year=tz_year(stamp);
+    if(!ready || (p?(system_zone || strcmp(p,cached)):(!system_zone || year!=cached_year))) load_zone(year);
+}
 
 time_t time(time_t *out)
 {
@@ -24,9 +44,9 @@ time_t time(time_t *out)
     return now;
 }
 
-struct tm *localtime(const time_t *seconds)
+struct tm *gmtime_r(const time_t *seconds,struct tm *out)
 {
-    static struct tm result;
+    if(!out){errno=EINVAL;return NULL;}
     if(!seconds || *seconds < -EPOCH || *seconds > LLONG_MAX/TICKS-EPOCH){
         errno=EOVERFLOW;
         return NULL;
@@ -37,9 +57,32 @@ struct tm *localtime(const time_t *seconds)
     Fields jan={f.year,1,1,0,0,0,0,0};
     long long start;
     if(!RtlTimeFieldsToTime(&jan,&start)){errno=EOVERFLOW;return NULL;}
-    result=(struct tm){f.second,f.minute,f.hour,f.day,f.month-1,f.year-1900,
+    *out=(struct tm){f.second,f.minute,f.hour,f.day,f.month-1,f.year-1900,
         f.weekday,(int)((ticks-start)/(86400*TICKS)),0,0,"UTC"};
-    return &result;
+    return out;
+}
+
+struct tm *gmtime(const time_t *seconds){return gmtime_r(seconds,&shared);}
+
+struct tm *localtime_r(const time_t *seconds,struct tm *out)
+{
+    if(!seconds || *seconds < -EPOCH || *seconds>LLONG_MAX/TICKS-EPOCH){
+        errno=EOVERFLOW;
+        return NULL;
+    }
+    ensure_zone(*seconds);
+    int dst=tz_daylight(&zone,*seconds);
+    time_t local=*seconds+zone.offset[dst];
+    if(!gmtime_r(&local,out)) return NULL;
+    out->tm_isdst=dst;
+    out->tm_gmtoff=zone.offset[dst];
+    out->tm_zone=zone.name[dst];
+    return out;
+}
+
+struct tm *localtime(const time_t *seconds)
+{
+    return localtime_r(seconds,&shared);
 }
 
 static int utc_seconds(const struct tm *t,time_t *seconds)
@@ -62,10 +105,14 @@ time_t mktime(struct tm *t)
 {
     time_t seconds;
     if(utc_seconds(t,&seconds)) return -1;
-    struct tm *full=localtime(&seconds);
-    if(!full) return -1;
-    *t=*full;
-    return seconds;
+    ensure_zone(seconds);
+    int dst=zone.start.month && t->tm_isdst>0;
+    time_t utc=seconds-zone.offset[dst];
+    if(zone.start.month && t->tm_isdst<0 && tz_daylight(&zone,utc)){
+        time_t summer=seconds-zone.offset[1];
+        if(tz_daylight(&zone,summer)) utc=summer;
+    }
+    return localtime_r(&utc,t)?utc:-1;
 }
 
 /* Numeric, fixed-width date and time fields used by touch. */
@@ -93,10 +140,10 @@ char *strptime(const char *s,const char *fmt,struct tm *t)
         }
     }
     struct tm copy=*t;
+    copy.tm_isdst=-1;
     errno=0;
     if(mktime(&copy)==-1 && errno) return NULL;
-    t->tm_gmtoff=0;
-    t->tm_zone="UTC";
+    *t=copy;
     return (char *)s;
 }
 
@@ -126,7 +173,6 @@ int clock_settime(int clock,const struct timespec *value)
     return -1;
 }
 
-/* UTC calendar fields. An unsupported conversion never leaves a partial string. */
 size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const struct tm *restrict t)
 {
     static const char *const months[]={"Jan","Feb","Mar","Apr","May","Jun",
@@ -138,6 +184,7 @@ size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const str
         if(used==cap-1) goto fail;
         if(*fmt!='%'){dst[used++]=*fmt++;continue;}
         const char *word=NULL,*sub=NULL;
+        char offset[8];
         int field=0,width=2;
         switch(*++fmt){
         case '%': word="%";break;
@@ -163,7 +210,7 @@ size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const str
         case 's': {
             time_t seconds;
             if(utc_seconds(t,&seconds)) goto fail;
-            int n=snprintf(dst+used,cap-used,"%lld",seconds);
+            int n=snprintf(dst+used,cap-used,"%lld",seconds-t->tm_gmtoff);
             if(n<0 || (size_t)n>=cap-used) goto fail;
             used+=(size_t)n;
             ++fmt;
@@ -172,8 +219,15 @@ size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const str
         case 'H': field=t->tm_hour;break;
         case 'M': field=t->tm_min;break;
         case 'S': field=t->tm_sec;break;
-        case 'Z': word="UTC";break;
-        case 'z': word="+0000";break;
+        case 'Z': word=t->tm_zone?t->tm_zone:"";break;
+        case 'z': {
+            int m=(int)(t->tm_gmtoff/60);
+            if(m < -5999 || m>5999) goto fail;
+            int v=m<0?-m:m;
+            if(snprintf(offset,sizeof offset,"%c%02d%02d",m<0?'-':'+',v/60,v%60)!=5) goto fail;
+            word=offset;
+            break;
+        }
         default: goto fail;
         }
         ++fmt;

@@ -3,6 +3,7 @@
 
 static NsMounts session;
 static WCHAR home[1024];
+static WCHAR git_precreate[7]=L"0";
 
 static int append_mount(const WCHAR *key,const WCHAR *base)
 {
@@ -79,7 +80,7 @@ static int read_config(const WCHAR *root,int mounts)
     bytes[n]=0;
     if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes,-1,data,ARRAYSIZE(data))) return 0;
     WCHAR *state=NULL;
-    int user=0;
+    int user=0,performance=0,in_performance=0,seen_precreate=0;
     for(WCHAR *s=wcstok_s(data,L"\r\n",&state);s;s=wcstok_s(NULL,L"\r\n",&state)){
         s+=wcsspn(s,L" \t");
         if(!*s || *s=='#') continue;
@@ -87,7 +88,22 @@ static int read_config(const WCHAR *root,int mounts)
             if(!mount_line(s)) return 0;
             continue;
         }
-        if(!user && !wcscmp(s,L"[user]")){user=1;continue;}
+        if(!user && !wcscmp(s,L"[user]")){user=1;in_performance=0;continue;}
+        if(!performance && !wcscmp(s,L"[performance]")){performance=in_performance=1;continue;}
+        if(in_performance){
+            const WCHAR key[]=L"git_precreate";
+            if(seen_precreate || wcsncmp(s,key,ARRAYSIZE(key)-1)) return 0;
+            seen_precreate=1;
+            s+=ARRAYSIZE(key)-1;
+            s+=wcsspn(s,L" \t");
+            if(*s++!='=') return 0;
+            s+=wcsspn(s,L" \t");
+            size_t len=wcslen(s);
+            while(len && (s[len-1]==' ' || s[len-1]=='\t')) s[--len]=0;
+            if((len!=1 || *s<'0' || *s>'4') && wcscmp(s,L"native")) return 0;
+            if(wcscpy_s(git_precreate,ARRAYSIZE(git_precreate),s)) return 0;
+            continue;
+        }
         if(!user || home[0] || wcsncmp(s,L"home",4)) return 0;
         s+=4;
         s+=wcsspn(s,L" \t");

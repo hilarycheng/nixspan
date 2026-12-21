@@ -14,6 +14,8 @@
 #include "win32-terminal.h"
 #include "core/zone-history.h"
 #include "core/timezone.h"
+#include "core/file-mode.h"
+unsigned ns_display_mode(HANDLE file,DWORD attrs){return ns_file_mode(file,attrs);}
 #include <time.h>
 
 int ns_localtime(long long seconds,const char *tz,struct tm *out)

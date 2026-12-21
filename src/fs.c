@@ -470,8 +470,8 @@ static int expand_link(UNICODE_STRING *u,size_t end)
 
 static int follow_prefix(UNICODE_STRING *u)
 {
-    for(size_t j=0;j<u->Length/2;j++){
-        if(u->Buffer[j]!='\\') continue;
+    for(size_t j=u->Length/2;j;){
+        if(u->Buffer[--j]!='\\') continue;
         UNICODE_STRING part=*u;
         part.Length=(USHORT)(j*2);
         part.MaximumLength=part.Length;
@@ -483,16 +483,15 @@ static int follow_prefix(UNICODE_STRING *u)
         IO_STATUS_BLOCK io;
         HANDLE h;
         NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES,&oa,&io,7,0);
+        if((ULONG)s==0xc000003a || (ULONG)s==0xc0000103) continue;
         if(s<0) return error(s);
         int marked=system_file(h);
         NtClose(h);
-        if(marked<0) return -1;
-        if(marked){
-            int bytes=decode_link(&part);
-            if(!bytes) return fail(ENOTDIR);
-            if(bytes<0 || expand_link(u,j)) return -1;
-            return 1;
-        }
+        if(marked<=0) return marked;
+        int bytes=decode_link(&part);
+        if(!bytes) return fail(ENOTDIR);
+        if(bytes<0 || expand_link(u,j)) return -1;
+        return 1;
     }
     return 0;
 }
@@ -546,8 +545,8 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
             options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
         if(s<0){
             if(!follow && !resolved) return error(s);
-            if(resolved && (ULONG)s!=0xc000003a && (ULONG)s!=0xc0000103 &&
-               (ULONG)s!=0xc0000034) return error(s);
+            if(how==FILE_OPEN && (ULONG)s==0xc0000034) return error(s);
+            if(resolved && (ULONG)s!=0xc000003a && (ULONG)s!=0xc0000103) return error(s);
             int retry=follow_prefix(&u);
             if(retry<0) return -1;
             if(retry) continue;
@@ -739,8 +738,29 @@ static int open_bin(HANDLE *,ULONG);
 static int command_info(const char *,struct stat *);
 #endif
 
+static int mount_parent(const char *name,struct stat *st)
+{
+    if(!rt_mounts.count || !name || name[0]!='/' || name[1]<'a' || name[1]>'z' ||
+       (name[2] && name[2]!='/')) return 0;
+    ULONG bytes=0,n;
+    while(name[bytes]) if(++bytes>=NS_POINT*3) return 0;
+    if(convert(name,bytes,&n) || n>=NS_POINT) return 0;
+    for(ULONG slot=0;slot<rt_mounts.count;slot++){
+        const NsMount *m=&rt_mounts.entry[slot];
+        if(m->key[1]!=name[1] || m->key[2]!='/' || m->key[n]!='/') continue;
+        ULONG i=0;
+        while(i<n && m->key[i]==input[i]) i++;
+        if(i!=n) continue;
+        *st=(struct stat){.st_mode=S_IFDIR|0111,.st_ino=(ino_t)(1+n+slot*NS_POINT),
+                          .st_nlink=1,.st_blksize=4096};
+        return 1;
+    }
+    return 0;
+}
+
 int stat(const char *name,struct stat *st)
 {
+    if(st && mount_parent(name,st)) return 0;
     HANDLE h;
     if(!st) return fail(EFAULT);
 #ifndef NIXSPAN_HOSTED_FILES
@@ -960,6 +980,7 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
     if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && (installed(name) || null_name(name)))))
         return stat(name,st);
     if(flags!=AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
+    if(fd==AT_FDCWD && mount_parent(name,st)) return 0;
     return link_metadata(fd,name,st)<0?-1:0;
 }
 

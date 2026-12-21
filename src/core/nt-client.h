@@ -39,16 +39,17 @@ static inline BOOL ordinary_user(LaunchUser *identity,HANDLE proc, BOOL parent)
     return ok;
 }
 
-static inline NTSTATUS start_native(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environment,const WCHAR *command,UNICODE_STRING *ticket)
+static inline NTSTATUS start_native_at(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environment,const WCHAR *command,UNICODE_STRING *ticket,const WCHAR *cwd)
 {
-    UNICODE_STRING file={0}, dos,line;
+    UNICODE_STRING file={0},dos,line,dir;
+    if(cwd) RtlInitUnicodeString(&dir,cwd);
     NativeProcessInfo info={ .length=sizeof(info) };
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
     RtlInitUnicodeString(&dos,path);
     RtlInitUnicodeString(&line,command?command:path);
     NTSTATUS s=RtlDosPathNameToNtPathName_U_WithStatus(path,&file,NULL,NULL);
     if (s>=0) {
-        s=RtlCreateProcessParametersEx(&params,&dos,NULL,NULL,&line,environment,NULL,NULL,NULL,ticket,1);
+        s=RtlCreateProcessParametersEx(&params,&dos,NULL,cwd?&dir:NULL,&line,environment,NULL,NULL,NULL,ticket,1);
         if (s>=0) {
 #ifdef NX_LIFE_HOST
             life_before_create=life_now();
@@ -75,4 +76,10 @@ static inline BOOL owned_image(const PROCESS_INFORMATION *pi,const WCHAR *path)
         GetProcessId(pi->hProcess)==pi->dwProcessId && GetThreadId(pi->hThread)==pi->dwThreadId &&
         GetProcessIdOfThread(pi->hThread)==pi->dwProcessId &&
         QueryFullProcessImageNameW(pi->hProcess,0,actual,&cap) && !_wcsicmp(path,actual);
+}
+
+static inline NTSTATUS start_native(PROCESS_INFORMATION *pi,const WCHAR *path,WCHAR *environment,
+                                    const WCHAR *command,UNICODE_STRING *ticket)
+{
+    return start_native_at(pi,path,environment,command,ticket,NULL);
 }

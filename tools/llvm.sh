@@ -395,6 +395,7 @@ fish_interop()(
 case ${1:-all} in
     lifecycle) source tests/lifecycle/build.sh ;;
     precreate) source tests/lifecycle/precreate.sh ;;
+    prompt-pool|prompt-paths) source ports/fish/4.9.3/prompt-pool.sh ;;
     fish-curl) fish_curl ;;
     fish-interop) fish_interop ;;
     fish-bench) source ports/fish/4.9.3/benchmark.sh ;;

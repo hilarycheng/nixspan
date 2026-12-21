@@ -65,6 +65,9 @@ struct Launch {
     BOOL shell,raw;
     DWORD cooked;
     HANDLE bin,interrupt;
+#ifdef NX_PROMPT_POOL
+    HANDLE marker;
+#endif
 #ifdef NIXSPAN_CLIENTS
     ClientHost *clients;
 #endif
@@ -133,7 +136,10 @@ char *ctermid(char *buf)
 static HANDLE lock_path_access(const WCHAR *path,BOOL directory,ULONG extra)
 {
     UNICODE_STRING name;
-    if(RtlDosPathNameToNtPathName_U_WithStatus(path,&name,NULL,NULL)<0) return NULL;
+    if(RtlDosPathNameToNtPathName_U_WithStatus(path,&name,NULL,NULL)<0){
+        SetLastError(ERROR_INVALID_NAME);
+        return NULL;
+    }
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
@@ -145,7 +151,11 @@ static HANDLE lock_path_access(const WCHAR *path,BOOL directory,ULONG extra)
     NTSTATUS result=NtOpenFile(&file,access|FILE_READ_ATTRIBUTES|SYNCHRONIZE|extra,&oa,&io,
         FILE_SHARE_READ,mode|FILE_SYNCHRONOUS_IO_NONALERT);
     RtlFreeUnicodeString(&name);
-    return result<0?NULL:file;
+    if(result<0){
+        SetLastError(RtlNtStatusToDosError(result));
+        return NULL;
+    }
+    return file;
 }
 
 static HANDLE lock_path(const WCHAR *path,BOOL directory)
@@ -249,6 +259,9 @@ void ns_release(Launch *child)
     if(child->box) UnmapViewOfFile((const void *)child->box);
     if(child->section) CloseHandle(child->section);
     if(child->bin) CloseHandle(child->bin);
+#ifdef NX_PROMPT_POOL
+    if(child->marker) CloseHandle(child->marker);
+#endif
     if(child->interrupt) CloseHandle(child->interrupt);
     if(child->request) CloseHandle(child->request);
     if(child->reply) CloseHandle(child->reply);
@@ -274,10 +287,43 @@ static BOOL prepare_tty(Launch *child,TtyPort *port)
     return ok;
 }
 
+static BOOL bind_native(Launch *child,LaunchOffer *offer,const ULONG kind[3],const HANDLE handles[3])
+{
+    for(int i=0;i<3;i++){
+        ULONG k=kind[i];
+        if(!k) continue;
+        if(k>NS_STREAM_ERR || ((i==0)!=(k==NS_INPUT || k==NS_READER || k==NS_READ_FILE || k==NS_STREAM_IN))) return FALSE;
+        if(k<=NS_ERROR){
+            DWORD mode;
+            if(!GetConsoleMode(handles[i],&mode)) return FALSE;
+            child->allowed|=1u<<k;
+        }else{
+            DWORD type=GetFileType(handles[i]);
+            if(k>=NS_STREAM_IN || (k>=NS_READ_FILE && type==FILE_TYPE_CHAR)){
+                DWORD mode;
+                if(k>=NS_STREAM_IN && (k!=NS_STREAM_IN+(ULONG)i || type!=FILE_TYPE_PIPE)) return FALSE;
+                if(type==FILE_TYPE_CHAR && GetConsoleMode(handles[i],&mode)) return FALSE;
+                /* Never give Native code an overlapped handle. Only this monitor
+                   holds the duplicate and it serves exactly this stream. */
+                if(!DuplicateHandle(GetCurrentProcess(),handles[i],GetCurrentProcess(),
+                    &child->streams[i],0,FALSE,DUPLICATE_SAME_ACCESS)) return FALSE;
+                k=NS_STREAM_IN+(ULONG)i;
+            }else{
+                if(type!=((k==NS_READER || k==NS_WRITER)?FILE_TYPE_PIPE:FILE_TYPE_DISK)) return FALSE;
+                if(!duplicate(child,handles[i],&offer->stdio[i])) return FALSE;
+            }
+        }
+        offer->kind[i]=k;
+    }
+    if((child->allowed || child->streams[0] || child->streams[1] || child->streams[2]) &&
+       !prepare_tty(child,&offer->tty)) return FALSE;
+    return TRUE;
+}
+
 /* Arguments and environment are already checked, terminated UTF-16 buffers.
    Resolve commands relative to the shell's locked installation, never cwd. */
 static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
-                              const HANDLE handles[3],int *pid,BOOL shell)
+                              const HANDLE handles[3],int *pid,BOOL shell,const WCHAR *cwd)
 {
 #ifdef NX_LIFE_PARENT
     long long begin=life_now();
@@ -353,7 +399,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     if(!child->box || !child->job ||
        !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,&limits,sizeof limits)) goto fail;
     LIFE_POINT(4);
-    if(start_native(&child->pi,path,env,line,&data)<0) goto fail;
+    if(start_native_at(&child->pi,path,env,line,&data,cwd)<0) goto fail;
 #ifdef NX_LIFE_PARENT
     child->life[5]=life_before_create;
     child->life[6]=life_after_create;
@@ -366,34 +412,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     offer.magic=ticket.magic;
     offer.parent=ticket.parent;
     offer.child=child->pi.dwProcessId;
-    for(int i=0;i<3;i++){
-        ULONG k=kind[i];
-        if(!k) continue;
-        if(k>NS_STREAM_ERR || ((i==0)!=(k==NS_INPUT || k==NS_READER || k==NS_READ_FILE || k==NS_STREAM_IN))) goto fail;
-        if(k<=NS_ERROR){
-            DWORD mode;
-            if(!GetConsoleMode(handles[i],&mode)) goto fail;
-            child->allowed|=1u<<k;
-        }else{
-            DWORD type=GetFileType(handles[i]);
-            if(k>=NS_STREAM_IN || (k>=NS_READ_FILE && type==FILE_TYPE_CHAR)){
-                DWORD mode;
-                if(k>=NS_STREAM_IN && (k!=NS_STREAM_IN+(ULONG)i || type!=FILE_TYPE_PIPE)) goto fail;
-                if(type==FILE_TYPE_CHAR && GetConsoleMode(handles[i],&mode)) goto fail;
-                /* Never give Native code an overlapped handle. Only this monitor
-                   holds the duplicate and it serves exactly this stream. */
-                if(!DuplicateHandle(GetCurrentProcess(),handles[i],GetCurrentProcess(),
-                    &child->streams[i],0,FALSE,DUPLICATE_SAME_ACCESS)) goto fail;
-                k=NS_STREAM_IN+(ULONG)i;
-            }else{
-                if(type!=((k==NS_READER || k==NS_WRITER)?FILE_TYPE_PIPE:FILE_TYPE_DISK)) goto fail;
-                if(!duplicate(child,handles[i],&offer.stdio[i])) goto fail;
-            }
-        }
-        offer.kind[i]=k;
-    }
-    if((child->allowed || child->streams[0] || child->streams[1] || child->streams[2]) &&
-       !prepare_tty(child,&offer.tty)) goto fail;
+    if(!bind_native(child,&offer,kind,handles)) goto fail;
 #ifdef NIXSPAN_CLIENTS
     if(shell){
         child->clients=client_host_open(child->job,child->allowed,child->streams,&boot.clients);
@@ -419,12 +438,12 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
                    const HANDLE handles[3],int *pid)
 {
     BOOL bash=session.count && name && !wcscmp(name,L"bash");
-    return prepare_native(name,line,env,kind,handles,pid,bash);
+    return prepare_native(name,line,env,kind,handles,pid,bash,NULL);
 }
 
 Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
 {
-    return prepare_native(L"bash",line,env,kind,handles,pid,TRUE);
+    return prepare_native(L"bash",line,env,kind,handles,pid,TRUE,NULL);
 }
 
 /* Install the wait endpoint before resuming the interpreter. The controller
@@ -553,9 +572,20 @@ done:
     return child;
 }
 
+#ifdef NX_PROMPT_POOL
+#include "core/prompt-pool.h"
+#endif
+
 Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,const ULONG kind[3],
                            const HANDLE handles[3],int *pid)
 {
+#ifdef NX_PROMPT_POOL
+    if(helpers && session.count){
+        BOOL handled=FALSE;
+        Launch *child=prompt_git(path,line,env,kind,handles,pid,&handled);
+        if(handled) return child;
+    }
+#endif
     return prepare_windows(path,helpers,line,env,kind,handles,pid,NULL);
 }
 

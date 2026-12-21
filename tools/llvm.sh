@@ -393,7 +393,7 @@ fish_interop()(
     (cd "$tmp/香港 git"; PATH=/bin "$exe" -N -P "$script")
 )
 case ${1:-all} in
-    lifecycle) source tests/lifecycle/build.sh ;;
+    lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;
     precreate) source tests/lifecycle/precreate.sh ;;
     prompt-pool|prompt-paths) source ports/fish/4.9.3/prompt-pool.sh ;;
     fish-curl) fish_curl ;;

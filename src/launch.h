@@ -2,6 +2,11 @@
 #include "tty.h"
 #include "core/mount.h"
 #include "core/client-port.h"
+#ifdef NX_PROMPT_TIMING
+#define NS_TRACE_VERSION 2
+#else
+#define NS_TRACE_VERSION 1
+#endif
 
 /* Win32 -> Native, independent of Native fork/exec. One private mailbox and
    allow-listed set of non-inheritable duplicates per suspended child. */

@@ -55,6 +55,9 @@ typedef struct {
 struct Launch {
 #ifdef NX_LIFE_PARENT
     long long life[12];
+#ifdef NX_PROMPT_TIMING
+    PromptTimes prompt;
+#endif
 #endif
     PROCESS_INFORMATION pi;
     HANDLE job,section,request,reply,streams[3];
@@ -355,7 +358,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     child->life[0]=begin;
 #endif
 #ifdef NX_LIFE_TRACE
-    ticket.trace_version=1;
+    ticket.trace_version=NS_TRACE_VERSION;
 #endif
     LIFE_POINT(1);
     dir=lock_path(path,TRUE);
@@ -620,7 +623,11 @@ int ns_resume(Launch *child,int group)
     tty->members[0].pid=tty->leader;
     tty->members[0].group=group;
     LIFE_POINT(9);
-    return ResumeThread(child->pi.hThread)==1;
+    DWORD previous=ResumeThread(child->pi.hThread);
+#ifdef NX_PROMPT_TIMING
+    child->prompt.resumed=life_now();
+#endif
+    return previous==1;
 }
 
 HANDLE ns_process(const Launch *child){return child->pi.hProcess;}

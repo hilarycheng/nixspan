@@ -11,10 +11,20 @@ static volatile TtyMessage *message;
 #include "lifecycle/child.h"
 long long life_ticks[10];
 void life_git_ready(void){life_ticks[4]=life_counter();}
+#ifdef NX_PROMPT_TIMING
+static long long builtin_start,builtin_end;
+void life_builtin_start(void){builtin_start=life_counter();}
+void life_builtin_end(void){if(!builtin_end) builtin_end=life_counter();}
+#endif
 void life_finish(void)
 {
     if(!message) return;
+#ifdef NX_PROMPT_TIMING
+    message->builtin_start=builtin_start;
+    message->builtin_end=builtin_end;
+#else
     if(!life_ticks[4]) life_ticks[4]=life_ticks[3];
+#endif
     for(int i=0;i<10;i++) message->life[i]=life_ticks[i];
     message->life[5]=life_counter();
 }

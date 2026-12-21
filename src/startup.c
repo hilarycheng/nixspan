@@ -18,7 +18,7 @@ void __stdcall entry(void *arg)
     char **argv;
     int argc=rt_arguments(&argv);
     if(argc<0) _exit(121);
-    _exit(main(argc,argv));
+    exit(main(argc,argv));
 }
 
 __declspec(noreturn) void __cdecl __report_gsfailure(uintptr_t cookie)

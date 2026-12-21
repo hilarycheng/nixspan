@@ -12,6 +12,12 @@
 #include <errno.h>
 #include <string.h>
 #include "metrics.h"
+#ifdef NATIVE
+#include <sys/random.h>
+#include <utime.h>
+#include <sys/resource.h>
+#include <stdlib.h>
+#endif
 
 #define CHECK(x) do{if(!(x)) return __LINE__;}while(0)
 static const char file[]="phase3-\xe6\xb8\xac\xe8\xa9\xa6.bin";
@@ -136,6 +142,23 @@ int main(int argc,char **argv)
     cwd[0]=(char)(cwd[1]-32);
     cwd[1]=':';
     CHECK(!chdir(cwd) && !chdir("work"));
+#endif
+#ifdef NATIVE
+    unsigned char entropy[32]={0};
+    CHECK(getrandom(entropy,sizeof entropy,0)==sizeof entropy);
+    CHECK(getrandom(entropy,1,64)<0 && errno==EINVAL);
+    struct rlimit limit;
+    CHECK(!getrlimit(RLIMIT_NOFILE,&limit) && limit.rlim_cur==(rlim_t)sysconf(_SC_OPEN_MAX));
+    char temp[]="temporary-XXXXXX";
+    int scratch=mkstemp(temp);
+    CHECK(scratch>=0 && !fstat(scratch,&st) && (st.st_mode&0777)==0600);
+    CHECK(write(scratch,"abc",3)==3 && !fsync(scratch) && !ftruncate(scratch,1));
+    CHECK(!fstat(scratch,&st) && st.st_size==1 && !close(scratch));
+    struct utimbuf stamp={123,456};
+    CHECK(!utime(temp,&stamp) && !stat(temp,&st) && st.st_mtime==456);
+    CHECK(!link(temp,"second") && !stat("second",&st) && st.st_nlink==2);
+    CHECK(open("second",O_WRONLY)<0 && errno==EACCES);
+    CHECK(!unlink("second") && !unlink(temp));
 #endif
     CHECK(stat(file,&st)<0 && errno==ENOENT);
     int fd=open(file,O_CREAT|O_EXCL|O_RDWR,0600);

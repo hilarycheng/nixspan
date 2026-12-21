@@ -14,6 +14,7 @@ struct nx_stream {
     /* A single byte of pushback never writes into the caller's fmemopen buffer. */
     unsigned char pending,byte;
     size_t pos,end;
+    unsigned locks;
 };
 static FILE streams[35]={
     {.fd=0,.active=1,.readable=1},
@@ -101,6 +102,19 @@ static int active(FILE *s)
 {
     if(!s || !s->active){errno=EBADF;return 0;}
     return 1;
+}
+
+void flockfile(FILE *s)
+{
+    if(!active(s)) return;
+    if(s->locks==UINT_MAX) abort();
+    s->locks++;
+}
+void funlockfile(FILE *s)
+{
+    if(!active(s)) return;
+    if(!s->locks){errno=EINVAL;return;}
+    s->locks--;
 }
 
 int fileno(FILE *s)

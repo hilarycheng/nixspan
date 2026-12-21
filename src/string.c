@@ -205,3 +205,9 @@ int strncasecmp(const char *a,const char *b,size_t n)
 }
 
 int strcasecmp(const char *a,const char *b){return strncasecmp(a,b,SIZE_MAX);}
+
+char *strchrnul(const char *s,int c)
+{
+    while(*s && (unsigned char)*s!=(unsigned char)c) ++s;
+    return (char *)s;
+}

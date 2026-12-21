@@ -1144,7 +1144,7 @@ int unlinkat(int fd,const char *name,int flags)
 int unlink(const char *name){return unlinkat(AT_FDCWD,name,0);}
 int rmdir(const char *name){return unlinkat(AT_FDCWD,name,AT_REMOVEDIR);}
 
-static int rename_handle(HANDLE h,const char *dest)
+static int name_handle(HANDLE h,const char *dest,int hardlink)
 {
     static struct {
         BOOLEAN replace;
@@ -1157,7 +1157,7 @@ static int rename_handle(HANDLE h,const char *dest)
     size_t n=u.Length/2,start=n;
     while(start && u.Buffer[start-1]!='\\') --start;
     if(n==start || n-start>255) return fail(EINVAL);
-    change.replace=TRUE;
+    change.replace=(BOOLEAN)!hardlink;
     change.bytes=(ULONG)(n-start)*2;
     copy_units(change.leaf,u.Buffer+start,n-start);
     change.parent=rt_root;
@@ -1173,9 +1173,19 @@ static int rename_handle(HANDLE h,const char *dest)
         NTSTATUS s=NtOpenFile(&change.parent,FILE_TRAVERSE,&oa,&io,FILE_SHARE_READ|FILE_SHARE_WRITE,FILE_DIRECTORY_FILE);
         if(s<0) return error(s);
     }
-    NTSTATUS s=NtSetInformationFile(h,&io,&change,sizeof change,(FILE_INFORMATION_CLASS)10);
+    NTSTATUS s=NtSetInformationFile(h,&io,&change,sizeof change,(FILE_INFORMATION_CLASS)(hardlink?11:10));
     if(start) NtClose(change.parent);
     return s<0?error(s):0;
+}
+
+int link(const char *source,const char *dest)
+{
+    if(mutable_name(source)) return -1;
+    HANDLE h;
+    if(acquire_mode(source,&h,DELETE|FILE_READ_ATTRIBUTES,FILE_OPEN,FILE_NON_DIRECTORY_FILE,0)) return -1;
+    int rc=system_file(h)?fail(EACCES):name_handle(h,dest,1);
+    NtClose(h);
+    return rc;
 }
 
 int rename(const char *source,const char *dest)
@@ -1183,7 +1193,7 @@ int rename(const char *source,const char *dest)
     if(mutable_name(source)) return -1;
     HANDLE h;
     if(acquire(source,&h,DELETE,FILE_OPEN,0)) return -1;
-    int rc=rename_handle(h,dest);
+    int rc=name_handle(h,dest,0);
     NtClose(h);
     return rc;
 }
@@ -1435,5 +1445,107 @@ static int command_info(const char *name,struct stat *st)
     int rc=st?metadata(image_locks[lock_count-1],st,NULL):0;
     rt_unlock_image();
     return rc;
+}
+#endif
+
+#ifndef NIXSPAN_HOSTED_FILES
+#include <sys/random.h>
+#include <utime.h>
+API NtFlushBuffersFile(HANDLE,PIO_STATUS_BLOCK);
+API RtlCreateAcl(PACL,ULONG,ULONG);
+API RtlAddAccessAllowedAce(PACL,ULONG,ACCESS_MASK,PSID);
+API RtlCreateSecurityDescriptor(PSECURITY_DESCRIPTOR,ULONG);
+API RtlSetDaclSecurityDescriptor(PSECURITY_DESCRIPTOR,BOOLEAN,PACL,BOOLEAN);
+
+int fsync(int fd)
+{
+    HANDLE h=rt_file(fd);
+    if(!h) return -1;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtFlushBuffersFile(h,&io);
+    return s<0?error(s):0;
+}
+
+int ftruncate(int fd,off_t length)
+{
+    if(length<0) return fail(EINVAL);
+    HANDLE h=rt_file(fd);
+    if(!h) return -1;
+    FILE_STANDARD_INFORMATION d;
+    if(info(h,&d)) return -1;
+    if(d.Directory || d.links!=1) return fail(EACCES);
+    if((fcntl(fd,F_GETFL)&O_ACCMODE)==O_RDONLY) return fail(EBADF);
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtSetInformationFile(h,&io,&length,sizeof length,(FILE_INFORMATION_CLASS)20);
+    return s<0?error(s):0;
+}
+
+int utime(const char *path_name,const struct utimbuf *t)
+{
+    struct timespec times[2];
+    if(t){
+        times[0]=(struct timespec){t->actime,0};
+        times[1]=(struct timespec){t->modtime,0};
+    }
+    return utimensat(AT_FDCWD,path_name,t?times:NULL,0);
+}
+
+ssize_t getrandom(void *dst,size_t n,unsigned flags)
+{
+    if(flags&~(unsigned)GRND_NONBLOCK) return fail(EINVAL);
+    if(!n) return 0;
+    if(!dst) return fail(EFAULT);
+    UNICODE_STRING name;
+    RtlInitUnicodeString(&name,L"\\Device\\KsecDD");
+    OBJECT_ATTRIBUTES oa;
+    InitializeObjectAttributes(&oa,&name,OBJ_CASE_INSENSITIVE,NULL,NULL);
+    HANDLE h;
+    IO_STATUS_BLOCK io;
+    if(NtOpenFile(&h,SYNCHRONIZE,&oa,&io,FILE_SHARE_READ|FILE_SHARE_WRITE,
+                  FILE_SYNCHRONOUS_IO_NONALERT|FILE_NON_DIRECTORY_FILE)!=0) return fail(EIO);
+    ULONG size=n>65536?65536:(ULONG)n;
+    NTSTATUS s=NtDeviceIoControlFile(h,NULL,NULL,NULL,&io,0x390004,NULL,0,dst,size);
+    NtClose(h);
+    if(s!=0 || io.Information!=size) return fail(EIO);
+    return (ssize_t)size;
+}
+
+int mkstemp(char *pattern)
+{
+    static const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+    if(!pattern) return fail(EINVAL);
+    size_t n=0;
+    while(pattern[n]) if(++n>=CAP) return fail(ENAMETOOLONG);
+    if(n<6) return fail(EINVAL);
+    char *suffix=pattern+n-6;
+    for(int i=0;i<6;i++) if(suffix[i]!='X') return fail(EINVAL);
+    if(!rt_available()) return fail(EMFILE);
+    union { TOKEN_USER u; BYTE b[256]; } user;
+    union { ACL acl; BYTE b[256]; } acl;
+    ULONG bytes;
+    SECURITY_DESCRIPTOR sd;
+    if(NtQueryInformationToken((HANDLE)(LONG_PTR)-4,TokenUser,&user,sizeof user,&bytes)!=0 ||
+       RtlCreateSecurityDescriptor(&sd,SECURITY_DESCRIPTOR_REVISION)!=0 ||
+       RtlCreateAcl(&acl.acl,sizeof acl,ACL_REVISION)!=0 ||
+       RtlAddAccessAllowedAce(&acl.acl,ACL_REVISION,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE,user.u.User.Sid)!=0 ||
+       RtlSetDaclSecurityDescriptor(&sd,TRUE,&acl.acl,FALSE)!=0) return fail(EACCES);
+    sd.Control|=SE_DACL_PROTECTED;
+    for(int retry=0;retry<64;retry++){
+        BYTE random[6];
+        if(getrandom(random,sizeof random,0)!=(ssize_t)sizeof random) return -1;
+        for(int i=0;i<6;i++) suffix[i]=alphabet[random[i]&63];
+        UNICODE_STRING u;
+        if(resolve(pattern,&u)) return -1;
+        OBJECT_ATTRIBUTES oa;
+        InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,rt_root,&sd);
+        IO_STATUS_BLOCK io;
+        HANDLE h;
+        NTSTATUS s=NtCreateFile(&h,FILE_GENERIC_READ|FILE_GENERIC_WRITE,&oa,&io,NULL,
+            FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+            FILE_CREATE,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+        if(!s) return rt_attach(h,O_RDWR);
+        if(s!=(NTSTATUS)0xc0000035) return error(s);
+    }
+    return fail(EEXIST);
 }
 #endif

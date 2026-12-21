@@ -182,6 +182,20 @@ double strtod(const char *restrict text,char **restrict end)
 int atoi(const char *s){return (int)strtol(s,NULL,10);}
 long atol(const char *s){return strtol(s,NULL,10);}
 long long atoll(const char *s){return strtoll(s,NULL,10);}
-_Noreturn void exit(int code){_exit(code);}
+int abs(int n){return n<0?-n:n;}
+static void (*callbacks[64])(void);
+static unsigned callback_count;
+int atexit(void (*f)(void))
+{
+    if(!f || callback_count==64) return -1;
+    callbacks[callback_count++]=f;
+    return 0;
+}
+
+_Noreturn void exit(int code)
+{
+    while(callback_count) callbacks[--callback_count]();
+    _exit(code);
+}
 _Noreturn void abort(void){_exit(134);}
 long long llabs(long long n){return n<0?-n:n;}

@@ -117,6 +117,8 @@ int rt_pack(char *const argv[],char *const envp[],UNICODE_STRING *line,WCHAR **e
 
 long sysconf(int key)
 {
+    if(key==_SC_OPEN_MAX) return RT_FDS;
+    if(key==_SC_PAGESIZE) return 4096;
     if(key==_SC_LOGIN_NAME_MAX) return _SC_LOGIN_NAME_MAX;
     if(key!=_SC_ARG_MAX) return fail(EINVAL);
     /* Quoting and the separate environment limit are checked by rt_pack. */

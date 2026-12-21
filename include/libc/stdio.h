@@ -16,6 +16,8 @@ extern FILE *const stderr;
 FILE *fopen(const char *restrict,const char *restrict);
 FILE *fdopen(int,const char *);
 FILE *fmemopen(void *restrict,size_t,const char *restrict);
+void flockfile(FILE *);
+void funlockfile(FILE *);
 int fileno(FILE *);
 int fclose(FILE *);
 int fflush(FILE *);

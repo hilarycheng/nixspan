@@ -22,6 +22,12 @@ static Samples samples;
 static char source[256],dest[256];
 static volatile size_t sink;
 
+#ifdef NATIVE
+static int exit_stage;
+static void last_exit(void){if(exit_stage!=1) _exit(121);}
+static void first_exit(void){exit_stage=1;}
+#endif
+
 static int strings(void)
 {
 #ifdef NATIVE
@@ -60,6 +66,12 @@ static int strings(void)
     CHECK(fnmatch("?", "香港",0)==FNM_NOMATCH);
     CHECK(fnmatch("*a*a*a*a*b","aaaaaaaaaaaaaaaa",0)==FNM_NOMATCH);
     CHECK(fnmatch("x","x",1)<0 && errno==EINVAL);
+    CHECK(!atexit(last_exit) && !atexit(first_exit));
+    CHECK(abs(-42)==42 && !*strchrnul("abc",'d') && *strchrnul("abc",'b')=='b');
+    flockfile(stdout);
+    flockfile(stdout);
+    funlockfile(stdout);
+    funlockfile(stdout);
     time_t instant=1710054000;
     struct tm wall,utc;
     CHECK(!unsetenv("TZ") && localtime_r(&instant,&wall) && gmtime_r(&instant,&utc));

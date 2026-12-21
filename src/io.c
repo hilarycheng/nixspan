@@ -13,6 +13,23 @@ API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
 API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 HANDLE rt_root;
+NsMounts rt_mounts;
+HANDLE rt_anchors[NS_MOUNTS+1];
+
+static int validate_mounts(void)
+{
+    if(rt_mounts.count>NS_MOUNTS) return -1;
+    for(ULONG i=0;i<rt_mounts.count;i++){
+        const NsMount *m=&rt_mounts.entry[i];
+        if(m->key[0]!='/' || m->key[NS_POINT-1] || m->base[NS_BASE-1] ||
+           m->base[0]<'A' || m->base[0]>'Z' || m->base[1]!=':' || m->base[2]!='\\' || !m->base[3]) return -1;
+        for(size_t j=3;m->base[j];j++)
+            if(m->base[j]==':' || m->base[j]=='/' ||
+               (m->base[j]=='\\' && (!m->base[j+1] || m->base[j+1]=='\\')) ||
+               ((m->base[j]=='.' || m->base[j]==' ') && (!m->base[j+1] || m->base[j+1]=='\\'))) return -1;
+    }
+    return 0;
+}
 const UNICODE_STRING *rt_shell_image;
 
 /* An image section can retain its old name after a package moves. A clone
@@ -178,7 +195,7 @@ HANDLE rt_file(int fd)
 typedef struct {
     ULONG magic,parent;
     struct { HANDLE h; int access,file; } fd[FDS];
-    /* Optional suffix. Ordinary pipe and file maps keep their original ABI. */
+    NsMounts mounts;
     TtyPort tty;
     HANDLE read_ready;
     ClientKey clients;
@@ -235,6 +252,7 @@ int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
     /* Only an exec of the installed shell itself retains /bin lookup. */
     transfer.magic=rt_shell_image && same?FD_SHELL_MAP:FD_MAP;
     transfer.parent=(ULONG)getpid();
+    transfer.mounts=rt_mounts;
     if(rt_clean_handles()) return -1;
     int bridge=rt_shell_image && client_enabled(&clients) && (same || client_command(name));
     int any=0,tty=0;
@@ -357,9 +375,11 @@ static int receive_launch(const LaunchTicket *ticket)
     if(status<0) return -1;
     if(size<sizeof(LaunchMailbox)){NtUnmapViewOfSection(SELF,view);return -1;}
     /* Validate a private snapshot. Do not consult shared memory twice. */
+    rt_mounts=((volatile const LaunchMailbox *)view)->mounts;
     LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
     if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=ticket->magic ||
        offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
+    if(validate_mounts()) return -1;
     if(offer.magic==NS_SHELL && remember_shell()) return -1;
     if((offer.interrupt || offer.read_ready) && (!rt_shell_image || offer.kind[0]!=NS_INPUT ||
        offer.kind[1]!=NS_OUTPUT || offer.kind[2]!=NS_ERROR ||
@@ -433,6 +453,8 @@ int rt_import_fds(void)
         clients=map->clients;
     }else if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
     if((map->magic!=FD_MAP && map->magic!=FD_SHELL_MAP) || map->parent!=(ULONG)getppid()) return -1;
+    rt_mounts=map->mounts;
+    if(validate_mounts()) return -1;
     if(map->magic==FD_SHELL_MAP && remember_shell()) return -1;
     rt_drop_fds();
     int console_input=0;
@@ -479,8 +501,10 @@ int rt_inherit_fds(BOOLEAN enable)
         for(int j=0;j<i;++j) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }
-    if(rt_root && rt_inherit(rt_root,enable)){
+    for(int k=0;k<=NS_MOUNTS;k++){
+        if(!rt_anchors[k] || !rt_inherit(rt_anchors[k],enable)) continue;
         if(!enable) _exit(118);
+        for(int j=0;j<k;j++) if(rt_anchors[j] && rt_inherit(rt_anchors[j],FALSE)) _exit(118);
         for(int j=0;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }

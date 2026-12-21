@@ -6,13 +6,53 @@ use std::{
     path::{Path, PathBuf},
 };
 
+type Mapping = (String, PathBuf);
+static MOUNTS: std::sync::OnceLock<Vec<Mapping>> = std::sync::OnceLock::new();
+
+pub unsafe fn init_mounts(get: unsafe extern "C" fn(usize, bool) -> *const u16) -> Result<()> {
+    let mut table = Vec::new();
+    for i in 0..16 {
+        let read = |target| -> Result<String> {
+            let p = unsafe { get(i, target) };
+            if p.is_null() {
+                return Ok(String::new());
+            }
+            let len = (0..260).find(|&j| unsafe { *p.add(j) == 0 }).ok_or(Error::EINVAL)?;
+            String::from_utf16(unsafe { std::slice::from_raw_parts(p, len) }).map_err(|_| Error::EILSEQ)
+        };
+        let prefix = read(false)?;
+        if prefix.is_empty() {
+            break;
+        }
+        table.push((prefix, PathBuf::from(read(true)?)));
+    }
+    MOUNTS.set(table).map_err(|_| Error::EINVAL)
+}
+
+fn mounts() -> &'static [Mapping] {
+    MOUNTS.get().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn mapped(s: &str) -> Option<(&Path, &str)> {
+    mounts().iter().filter_map(|(key, base)| {
+        let tail = s.strip_prefix(key)?;
+        let tail = if key == "/" || tail.is_empty() { tail } else { tail.strip_prefix('/')? };
+        Some((base.as_path(), tail))
+    }).min_by_key(|(_, tail)| tail.len())
+}
+
 pub fn bin() -> Result<PathBuf> {
+    if let Some((root, _)) = mapped("/bin") {
+        return Ok(root.to_owned());
+    }
     let exe = std::env::current_exe().map_err(from_io)?;
     Ok(exe.parent().ok_or(Error::ENOENT)?.join("sbase"))
 }
 
 pub fn command(s: &str) -> Result<&str> {
-    let name = s.strip_prefix("/bin/").ok_or(Error::EACCES)?;
+    let name = s.strip_prefix("/bin/").or_else(|| {
+        if mounts().is_empty() { None } else { s.strip_prefix("/usr/bin/") }
+    }).ok_or(Error::EACCES)?;
     if name.is_empty()
         || name.len() > 64
         || !name
@@ -26,6 +66,13 @@ pub fn command(s: &str) -> Result<&str> {
 pub fn unix(path: &Path) -> Result<PathBuf> {
     let text = path.to_str().ok_or(Error::EILSEQ)?;
     let s = text.strip_prefix(r"\\?\").unwrap_or(text);
+    let p = Path::new(s);
+    if let Some((key, tail)) = mounts().iter().filter_map(|(key, base)| {
+        p.strip_prefix(base).ok().map(|tail| (key, tail))
+    }).min_by_key(|(_, tail)| tail.as_os_str().len()) {
+        let tail = tail.to_str().ok_or(Error::EILSEQ)?.replace('\\', "/");
+        return Ok(if tail.is_empty() { key.clone() } else { format!("{}/{tail}", key.trim_end_matches('/')) }.into());
+    }
     let Some((drive, rest)) = s.split_once(':') else {
         return Err(Error::EINVAL);
     };
@@ -45,10 +92,13 @@ pub fn host<P: AsRef<Path>>(path: P) -> Result<PathBuf> {
     if s.len() > 32766 || s.contains('\0') {
         return Err(Error::EINVAL);
     }
+    let s = if !mounts().is_empty() && (s == "/usr/bin" || s.starts_with("/usr/bin/")) {
+        &s[4..]
+    } else { s };
     match s {
         "/bin" | "/bin/" => return bin(),
         "/dev/null" => return Ok("NUL".into()),
-        "/tmp" | "/tmp/" => return Ok(std::env::temp_dir()),
+        "/tmp" | "/tmp/" if mounts().is_empty() => return Ok(std::env::temp_dir()),
         _ => {}
     }
     if s.starts_with("/bin/") {
@@ -60,7 +110,14 @@ pub fn host<P: AsRef<Path>>(path: P) -> Result<PathBuf> {
     }
     let drive = |b: u8| b.is_ascii_alphabetic();
     let b = s.as_bytes();
-    let (base, tail) = if let Some(tail) = s.strip_prefix("/tmp/") {
+    let absolute_drive = b[0] == b'/' && b.get(1).is_some_and(|&c| drive(c))
+        && b.get(2).is_none_or(|&c| c == b'/');
+    let (base, tail) = if let Some((base, tail)) = mapped(s).filter(|_| !absolute_drive) {
+        if tail.split(['/', '\\']).any(|part| part == "..") || s.starts_with("//") {
+            return Err(Error::EACCES);
+        }
+        (base.to_owned(), tail)
+    } else if let Some(tail) = s.strip_prefix("/tmp/") {
         (std::env::temp_dir(), tail)
     } else if b[0] == b'/' {
         if b.len() < 2 || !drive(b[1]) || b.get(2).is_some_and(|&b| b != b'/') {

@@ -1,4 +1,7 @@
 #include "internal.h"
+#include "core/mount.h"
+extern NsMounts rt_mounts;
+extern HANDLE rt_anchors[NS_MOUNTS+1];
 #include <winioctl.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -16,7 +19,9 @@ API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CL
 enum { CAP=RT_PATH_UNITS };
 static WCHAR cwd[CAP],path[CAP],input[CAP];
 static size_t used,rootlen;
-static WCHAR root[CAP];
+static WCHAR root[CAP],initial[CAP],logical[CAP];
+static size_t initial_len;
+static int active,location;
 
 static void copy_units(volatile WCHAR *dst,const WCHAR *src,size_t n)
 {
@@ -57,13 +62,53 @@ static int init_dir(void)
         used=0;
         return fail(EACCES);
     }
+    rt_anchors[0]=rt_root;
+    initial_len=rootlen;
+    copy_units(initial,root,rootlen+1);
+    int length;
+    location=1+ns_find(&rt_mounts,cwd,1,&length);
+    return 0;
+}
+
+static int select_anchor(int slot)
+{
+    if(active==slot) return 0;
+    if(!slot){
+        rootlen=initial_len;
+        copy_units(root,initial,rootlen+1);
+    }else{
+        const WCHAR *base=rt_mounts.entry[slot-1].base;
+        size_t n=0;
+        while(base[n]) n++;
+        if(!rt_anchors[slot]){
+            UNICODE_STRING u;
+            WCHAR nt[NS_BASE+4];
+            copy_units(nt,L"\\??\\",4);
+            copy_units(nt+4,base,n+1);
+            RtlInitUnicodeString(&u,nt);
+            OBJECT_ATTRIBUTES oa={0};
+            oa.Length=sizeof oa;
+            oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
+            oa.ObjectName=&u;
+            IO_STATUS_BLOCK io;
+            HANDLE h;
+            if(NtOpenFile(&h,FILE_TRAVERSE|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+                FILE_SHARE_READ|FILE_SHARE_WRITE,FILE_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT)<0)
+                return fail(EACCES);
+            rt_anchors[slot]=h;
+        }
+        rootlen=n+4;
+        copy_units(root+4,base,n+1);
+    }
+    active=slot;
+    rt_root=rt_anchors[slot];
     return 0;
 }
 
 int nixspan_cwd_is_root(void)
 {
     if(init_dir()) return -1;
-    /* Every successful chdir has already verified the full root prefix. */
+    if(select_anchor(location)) return -1;
     return used+4==rootlen;
 }
 
@@ -74,21 +119,37 @@ char *getcwd(char *buf,size_t size)
     /* A UTF-16 code unit takes at most three UTF-8 bytes. init_dir and
        resolve bound used by CAP, including for the allocation extension. */
     int allocate=!buf;
-    if(allocate && !size) size=3*used+1;
-    if(size<=used){fail(ERANGE);return NULL;}
+    const WCHAR *display=cwd;
+    size_t count=used;
+    if(location){
+        const NsMount *m=&rt_mounts.entry[location-1];
+        size_t i=0,j=0;
+        while(m->base[i]) i++;
+        while(m->key[j]) j++;
+        if(i>used || used-i+j>=CAP){fail(ENAMETOOLONG);return NULL;}
+        if(j==1 && used>i) j=0;
+        copy_units(logical,m->key,j);
+        copy_units(logical+j,cwd+i,used-i);
+        display=logical;
+        count=used-i+j;
+    }
+    if(allocate && !size) size=3*count+1;
+    if(size<=count){fail(ERANGE);return NULL;}
     if(allocate){
         buf=malloc(size);
         if(!buf){fail(ENOMEM);return NULL;}
     }
     ULONG bytes;
-    if(RtlUnicodeToUTF8N(buf,(ULONG)min(size-1,MAXLONG),&bytes,cwd,(ULONG)used*2)!=0){
+    if(RtlUnicodeToUTF8N(buf,(ULONG)min(size-1,MAXLONG),&bytes,display,(ULONG)count*2)!=0){
         if(allocate) free(buf);
         fail(ERANGE);
         return NULL;
     }
     for(ULONG i=0;i<bytes;i++) if(buf[i]=='\\') buf[i]='/';
-    buf[1]=(char)(buf[0]|32);
-    buf[0]='/';
+    if(!location){
+        buf[1]=(char)(buf[0]|32);
+        buf[0]='/';
+    }
     buf[bytes]=0;
     return buf;
 }
@@ -171,12 +232,29 @@ static int resolve(const char *name,UNICODE_STRING *out)
     if(init_dir()) return -1;
     path[0]='\\';path[1]='?';path[2]='?';path[3]='\\';
     size_t len=4,i=0;
-    if(input[0]=='\\' && n>=2 && (n==2 || input[2]=='\\')){
-        input[0]=input[1];
-        input[1]=':';
-        if(n==2){input[2]='\\';n=3;}
+    int slot=location,match=0;
+    if(input[0]=='\\'){
+        if(n>=2 && input[1]=='\\') return fail(EACCES);
+        if(n>=2 && drive_letter(input[1]) && (n==2 || input[2]=='\\')){
+            input[0]=drive_letter(input[1]);
+            input[1]=':';
+            if(n==2){input[2]='\\';input[3]=0;n=3;}
+        }else{
+            slot=1+ns_find(&rt_mounts,input,0,&match);
+            if(!slot) return fail(EACCES);
+        }
     }
-    if(n>=3 && input[1]==':' && input[2]=='\\'){
+    if(!match && n>=3 && input[1]==':' && input[2]=='\\'){
+        input[0]=drive_letter(input[0]);
+        int prefix;
+        slot=1+ns_find(&rt_mounts,input,1,&prefix);
+    }
+    if(select_anchor(slot)) return -1;
+    if(match){
+        copy_units(path,root,rootlen);
+        len=rootlen;
+        i=(size_t)match;
+    }else if(n>=3 && input[1]==':' && input[2]=='\\'){
         WCHAR drive=drive_letter(input[0]);
         if(!drive) return fail(EINVAL);
         path[len++]=drive;path[len++]=':';path[len++]='\\';
@@ -384,7 +462,9 @@ static int expand_link(UNICODE_STRING *u,size_t end)
     if(RtlUnicodeToUTF8N(expanded+offset,CAP-1-offset,&tail,u->Buffer+end,
         (ULONG)(u->Length-end*2))!=0) return fail(ENAMETOOLONG);
     expanded[offset+tail]=0;
-    return resolve(expanded,u);
+    int anchor=active;
+    if(resolve(expanded,u)) return -1;
+    return active==anchor?0:fail(EACCES);
 }
 
 static int follow_prefix(UNICODE_STRING *u)
@@ -601,14 +681,22 @@ static int null_stat(struct stat *st)
     return 0;
 }
 
+static const char *bin_alias(const char *name)
+{
+    if(rt_mounts.count && name && name[0]=='/' && name[1]=='u' && name[2]=='s' &&
+       name[3]=='r' && name[4]=='/') return name+4;
+    return name;
+}
+
 static int installed(const char *name)
 {
+    name=bin_alias(name);
     return rt_shell_image && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
            name[3]=='n' && (!name[4] || name[4]=='/');
 }
 static int bin_directory(const char *name)
 {
-    return installed(name) && (!name[4] || !name[5]);
+    return installed(name) && (!bin_alias(name)[4] || !bin_alias(name)[5]);
 }
 static int open_bin(HANDLE *,ULONG);
 static int command_info(const char *,struct stat *);
@@ -1100,6 +1188,7 @@ int chdir(const char *name)
     while(path[4+used]) used++;
     copy_units(cwd,path+4,used);
     cwd[used]=0;
+    location=active;
     return 0;
 }
 
@@ -1164,6 +1253,10 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
             ++n;
         }
         if(exe_suffix(leaf,n)) n-=4;
+        if(rt_mounts.count && n==4 && leaf[0]=='b' && leaf[1]=='a' && leaf[2]=='s' && leaf[3]=='h'){
+            leaf="bash-native";
+            n=11;
+        }
         if(!n || n>64) return fail(ENOENT);
         if(!command_chars(leaf,n)) return fail(EACCES);
     }
@@ -1303,7 +1396,7 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
     int command=installed(name);
     if(same) *same=0;
     if(bin_directory(name)) return fail(EACCES);
-    if(command?command_name(name+5,&u,same):resolve(name,&u)) return -1;
+    if(command?command_name(bin_alias(name)+5,&u,same):resolve(name,&u)) return -1;
     size_t n=u.Length/2;
     if(n<5 || u.Buffer[n-4]!='.' || (u.Buffer[n-3]|32)!='e' ||
        (u.Buffer[n-2]|32)!='x' || (u.Buffer[n-1]|32)!='e') return fail(ENOEXEC);

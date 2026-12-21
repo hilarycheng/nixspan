@@ -1,5 +1,6 @@
 #pragma once
 #include "tty.h"
+#include "core/mount.h"
 #include "core/client-port.h"
 
 /* Win32 -> Native, independent of Native fork/exec. One private mailbox and
@@ -31,4 +32,5 @@ typedef struct {
 typedef struct {
     TtyMessage message;
     LaunchOffer offer;
+    NsMounts mounts;
 } LaunchMailbox;

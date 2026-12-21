@@ -58,9 +58,15 @@ uid_t getuid(void){return PLACEHOLDER_ID;}
 uid_t geteuid(void){return PLACEHOLDER_ID;}
 gid_t getgid(void){return PLACEHOLDER_ID;}
 gid_t getegid(void){return PLACEHOLDER_ID;}
-struct passwd *getpwuid(uid_t id){return id==getuid()?&user:NULL;}
+struct passwd *getpwuid(uid_t id)
+{
+    if(id!=getuid()) return NULL;
+    char *home=getenv("HOME");
+    user.pw_dir=home?home:empty;
+    return &user;
+}
 struct group *getgrgid(gid_t id){return id==getgid()?&group:NULL;}
-struct passwd *getpwnam(const char *s){return s && !strcmp(s,name)?&user:NULL;}
+struct passwd *getpwnam(const char *s){return s && !strcmp(s,name)?getpwuid(getuid()):NULL;}
 struct group *getgrnam(const char *s){return s && !strcmp(s,name)?&group:NULL;}
 
 mode_t umask(mode_t mask)

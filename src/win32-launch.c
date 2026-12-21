@@ -12,6 +12,21 @@
 #include "core/nt-client.h"
 #include "win32-launch.h"
 #include "win32-terminal.h"
+#include "core/zone-history.h"
+#include "core/timezone.h"
+#include <time.h>
+
+int ns_localtime(long long seconds,const char *tz,struct tm *out)
+{
+    Zone zone;
+    if(!out || seconds < -EPOCH || seconds>922337203685LL-EPOCH) return -1;
+    tz_load(tz,&zone,tz_year(seconds));
+    int dst=tz_daylight(&zone,seconds);
+    time_t shifted=seconds+zone.offset[dst];
+    if(shifted<0 || _gmtime64_s(out,&shifted)) return -1;
+    out->tm_isdst=dst;
+    return 0;
+}
 #ifdef NIXSPAN_CLIENTS
 #include "core/client-host.h"
 #else

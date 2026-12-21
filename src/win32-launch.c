@@ -46,7 +46,16 @@ typedef struct {
     WCHAR line[TTY_CAP/3];
 } ConsoleRead;
 
+#ifdef NX_LIFE_PARENT
+#define LIFE_POINT(n) (child->life[n]=life_now())
+#else
+#define LIFE_POINT(n) ((void)0)
+#endif
+
 struct Launch {
+#ifdef NX_LIFE_PARENT
+    long long life[12];
+#endif
     PROCESS_INFORMATION pi;
     HANDLE job,section,request,reply,streams[3];
     volatile LaunchMailbox *box;
@@ -270,6 +279,9 @@ static BOOL prepare_tty(Launch *child,TtyPort *port)
 static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
                               const HANDLE handles[3],int *pid,BOOL shell)
 {
+#ifdef NX_LIFE_PARENT
+    long long begin=life_now();
+#endif
     LaunchUser identity={0};
     HANDLE dir=NULL,image=NULL;
     WCHAR path[MAX_PATH],key[80];
@@ -293,6 +305,13 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     }else if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"sbase")) return NULL;
     Launch *child=calloc(1,sizeof *child);
     if(!child) return NULL;
+#ifdef NX_LIFE_PARENT
+    child->life[0]=begin;
+#endif
+#ifdef NX_LIFE_TRACE
+    ticket.trace_version=1;
+#endif
+    LIFE_POINT(1);
     dir=lock_path(path,TRUE);
     if(session.count) path[prefix-1]='\\';
     if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,session.count?L"%ls.exe":shell?L"bin\\%ls.exe":L"sbase\\%ls.exe",name)<0)
@@ -300,6 +319,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     child->shell=shell;
     image=lock_path(path,FALSE);
     if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_NATIVE,FALSE)) goto fail;
+    LIFE_POINT(2);
     ticket.parent=GetCurrentProcessId();
     ticket.magic=shell?NS_SHELL:NS_LAUNCH;
     if(BCryptGenRandom(NULL,(BYTE *)nonce,sizeof nonce,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
@@ -313,6 +333,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     LocalFree(sa.lpSecurityDescriptor);
     if(!child->section || last==ERROR_ALREADY_EXISTS) goto fail;
     child->box=MapViewOfFile(child->section,FILE_MAP_WRITE,0,0,sizeof(LaunchMailbox));
+    LIFE_POINT(3);
     child->job=CreateJobObjectW(NULL,NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
     limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
@@ -330,11 +351,18 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     }
 #endif
     if(!child->box || !child->job ||
-       !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,&limits,sizeof limits) ||
-       start_native(&child->pi,path,env,line,&data)<0 || !owned_image(&child->pi,path) ||
+       !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,&limits,sizeof limits)) goto fail;
+    LIFE_POINT(4);
+    if(start_native(&child->pi,path,env,line,&data)<0) goto fail;
+#ifdef NX_LIFE_PARENT
+    child->life[5]=life_before_create;
+    child->life[6]=life_after_create;
+#endif
+    if(!owned_image(&child->pi,path) ||
        child->pi.dwProcessId>INT_MAX || !ordinary_user(&identity,child->pi.hProcess,FALSE) ||
        !AssignProcessToJobObject(child->job,child->pi.hProcess)) goto fail;
     child->joined=TRUE;
+    LIFE_POINT(7);
     offer.magic=ticket.magic;
     offer.parent=ticket.parent;
     offer.child=child->pi.dwProcessId;
@@ -378,6 +406,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     CloseHandle(image);
     if(shell) child->bin=dir;
     else CloseHandle(dir);
+    LIFE_POINT(8);
     return child;
 fail:
     ns_release(child);
@@ -560,6 +589,7 @@ int ns_resume(Launch *child,int group)
     tty->foreground=group;
     tty->members[0].pid=tty->leader;
     tty->members[0].group=group;
+    LIFE_POINT(9);
     return ResumeThread(child->pi.hThread)==1;
 }
 
@@ -787,6 +817,9 @@ static LONG serve(Launch *child)
     return copy_line(tty,wide,n);
 }
 
+#ifdef NX_LIFE_PARENT
+#include "lifecycle/record.h"
+#endif
 DWORD ns_wait(Launch *child)
 {
     for(;;){
@@ -798,6 +831,7 @@ DWORD ns_wait(Launch *child)
 #endif
         DWORD status=WaitForMultipleObjects(total,waits,FALSE,INFINITE);
         if(status==WAIT_OBJECT_0){
+            LIFE_POINT(10);
             DWORD code;
             /* Restore before reporting the status, even for a background job
                whose process handle stays in the registry until waitpid. */
@@ -806,7 +840,12 @@ DWORD ns_wait(Launch *child)
             for(int i=0;i<2;i++)
                 if(child->tail[i].count && write_terminal(child,i?TTY_ERR:TTY_OUT,0)<0) return 125;
             release_console(child);
-            return GetExitCodeProcess(child->pi.hProcess,&code)?code:125;
+            if(!GetExitCodeProcess(child->pi.hProcess,&code)) return 125;
+#ifdef NX_LIFE_PARENT
+            LIFE_POINT(11);
+            if(child->box && !child->shell && child->joined) life_record(child,code);
+#endif
+            return code;
         }
         if(reading && status==WAIT_OBJECT_0+1){
             if(!finish_read(child)) return 125;

@@ -25,7 +25,16 @@ int *__cdecl _errno(void)
 
 pid_t getpid(void){return (pid_t)who(SELF).id;}
 pid_t getppid(void){return (pid_t)who(SELF).ppid;}
-_Noreturn void _exit(int rc){RtlExitUserProcess(rc&255);}
+#ifdef NX_LIFE_TRACE
+#include "lifecycle/child.h"
+#endif
+_Noreturn void _exit(int rc)
+{
+#ifdef NX_LIFE_TRACE
+    life_finish();
+#endif
+    RtlExitUserProcess(rc&255);
+}
 enum { KIDS=8 };
 /* Only the job-aware fork needs a stop/resume handshake. Both events are
    private, auto-reset and inheritable only during that one clone. */

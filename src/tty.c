@@ -7,6 +7,18 @@ API NtSetEvent(HANDLE,PLONG);
 API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
 
 static volatile TtyMessage *message;
+#ifdef NX_LIFE_TRACE
+#include "lifecycle/child.h"
+long long life_ticks[10];
+void life_git_ready(void){life_ticks[4]=life_counter();}
+void life_finish(void)
+{
+    if(!message) return;
+    if(!life_ticks[4]) life_ticks[4]=life_ticks[3];
+    for(int i=0;i<10;i++) message->life[i]=life_ticks[i];
+    message->life[5]=life_counter();
+}
+#endif
 static TtyPort port;
 /* Without a tty, a standalone Native invocation owns a logical group.
    Its fork children inherit the group. There is no global PID registry. */

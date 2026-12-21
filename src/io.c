@@ -367,6 +367,9 @@ static int receive_file(HANDLE h,int fd,ULONG kind)
 
 static int receive_launch(const LaunchTicket *ticket)
 {
+#ifdef NX_LIFE_TRACE
+    if(ticket->trace_version!=1) return -1;
+#endif
     if((ticket->magic!=NS_LAUNCH && ticket->magic!=NS_SHELL) || ticket->parent!=(ULONG)getppid() ||
        !ticket->name[0] || ticket->name[NS_NAME-1] || rt_clean_handles()) return -1;
     UNICODE_STRING name;

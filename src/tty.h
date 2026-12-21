@@ -21,4 +21,7 @@ typedef struct {
     char pending[TTY_CAP];
     /* Only the standalone shell controller receives the corresponding event. */
     LONG interrupt_group;
+#ifdef NX_LIFE_TRACE
+    long long life[10];
+#endif
 } TtyMessage;

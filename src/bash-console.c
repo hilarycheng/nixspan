@@ -68,6 +68,7 @@ static int settings(int interactive)
     value[5]='/';
     value[6]=drive;
     for(size_t i=7;i<5+(size_t)n;i++) if(value[i]=='\\') value[i]='/';
+    if(*ns_home() && wcscpy_s(value+5,ARRAYSIZE(value)-5,ns_home())) return 0;
     if(!variable(value) || !variable(L"PATH=/bin") || !variable(L"LANG=C.UTF-8") ||
        !variable(L"HISTFILE=") || !variable(L"INPUTRC=/dev/null") ||
        !variable(L"SHELL=/bin/bash")) return 0;
@@ -98,6 +99,7 @@ static ULONG endpoint(HANDLE h,int index,DWORD *mode)
 int wmain(int argc,WCHAR **argv)
 {
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)) return 125;
+    if(ns_session()<0) return 125;
     int interactive=argc==1 || (argc==2 && !wcscmp(argv[1],L"-i"));
     if(!interactive && !((argc==3 && !wcscmp(argv[1],L"-c")) ||
        (argc==2 && (argv[1][0]!='-' || !wcscmp(argv[1],L"--version"))))){

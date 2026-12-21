@@ -127,6 +127,8 @@ static HANDLE lock_path(const WCHAR *path,BOOL directory)
     return lock_path_access(path,directory,0);
 }
 
+#include "core/session.h"
+
 /* Serviced clients can have hard links in the Windows component store.
    Only exact system paths qualify, and the locked image must be OS-owned. */
 static BOOL system_image(const WCHAR *path,const WCHAR *suffix)
@@ -267,11 +269,16 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     }
     WCHAR *leaf=wcsrchr(path,L'\\')+1;
     size_t prefix=(size_t)(leaf-path);
-    if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"sbase")) return NULL;
+    if(session.count){
+        if(prefix<5 || prefix+64+5>ARRAYSIZE(path)) return NULL;
+        if(shell) name=L"bash-native";
+        path[prefix-1]=0;
+    }else if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"sbase")) return NULL;
     Launch *child=calloc(1,sizeof *child);
     if(!child) return NULL;
     dir=lock_path(path,TRUE);
-    if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin\\%ls.exe":L"sbase\\%ls.exe",name)<0)
+    if(session.count) path[prefix-1]='\\';
+    if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,session.count?L"%ls.exe":shell?L"bin\\%ls.exe":L"sbase\\%ls.exe",name)<0)
         goto fail;
     child->shell=shell;
     image=lock_path(path,FALSE);
@@ -348,6 +355,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
         if(!child->clients) goto fail;
     }
 #endif
+    child->box->mounts=session;
     child->box->offer=offer;
     *pid=(int)child->pi.dwProcessId;
     CloseHandle(image);
@@ -364,7 +372,8 @@ fail:
 Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
                    const HANDLE handles[3],int *pid)
 {
-    return prepare_native(name,line,env,kind,handles,pid,FALSE);
+    BOOL bash=session.count && name && !wcscmp(name,L"bash");
+    return prepare_native(name,line,env,kind,handles,pid,bash);
 }
 
 Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)

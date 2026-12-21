@@ -41,7 +41,7 @@ impl DIR {
             .open(s)
             .map_err(from_io)?
             .into();
-        let bin = matches!(s, "/bin" | "/bin/");
+        let bin = matches!(s, "/bin" | "/bin/" | "/usr/bin" | "/usr/bin/");
         let entries = std::fs::read_dir(&path).map_err(from_io)?;
         Ok(Self {
             fd,

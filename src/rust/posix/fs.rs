@@ -59,6 +59,7 @@ pub(crate) fn inspect(path: &Path, access: u32, follow: bool) -> io::Result<win:
 #[derive(Debug)]
 pub struct Metadata {
     info: win::Metadata,
+    mode: u32,
     dev: u64,
     ino: u64,
     changed: i64,
@@ -92,8 +93,12 @@ fn stat(f: &win::File) -> io::Result<Metadata> {
         return Err(io::Error::last_os_error());
     }
     let unix = |t: i64| t.saturating_sub(116444736000000000);
+    unsafe extern "C" {
+        fn ns_display_mode(file: *mut std::ffi::c_void, attrs: u32) -> u32;
+    }
     Ok(Metadata {
         info: f.metadata()?,
+        mode: unsafe { ns_display_mode(f.as_raw_handle(), basic.FileAttributes) },
         dev: id.dwVolumeSerialNumber as u64,
         ino: ((id.nFileIndexHigh as u64) << 32) | id.nFileIndexLow as u64,
         changed: unix(basic.ChangeTime),
@@ -101,10 +106,17 @@ fn stat(f: &win::File) -> io::Result<Metadata> {
     })
 }
 pub fn metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
-    stat(&inspect(&host(p)?, FILE_READ_ATTRIBUTES, true)?)
+    path_stat(&host(p)?, true)
+}
+fn path_stat(path: &Path, follow: bool) -> io::Result<Metadata> {
+    let file = match inspect(path, FILE_READ_ATTRIBUTES | READ_CONTROL, follow) {
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => inspect(path, FILE_READ_ATTRIBUTES, follow)?,
+        result => result?,
+    };
+    stat(&file)
 }
 pub fn symlink_metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
-    stat(&inspect(&host(p)?, FILE_READ_ATTRIBUTES, false)?)
+    path_stat(&host(p)?, false)
 }
 pub fn canonicalize(p: impl AsRef<Path>) -> io::Result<PathBuf> {
     Ok(crate::path::unix(&win::canonicalize(host(p)?)?)?)
@@ -409,13 +421,13 @@ pub mod ext {
         }
         fn mode(&self) -> u32 {
             let ty = if self.is_dir() {
-                c::S_IFDIR | 0o100
+                c::S_IFDIR
             } else if self.is_symlink() {
                 c::S_IFLNK
             } else {
                 c::S_IFREG
             };
-            ty | self.permissions().mode()
+            ty | self.mode
         }
     }
     pub trait FileTypeExt {

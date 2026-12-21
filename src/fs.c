@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "core/file-mode.h"
 #include "core/mount.h"
 extern NsMounts rt_mounts;
 extern HANDLE rt_anchors[NS_MOUNTS+1];
@@ -518,7 +519,13 @@ static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
     if(resolved && !(options&FILE_DIRECTORY_FILE)) options|=FILE_OPEN_REPARSE_POINT;
     IO_STATUS_BLOCK io;
     for(int depth=0;depth<=32;depth++){
-        NTSTATUS s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
+        ULONG display=(rights==FILE_READ_ATTRIBUTES || options&FILE_NON_DIRECTORY_FILE ||
+            options&FILE_DIRECTORY_FILE)?READ_CONTROL:0;
+        NTSTATUS s=NtCreateFile(h,rights|display|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
+            FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
+            options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+        if(display && s==(NTSTATUS)0xc0000022)
+            s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
             FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
             options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
         if(s<0){
@@ -650,7 +657,7 @@ static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
     st->st_gid=getgid();
     st->st_rdev=0;
     st->st_ino=(unsigned long long)d.id;
-    st->st_mode=d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG;
+    st->st_mode=(d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG)|ns_file_mode(h,d.attrs);
     if(attrs) *attrs=d.attrs;
     st->st_nlink=d.links;
     st->st_size=d.size;
@@ -791,7 +798,10 @@ static int acquire_child(HANDLE parent,UNICODE_STRING *child,HANDLE *h,ULONG rig
     oa.ObjectName=child;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     IO_STATUS_BLOCK io;
-    NTSTATUS s=NtOpenFile(h,rights|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+    NTSTATUS s=NtOpenFile(h,rights|READ_CONTROL|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,options|FILE_SYNCHRONOUS_IO_NONALERT);
+    if(s==(NTSTATUS)0xc0000022)
+        s=NtOpenFile(h,rights|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
         FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,options|FILE_SYNCHRONOUS_IO_NONALERT);
     return s<0?error(s):0;
 }
@@ -907,7 +917,7 @@ static int link_metadata(int fd,const char *name,struct stat *st)
     else if(!rc && (attrs&FILE_ATTRIBUTE_SYSTEM) && S_ISREG(st->st_mode))
         rc=decode_link_at(parent,&u,&st->st_ino);
     if(rc>0){
-        st->st_mode=S_IFLNK;
+        st->st_mode=S_IFLNK|(st->st_mode&0777);
         st->st_size=rc;
     }
     NtClose(h);
@@ -1335,7 +1345,11 @@ static int lock_path(UNICODE_STRING u,int command,ULONG directory_access)
         HANDLE h;
         int file=i==n && !directory_access;
         ULONG access=i<n?FILE_TRAVERSE:(file?FILE_EXECUTE|FILE_READ_DATA:directory_access);
-        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|access,&oa,&io,
+        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|access|(i==n?READ_CONTROL:0),&oa,&io,
+            file?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
+            FILE_SYNCHRONOUS_IO_NONALERT|(file?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
+        if(i==n && s==(NTSTATUS)0xc0000022)
+            s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|access,&oa,&io,
             file?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
             FILE_SYNCHRONOUS_IO_NONALERT|(file?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
         if(s<0){rt_unlock_image();return error(s);}

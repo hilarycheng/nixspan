@@ -146,6 +146,11 @@ int main(int argc,char **argv)
     CHECK(!fstat(fd,&handle) && !lstat(file,&entry));
     CHECK(handle.st_ino==entry.st_ino && handle.st_dev==entry.st_dev);
     CHECK(entry.st_nlink==1 && handle.st_size==3 && S_ISREG(handle.st_mode));
+#ifdef NATIVE
+    CHECK(!stat(file,&st) && st.st_mode==entry.st_mode && entry.st_mode==handle.st_mode);
+    CHECK((entry.st_mode&0700)==0600 && !(entry.st_mode&0111));
+    CHECK(!stat(".",&st) && (st.st_mode&0100));
+#endif
     CHECK(handle.st_mtime>0 && handle.st_ctime>0 && handle.st_atime>0);
     CHECK(handle.st_mtim.tv_nsec>=0 && handle.st_mtim.tv_nsec<1000000000);
 #ifdef NATIVE

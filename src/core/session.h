@@ -175,5 +175,9 @@ int ns_session(void)
     for(WCHAR *p=dir;*p;p++) if(*p=='/') *p='\\';
     if(!directory(dir)) return -1;
     if(home[2]=='/' && !append_mount(home,dir)) return -1;
-    return SetEnvironmentVariableW(L"HOME",home)?1:-1;
+    if(!SetEnvironmentVariableW(L"HOME",home)) return -1;
+#ifdef NX_FISH_PREWARM
+    prompt_seed(TRUE);
+#endif
+    return 1;
 }

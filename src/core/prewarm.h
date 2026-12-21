@@ -107,8 +107,8 @@ static BOOL pack_vector(WCHAR *dst,const WCHAR *const items[],ULONG *units,ULONG
     return TRUE;
 }
 
-int ns_bind_warm(Launch *child,const WCHAR *const argv[],const WCHAR *const envp[],
-                 const WCHAR *cwd,const NsFd *fds,size_t count)
+static int bind_warm_at(Launch *child,const WCHAR *const argv[],const WCHAR *const envp[],
+                        const WCHAR *cwd,const NsFd *fds,size_t count,const NsMounts *mounts)
 {
     if(!child || !child->late_image || InterlockedCompareExchange(&child->late_state,1,0)) return 0;
     if(!cwd || count>NS_FDS || (count && !fds) ||
@@ -120,7 +120,7 @@ int ns_bind_warm(Launch *child,const WCHAR *const argv[],const WCHAR *const envp
     HANDLE handles[3]={0};
     LaunchOffer offer={.magic=NS_LAUNCH,.parent=GetCurrentProcessId(),.child=child->pi.dwProcessId};
     if(wcsnlen(cwd,NS_BASE)==NS_BASE || wcscpy_s(b->cwd,NS_BASE,cwd) ||
-       !ns_valid_cwd(b->cwd,&session) ||
+       !ns_valid_cwd(b->cwd,mounts) ||
        !pack_vector(b->text,argv,&b->args,&b->argc,FALSE) ||
        !pack_vector(b->text+b->args,envp,&b->env,NULL,TRUE) ||
        !ns_valid_vectors(b)) goto done;
@@ -144,7 +144,7 @@ int ns_bind_warm(Launch *child,const WCHAR *const argv[],const WCHAR *const envp
     if(!bind_native(child,&offer,kind,handles)) goto done;
     volatile NsWarmMailbox *box=(volatile NsWarmMailbox *)child->box;
     memcpy((void *)&box->binding,b,offsetof(NsBinding,text)+(b->args+b->env)*sizeof(WCHAR));
-    box->launch.mounts=session;
+    box->launch.mounts=*mounts;
     box->launch.offer=offer;
     result=(int)child->pi.dwProcessId;
     InterlockedExchange(&child->late_state,2);
@@ -152,4 +152,10 @@ done:
     SecureZeroMemory(b,sizeof *b);
     free(b);
     return result;
+}
+
+int ns_bind_warm(Launch *child,const WCHAR *const argv[],const WCHAR *const envp[],
+                 const WCHAR *cwd,const NsFd *fds,size_t count)
+{
+    return bind_warm_at(child,argv,envp,cwd,fds,count,&session);
 }

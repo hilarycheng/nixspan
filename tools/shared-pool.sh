@@ -28,6 +28,9 @@ check_native "$native/nxworker.exe"
 source ports/sbase/0.1/build.sh
 NIXSPAN_TOOL_MODULES=1 sbase
 cp -- "$out/sbase/"*.exe "$out/sbase/"*.nx.dll "$native/"
+for module in "$native/"*.nx.dll; do
+    python.exe -B tools/cross/pair.py --verify "${module%.nx.dll}.exe" "$module"
+done
 if [[ -n "${NIXSPAN_WARM_ROOT:-}" ]]; then
     python.exe -B tests/lifecycle/link-shared.py "$lab" "$NIXSPAN_WARM_ROOT"
     "${ld[@]}" /threads:1 /opt:ref /stack:8388608 /out:"$native/git.exe" @"$obj/git.rsp"
@@ -36,6 +39,7 @@ if [[ -n "${NIXSPAN_WARM_ROOT:-}" ]]; then
     check_native "$native/git.exe"
     check_native "$native/git.nx.dll"
     python.exe -B tools/cross/pair.py "$native/git.exe" "$native/git.nx.dll"
+    python.exe -B tools/cross/pair.py --verify "$native/git.exe" "$native/git.nx.dll"
     python.exe -B tests/lifecycle/shared-pool.py "$lab"
 fi
 "${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /Fo"$obj/" src/bash-console.c src/win32-launch.c

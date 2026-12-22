@@ -9,6 +9,7 @@ pub enum Command {
     True = 1,
     Date = 2,
     Ls = 3,
+    Utility = 4,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -67,12 +68,13 @@ impl Frame {
             1 => Command::True,
             2 => Command::Date,
             3 => Command::Ls,
+            4 => Command::Utility,
             _ => return None,
         };
         match (w[7], w[9], w[10], w[11]) {
             (2, 0, mem, handles) => Some(Request::Start(command, mem, handles)),
             (3, id, 0, 0) if id > 0 => Some(Request::Ready(command, id)),
-            (4, 0, 0, 0) => Some(Request::Claim(command)),
+            (4, 0, 0, 0) if command != Command::Utility => Some(Request::Claim(command)),
             (5, id, 0, 0) if id > 0 => Some(Request::Consume(command, id)),
             (6, id, 0, 0) if id > 0 => Some(Request::Retire(command, id)),
             _ => None,

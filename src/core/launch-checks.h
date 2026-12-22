@@ -56,3 +56,19 @@ static inline BOOL verified_pe(HANDLE image,WORD subsystem,BOOL allow_links)
         nt.OptionalHeader.Magic==IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
         nt.OptionalHeader.Subsystem==subsystem;
 }
+
+static inline HANDLE nx_pin(const WCHAR *path,BOOL directory)
+{
+    DWORD flags=FILE_FLAG_OPEN_REPARSE_POINT|(directory?FILE_FLAG_BACKUP_SEMANTICS:0);
+    HANDLE h=CreateFileW(path,directory?FILE_READ_ATTRIBUTES:GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,flags,NULL);
+    if(h==INVALID_HANDLE_VALUE) return NULL;
+    WCHAR actual[MAX_PATH+4];
+    BY_HANDLE_FILE_INFORMATION info;
+    DWORD n=GetFinalPathNameByHandleW(h,actual,ARRAYSIZE(actual),FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
+    if(n>4 && n<ARRAYSIZE(actual) && !wcsncmp(actual,L"\\\\?\\",4) && !_wcsicmp(actual+4,path) &&
+       GetFileInformationByHandle(h,&info) && !(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) &&
+       !!(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)==directory &&
+       (directory || verified_pe(h,IMAGE_SUBSYSTEM_WINDOWS_CUI,FALSE))) return h;
+    CloseHandle(h);
+    return NULL;
+}

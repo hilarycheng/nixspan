@@ -146,22 +146,6 @@ static BOOL open_channel(NxDaemon *s,HANDLE ends[2])
     return ok;
 }
 
-static HANDLE pin(const WCHAR *path,BOOL directory)
-{
-    DWORD flags=FILE_FLAG_OPEN_REPARSE_POINT|(directory?FILE_FLAG_BACKUP_SEMANTICS:0);
-    HANDLE h=CreateFileW(path,directory?FILE_READ_ATTRIBUTES:GENERIC_READ,FILE_SHARE_READ,NULL,OPEN_EXISTING,flags,NULL);
-    if(h==INVALID_HANDLE_VALUE) return NULL;
-    WCHAR actual[MAX_PATH+4];
-    BY_HANDLE_FILE_INFORMATION info;
-    DWORD n=GetFinalPathNameByHandleW(h,actual,ARRAYSIZE(actual),FILE_NAME_NORMALIZED|VOLUME_NAME_DOS);
-    if(n>4 && n<ARRAYSIZE(actual) && !wcsncmp(actual,L"\\\\?\\",4) && !_wcsicmp(actual+4,path) &&
-       GetFileInformationByHandle(h,&info) && !(info.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT) &&
-       !!(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)==directory &&
-       (directory || verified_pe(h,IMAGE_SUBSYSTEM_WINDOWS_CUI,FALSE))) return h;
-    CloseHandle(h);
-    return NULL;
-}
-
 static BOOL launch(NxDaemon *s)
 {
     WCHAR dir[MAX_PATH],path[MAX_PATH],line[]=L"\"nixspand.exe\"";
@@ -174,9 +158,9 @@ static BOOL launch(NxDaemon *s)
     *leaf=0;
     n=GetSystemWindowsDirectoryW(env+11,MAX_PATH);
     if(!n || n>=MAX_PATH || swprintf_s(path,MAX_PATH,L"%ls\\nixspand.exe",dir)<0) return FALSE;
-    HANDLE folder=pin(dir,TRUE);
+    HANDLE folder=nx_pin(dir,TRUE);
     if(!folder) return FALSE;
-    HANDLE image=pin(path,FALSE),ends[2]={0};
+    HANDLE image=nx_pin(path,FALSE),ends[2]={0};
     BOOL ok=FALSE,initialized=FALSE;
     SECURITY_ATTRIBUTES sa={sizeof sa,NULL,FALSE};
     PROCESS_INFORMATION pi={0};
@@ -252,7 +236,8 @@ static BOOL live(const Reservation *slot)
 NxDecision nx_reserve(NxDaemon *s,NxCommand cmd,uint32_t kib,uint32_t handles,NxTicket *out)
 {
     if(!s || s->owner!=GetCurrentThreadId()) return NX_CLOSED;
-    if(!out || !known(cmd) || !kib || kib>MAX_KIB || !handles || handles>MAX_HANDLES) return NX_DENIED;
+    if(!out || (!known(cmd) && cmd!=NX_UTILITY) || !kib || kib>MAX_KIB || !handles || handles>MAX_HANDLES) return NX_DENIED;
+    if(cmd==NX_UTILITY && (kib!=NX_WORKER_KIB || handles!=NX_PARENT_HANDLES)) return NX_DENIED;
     DWORD memory=MAX_KIB-kib,left=MAX_HANDLES-handles;
     Reservation *empty=NULL;
     for(size_t i=0;i<MAX_SLOTS;i++){
@@ -282,8 +267,11 @@ NxDecision nx_claim(NxDaemon *s,NxCommand cmd,NxTicket *out)
     if(result!=NX_GRANTED) return result;
     for(size_t i=0;i<MAX_SLOTS;i++){
         Reservation *slot=&s->slots[i];
-        if(slot->state==READY && slot->ticket.id==id && slot->ticket.command==(uint32_t)cmd){
-            if(!live(slot)) return NX_DENIED;
+        if(slot->state==READY && slot->ticket.id==id &&
+           (slot->ticket.command==(uint32_t)cmd ||
+            (slot->ticket.command==NX_UTILITY && (cmd==NX_TRUE || cmd==NX_DATE)))){
+            if(!live(slot)) return slot->ticket.command==NX_UTILITY?disconnect(s):NX_DENIED;
+            slot->ticket.command=cmd;
             slot->state=CLAIM;
             *out=slot->ticket;
             return NX_GRANTED;

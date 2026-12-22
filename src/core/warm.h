@@ -76,3 +76,23 @@ static inline int ns_valid_vectors(const NsBinding *b)
     }
     return pos==b->env-1 && !env[pos];
 }
+
+static inline BOOL ns_pack_vector(WCHAR *dst,const WCHAR *const items[],ULONG *units,ULONG *count,BOOL env)
+{
+    ULONG pos=0,n=0;
+    if(!items) return FALSE;
+    for(;items[n];n++){
+        if(n==NS_ITEMS || pos>=NS_VECTOR) return FALSE;
+        size_t len=wcsnlen(items[n],NS_VECTOR-pos);
+        if(len>=NS_VECTOR-pos) return FALSE;
+        memcpy(dst+pos,items[n],(len+1)*sizeof(WCHAR));
+        pos+=(ULONG)len+1;
+    }
+    if(env){
+        if(pos==NS_VECTOR) return FALSE;
+        dst[pos++]=0;
+    }
+    *units=pos;
+    if(count) *count=n;
+    return TRUE;
+}

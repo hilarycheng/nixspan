@@ -87,26 +87,6 @@ Launch *ns_take_warm(WarmSlot *slot)
     return child;
 }
 
-static BOOL pack_vector(WCHAR *dst,const WCHAR *const items[],ULONG *units,ULONG *count,BOOL env)
-{
-    ULONG pos=0,n=0;
-    if(!items) return FALSE;
-    for(;items[n];n++){
-        if(n==NS_ITEMS || pos>=NS_VECTOR) return FALSE;
-        size_t len=wcsnlen(items[n],NS_VECTOR-pos);
-        if(len>=NS_VECTOR-pos) return FALSE;
-        memcpy(dst+pos,items[n],(len+1)*sizeof(WCHAR));
-        pos+=(ULONG)len+1;
-    }
-    if(env){
-        if(pos==NS_VECTOR) return FALSE;
-        dst[pos++]=0;
-    }
-    *units=pos;
-    if(count) *count=n;
-    return TRUE;
-}
-
 static int bind_warm_at(Launch *child,const WCHAR *const argv[],const WCHAR *const envp[],
                         const WCHAR *cwd,const NsFd *fds,size_t count,const NsMounts *mounts)
 {
@@ -121,8 +101,8 @@ static int bind_warm_at(Launch *child,const WCHAR *const argv[],const WCHAR *con
     LaunchOffer offer={.magic=NS_LAUNCH,.parent=GetCurrentProcessId(),.child=child->pi.dwProcessId};
     if(wcsnlen(cwd,NS_BASE)==NS_BASE || wcscpy_s(b->cwd,NS_BASE,cwd) ||
        !ns_valid_cwd(b->cwd,mounts) ||
-       !pack_vector(b->text,argv,&b->args,&b->argc,FALSE) ||
-       !pack_vector(b->text+b->args,envp,&b->env,NULL,TRUE) ||
+       !ns_pack_vector(b->text,argv,&b->args,&b->argc,FALSE) ||
+       !ns_pack_vector(b->text+b->args,envp,&b->env,NULL,TRUE) ||
        !ns_valid_vectors(b)) goto done;
     child->late_dir=lock_path(b->cwd,TRUE);
     if(!child->late_dir) goto done;

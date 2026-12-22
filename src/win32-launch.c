@@ -209,22 +209,7 @@ static BOOL servicing_owner(HANDLE image)
 
 static BOOL compatible_image(HANDLE image,WORD subsystem,BOOL inbox)
 {
-    BY_HANDLE_FILE_INFORMATION info;
-    IMAGE_DOS_HEADER dos;
-    IMAGE_NT_HEADERS64 nt;
-    DWORD got;
-    if(!GetFileInformationByHandle(image,&info) || !info.nNumberOfLinks ||
-       (inbox?!servicing_owner(image):info.nNumberOfLinks!=1) ||
-       (info.dwFileAttributes&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)) ||
-       !ReadFile(image,&dos,sizeof dos,&got,NULL) || got!=sizeof dos ||
-       dos.e_magic!=IMAGE_DOS_SIGNATURE || dos.e_lfanew<(LONG)sizeof dos ||
-       dos.e_lfanew>1024*1024 || SetFilePointer(image,dos.e_lfanew,NULL,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
-       !ReadFile(image,&nt,sizeof nt,&got,NULL) || got!=sizeof nt) return FALSE;
-    return nt.Signature==IMAGE_NT_SIGNATURE && nt.FileHeader.Machine==IMAGE_FILE_MACHINE_AMD64 &&
-        (nt.FileHeader.Characteristics&IMAGE_FILE_EXECUTABLE_IMAGE) &&
-        !(nt.FileHeader.Characteristics&IMAGE_FILE_DLL) &&
-        nt.OptionalHeader.Magic==IMAGE_NT_OPTIONAL_HDR64_MAGIC &&
-        nt.OptionalHeader.Subsystem==subsystem;
+    return (!inbox || servicing_owner(image)) && verified_pe(image,subsystem,inbox);
 }
 
 static BOOL duplicate(Launch *child,HANDLE source,HANDLE *remote)

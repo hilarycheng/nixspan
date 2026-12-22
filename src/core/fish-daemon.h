@@ -183,7 +183,7 @@ static Launch *daemon_dispatch(size_t query,const WCHAR *cwd,const WCHAR *ceilin
     if(!generation) return NULL;
     if(!query){
         if(!daemon_refresh(s,cwd,ceiling,op)){
-            if(trace) fprintf(stderr,"daemon-miss %lu\n",s->sent);
+            if(trace) fprintf(stderr,"daemon-miss %u\n",s->sent);
             daemon_close();
             return NULL;
         }

@@ -81,6 +81,7 @@ void rt_set_io(rt_input_fn in,rt_output_fn out)
 }
 int rt_is_null(int fd){return fd>=0 && fd<FDS && object_kind[fd]==RT_NULL;}
 static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL || rt_is_null(f));}
+int rt_is_regular(int fd){return valid(fd) && object_kind[fd]==RT_REGULAR;}
 int isatty(int f)
 {
     if(!valid(f)){errno=EBADF;return 0;}
@@ -193,7 +194,7 @@ int rt_attach_null(int flags){return attach(NULL,flags,RT_NULL);}
 
 HANDLE rt_file(int fd)
 {
-    if(!valid(fd) || object_kind[fd]!=RT_REGULAR){
+    if(!rt_is_regular(fd)){
         errno=valid(fd)?ESPIPE:EBADF;
         return NULL;
     }

@@ -277,6 +277,12 @@ static Launch *prompt_git(const WCHAR *path,const WCHAR *line,WCHAR *env,const U
     if(unsupported || query==ARRAYSIZE(prompt_args)) return NULL;
     WCHAR cwd[MAX_PATH],image[MAX_PATH];
     if(!prompt_cwd(cwd)) return NULL;
+#ifdef NX_POOL_CLIENT
+    if(!TryAcquireSRWLockExclusive(&prompt_lock)) return NULL;
+    Launch *leased=daemon?daemon_dispatch(query,cwd,ceiling,env,kind,handles,pid):NULL;
+    ReleaseSRWLockExclusive(&prompt_lock);
+    return leased;
+#endif
     DWORD len=GetModuleFileNameW(NULL,image,ARRAYSIZE(image));
     if(!len || len>=ARRAYSIZE(image)) return NULL;
     WCHAR *base=wcsrchr(image,L'\\');

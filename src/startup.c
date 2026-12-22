@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <winternl.h>
 #include <stdlib.h>
 #include "core/warm.h"
 #include <unistd.h>
@@ -16,14 +17,14 @@ int rt_import_fds(NsBinding **);
 int rt_env_init(const WCHAR *);
 extern uintptr_t __security_cookie;
 
-void __stdcall entry(void *arg)
+static void start(HANDLE section)
 {
-    (void)arg;
     if(!__security_cookie || __security_cookie==0x00002B992DDFA232ULL)
         __fastfail(FAST_FAIL_GS_COOKIE_INIT);
     ENTRY_MARK(0);
     NsBinding *binding=NULL;
     if(rt_import_fds(&binding)) _exit(122);
+    if(section && NtClose(section)<0) _exit(122);
     ENTRY_MARK(1);
     if(rt_env_init(binding?binding->text+binding->args:NULL)) _exit(120);
     ENTRY_MARK(2);
@@ -36,6 +37,17 @@ void __stdcall entry(void *arg)
     if(argc<0) _exit(121);
     ENTRY_MARK(3);
     exit(main(argc,argv));
+}
+
+void __stdcall entry(void *arg)
+{
+    (void)arg;
+    start(NULL);
+}
+
+void __stdcall nx_tool_v1(HANDLE section)
+{
+    start(section);
 }
 
 __declspec(noreturn) void __cdecl __report_gsfailure(uintptr_t cookie)

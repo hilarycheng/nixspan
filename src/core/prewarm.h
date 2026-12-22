@@ -47,7 +47,12 @@ Launch *ns_prewarm(const WCHAR *name)
     ULONG closed[3]={0};
     int pid;
     Launch *child=prepare_native(name,L"",empty,closed,NULL,&pid,FALSE,
-                                 session.entry[0].base,NS_LATE);
+                                 session.entry[0].base,
+#ifdef NX_SHARED_HOST
+                                 NS_TOOL);
+#else
+                                 NS_LATE);
+#endif
     if(child && !warm_gate(child)){
         ns_release(child);
         return NULL;

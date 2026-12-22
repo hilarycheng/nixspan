@@ -20,8 +20,9 @@ sbase()(
         curl -fsSL --proto '=https' --retry 2 --remove-on-error "https://dl.suckless.org/sbase/${archive##*/}" -o "$archive"
     fi
     echo "$hash  $archive" | sha256sum -c -
-    bsdtar -xf "$archive" -C build/upstream
-    cp "$src/LICENSE" "$native/LICENSE"
+    if [[ ${NIXSPAN_TOOL_MODULES:-0} != 1 ]]; then
+        bsdtar -xf "$archive" -C build/upstream
+    fi
 
     # Each build uses a fresh tree. The extracted reference tree stays pristine.
     local work recipe port source
@@ -31,6 +32,7 @@ sbase()(
     recipe=ports/sbase/0.1
     bsdtar -xf "$archive" -C "$work"
     source=$work/sbase-0.1
+    cp "$source/LICENSE" "$native/LICENSE"
     local change
     for change in ls-win64 ls-metadata ls-color sed-bounds date-format touch-utc hostname-short; do
         "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"

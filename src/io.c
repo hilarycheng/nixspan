@@ -1,5 +1,7 @@
 #include "internal.h"
-#include "core/warm.h"
+#include "core/tool.h"
+NxEndpoint rt_endpoint;
+void rt_set_parent(ULONG,ULONG);
 API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 API NtOpenSection(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES);
 API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
@@ -215,6 +217,41 @@ typedef struct {
 enum { FD_MAP=0x3544464e, FD_SHELL_MAP=0x5344464e, MAP_NULL=2+STREAM_ERR };
 static FdMap transfer;
 
+API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
+static int send_fd(HANDLE child,HANDLE *value)
+{
+    HANDLE source=*value;
+    return !source || !NtDuplicateObject(SELF,source,child,value,0,OBJ_INHERIT,DUPLICATE_SAME_ACCESS);
+}
+
+int rt_copy_map(NxToolMailbox *box,HANDLE child,const UNICODE_STRING *data)
+{
+    _Static_assert(sizeof(FdMap)<=sizeof box->transfer,"descriptor map");
+    FdMap temp={0};
+    if(data->Length==sizeof(TtyPort)){
+        temp.magic=FD_MAP;
+        temp.parent=(ULONG)getpid();
+        temp.mounts=rt_mounts;
+        temp.tty=*(TtyPort *)data->Buffer;
+        temp.tty.magic=TTY_MAGIC;
+        temp.tty.parent=temp.parent;
+        for(int i=0;i<3;i++) temp.fd[i].file=2+i;
+        box->size=offsetof(FdMap,read_ready);
+    }else{
+        if(data->Length>sizeof temp) return 0;
+        memcpy(&temp,data->Buffer,data->Length);
+        box->size=data->Length;
+    }
+    for(int i=0;i<FDS;i++) if(!send_fd(child,&temp.fd[i].h)) return 0;
+    TtyPort *t=&temp.tty;
+    if(t->magic && (!send_fd(child,&t->section) || !send_fd(child,&t->request) ||
+       !send_fd(child,&t->reply) || !send_fd(child,&t->guard) || !send_fd(child,&t->groups) ||
+       !send_fd(child,&temp.read_ready))) return 0;
+    memcpy(box->transfer,&temp,box->size);
+    return 1;
+}
+
+
 int rt_clean_handles(void)
 {
     static struct {
@@ -423,16 +460,18 @@ static int receive_extra(const LaunchOffer *offer,const NsBinding *binding)
     return 0;
 }
 
+static int import_map(FdMap *,ULONG);
 static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
 {
 #ifdef NX_LIFE_TRACE
     if(ticket->trace_version!=NS_TRACE_VERSION) return -1;
 #endif
-    int late=ticket->magic==NS_LATE;
+    int tool=ticket->magic==NS_TOOL;
+    int late=tool || ticket->magic==NS_LATE;
     int warm=late || ticket->magic==NS_WARM;
     ULONG expected=warm?NS_LAUNCH:ticket->magic;
     if((expected!=NS_LAUNCH && expected!=NS_SHELL) || ticket->parent!=(ULONG)getppid() ||
-       !ticket->name[0] || ticket->name[NS_NAME-1] || rt_clean_handles()) return -1;
+       !ticket->name[0] || ticket->name[NS_NAME-1] || (!tool && rt_clean_handles())) return -1;
     UNICODE_STRING name;
     RtlInitUnicodeString(&name,ticket->name);
     OBJECT_ATTRIBUTES oa={0};
@@ -441,18 +480,35 @@ static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
     HANDLE section;
     if(NtOpenSection(&section,SECTION_MAP_READ,&oa)<0) return -1;
     PVOID view=NULL;
-    SIZE_T size=late?sizeof(NsWarmMailbox):sizeof(LaunchMailbox);
+    SIZE_T size=0;
     NTSTATUS status=NtMapViewOfSection(section,SELF,&view,0,0,NULL,&size,2,0,PAGE_READONLY);
     NtClose(section);
     if(status<0) return -1;
-    if(size<(late?sizeof(NsWarmMailbox):sizeof(LaunchMailbox)) ||
-       (warm && await_offer(ticket,view))){
+    if(size<(tool?sizeof(NxToolMailbox):late?sizeof(NsWarmMailbox):sizeof(LaunchMailbox)) ||
+       (warm && !tool && await_offer(ticket,view))){
         NtUnmapViewOfSection(SELF,view);
         return -1;
     }
     /* Validate a private snapshot. Do not consult shared memory twice. */
     rt_mounts=((volatile const LaunchMailbox *)view)->mounts;
     LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
+    ULONG parent=ticket->parent;
+    FdMap map;
+    ULONG transfer_size=0;
+    if(tool){
+        const volatile NxToolMailbox *box=view;
+        parent=box->caller;
+        if(!parent || parent>MAXLONG || parent==(ULONG)getpid()) return -1;
+        rt_endpoint=box->endpoint;
+        transfer_size=box->size;
+        if(transfer_size){
+            if(transfer_size!=sizeof map && transfer_size!=offsetof(FdMap,tty) &&
+               transfer_size!=offsetof(FdMap,clients) && transfer_size!=offsetof(FdMap,read_ready)) return -1;
+            for(ULONG i=0;i<transfer_size;i++) ((BYTE *)&map)[i]=box->transfer[i];
+        }
+    }else if(expected==NS_SHELL && size>=sizeof(NxShellMailbox)){
+        rt_endpoint=((const volatile NxShellMailbox *)view)->endpoint;
+    }
     NsBinding *binding=NULL;
     if(late){
         binding=malloc(sizeof *binding);
@@ -467,13 +523,17 @@ static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
             for(ULONG j=0;j<binding->args+binding->env;j++) binding->text[j]=source->text[j];
     }
     if(NtUnmapViewOfSection(SELF,view)<0 || offer.magic!=expected ||
-       offer.parent!=ticket->parent || offer.child!=(ULONG)getpid()) return -1;
+       offer.parent!=parent || offer.child!=(ULONG)getpid()) return -1;
+    if(tool) rt_set_parent(offer.child,parent);
     if(validate_mounts()) return -1;
     if(late){
-        if(!ns_valid_vectors(binding) || !ns_valid_cwd(binding->cwd,&rt_mounts) ||
+        if(!ns_valid_vectors(binding) || (!tool && !ns_valid_cwd(binding->cwd,&rt_mounts)) ||
+           (tool && (binding->cwd[NS_BASE-1] || !ns_utf16(binding->cwd,NS_BASE))) ||
            rt_bind_cwd(binding->cwd)) return -1;
         *late_data=binding;
     }
+    if(tool && rt_endpoint.server && remember_shell()) return -1;
+    if(transfer_size) return import_map(&map,transfer_size);
     if(offer.magic==NS_SHELL && remember_shell()) return -1;
     if((offer.interrupt || offer.read_ready) && (!rt_shell_image || offer.kind[0]!=NS_INPUT ||
        offer.kind[1]!=NS_OUTPUT || offer.kind[2]!=NS_ERROR ||
@@ -539,14 +599,18 @@ int rt_import_fds(NsBinding **late_data)
         has_tty=1;
         return 0;
     }
-    FdMap *map=(FdMap *)p->data.Buffer;
-    int bridge=p->data.Length==sizeof(FdMap);
-    int reader=bridge?map->read_ready!=NULL:p->data.Length==offsetof(FdMap,clients);
-    int extended=bridge?map->tty.magic!=0:reader || p->data.Length==offsetof(FdMap,read_ready);
+    return import_map((FdMap *)p->data.Buffer,p->data.Length);
+}
+
+static int import_map(FdMap *map,ULONG length)
+{
+    int bridge=length==sizeof(FdMap);
+    int reader=bridge?map->read_ready!=NULL:length==offsetof(FdMap,clients);
+    int extended=bridge?map->tty.magic!=0:reader || length==offsetof(FdMap,read_ready);
     if(bridge){
         if(!client_enabled(&map->clients) || (reader && !extended)) return -1;
         clients=map->clients;
-    }else if(!extended && p->data.Length!=offsetof(FdMap,tty)) return -1;
+    }else if(!extended && length!=offsetof(FdMap,tty)) return -1;
     if((map->magic!=FD_MAP && map->magic!=FD_SHELL_MAP) || map->parent!=(ULONG)getppid()) return -1;
     rt_mounts=map->mounts;
     if(validate_mounts()) return -1;

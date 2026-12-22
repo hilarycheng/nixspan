@@ -50,6 +50,12 @@ link_native(){
     shift
     "${ld[@]}" /map:"$obj/$name.map" /out:"$native/$name.exe" "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
     check_native "$native/$name.exe"
+    if [[ ${NIXSPAN_TOOL_MODULES:-0} == 1 ]]; then
+        "${ld[@]/\/entry:entry/\/dll}" /noentry /noimplib /export:nx_tool_v1 /out:"$native/$name.nx.dll" \
+            "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
+        check_native "$native/$name.nx.dll"
+        python.exe -B tools/cross/pair.py "$native/$name.exe" "$native/$name.nx.dll"
+    fi
 }
 runtime(){
     cp include/*.h include/libc/*.h "$sys/include/"

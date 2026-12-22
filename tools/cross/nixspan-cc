@@ -15,7 +15,21 @@ for arg; do
         -E|-S|-c|-M|-MM|--version|-dumpmachine) exec "$cc" "${args[@]}" "$@" ;;
     esac
 done
-exec "$cc" "${args[@]}" -nostdlib -fuse-ld=lld "$@" \
+"$cc" "${args[@]}" -nostdlib -fuse-ld=lld "$@" \
     -Wl,/subsystem:native,/entry:entry,/nodefaultlib,/dynamicbase,/highentropyva,/nxcompat \
     -Wl,/incremental:no,/opt:ref,/guard:cf,/cetcompat,/stack:8388608,/threads:1 \
     "$lib/crt0.obj" "$lib/posix.lib" "$lib/libc.lib" "$lib/ntdll.lib" "$lib/jump.lib" "$lib/support.lib"
+output=
+previous=
+for arg; do
+    if [[ $previous == -o ]]; then output=$arg; fi
+    previous=$arg
+done
+if [[ ${NIXSPAN_TOOL_MODULES:-0} == 1 && $output == *.exe ]]; then
+    module=${output%.exe}.nx.dll
+    "$cc" "${args[@]}" -nostdlib -fuse-ld=lld "$@" -o "$module" \
+        -Wl,/subsystem:native,/dll,/noentry,/noimplib,/export:nx_tool_v1,/nodefaultlib,/dynamicbase,/highentropyva,/nxcompat \
+        -Wl,/incremental:no,/opt:ref,/guard:cf,/cetcompat,/threads:1 \
+        "$lib/crt0.obj" "$lib/posix.lib" "$lib/libc.lib" "$lib/ntdll.lib" "$lib/jump.lib" "$lib/support.lib"
+    python3 -B "$root/tools/cross/pair.py" "$output" "$module"
+fi

@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "core/tool.h"
 #include "core/zone-history.h"
 #ifdef RENEW_PROFILE
 #include "phases.h"
@@ -24,7 +25,13 @@ int *__cdecl _errno(void)
 }
 
 pid_t getpid(void){return (pid_t)who(SELF).id;}
-pid_t getppid(void){return (pid_t)who(SELF).ppid;}
+static ULONG tool_id,tool_parent;
+void rt_set_parent(ULONG id,ULONG parent){tool_id=id;tool_parent=parent;}
+pid_t getppid(void)
+{
+    Id current=who(SELF);
+    return (pid_t)(tool_id && current.id==tool_id?tool_parent:current.ppid);
+}
 #ifdef NX_LIFE_TRACE
 #include "lifecycle/child.h"
 #endif
@@ -42,7 +49,8 @@ typedef struct {HANDLE stop,resume,owner,foreground;} Control;
 static Control parent_control;
 static struct {
     pid_t id,group;
-    HANDLE h,stage;
+    HANDLE h,stage,loan;
+    ULONG server;
     Control control;
     int stopped,cloned;
 } children[KIDS];
@@ -130,9 +138,11 @@ int rt_stop_child(pid_t id,int signal_number)
         /* Use the original process handle, never reopen a PID supplied by the shell. */
         HANDLE h=children[i].h;
         Id x=who(h);
-        if(x.id!=(ULONG_PTR)id || x.ppid!=(ULONG_PTR)getpid()) return fail(ECHILD);
+        if(x.id!=(ULONG_PTR)id || x.ppid!=(children[i].loan?children[i].server:(ULONG)getpid())) return fail(ECHILD);
         LARGE_INTEGER zero={0};
         if(NtWaitForSingleObject(h,FALSE,&zero)!=0x102) return fail(ECHILD);
+        if(signal_number && children[i].loan)
+            return NtTerminateJobObject(children[i].loan,128+signal_number)<0?fail(EACCES):0;
         if(signal_number && NtTerminateProcess(h,128+signal_number)<0) return fail(EACCES);
         return 0;
     }
@@ -192,6 +202,19 @@ int rt_vacancy(void)
     for(int j=0;j<KIDS;++j) if(!children[j].h) return j;
     return fail(EAGAIN);
 }
+pid_t rt_record_loan(int slot,const NxLease *r)
+{
+    Id x=who(r->process);
+    if(!r->pid || x.id!=r->pid || x.ppid!=r->server || !r->job) _exit(115);
+    children[slot].id=(pid_t)r->pid;
+    children[slot].h=r->process;
+    children[slot].loan=r->job;
+    children[slot].server=r->server;
+    children[slot].group=0;
+    children[slot].cloned=0;
+    return (pid_t)r->pid;
+}
+
 pid_t rt_record(int slot,NativeProcessInfo *v)
 {
     Id x=who(v->process);
@@ -237,6 +260,7 @@ static pid_t clone_process(int jobs)
         parent_control=control;
         for(int j=0;j<KIDS;++j){
             children[j].h=NULL;
+            children[j].loan=NULL;
             children[j].stage=NULL;
             children[j].control=(Control){0};
             children[j].stopped=0;
@@ -312,7 +336,7 @@ pid_t waitpid(pid_t pid,int *status,int options)
     if(r<0 || r>=n) return fail(EIO);
     int j=slots[r]%KIDS;
     Id x=who(children[j].h);
-    if(x.id!=(ULONG_PTR)children[j].id || x.ppid!=(ULONG_PTR)getpid()) _exit(114);
+    if(x.id!=(ULONG_PTR)children[j].id || x.ppid!=(children[j].loan?children[j].server:(ULONG)getpid())) _exit(114);
     if(slots[r]>=KIDS){
         children[j].stopped=1;
         if(status) *status=(19<<8)|127; /* SIGSTOP */
@@ -321,6 +345,8 @@ pid_t waitpid(pid_t pid,int *status,int options)
     MARK(EXIT_VERIFIED);
     rt_tty_reap(children[j].id);
     NtClose(children[j].h);children[j].h=NULL;
+    if(children[j].loan) NtClose(children[j].loan);
+    children[j].loan=NULL;
     if(children[j].stage) NtClose(children[j].stage);
     children[j].stage=NULL;
     drop_control(&children[j].control);

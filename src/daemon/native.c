@@ -19,13 +19,15 @@ static BOOL shared_enroll(const PROCESS_INFORMATION *pi)
 
 int ns_foreground(int pid){return pid>0;}
 
+#include "lease.h"
 static HANDLE pinned_image;
 static WCHAR executable[MAX_PATH];
 
 BOOL pool_start(DWORD capacity)
 {
     if(!capacity || capacity>64 || ns_session()!=1 ||
-       swprintf_s(executable,MAX_PATH,L"%ls\\bin\\nxpool-git.exe",session.entry[0].base)<0) return FALSE;
+       BCryptGenRandom(NULL,session_key,sizeof session_key,BCRYPT_USE_SYSTEM_PREFERRED_RNG)<0 ||
+       swprintf_s(executable,MAX_PATH,L"%ls\\bin\\nxworker.exe",session.entry[0].base)<0) return FALSE;
     pinned_image=lock_path(executable,FALSE);
     if(!pinned_image || !verified_pe(pinned_image,IMAGE_SUBSYSTEM_NATIVE,FALSE)) return FALSE;
     if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;SY)(A;;RC;;;OW)",
@@ -33,7 +35,7 @@ BOOL pool_start(DWORD capacity)
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION info={0};
     info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_ACTIVE_PROCESS|
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_JOB_MEMORY;
-    info.BasicLimitInformation.ActiveProcessLimit=capacity<60?capacity+4:64;
+    info.BasicLimitInformation.ActiveProcessLimit=64;
     info.JobMemoryLimit=256U*1024*1024;
     group_job=CreateJobObjectW(NULL,NULL);
     return group_job && SetInformationJobObject(group_job,JobObjectExtendedLimitInformation,&info,sizeof info);
@@ -42,6 +44,7 @@ BOOL pool_start(DWORD capacity)
 void pool_end(void)
 {
     if(group_job) CloseHandle(group_job);
+    sweep(TRUE);
     if(pinned_image) CloseHandle(pinned_image);
     if(private_acl) LocalFree(private_acl);
 }
@@ -75,7 +78,7 @@ Launch *pool_create(void)
     if(!GlobalMemoryStatusEx(&mem) || mem.ullAvailPhys<512ULL*1024*1024 ||
        mem.ullAvailPageFile<512ULL*1024*1024 ||
        !GetProcessHandleCount(GetCurrentProcess(),&n) || n>2048) return NULL;
-    Launch *c=ns_prewarm(L"nxpool-git");
+    Launch *c=ns_prewarm(L"nxworker");
     if(pool_alive(c)) return c;
     ns_release(c);
     return NULL;
@@ -83,7 +86,10 @@ Launch *pool_create(void)
 
 static BOOL bind_query(Launch *c,DWORD op,const WCHAR *cwd,HANDLE write)
 {
-    const WCHAR *args[16]={L"nxgit"};
+    NxToolMailbox *box=(NxToolMailbox *)c->box;
+    if(!pin_tool(L"git",&c->tool_exe,&c->tool_dll) || wcscpy_s(c->permit,65,L"git")) return FALSE;
+    box->caller=GetCurrentProcessId();
+    const WCHAR *args[16]={L"git"};
     const WCHAR *env[]={L"HOME=/home",L"PATH=/bin",L"GIT_CONFIG_NOSYSTEM=1",
         L"GIT_CONFIG_GLOBAL=/dev/null",L"GIT_OPTIONAL_LOCKS=0",L"GIT_TERMINAL_PROMPT=0",
         L"GIT_NO_REPLACE_OBJECTS=1",L"GIT_NO_LAZY_FETCH=1",L"NIXSPAN_PROMPT_POOL=1",NULL};

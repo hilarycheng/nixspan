@@ -11,6 +11,7 @@
 #include <wchar.h>
 #include "core/nt-client.h"
 #include "win32-launch.h"
+#include "core/tool.h"
 #include "win32-terminal.h"
 #include "core/zone-history.h"
 #include "core/timezone.h"
@@ -66,9 +67,12 @@ struct Launch {
     ULONG allowed;
     BOOL joined;
     BOOL utf8[2];
-    BOOL shell,raw;
+    BOOL shell,raw,leased;
     DWORD cooked;
-    HANDLE bin,interrupt;
+    HANDLE bin,interrupt,tool_exe,tool_dll;
+#ifdef NX_SHARED_HOST
+    WCHAR *permit;
+#endif
 #ifdef NX_PROMPT_POOL
     HANDLE marker,repo;
 #ifdef NX_FISH_PREWARM
@@ -146,7 +150,7 @@ char *ctermid(char *buf)
     return name;
 }
 
-static HANDLE lock_path_access(const WCHAR *path,BOOL directory,ULONG extra)
+static HANDLE lock_path_sharing(const WCHAR *path,BOOL directory,ULONG extra,ULONG sharing)
 {
     UNICODE_STRING name;
     if(RtlDosPathNameToNtPathName_U_WithStatus(path,&name,NULL,NULL)<0){
@@ -162,13 +166,18 @@ static HANDLE lock_path_access(const WCHAR *path,BOOL directory,ULONG extra)
     ULONG mode=directory?FILE_DIRECTORY_FILE:FILE_NON_DIRECTORY_FILE;
     ULONG access=directory?FILE_TRAVERSE:FILE_READ_DATA;
     NTSTATUS result=NtOpenFile(&file,access|FILE_READ_ATTRIBUTES|SYNCHRONIZE|extra,&oa,&io,
-        FILE_SHARE_READ,mode|FILE_SYNCHRONOUS_IO_NONALERT);
+        sharing,mode|FILE_SYNCHRONOUS_IO_NONALERT);
     RtlFreeUnicodeString(&name);
     if(result<0){
         SetLastError(RtlNtStatusToDosError(result));
         return NULL;
     }
     return file;
+}
+
+static HANDLE lock_path_access(const WCHAR *path,BOOL directory,ULONG extra)
+{
+    return lock_path_sharing(path,directory,extra,FILE_SHARE_READ);
 }
 
 static HANDLE lock_path(const WCHAR *path,BOOL directory)
@@ -178,6 +187,14 @@ static HANDLE lock_path(const WCHAR *path,BOOL directory)
 
 #ifdef NX_FISH_PREWARM
 static void prompt_seed(BOOL startup);
+#endif
+#ifdef NX_POOL_CLIENT
+static NxEndpoint nx_endpoint;
+BOOL nx_session_start(const WCHAR *,NxEndpoint *);
+#ifdef NX_PROMPT_POOL
+static Launch *prompt_git(const WCHAR *,const WCHAR *,WCHAR *,const ULONG [3],const HANDLE [3],int *,BOOL *);
+#endif
+static Launch *nx_dispatch(const WCHAR *,const WCHAR *,WCHAR *,const ULONG [3],const HANDLE [3],int *);
 #endif
 #include "core/session.h"
 
@@ -262,7 +279,12 @@ void ns_release(Launch *child)
     if(child->pi.hThread) CloseHandle(child->pi.hThread);
     if(child->box) UnmapViewOfFile((const void *)child->box);
     if(child->section) CloseHandle(child->section);
+#ifdef NX_SHARED_HOST
+    if(child->permit) UnmapViewOfFile(child->permit);
+#endif
     if(child->bin) CloseHandle(child->bin);
+    if(child->tool_exe) CloseHandle(child->tool_exe);
+    if(child->tool_dll) CloseHandle(child->tool_dll);
 #ifdef NX_PROMPT_POOL
     if(child->marker) CloseHandle(child->marker);
     if(child->repo) CloseHandle(child->repo);
@@ -333,7 +355,7 @@ static BOOL bind_native(Launch *child,LaunchOffer *offer,const ULONG kind[3],con
 static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
                               const HANDLE handles[3],int *pid,BOOL shell,const WCHAR *cwd,ULONG mode)
 {
-    BOOL warm=mode==NS_WARM || mode==NS_LATE;
+    BOOL warm=mode==NS_WARM || mode==NS_LATE || mode==NS_TOOL;
 #ifdef NX_LIFE_PARENT
     long long begin=life_now();
 #endif
@@ -383,7 +405,8 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     SECURITY_ATTRIBUTES sa={sizeof sa,NULL,FALSE};
     if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;OW)",SDDL_REVISION_1,
         &sa.lpSecurityDescriptor,NULL)) goto fail;
-    DWORD size=mode==NS_LATE?sizeof(NsWarmMailbox):sizeof(LaunchMailbox);
+    DWORD size=mode==NS_TOOL?sizeof(NxToolMailbox):mode==NS_LATE?sizeof(NsWarmMailbox):
+               shell?sizeof(NxShellMailbox):sizeof(LaunchMailbox);
     child->section=CreateFileMappingW(INVALID_HANDLE_VALUE,&sa,PAGE_READWRITE,0,size,key);
     DWORD last=GetLastError();
     LocalFree(sa.lpSecurityDescriptor);
@@ -436,6 +459,19 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     offer.magic=ticket.magic;
     offer.parent=ticket.parent;
     offer.child=child->pi.dwProcessId;
+#ifdef NX_SHARED_HOST
+    if(mode==NS_TOOL){
+        HANDLE section=CreateFileMappingW(INVALID_HANDLE_VALUE,NULL,PAGE_READWRITE,0,65*sizeof(WCHAR),NULL);
+        if(!section) goto fail;
+        child->permit=MapViewOfFile(section,FILE_MAP_WRITE,0,0,65*sizeof(WCHAR));
+        HANDLE sealed_handle=NULL;
+        BOOL valid=child->permit && DuplicateHandle(GetCurrentProcess(),section,child->pi.hProcess,
+            &sealed_handle,SECTION_MAP_READ,FALSE,0);
+        CloseHandle(section);
+        if(!valid) goto fail;
+        ((NxToolMailbox *)child->box)->permit=sealed_handle;
+    }
+#endif
     if(!bind_native(child,&offer,kind,handles)) goto fail;
 #ifdef NIXSPAN_CLIENTS
     if(shell){
@@ -444,9 +480,12 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     }
 #endif
     if(!warm) child->box->mounts=session;
+#ifdef NX_POOL_CLIENT
+    if(shell) ((NxShellMailbox *)child->box)->endpoint=nx_endpoint;
+#endif
     child->box->offer=offer;
     *pid=(int)child->pi.dwProcessId;
-    if(mode==NS_LATE){
+    if(mode==NS_LATE || mode==NS_TOOL){
         if(wcscpy_s(child->late_path,MAX_PATH,path)) goto fail;
         child->late_image=image;
         child->bin=dir;
@@ -468,6 +507,18 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
                    const HANDLE handles[3],int *pid)
 {
     BOOL bash=session.count && name && !wcscmp(name,L"bash");
+#ifdef NX_POOL_CLIENT
+    if(session.count && !bash){
+#ifdef NX_PROMPT_POOL
+        if(!wcscmp(name,L"git")){
+            BOOL handled=FALSE;
+            Launch *child=prompt_git(L"\\git.exe",line,env,kind,handles,pid,&handled);
+            if(handled) return child;
+        }
+#endif
+        return nx_dispatch(name,line,env,kind,handles,pid);
+    }
+#endif
     Launch *child=prepare_native(name,line,env,kind,handles,pid,bash,NULL,NS_LAUNCH);
 #ifdef NX_FISH_PREWARM
     if(child && !bash) prompt_seed(FALSE);
@@ -607,6 +658,9 @@ done:
 }
 
 #include "core/prewarm.h"
+#ifdef NX_POOL_CLIENT
+#include "core/tool-client.h"
+#endif
 #ifdef NX_PROMPT_POOL
 #include "core/prompt-pool.h"
 #endif
@@ -653,6 +707,9 @@ int ns_resume(Launch *child,int group)
 #endif
     if(child->late_image){
         BOOL valid=group==(int)child->pi.dwProcessId;
+#ifdef NX_POOL_CLIENT
+        if(child->leased && group>0) valid=TRUE;
+#endif
 #ifdef NX_FISH_PREWARM
         if(child->prompt_bound && group==(int)GetCurrentProcessId()) valid=TRUE;
 #endif

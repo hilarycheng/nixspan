@@ -5,9 +5,22 @@
 #include "worker-binding.h"
 #include "launch-checks.h"
 
+#ifdef NX_POOL_HOST
+#include "lifecycle/pool-clock.h"
+#define BIRTH(at) (w->clock.at=life_now())
+#define MEASURE(expr) ((void)(expr))
+#else
+#define BIRTH(at) ((void)0)
+#define MEASURE(expr) ((void)0)
+#endif
+
 typedef struct {
     HANDLE job,process,map,ready,go,stop,image,dir,complete;
     NxDispatch *dispatch;
+#ifdef NX_POOL_HOST
+    BirthClock clock;
+    HANDLE primary;
+#endif
     LONG refs;
     BOOL ok;
 } Worker;
@@ -18,6 +31,9 @@ static void drop(Worker *w)
     if(w->job) CloseHandle(w->job);
     if(w->complete) CloseHandle(w->complete);
     if(w->process) CloseHandle(w->process);
+#ifdef NX_POOL_HOST
+    if(w->primary) CloseHandle(w->primary);
+#endif
     if(w->dispatch) UnmapViewOfFile(w->dispatch);
     if(w->map) CloseHandle(w->map);
     if(w->ready) CloseHandle(w->ready);
@@ -92,6 +108,7 @@ static BOOL in_job(const Worker *w)
 
 static BOOL launch_worker(Worker *w)
 {
+    BIRTH(start);
     WCHAR dir[MAX_PATH],path[MAX_PATH],line[144],env[MAX_PATH+16]=L"SystemRoot=";
     LaunchUser user={0};
     DWORD n=GetModuleFileNameW(NULL,dir,MAX_PATH);
@@ -102,10 +119,12 @@ static BOOL launch_worker(Worker *w)
     n=GetSystemWindowsDirectoryW(env+11,MAX_PATH);
     if(!n || n>=MAX_PATH || swprintf_s(path,MAX_PATH,L"%ls\\nxworker.exe",dir)<0 ||
        !(w->dir=nx_pin(dir,TRUE)) || !(w->image=nx_pin(path,FALSE))) return FALSE;
+    BIRTH(image);
     SECURITY_ATTRIBUTES sa={sizeof sa,NULL,FALSE};
     PROCESS_INFORMATION pi={0};
     STARTUPINFOEXW si={0};
     HANDLE io[4]={0},token=worker_token(&user),actual=NULL;
+    BIRTH(token);
     BOOL ok=FALSE,initialized=FALSE;
     SIZE_T bytes=0;
     DWORD64 mitigation=PROCESS_CREATION_MITIGATION_POLICY_WIN32K_SYSTEM_CALL_DISABLE_ALWAYS_ON;
@@ -131,16 +150,26 @@ static BOOL launch_worker(Worker *w)
        !UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,
            &w->job,sizeof w->job,NULL,NULL) ||
        !UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
-           &mitigation,sizeof mitigation,NULL,NULL) ||
-       !CreateProcessAsUserW(token,path,line,&sa,&sa,TRUE,CREATE_SUSPENDED|CREATE_UNICODE_ENVIRONMENT|
+           &mitigation,sizeof mitigation,NULL,NULL)) goto done;
+    BIRTH(create);
+    if(!CreateProcessAsUserW(token,path,line,&sa,&sa,TRUE,CREATE_SUSPENDED|CREATE_UNICODE_ENVIRONMENT|
            EXTENDED_STARTUPINFO_PRESENT|DETACHED_PROCESS,env,dir,&si.StartupInfo,&pi)) goto done;
+    BIRTH(created);
     w->process=pi.hProcess;
     user.level=SECURITY_MANDATORY_LOW_RID;
     if(!owned_image(&pi,path) || !ordinary_user(&user,w->process,FALSE) || !in_job(w) ||
-       !OpenProcessToken(w->process,TOKEN_QUERY,&actual) || !denied_user(actual) ||
-       ResumeThread(pi.hThread)!=1) goto done;
+       !OpenProcessToken(w->process,TOKEN_QUERY,&actual) || !denied_user(actual)) goto done;
+    BIRTH(resume);
+    if(ResumeThread(pi.hThread)!=1) goto done;
     HANDLE waits[]={w->process,w->ready};
     ok=WaitForMultipleObjects(2,waits,FALSE,2000)==WAIT_OBJECT_0+1 && in_job(w);
+    BIRTH(ready);
+#ifdef NX_POOL_HOST
+    if(ok){
+        w->primary=pi.hThread;
+        pi.hThread=NULL;
+    }
+#endif
 done:
     if(actual) CloseHandle(actual);
     if(pi.hThread) CloseHandle(pi.hThread);
@@ -222,6 +251,7 @@ static BOOL start_slot(NxPool *pool,Slot *s,BOOL async)
     Worker *w=s->worker=calloc(1,sizeof *w);
     if(!w) return fail_pool(pool);
     w->refs=1;
+    BIRTH(queued);
     if(async){
         w->complete=CreateEventW(NULL,TRUE,FALSE,NULL);
         if(!w->complete) return fail_pool(pool);
@@ -242,7 +272,9 @@ static BOOL collect(NxPool *pool,BOOL wait,HANDLE cancel)
         if(!s->worker) continue;
         if(s->pending){
             HANDLE waits[]={s->worker->complete,cancel};
+            MEASURE(active.wait-=life_now());
             DWORD status=WaitForMultipleObjects(cancel?2:1,waits,FALSE,wait?2500:0);
+            MEASURE(active.wait+=life_now());
             if(cancel && status==WAIT_OBJECT_0+1) return FALSE;
             if(!wait && status==WAIT_TIMEOUT) continue;
             if(status!=WAIT_OBJECT_0 || !s->worker->ok) return fail_pool(pool);
@@ -349,6 +381,7 @@ DWORD nx_pool_run(NxPool *pool,NxCommand cmd,const WCHAR *const argv[],const WCH
     *source=0;
     if(cancel && WaitForSingleObject(cancel,0)!=WAIT_TIMEOUT) return 130;
     HANDLE dir=NULL;
+    MEASURE(active.bind_start=life_now());
     NsBinding *b=calloc(1,sizeof *b);
     if(!b) return 125;
     DWORD result=125;
@@ -356,18 +389,23 @@ DWORD nx_pool_run(NxPool *pool,NxCommand cmd,const WCHAR *const argv[],const WCH
        !ns_valid_cwd(b->cwd,&pool->mounts) || !(dir=nx_pin(b->cwd,TRUE)) ||
        !ns_pack_vector(b->text,argv,&b->args,&b->argc,FALSE) ||
        !ns_pack_vector(b->text+b->args,envp,&b->env,NULL,TRUE) || !nx_args(cmd,b)) goto done;
+    MEASURE(active.bind=life_now()-active.bind_start);
     Slot *s=take(pool,cmd,cancel,source);
     if(!s){
         if(cancel && pool->daemon) result=130;
         goto done;
     }
     Worker *w=s->worker;
+    MEASURE(active.born=w->clock);
+    MEASURE(active.bind_start=life_now());
     NxDispatch *d=w->dispatch;
     if(cmd==NX_DATE && !DuplicateHandle(GetCurrentProcess(),fds[1].handle,w->process,&d->output,
                                        FILE_WRITE_DATA|SYNCHRONIZE,FALSE,0)) goto failed;
     memcpy(&d->binding,b,offsetof(NsBinding,text)+(b->args+b->env)*sizeof(WCHAR));
+    MEASURE(d->exit_mode=exit_mode);
     d->command=cmd;
     d->magic=NX_WORKER_MAGIC;
+    MEASURE(active.bind+=life_now()-active.bind_start);
     if(nx_consume(pool->daemon,&s->ticket)!=NX_GRANTED) goto failed;
     refill(pool);
     if(!pool->daemon) goto done;
@@ -376,16 +414,27 @@ DWORD nx_pool_run(NxPool *pool,NxCommand cmd,const WCHAR *const argv[],const WCH
         discard(s);
         goto done;
     }
+    MEASURE(active.startup=cpu_clock(w->process));
+    MEASURE(active.dispatch=life_now());
     if(!SetEvent(w->go)) goto failed;
+#ifdef NX_POOL_HOST
+    if(WaitForSingleObject(w->primary,timeout)!=WAIT_OBJECT_0) goto failed;
+    active.primary=life_now();
+#endif
     result=finish(w,cancel,timeout);
+    MEASURE(active.exited=life_now());
+    MEASURE(active.final=cpu_clock(w->process));
     discard(s);
+    MEASURE(active.closed=life_now()-active.exited);
     if(!result) refill(pool);
     goto done;
 failed:
     fail_pool(pool);
 done:
+    MEASURE(active.close_start=life_now());
     if(dir) CloseHandle(dir);
     SecureZeroMemory(b,sizeof *b);
     free(b);
+    MEASURE(active.closed+=life_now()-active.close_start);
     return result;
 }

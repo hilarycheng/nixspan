@@ -9,6 +9,9 @@ typedef struct {
     DWORD magic,command;
     HANDLE output;
     NsBinding binding;
+#if defined(NX_POOL_HOST) || defined(NX_POOL_CHILD)
+    DWORD exit_mode;
+#endif
 } NxDispatch;
 
 static inline int nx_args(NxCommand cmd,const NsBinding *b)

@@ -378,6 +378,10 @@ static int await_offer(const LaunchTicket *ticket,const volatile LaunchMailbox *
        (LONG_PTR)gate.ready<=0 || (LONG_PTR)gate.release<=0 || gate.ready==gate.release ||
        (((ULONG_PTR)gate.ready|(ULONG_PTR)gate.release)&3)) return -1;
     LARGE_INTEGER timeout={.QuadPart=-50000000LL};
+#ifdef NX_POOL_CHILD
+    life_ticks[4]=life_ticks[0];
+    life_ticks[5]=life_counter();
+#endif
     NTSTATUS status=NtSetEvent(gate.ready,NULL);
     if(!status) status=NtWaitForSingleObject(gate.release,FALSE,&timeout);
 #ifdef NX_PROMPT_TIMING

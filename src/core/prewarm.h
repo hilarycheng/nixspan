@@ -13,6 +13,9 @@ static BOOL warm_gate(Launch *child)
        DuplicateHandle(GetCurrentProcess(),child->release,child->pi.hProcess,&gate.release,SYNCHRONIZE,FALSE,0)){
         child->box->gate=gate;
         HANDLE waits[]={child->pi.hProcess,ready};
+#ifdef NX_POOL_HOST
+        LIFE_POINT(8);
+#endif
         if(ResumeThread(child->pi.hThread)==1)
             ok=WaitForMultipleObjects(2,waits,FALSE,2000)==WAIT_OBJECT_0+1;
     }
@@ -58,7 +61,13 @@ struct WarmSlot {
 static unsigned __stdcall warm_worker(void *arg)
 {
     WarmSlot *slot=arg;
+#ifdef NX_POOL_HOST
+    if(serialize_generic) AcquireSRWLockExclusive(&start_lock);
+#endif
     slot->child=ns_prewarm(slot->name);
+#ifdef NX_POOL_HOST
+    if(serialize_generic) ReleaseSRWLockExclusive(&start_lock);
+#endif
     return 0;
 }
 

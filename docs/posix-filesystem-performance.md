@@ -25,16 +25,16 @@ Per-file lookups explain only part of the gap.
 Across all 11 Git commands, Nixspan recorded 217 `lstat()` calls and 185 volume queries per prompt.
 [Nixspan's metadata helper](../src/fs.c#L690) queries the volume serial number for `st_dev` and computes permissions for each successful lookup.
 
-## How MSYS2 handles lookups
+## File queries in MSYS2 3.6.12
 
-MSYS2 runtime 3.6.12 [keeps the handle](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/syscalls.cc#L2075-L2081) during path resolution.
-Its [stat implementation](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/fhandler/disk_file.cc#L270-L289) can reuse file information collected during that lookup.
-The [filesystem cache](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/mount.cc#L234-L276) stores volume capabilities and still queries volume identity before a cache hit.
-These paths show no general cache of file metadata across separate `lstat()` calls.
+Root and drive mounts default to MOUNT_NOACL. In this mode has_acls() returns false. MSYS2 derives permissions from file type, read-only attributes and extension. It may reopen the file to check its header. stat and lstat retain handles during resolution to reuse information within a query. The observed path does not share general metadata across lstat calls. The filesystem cache stores volume capabilities and still queries volume identity before lookup. [mount.cc#L520-L551](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/mount.cc#L520-L551) [path.h#L176-L177](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/local_includes/path.h#L176-L177) [disk_file.cc#L470-L544](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/fhandler/disk_file.cc#L470-L544) [syscalls.cc#L2053-L2081](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/syscalls.cc#L2053-L2081) [disk_file.cc#L270-L289](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/fhandler/disk_file.cc#L270-L289) [mount.cc#L234-L276](https://github.com/msys2/msys2-runtime/blob/msys2-3.6.12/winsup/cygwin/mount.cc#L234-L276)
 
-## Next steps for Nixspan
+## Nixspan implementation plan
 
-1. Compare repeated, distinct, and missing paths across Nixspan, MSYS2, and WSL 2. Separate fixed command costs from per-file costs.
-2. Profile handle acquisition, volume queries, and permission checks in [the POSIX runtime](../src/fs.c#L972). Keep Git unchanged.
-3. Reuse metadata within a lookup where possible. Only skip volume queries when the runtime already knows the file's volume.
-4. Explore directory buffers for sibling files. Preserve symlink handling, permissions, and visibility of external changes.
+The full prompt took 44.91 ms longer than WSL 2. Increasing unstaged changes from one file to 32 added 4.37 ms. A single file still took 8.04 ms. These measurements exclude MSYS2 and cannot separate ACL, volume and fixed command costs.
+
+1. Hold Git, the index and files constant. Measure resolution, opens, metadata, volumes, ACLs, execute checks, daemon communication and module loading.
+2. Share ns_file_mode() between C and Rust. Derive display bits from file type, read-only attributes and .exe rules. Avoid READ_CONTROL, retries and account queries solely for display.
+3. Keep access enforcement, mounts, links, hard-link restrictions and private temporary files intact. Verify mkstemp mode 0600 and consistent stat results. Display bits cannot reconstruct ACLs.
+4. Combine SYSTEM checks with metadata queries within a call. Omit volume queries only for known volumes. Preserve visibility of external changes.
+5. Compare repeated, adjacent and missing paths on Nixspan, MSYS2 and WSL 2. Repeat one-file and 32-file runs over 30 warm samples. Measure all 11 Git commands and the full prompt before considering pipe reuse or directory buffering. [fs.c#L690](../src/fs.c#L690) [fs.rs#L95](../src/rust/posix/fs.rs#L95) [file-mode.h#L27](../src/core/file-mode.h#L27) [fs.c#L795](../src/fs.c#L795) [fs-test.c#L152-L175](../tests/fs-test.c#L152-L175) [fs.c#L972](../src/fs.c#L972) [fs.c#L582](../src/fs.c#L582)

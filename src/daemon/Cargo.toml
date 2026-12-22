@@ -1,0 +1,13 @@
+[package]
+name = "nixspand"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "nixspand"
+path = "main.rs"
+
+[profile.release]
+overflow-checks = true
+panic = "abort"

@@ -1,4 +1,4 @@
-//! Use Windows ACLs for access. Unix owner IDs and mode bits are display information only.
+//! Unix 擁有者及權限位元只供顯示，實際存取由檔案操作檢查。
 use crate::{
     Error, Result, c,
     errno::from_io,
@@ -109,10 +109,7 @@ pub fn metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
     path_stat(&host(p)?, true)
 }
 fn path_stat(path: &Path, follow: bool) -> io::Result<Metadata> {
-    let file = match inspect(path, FILE_READ_ATTRIBUTES | READ_CONTROL, follow) {
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => inspect(path, FILE_READ_ATTRIBUTES, follow)?,
-        result => result?,
-    };
+    let file = inspect(path, FILE_READ_ATTRIBUTES, follow)?;
     stat(&file)
 }
 pub fn symlink_metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {

@@ -514,16 +514,34 @@ static int follow_prefix(UNICODE_STRING *u)
     return 0;
 }
 
+typedef struct {
+    LONGLONG id,created,accessed,written,changed,allocated,size;
+    ULONG attrs,tag,links,access;
+} FileStat;
+
+typedef struct {
+    UNICODE_STRING name;
+    FileStat data;
+    int anchor;
+} Lookup;
+
+static int query_stat(HANDLE h,FileStat *data)
+{
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtQueryInformationFile(h,&io,data,sizeof *data,(FILE_INFORMATION_CLASS)68);
+    return s<0?error(s):0;
+}
+
 /* A metadata lookup can follow a directory link in the prefix while
    retaining the final component. Mutation paths keep their own policies. */
 #ifdef NX_LIFE_TRACE
 #include "lifecycle/child.h"
-static int timed_acquire(const char *,HANDLE *,ULONG,ULONG,ULONG,int,UNICODE_STRING *);
+static int timed_acquire(const char *,HANDLE *,ULONG,ULONG,ULONG,int,Lookup *);
 static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
-                        int follow,UNICODE_STRING *resolved)
+                        int follow,Lookup *lookup)
 {
     long long start=life_counter();
-    int rc=timed_acquire(name,h,rights,how,options,follow,resolved);
+    int rc=timed_acquire(name,h,rights,how,options,follow,lookup);
     life_ticks[6]+=life_counter()-start;
     life_ticks[7]++;
     return rc;
@@ -533,7 +551,7 @@ static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
 #define ACQUIRE_IMPL acquire_path
 #endif
 static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
-                        int follow,UNICODE_STRING *resolved)
+                        int follow,Lookup *lookup)
 {
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
@@ -549,22 +567,16 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     oa.ObjectName=&u;
     oa.RootDirectory=rt_root;
-    if(resolved && !(options&FILE_DIRECTORY_FILE)) options|=FILE_OPEN_REPARSE_POINT;
+    if(lookup && !follow && !(options&FILE_DIRECTORY_FILE)) options|=FILE_OPEN_REPARSE_POINT;
     IO_STATUS_BLOCK io;
     for(int depth=0;depth<=32;depth++){
-        ULONG display=(rights==FILE_READ_ATTRIBUTES || options&FILE_NON_DIRECTORY_FILE ||
-            options&FILE_DIRECTORY_FILE)?READ_CONTROL:0;
-        NTSTATUS s=NtCreateFile(h,rights|display|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
-            FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
-            options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
-        if(display && s==(NTSTATUS)0xc0000022)
-            s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
+        NTSTATUS s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
             FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
             options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
         if(s<0){
-            if(!follow && !resolved) return error(s);
+            if(!follow && !lookup) return error(s);
             if(how==FILE_OPEN && (ULONG)s==0xc0000034) return error(s);
-            if(resolved && (ULONG)s!=0xc000003a && (ULONG)s!=0xc0000103) return error(s);
+            if(!follow && (ULONG)s!=0xc000003a && (ULONG)s!=0xc0000103) return error(s);
             int retry=follow_prefix(&u);
             if(retry<0) return -1;
             if(retry) continue;
@@ -575,11 +587,15 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
             }
             return error(s);
         }
-        if(!follow || how==FILE_CREATE){
-            if(resolved) *resolved=u;
-            return 0;
+        if(lookup){
+            lookup->name=u;
+            lookup->anchor=active;
+            if(query_stat(*h,&lookup->data)){NtClose(*h);return -1;}
         }
-        int marked=system_file(*h);
+        if(!follow || how==FILE_CREATE) return 0;
+        int marked=lookup?
+            (lookup->data.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_DIRECTORY))==FILE_ATTRIBUTE_SYSTEM:
+            system_file(*h);
         if(!marked) return 0;
         if(marked<0){NtClose(*h);return -1;}
         /* A SYSTEM attribute alone does not establish that a file is a link.
@@ -588,7 +604,8 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
         int bytes;
         if(readonly){
             ino_t id;
-            if(file_id(*h,&id)){NtClose(*h);return -1;}
+            if(lookup) id=(ino_t)lookup->data.id;
+            else if(file_id(*h,&id)){NtClose(*h);return -1;}
             bytes=decode_link_at(rt_root,&u,&id);
             if(!bytes) return 0;
             NtClose(*h);
@@ -673,12 +690,41 @@ static struct timespec stamp(LONGLONG t)
     return value;
 }
 
+/* 根目錄控制代碼在程序內保持開啟。只有禁止重新解析的本機相對路徑
+   才共用磁碟區序號。其他來源（包括任意 fd）一律查詢實際檔案。 */
+static int volume_id(HANDLE h,int anchor,dev_t *out)
+{
+    static struct { int state; dev_t serial; } volumes[NS_MOUNTS+1];
+    IO_STATUS_BLOCK io;
+    if(anchor>=0){
+        if(!volumes[anchor].state){
+            struct { ULONG type,flags; } device;
+            NTSTATUS s=NtQueryVolumeInformationFile(rt_anchors[anchor],&io,&device,sizeof device,4);
+            if(s || device.type!=FILE_DEVICE_DISK || (device.flags&0x10 /* FILE_REMOTE_DEVICE */))
+                volumes[anchor].state=-1;
+        }
+        if(volumes[anchor].state>0){
+            *out=volumes[anchor].serial;
+            return 0;
+        }
+    }
+    static struct { LONGLONG created; ULONG serial,length; WCHAR label[256]; } volume;
+    NTSTATUS s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
+    if(s<0) return error(s);
+    *out=volume.serial;
+    if(anchor>=0 && !volumes[anchor].state){
+        volumes[anchor].serial=*out;
+        volumes[anchor].state=1;
+    }
+    return 0;
+}
+
 #ifdef NX_LIFE_TRACE
-static int timed_metadata(HANDLE,struct stat *,ULONG *);
-static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
+static int timed_metadata(HANDLE,struct stat *,const Lookup *);
+static int metadata(HANDLE h,struct stat *st,const Lookup *lookup)
 {
     long long start=life_counter();
-    int rc=timed_metadata(h,st,attrs);
+    int rc=timed_metadata(h,st,lookup);
     life_ticks[8]+=life_counter()-start;
     life_ticks[9]++;
     return rc;
@@ -687,25 +733,19 @@ static int metadata(HANDLE h,struct stat *st,ULONG *attrs)
 #else
 #define METADATA_IMPL metadata
 #endif
-static int METADATA_IMPL(HANDLE h,struct stat *st,ULONG *attrs)
+static int METADATA_IMPL(HANDLE h,struct stat *st,const Lookup *lookup)
 {
-    struct {
-        LONGLONG id,created,accessed,written,changed,allocated,size;
-        ULONG attrs,tag,links,access;
-    } d;
-    static struct { LONGLONG created; ULONG serial,length; WCHAR label[256]; } volume;
-    IO_STATUS_BLOCK io;
-    NTSTATUS s=NtQueryInformationFile(h,&io,&d,sizeof d,(FILE_INFORMATION_CLASS)68);
-    if(s<0) return error(s);
-    s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
-    if(s<0) return error(s);
-    st->st_dev=volume.serial;
+    FileStat d;
+    if(lookup) d=lookup->data;
+    else if(query_stat(h,&d)) return -1;
+    int anchor=lookup && !(d.attrs&FILE_ATTRIBUTE_REPARSE_POINT)?lookup->anchor:-1;
+    if(volume_id(h,anchor,&st->st_dev)) return -1;
     st->st_uid=getuid();
     st->st_gid=getgid();
     st->st_rdev=0;
     st->st_ino=(unsigned long long)d.id;
-    st->st_mode=(d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG)|ns_file_mode(h,d.attrs);
-    if(attrs) *attrs=d.attrs;
+    st->st_mode=(d.attrs&FILE_ATTRIBUTE_DIRECTORY?S_IFDIR:S_IFREG)|
+                ns_file_mode(h,d.attrs,lookup?&lookup->name:NULL);
     st->st_nlink=d.links;
     st->st_size=d.size;
     st->st_blocks=d.allocated/512;
@@ -785,8 +825,9 @@ int stat(const char *name,struct stat *st)
     if(null_name(name)) return null_stat(st);
     if(installed(name)) return command_info(name,st);
 #endif
-    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
-    int rc=metadata(h,st,NULL);
+    Lookup lookup;
+    if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,1,&lookup)) return -1;
+    int rc=metadata(h,st,&lookup);
     NtClose(h);
     return rc;
 }
@@ -866,10 +907,7 @@ static int acquire_child(HANDLE parent,UNICODE_STRING *child,HANDLE *h,ULONG rig
     oa.ObjectName=child;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     IO_STATUS_BLOCK io;
-    NTSTATUS s=NtOpenFile(h,rights|READ_CONTROL|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
-        FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,options|FILE_SYNCHRONOUS_IO_NONALERT);
-    if(s==(NTSTATUS)0xc0000022)
-        s=NtOpenFile(h,rights|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+    NTSTATUS s=NtOpenFile(h,rights|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
         FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,options|FILE_SYNCHRONOUS_IO_NONALERT);
     return s<0?error(s):0;
 }
@@ -972,18 +1010,22 @@ int fstat(int fd,struct stat *st)
 static int link_metadata(int fd,const char *name,struct stat *st)
 {
     HANDLE h,parent;
-    UNICODE_STRING u;
+    Lookup lookup;
     if(fd==AT_FDCWD){
-        if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&u)) return -1;
+        if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&lookup)) return -1;
         parent=rt_root;
-    }else if(child_name(fd,name,&parent,&u) ||
-             acquire_child(parent,&u,&h,0,FILE_OPEN_REPARSE_POINT)) return -1;
-    ULONG attrs=0;
-    int rc=metadata(h,st,&attrs);
+    }else{
+        if(child_name(fd,name,&parent,&lookup.name) ||
+           acquire_child(parent,&lookup.name,&h,0,FILE_OPEN_REPARSE_POINT)) return -1;
+        lookup.anchor=-1;
+        if(query_stat(h,&lookup.data)){NtClose(h);return -1;}
+    }
+    ULONG attrs=lookup.data.attrs;
+    int rc=metadata(h,st,&lookup);
     if(!rc && (attrs&FILE_ATTRIBUTE_REPARSE_POINT))
         rc=reparse_text(h);
     else if(!rc && (attrs&FILE_ATTRIBUTE_SYSTEM) && S_ISREG(st->st_mode))
-        rc=decode_link_at(parent,&u,&st->st_ino);
+        rc=decode_link_at(parent,&lookup.name,&st->st_ino);
     if(rc>0){
         st->st_mode=S_IFLNK|(st->st_mode&0777);
         st->st_size=rc;
@@ -1424,11 +1466,7 @@ static int lock_path(UNICODE_STRING u,int command,ULONG directory_access)
         HANDLE h;
         int file=i==n && !directory_access;
         ULONG access=i<n?FILE_TRAVERSE:(file?FILE_EXECUTE|FILE_READ_DATA:directory_access);
-        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|access|(i==n?READ_CONTROL:0),&oa,&io,
-            file?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
-            FILE_SYNCHRONOUS_IO_NONALERT|(file?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
-        if(i==n && s==(NTSTATUS)0xc0000022)
-            s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|access,&oa,&io,
+        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|SYNCHRONIZE|access,&oa,&io,
             file?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
             FILE_SYNCHRONOUS_IO_NONALERT|(file?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
         if(s<0){rt_unlock_image();return error(s);}
@@ -1521,6 +1559,7 @@ static int command_info(const char *name,struct stat *st)
 #include <sys/random.h>
 #include <utime.h>
 API NtFlushBuffersFile(HANDLE,PIO_STATUS_BLOCK);
+API NtQueryInformationToken(HANDLE,TOKEN_INFORMATION_CLASS,PVOID,ULONG,PULONG);
 API RtlCreateAcl(PACL,ULONG,ULONG);
 API RtlAddAccessAllowedAce(PACL,ULONG,ACCESS_MASK,PSID);
 API RtlCreateSecurityDescriptor(PSECURITY_DESCRIPTOR,ULONG);

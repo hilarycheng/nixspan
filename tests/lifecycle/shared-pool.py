@@ -14,7 +14,7 @@ if (not __debug__ or ctypes.windll.shell32.IsUserAnAdmin() or Path.cwd() != root
         or lab.parent != root/'build' or not lab.name.startswith('shared.')):
     raise SystemExit('Use an ordinary Windows account and a private shared pool build')
 exe = lab/'bin/nxpool.exe'
-for p in [lab, lab/'home', lab/'tmp', exe, lab/'bin/nxpool-git.exe']:
+for p in [lab, lab/'home', lab/'tmp', exe, lab/'bin/nxworker.exe', lab/'bin/git.exe', lab/'bin/git.nx.dll']:
     if p.resolve(strict=True) != p or (p.is_file() and p.stat().st_nlink != 1):
         raise ValueError(p)
 env = {k: v for k, v in os.environ.items() if k.upper() in (

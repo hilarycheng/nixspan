@@ -176,6 +176,12 @@ int ns_session(void)
     if(!directory(dir)) return -1;
     if(home[2]=='/' && !append_mount(home,dir)) return -1;
     if(!SetEnvironmentVariableW(L"HOME",home)) return -1;
+#ifdef NX_POOL_CLIENT
+    if(!nx_session_start(root,&nx_endpoint)){
+        fputs("nixspan: session daemon unavailable\n",stderr);
+        return -1;
+    }
+#endif
 #ifdef NX_FISH_PREWARM
     prompt_seed(TRUE);
 #endif

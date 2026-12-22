@@ -191,6 +191,7 @@ static Launch *daemon_dispatch(size_t query,const WCHAR *cwd,const WCHAR *ceilin
         if(s->worker) daemon_close();
         return shared_prompt(query,cwd,ceiling,kind,handles,pid,trace);
     }
+    return NULL;
 #endif
     if(!query){
         if(!daemon_refresh(s,cwd,ceiling,op)){

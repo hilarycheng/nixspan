@@ -1,5 +1,6 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "internal.h"
+#include "core/tool-exec.h"
 API NtResumeThread(HANDLE,PULONG);
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
 int rt_pack(char *const [],char *const [],UNICODE_STRING *,WCHAR **);
@@ -10,6 +11,16 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
     WCHAR *env;
     int same=0,slot=rt_vacancy();
     if(slot<0 || rt_pack(argv,envp,&line,&env) || rt_lock_image(name,&image,&dos,&dir,&same)) return -1;
+    if(rt_endpoint.server && !same && !client_command(name) &&
+       (!strncmp(name,"/bin/",5) || !strncmp(name,"/usr/bin/",9))){
+        int id=rt_dispatch(slot,dos,dir,line,env,spawn,tty);
+        rt_unlock_image();
+        if(id<0 || spawn) return id;
+        rt_drop_fds();
+        int status;
+        if(waitpid(id,&status,0)!=id || !WIFEXITED(status)) _exit(126);
+        _exit(WEXITSTATUS(status));
+    }
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
     static NativeProcessInfo child;
     UNICODE_STRING data;

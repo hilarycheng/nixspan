@@ -98,6 +98,7 @@ struct State {
     hits: u64,
     waits: u64,
     errors: u64,
+    leased: u64,
 }
 struct Pool {
     capacity: usize,
@@ -121,6 +122,7 @@ impl Pool {
                 hits: 0,
                 waits: 0,
                 errors: 0,
+                leased: 0,
             }),
             changed: Condvar::new(),
         }
@@ -140,8 +142,19 @@ impl Pool {
         let mut failures = 0;
         loop {
             let mut s = self.inner.lock().unwrap();
-            while !s.closed && (s.ready.len() >= self.capacity || s.ready.len() + s.running >= 64) {
-                s = self.changed.wait(s).unwrap();
+            while !s.closed {
+                let active = Worker::outstanding();
+                if s.ready.len() < self.capacity && s.ready.len() + s.running + active < 64 {
+                    break;
+                }
+                s = if active == 0 {
+                    self.changed.wait(s).unwrap()
+                } else {
+                    self.changed
+                        .wait_timeout(s, Duration::from_millis(250))
+                        .unwrap()
+                        .0
+                };
             }
             if s.closed {
                 return;
@@ -227,7 +240,7 @@ impl Pool {
             })
             .unwrap_or_else(|| "usage=unavailable".to_string());
         format!(
-            "capacity={} ready={} running={} starting={} created={} hits={} waits={} errors={} refill_us={} {mem}\n",
+            "capacity={} ready={} running={} starting={} created={} hits={} waits={} errors={} leased={} active={} refill_us={} {mem}\n",
             self.capacity,
             s.ready.len(),
             s.running,
@@ -236,6 +249,8 @@ impl Pool {
             s.hits,
             s.waits,
             s.errors,
+            s.leased,
+            Worker::outstanding(),
             s.refill_us
         )
     }
@@ -264,16 +279,60 @@ impl Pool {
     }
 }
 
-fn transaction(pool: &Pool, pipe: &mut Pipe, control: bool) -> bool {
+const CLAIM: u8 = 13;
+const HELLO: u8 = 14;
+
+fn tool_name(r: &Request) -> Option<[u16; 65]> {
+    let (op, n) = fields(r, 1)?;
+    if op != CLAIM || !(1..=64).contains(&n) {
+        return None;
+    }
+    let mut name = [0; 65];
+    for (slot, &c) in name.iter_mut().zip(&r[16..16 + n]) {
+        if !c.is_ascii_alphanumeric() && !matches!(c, b'-' | b'_') {
+            return None;
+        }
+        *slot = u16::from(c);
+    }
+    Some(name)
+}
+
+fn lend(pool: &Pool, pipe: &mut Pipe, r: &Request) {
+    let Some(name) = tool_name(r) else { return };
+    let Some(worker) = pool.take() else { return };
+    let ok = worker.lend(pipe, &name);
+    let mut s = pool.inner.lock().unwrap();
+    s.running -= 1;
+    if ok {
+        s.leased = s.leased.saturating_add(1);
+    } else {
+        s.errors = s.errors.saturating_add(1);
+    }
+    pool.settled(&mut s);
+    pool.changed.notify_all();
+}
+
+fn transaction(pool: &Pool, pipe: &mut Pipe, role: i32) -> bool {
     for seq in 1..=32 {
         let mut r = [0; 536];
         if !pipe.read(&mut r, 1000) {
             break;
         }
+        if seq == 1 && role == 2 && fields(&r, 1) == Some((HELLO, 0)) {
+            pipe.hello();
+            break;
+        }
+        if seq == 1 && matches!(role, 2 | 3) && r[4] == CLAIM {
+            lend(pool, pipe, &r);
+            break;
+        }
+        if role == 3 {
+            break;
+        }
         let Some((op, path)) = decode(&r, seq) else {
             break;
         };
-        if !control && op >= STATUS {
+        if role != 1 && op >= STATUS {
             break;
         }
         let mut b: Response = [0; 4112];
@@ -293,7 +352,7 @@ fn transaction(pool: &Pool, pipe: &mut Pipe, control: bool) -> bool {
     false
 }
 fn serve(depth: usize) -> Result<u8, &'static str> {
-    let host = Host::start(depth).ok_or("cannot start host or pin native Git")?;
+    let host = Host::start(depth).ok_or("cannot start host or pin the native worker")?;
     let ports = (0..4)
         .map(|i| Pipe::listen(i == 0))
         .collect::<Option<Vec<_>>>()
@@ -310,8 +369,8 @@ fn serve(depth: usize) -> Result<u8, &'static str> {
             scope.spawn(move || {
                 loop {
                     match pipe.accept() {
-                        role @ (1 | 2) => {
-                            let stop = transaction(pool, &mut pipe, role == 1);
+                        role @ 1..=3 => {
+                            let stop = transaction(pool, &mut pipe, role);
                             pipe.disconnect();
                             if stop {
                                 break;
@@ -422,6 +481,29 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tool_frames() {
+        for (name, valid) in [
+            ("x", true),
+            ("new-tool_42", true),
+            ("", false),
+            ("../x", false),
+            ("ls.exe", false),
+            ("x:y", false),
+            ("a\0", false),
+        ] {
+            let mut req = [0; 536];
+            header(&mut req, CLAIM, 1, name.len());
+            req[16..16 + name.len()].copy_from_slice(name.as_bytes());
+            assert_eq!(tool_name(&req).is_some(), valid);
+            req[535] = 1;
+            assert!(tool_name(&req).is_none());
+        }
+        let mut req = [0; 536];
+        header(&mut req, CLAIM, 1, 65);
+        req[16..81].fill(b'x');
+        assert!(tool_name(&req).is_none());
+    }
     #[test]
     fn validate_only_fixed_operations() {
         let path = "C:\\repo".encode_utf16().collect::<Vec<_>>();

@@ -14,6 +14,9 @@ unsafe extern "C" {
     fn shared_finish();
     fn pool_start(depth: u32) -> i32;
     fn pool_end();
+    fn pool_outstanding() -> u32;
+    fn pool_hello(key: *mut u8) -> i32;
+    fn pool_lease(child: Raw, pipe: Raw, name: *const u16) -> i32;
     fn pool_usage(child: Raw, usage: *mut u64) -> i32;
     fn pool_alive(child: Raw) -> i32;
     fn pool_create() -> Raw;
@@ -71,6 +74,12 @@ impl Pipe {
     pub fn accept(&mut self) -> i32 {
         unsafe { shared_accept(self.0.as_ptr()) }
     }
+    pub fn hello(&mut self) {
+        let mut key = [0; 16];
+        if unsafe { pool_hello(key.as_mut_ptr()) } != 0 {
+            self.send(&mut key);
+        }
+    }
     pub fn disconnect(&mut self) {
         unsafe { shared_disconnect(self.0.as_ptr()) }
     }
@@ -98,6 +107,9 @@ impl Drop for Pipe {
 pub struct Worker(NonNull<c_void>);
 unsafe impl Send for Worker {}
 impl Worker {
+    pub fn outstanding() -> usize {
+        unsafe { pool_outstanding() as usize }
+    }
     pub fn create() -> Option<Self> {
         NonNull::new(unsafe { pool_create() }).map(Self)
     }
@@ -108,6 +120,9 @@ impl Worker {
     }
     pub fn alive(&self) -> bool {
         unsafe { pool_alive(self.0.as_ptr()) != 0 }
+    }
+    pub fn lend(self, pipe: &mut Pipe, name: &[u16; 65]) -> bool {
+        name[64] == 0 && unsafe { pool_lease(self.0.as_ptr(), pipe.0.as_ptr(), name.as_ptr()) } != 0
     }
     pub fn execute(
         self,

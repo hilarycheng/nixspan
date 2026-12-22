@@ -45,6 +45,27 @@ static Launch *prompt_start(size_t query,WCHAR *env,const WCHAR *cwd,const ULONG
     return prepare_native(L"nxgit",line,env,kind,handles,pid,FALSE,cwd,warm?NS_WARM:NS_LAUNCH);
 }
 
+#ifdef NX_SHARED_HOST
+static HANDLE prompt_directory(const WCHAR *path)
+{
+    HANDLE h=lock_path_access(path,TRUE,READ_CONTROL);
+    if(!h) return NULL;
+    PSID owner=NULL;
+    PSECURITY_DESCRIPTOR sd=NULL;
+    LaunchUser who={0};
+    BOOL valid=ordinary_user(&who,GetCurrentProcess(),TRUE) &&
+        GetSecurityInfo(h,SE_FILE_OBJECT,OWNER_SECURITY_INFORMATION,&owner,NULL,NULL,NULL,&sd)==ERROR_SUCCESS &&
+        owner && EqualSid(owner,who.user);
+    if(sd) LocalFree(sd);
+    if(valid) return h;
+    CloseHandle(h);
+    SetLastError(ERROR_ACCESS_DENIED);
+    return NULL;
+}
+#else
+static HANDLE prompt_directory(const WCHAR *path){return lock_path(path,TRUE);}
+#endif
+
 static BOOL prompt_repository(const WCHAR *cwd,const WCHAR *ceiling,NsMount *mount,
                               HANDLE *marker,HANDLE *repo,BOOL *missing)
 {
@@ -77,7 +98,7 @@ static BOOL prompt_repository(const WCHAR *cwd,const WCHAR *ceiling,NsMount *mou
         size_t n=wcslen(m.base);
         if(n+6>NS_BASE) return FALSE;
         wcscpy_s(m.base+n,NS_BASE-n,L"\\.git");
-        *marker=lock_path(m.base,TRUE);
+        *marker=prompt_directory(m.base);
         DWORD error=GetLastError();
         m.base[n]=0;
         if(*marker) break;
@@ -89,7 +110,7 @@ static BOOL prompt_repository(const WCHAR *cwd,const WCHAR *ceiling,NsMount *mou
         }
         *slash=0;
     }
-    *repo=lock_path(m.base,TRUE);
+    *repo=prompt_directory(m.base);
     if(!*repo){
         CloseHandle(*marker);
         *marker=NULL;

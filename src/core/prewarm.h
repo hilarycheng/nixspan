@@ -7,6 +7,9 @@ static BOOL warm_gate(Launch *child)
     if(!ready) return FALSE;
     child->release=CreateEventW(NULL,FALSE,FALSE,NULL);
     WarmGate gate={.magic=NS_WARM,.parent=GetCurrentProcessId(),.child=child->pi.dwProcessId};
+#ifdef NX_SHARED_HOST
+    gate.magic=NS_SHARED_GATE;
+#endif
     BOOL ok=FALSE;
     if(child->release &&
        DuplicateHandle(GetCurrentProcess(),ready,child->pi.hProcess,&gate.ready,EVENT_MODIFY_STATE,FALSE,0) &&

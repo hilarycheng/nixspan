@@ -1,0 +1,143 @@
+use std::ffi::c_void;
+use std::ptr::NonNull;
+
+type Raw = *mut c_void;
+unsafe extern "C" {
+    fn shared_init(server: i32) -> i32;
+    fn shared_listener(first: i32) -> Raw;
+    fn shared_connect() -> Raw;
+    fn shared_accept(pipe: Raw) -> i32;
+    fn shared_transfer(pipe: Raw, data: *mut u8, size: u32, write: i32, timeout: u32) -> i32;
+    fn shared_disconnect(pipe: Raw);
+    fn shared_close(pipe: Raw);
+    fn shared_shutdown();
+    fn shared_finish();
+    fn pool_start(depth: u32) -> i32;
+    fn pool_end();
+    fn pool_usage(child: Raw, usage: *mut u64) -> i32;
+    fn pool_alive(child: Raw) -> i32;
+    fn pool_create() -> Raw;
+    fn pool_execute(
+        child: Raw,
+        pipe: Raw,
+        op: u32,
+        cwd: *const u16,
+        buf: *mut u8,
+        n: *mut u32,
+    ) -> u32;
+    fn ns_release(child: Raw);
+}
+
+pub struct Host;
+impl Host {
+    pub fn start(depth: usize) -> Option<Self> {
+        if !(1..=64).contains(&depth) || unsafe { shared_init(1) } == 0 {
+            return None;
+        }
+        let host = Self;
+        (unsafe { pool_start(depth as u32) } != 0).then_some(host)
+    }
+    pub fn stop(&self) {
+        unsafe { shared_shutdown() }
+    }
+}
+impl Drop for Host {
+    fn drop(&mut self) {
+        unsafe {
+            pool_end();
+            shared_finish()
+        }
+    }
+}
+
+pub struct Pipe(NonNull<c_void>);
+unsafe impl Send for Pipe {}
+impl Pipe {
+    pub fn listen(first: bool) -> Option<Self> {
+        NonNull::new(unsafe { shared_listener(first.into()) }).map(Self)
+    }
+    pub fn connect() -> Option<Self> {
+        if unsafe { shared_init(0) } == 0 {
+            return None;
+        }
+        for _ in 0..10 {
+            if let Some(raw) = NonNull::new(unsafe { shared_connect() }) {
+                return Some(Self(raw));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        None
+    }
+    pub fn accept(&mut self) -> i32 {
+        unsafe { shared_accept(self.0.as_ptr()) }
+    }
+    pub fn disconnect(&mut self) {
+        unsafe { shared_disconnect(self.0.as_ptr()) }
+    }
+    fn transfer(&mut self, data: &mut [u8], write: bool, timeout: u32) -> bool {
+        let Ok(n) = u32::try_from(data.len()) else {
+            return false;
+        };
+        unsafe {
+            shared_transfer(self.0.as_ptr(), data.as_mut_ptr(), n, write.into(), timeout) != 0
+        }
+    }
+    pub fn send(&mut self, data: &mut [u8]) -> bool {
+        self.transfer(data, true, 1000)
+    }
+    pub fn read(&mut self, data: &mut [u8], timeout: u32) -> bool {
+        self.transfer(data, false, timeout)
+    }
+}
+impl Drop for Pipe {
+    fn drop(&mut self) {
+        unsafe { shared_close(self.0.as_ptr()) }
+    }
+}
+
+pub struct Worker(NonNull<c_void>);
+unsafe impl Send for Worker {}
+impl Worker {
+    pub fn create() -> Option<Self> {
+        NonNull::new(unsafe { pool_create() }).map(Self)
+    }
+    pub fn usage(worker: Option<&Self>) -> Option<[u64; 3]> {
+        let raw = worker.map_or(std::ptr::null_mut(), |w| w.0.as_ptr());
+        let mut result = [0; 3];
+        (unsafe { pool_usage(raw, result.as_mut_ptr()) } != 0).then_some(result)
+    }
+    pub fn alive(&self) -> bool {
+        unsafe { pool_alive(self.0.as_ptr()) != 0 }
+    }
+    pub fn execute(
+        self,
+        pipe: &mut Pipe,
+        query: u8,
+        path: &[u16; 260],
+        body: &mut [u8; 4096],
+    ) -> (u8, usize) {
+        let mut n = 0;
+        if path[259] != 0 || query >= 11 {
+            return (125, 0);
+        }
+        let code = unsafe {
+            pool_execute(
+                self.0.as_ptr(),
+                pipe.0.as_ptr(),
+                query.into(),
+                path.as_ptr(),
+                body.as_mut_ptr(),
+                &mut n,
+            )
+        };
+        if code > 255 || n > 4096 {
+            return (125, 0);
+        }
+        (code as u8, n as usize)
+    }
+}
+impl Drop for Worker {
+    fn drop(&mut self) {
+        unsafe { ns_release(self.0.as_ptr()) }
+    }
+}

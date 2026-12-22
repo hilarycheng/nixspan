@@ -199,15 +199,35 @@ These checks use private sessions. Persistent history requires a separate test.
 
 ## Reusable Native workers (proposal)
 
-Aim for end-to-end latency close to Linux for the same short commands and pipelines on the same hardware.
+Match Linux end-to-end latency for the same commands and pipelines on the same hardware, without sacrificing security or stability.
 
-A user-space process manager keeps a pool of Windows workers per shell session.
-It assigns each command a virtual PID and attaches it to an idle worker with resident program code.
-Each command gets its own arguments, environment, working directory and descriptors.
-On exit, the runtime detaches the command, closes its handles and resets writable state before reusing the worker.
+### Session design
 
-Only mutually trusted apps may share a worker.
-Apps that need a security boundary between them run in separate Windows processes.
+A Rust daemon guards the boundary between callers and Native workers. It admits requests, limits resource use
+and keeps a small pool of ready processes per shell session. The parent launcher retains the process handles
+and independently enforces which commands may run. A daemon reply alone must never authorize execution.
+
+Any Nixspan launcher can use the same protocol. A ready process can run its own executable or one of several
+utilities linked into a shared worker image. Bind arguments, environment, working directory and descriptors
+at dispatch. Run one command per process, then refill in the background while demand lasts.
+This moves creation off the critical path on a hit. Use the same access policy for ordinary launches on a miss. Reject unsafe requests.
+
+### Safety and stability
+
+- Use only publicly documented, supported interfaces. Existing private NT launch and clone calls do not qualify for this design.
+- Keep request handling in safe Rust. Bound message sizes and queues, check lengths before copying and reject arithmetic overflow.
+- Isolate each child in its own process. Enforce [access rights](https://learn.microsoft.com/en-us/windows/win32/procthread/process-security-and-access-rights)
+  that prevent direct access to the daemon, parent, siblings and unrelated processes. Pass only the required I/O handles.
+- Let the parent interrupt a command and, after a bounded wait, terminate only its verified [job](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects).
+  Never target a process by PID alone. Keep cancellation and child reaping available even if the daemon hangs.
+- Cap memory, handles and concurrent starts. A crash or timeout must stay local to the affected request or session.
+  Never replay a command that may have started.
+
+### Acceptance
+
+Compare end-to-end latency with Linux under the same workload. Require process isolation, no buffer overflows
+and reliable cancellation without system stalls. Test only with processes and files created by the test harness.
+Keep Windows protections enabled and stop if testing could interfere with the user's work.
 
 ## Daily workflow acceptance plan
 

@@ -374,7 +374,8 @@ API NtSetEvent(HANDLE,PLONG);
 static int await_offer(const LaunchTicket *ticket,const volatile LaunchMailbox *box)
 {
     WarmGate gate=box->gate;
-    if(gate.magic!=NS_WARM || gate.parent!=ticket->parent || gate.child!=(ULONG)getpid() ||
+    int shared=ticket->magic==NS_LATE && gate.magic==NS_SHARED_GATE;
+    if((gate.magic!=NS_WARM && !shared) || gate.parent!=ticket->parent || gate.child!=(ULONG)getpid() ||
        (LONG_PTR)gate.ready<=0 || (LONG_PTR)gate.release<=0 || gate.ready==gate.release ||
        (((ULONG_PTR)gate.ready|(ULONG_PTR)gate.release)&3)) return -1;
     LARGE_INTEGER timeout={.QuadPart=-50000000LL};
@@ -383,7 +384,7 @@ static int await_offer(const LaunchTicket *ticket,const volatile LaunchMailbox *
     life_ticks[5]=life_counter();
 #endif
     NTSTATUS status=NtSetEvent(gate.ready,NULL);
-    if(!status) status=NtWaitForSingleObject(gate.release,FALSE,&timeout);
+    if(!status) status=NtWaitForSingleObject(gate.release,FALSE,shared?NULL:&timeout);
 #ifdef NX_PROMPT_TIMING
     life_ticks[0]=life_counter();
 #endif

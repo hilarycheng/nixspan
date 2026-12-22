@@ -395,6 +395,7 @@ fish_interop()(
 case ${1:-all} in
     worker-pool|pool-timing) source tests/lifecycle/worker-pool.sh ;;
     session-daemon) source tests/lifecycle/session-daemon.sh ;;
+    shared-pool) source tools/shared-pool.sh ;;
     generic-warm) source tests/lifecycle/generic-warm.sh ;;
     creation) source tests/lifecycle/creation.sh ;;
     lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;

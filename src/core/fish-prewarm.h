@@ -34,6 +34,9 @@ static void prompt_fill(size_t depth,const char *source)
 
 static void prompt_seed(BOOL startup)
 {
+#ifdef NX_POOL_CLIENT
+    if(startup) return;
+#endif
     if(!git_prewarm || git_precreate[0]<'1' || git_precreate[0]>'4') return;
     if(startup){
         BOOL interactive=FALSE;

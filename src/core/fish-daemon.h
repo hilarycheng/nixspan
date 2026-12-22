@@ -4,7 +4,7 @@
 struct PromptResult {
     int pid;
     DWORD code,size;
-    char text[1024];
+    char text[4096];
 };
 
 typedef struct {
@@ -155,6 +155,10 @@ static BOOL daemon_refresh(GitSession *s,const WCHAR *cwd,const WCHAR *ceiling,u
            daemon_path(sub,s->prefix,sizeof s->prefix,TRUE) && daemon_snapshot(s,op);
 }
 
+#ifdef NX_POOL_CLIENT
+#include "fish-shared.h"
+#endif
+
 static Launch *daemon_dispatch(size_t query,const WCHAR *cwd,const WCHAR *ceiling,WCHAR *env,
                                const ULONG kind[3],const HANDLE handles[3],int *pid)
 {
@@ -181,6 +185,13 @@ static Launch *daemon_dispatch(size_t query,const WCHAR *cwd,const WCHAR *ceilin
     }
 
     if(!generation) return NULL;
+#ifdef NX_POOL_CLIENT
+    for(const WCHAR *p=env;*p;p+=wcslen(p)+1){
+        if(wcscmp(p,L"NIXSPAN_PROMPT_SHARED=1")) continue;
+        if(s->worker) daemon_close();
+        return shared_prompt(query,cwd,ceiling,kind,handles,pid,trace);
+    }
+#endif
     if(!query){
         if(!daemon_refresh(s,cwd,ceiling,op)){
             if(trace) fprintf(stderr,"daemon-miss %u\n",s->sent);

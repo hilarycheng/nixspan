@@ -1,0 +1,211 @@
+#include <windows.h>
+#include <sddl.h>
+#include <stdio.h>
+#include "core/launch-checks.h"
+
+static WCHAR name[156],image[MAX_PATH],fish[MAX_PATH];
+static LaunchUser user;
+static LUID login;
+static HANDLE shutdown_event;
+static SECURITY_ATTRIBUTES pipe_acl;
+
+static BOOL authenticated(HANDLE proc,LUID *id)
+{
+    HANDLE token;
+    if(!OpenProcessToken(proc,TOKEN_QUERY,&token)) return FALSE;
+    TOKEN_STATISTICS stats;
+    DWORD size;
+    BOOL ok=GetTokenInformation(token,TokenStatistics,&stats,sizeof stats,&size);
+    if(ok) *id=stats.AuthenticationId;
+    CloseHandle(token);
+    return ok;
+}
+
+static int peer(HANDLE pipe,BOOL server)
+{
+    ULONG pid=0;
+    if(!(server?GetNamedPipeClientProcessId(pipe,&pid):GetNamedPipeServerProcessId(pipe,&pid)) ||
+       !pid || pid==GetCurrentProcessId()) return FALSE;
+    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,pid);
+    if(!process) return FALSE;
+    WCHAR path[MAX_PATH];
+    DWORD n=MAX_PATH;
+    LUID other;
+    int role=0;
+    if(QueryFullProcessImageNameW(process,0,path,&n)){
+        if(!_wcsicmp(image,path)) role=1;
+        else if(server && !_wcsicmp(fish,path)) role=2;
+    }
+    BOOL ok=role &&
+            ordinary_user(&user,process,FALSE) && authenticated(process,&other) &&
+            !memcmp(&other,&login,sizeof login) && WaitForSingleObject(process,0)==WAIT_TIMEOUT;
+    CloseHandle(process);
+    return ok?role:0;
+}
+
+static BOOL WINAPI console_stop(DWORD event)
+{
+    if(event!=CTRL_C_EVENT && event!=CTRL_BREAK_EVENT) return FALSE;
+    SetEvent(shutdown_event);
+    return TRUE;
+}
+
+BOOL shared_init(BOOL server)
+{
+    if(server && !SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)) return FALSE;
+    if(!ordinary_user(&user,GetCurrentProcess(),TRUE) || !authenticated(GetCurrentProcess(),&login)) return FALSE;
+    DWORD len=GetModuleFileNameW(NULL,image,MAX_PATH);
+    if(!len || len>=MAX_PATH) return FALSE;
+    WCHAR *leaf=wcsrchr(image,L'\\');
+    if(!leaf) return FALSE;
+    size_t prefix=(size_t)(leaf-image);
+    if(swprintf_s(fish,MAX_PATH,L"%.*ls\\fish-pool.exe",(int)prefix,image)<0) return FALSE;
+#ifdef NX_POOL_CLIENT
+    if(server || _wcsicmp(image,fish) || wcscpy_s(leaf,MAX_PATH-prefix,L"\\nxpool.exe")) return FALSE;
+#else
+    if(_wcsicmp(leaf,L"\\nxpool.exe")) return FALSE;
+#endif
+    HANDLE pinned=nx_pin(image,FALSE);
+    if(!pinned) return FALSE;
+    BY_HANDLE_FILE_INFORMATION file;
+    BOOL ok=GetFileInformationByHandle(pinned,&file);
+    CloseHandle(pinned);
+    if(!ok || swprintf_s(name,ARRAYSIZE(name),
+       L"\\\\.\\pipe\\nixspan-pool-v1-%08lx%08lx-%08lx%08lx%08lx",login.HighPart,login.LowPart,
+       file.dwVolumeSerialNumber,file.nFileIndexHigh,file.nFileIndexLow)<0) return FALSE;
+#ifdef NX_POOL_CLIENT
+    if(!server) return TRUE;
+#endif
+    PSECURITY_DESCRIPTOR acl_process=NULL;
+    if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(
+       L"D:P(A;;GA;;;SY)(A;;0x00121000;;;OW)",SDDL_REVISION_1,&acl_process,NULL)) return FALSE;
+    ok=SetKernelObjectSecurity(GetCurrentProcess(),DACL_SECURITY_INFORMATION,acl_process);
+    LocalFree(acl_process);
+    if(!ok || !server) return ok;
+    shutdown_event=CreateEventW(NULL,TRUE,FALSE,NULL);
+    WCHAR acl[256],*sid=NULL;
+    if(!shutdown_event || !SetConsoleCtrlHandler(console_stop,TRUE) || !ConvertSidToStringSidW(user.user,&sid)) return FALSE;
+    pipe_acl.nLength=sizeof pipe_acl;
+    ok=swprintf_s(acl,ARRAYSIZE(acl),L"D:P(A;;GA;;;%ls)",sid)>0 &&
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(acl,SDDL_REVISION_1,
+        &pipe_acl.lpSecurityDescriptor,NULL);
+    LocalFree(sid);
+    return ok;
+}
+
+void shared_shutdown(void){SetEvent(shutdown_event);}
+
+void shared_finish(void)
+{
+    SetConsoleCtrlHandler(console_stop,FALSE);
+    if(pipe_acl.lpSecurityDescriptor) LocalFree(pipe_acl.lpSecurityDescriptor);
+    if(shutdown_event) CloseHandle(shutdown_event);
+}
+
+HANDLE shared_listener(BOOL first)
+{
+    HANDLE pipe=CreateNamedPipeW(name,PIPE_ACCESS_DUPLEX|FILE_FLAG_OVERLAPPED|
+        (first?FILE_FLAG_FIRST_PIPE_INSTANCE:0),PIPE_TYPE_MESSAGE|PIPE_READMODE_MESSAGE|
+        PIPE_REJECT_REMOTE_CLIENTS,4,8192,2048,100,&pipe_acl);
+    return pipe==INVALID_HANDLE_VALUE?NULL:pipe;
+}
+
+static BOOL complete(HANDLE pipe,OVERLAPPED *io,DWORD timeout,DWORD *n)
+{
+    HANDLE events[]={io->hEvent,shutdown_event};
+    DWORD status=WaitForMultipleObjects(shutdown_event?2:1,events,FALSE,timeout);
+    if(status==WAIT_OBJECT_0) return GetOverlappedResult(pipe,io,n,FALSE);
+    CancelIoEx(pipe,io);
+    GetOverlappedResult(pipe,io,n,TRUE);
+    return FALSE;
+}
+
+int shared_accept(HANDLE pipe)
+{
+    if(WaitForSingleObject(shutdown_event,0)!=WAIT_TIMEOUT) return -1;
+    OVERLAPPED io={0};
+    io.hEvent=CreateEventW(NULL,TRUE,FALSE,NULL);
+    if(!io.hEvent) return -1;
+    DWORD n;
+    BOOL ok=ConnectNamedPipe(pipe,&io);
+    if(!ok){
+        DWORD error=GetLastError();
+        ok=error==ERROR_PIPE_CONNECTED ||
+           (error==ERROR_IO_PENDING && complete(pipe,&io,INFINITE,&n));
+    }
+    CloseHandle(io.hEvent);
+    int role=ok?peer(pipe,TRUE):0;
+    if(role) return role;
+    DisconnectNamedPipe(pipe);
+    return WaitForSingleObject(shutdown_event,0)==WAIT_TIMEOUT?0:-1;
+}
+
+void shared_disconnect(HANDLE pipe){DisconnectNamedPipe(pipe);}
+void shared_close(HANDLE pipe){CloseHandle(pipe);}
+
+HANDLE shared_connect(void)
+{
+    HANDLE pipe=CreateFileW(name,GENERIC_READ|FILE_WRITE_DATA|FILE_WRITE_ATTRIBUTES,0,NULL,OPEN_EXISTING,
+        FILE_FLAG_OVERLAPPED|SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION,NULL);
+    if(pipe==INVALID_HANDLE_VALUE) return NULL;
+    DWORD mode=PIPE_READMODE_MESSAGE;
+    if(!peer(pipe,FALSE) || !SetNamedPipeHandleState(pipe,&mode,NULL,NULL)){
+        CloseHandle(pipe);
+        return NULL;
+    }
+    return pipe;
+}
+
+BOOL shared_transfer(HANDLE pipe,BYTE *data,DWORD size,BOOL write,DWORD timeout)
+{
+    if(!data || !size || size>4112) return FALSE;
+    OVERLAPPED io={0};
+    io.hEvent=CreateEventW(NULL,TRUE,FALSE,NULL);
+    if(!io.hEvent) return FALSE;
+    DWORD n=0;
+    BOOL ok=write?WriteFile(pipe,data,size,&n,&io):ReadFile(pipe,data,size,&n,&io);
+    if(!ok && GetLastError()==ERROR_IO_PENDING) ok=complete(pipe,&io,timeout,&n);
+    CloseHandle(io.hEvent);
+    return ok && n==size;
+}
+
+BOOL shared_connected(HANDLE pipe)
+{
+    DWORD pending;
+    return WaitForSingleObject(shutdown_event,0)==WAIT_TIMEOUT &&
+           PeekNamedPipe(pipe,NULL,0,NULL,&pending,NULL) && !pending;
+}
+
+#ifdef NX_POOL_CLIENT
+HANDLE shared_fish_connect(const WCHAR *root)
+{
+    static BOOL initialized,attempted;
+    if(!initialized && !(initialized=shared_init(FALSE))) return NULL;
+    HANDLE port=shared_connect();
+    if(port) attempted=TRUE;
+    if(attempted || GetLastError()!=ERROR_FILE_NOT_FOUND) return port;
+    attempted=TRUE;
+    WCHAR command[MAX_PATH+24],windows[MAX_PATH],env[2*MAX_PATH+40]={0};
+    DWORD n=GetWindowsDirectoryW(windows,MAX_PATH);
+    if(!n || n>=MAX_PATH ||
+       swprintf_s(command,ARRAYSIZE(command),L"\"%ls\" serve 16",image)<0) return NULL;
+    int len=swprintf_s(env,ARRAYSIZE(env),L"SystemRoot=%ls",windows);
+    if(len<0 || swprintf_s(env+len+1,ARRAYSIZE(env)-len-2,L"WINDIR=%ls",windows)<0) return NULL;
+    HANDLE pin=nx_pin(image,FALSE);
+    if(!pin) return NULL;
+    STARTUPINFOW si={.cb=sizeof si};
+    PROCESS_INFORMATION child={0};
+    BOOL ok=CreateProcessW(image,command,NULL,NULL,FALSE,CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,
+                           env,root,&si,&child);
+    CloseHandle(pin);
+    if(!ok) return NULL;
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    for(unsigned i=0;i<80;i++){
+        Sleep(10);
+        port=shared_connect();
+        if(port) break;
+    }
+    return port;
+}
+#endif

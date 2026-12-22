@@ -389,6 +389,13 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     LocalFree(sa.lpSecurityDescriptor);
     if(!child->section || last==ERROR_ALREADY_EXISTS) goto fail;
     child->box=MapViewOfFile(child->section,FILE_MAP_WRITE,0,0,size);
+#ifdef NX_SHARED_HOST
+    if(!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;0x00020004;;;OW)",SDDL_REVISION_1,
+        &sa.lpSecurityDescriptor,NULL)) goto fail;
+    BOOL sealed=SetKernelObjectSecurity(child->section,DACL_SECURITY_INFORMATION,sa.lpSecurityDescriptor);
+    LocalFree(sa.lpSecurityDescriptor);
+    if(!sealed) goto fail;
+#endif
     LIFE_POINT(3);
     child->job=CreateJobObjectW(NULL,NULL);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
@@ -396,6 +403,10 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     /* Only the separately selected shell may fork. The job retains all
        descendants, including Native exec wrappers. */
     limits.BasicLimitInformation.ActiveProcessLimit=shell?TTY_MEMBERS:1;
+#ifdef NX_SHARED_HOST
+    limits.BasicLimitInformation.LimitFlags|=JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+    limits.ProcessMemoryLimit=32*1024*1024;
+#endif
     UNICODE_STRING data={sizeof ticket,sizeof ticket,(PWSTR)&ticket};
 #ifdef NIXSPAN_CLIENTS
     ClientTicket boot={0};
@@ -416,6 +427,9 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
 #endif
     if(!owned_image(&child->pi,path) ||
        child->pi.dwProcessId>INT_MAX || !ordinary_user(&identity,child->pi.hProcess,FALSE) ||
+#ifdef NX_SHARED_HOST
+       !shared_enroll(&child->pi) ||
+#endif
        !AssignProcessToJobObject(child->job,child->pi.hProcess)) goto fail;
     child->joined=TRUE;
     LIFE_POINT(7);

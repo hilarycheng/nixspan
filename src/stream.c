@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <string.h>
 
+int rt_is_regular(int);
+
 struct nx_stream {
     int fd,active,readable,writable,eof,error;
     const unsigned char *memory;
@@ -126,9 +128,12 @@ int fileno(FILE *s)
 int fclose(FILE *s)
 {
     if(!active(s)) return EOF;
+    int rc=fflush(s);
     s->active=0;
     free(s->buffer);
-    return s->memory || !close(s->fd)?0:EOF;
+    s->buffer=NULL;
+    if(!s->memory && close(s->fd)) return EOF;
+    return rc;
 }
 
 int fflush(FILE *s)
@@ -137,14 +142,11 @@ int fflush(FILE *s)
     if(!active(s)) return EOF;
     if(s->memory){
         if(s->pending && s->pos){s->pos--;s->pending=0;}
-    }else if(s->pending || s->pos<s->end){
-        int saved=errno;
-        if(lseek(s->fd,-(off_t)(s->end-s->pos)-s->pending,SEEK_CUR)>=0){
-            s->pending=0;
-            s->pos=s->end=0;
-        }
-        /* Pipes cannot rewind. Keep any unread bytes in the stream. */
-        errno=saved;
+    }else if((s->pending || s->pos<s->end) && rt_is_regular(s->fd)){
+        off_t unread=(off_t)(s->end-s->pos)+s->pending;
+        if(lseek(s->fd,-unread,SEEK_CUR)<0){s->error=1;return EOF;}
+        s->pending=0;
+        s->pos=s->end=0;
     }
     return 0;
 }
@@ -195,6 +197,24 @@ long ftell(FILE *s)
 
 void rewind(FILE *s){fseek(s,0,SEEK_SET);clearerr(s);}
 
+static int refill(FILE *s)
+{
+    if(!s->memory){
+        size_t capacity=s->writable?1:BUFSIZ;
+        if(!s->buffer){
+            s->buffer=malloc(capacity);
+            if(!s->buffer){s->error=1;return -1;}
+        }
+        ssize_t n=read(s->fd,s->buffer,capacity);
+        if(n<0){s->error=1;return -1;}
+        s->pos=0;
+        s->end=(size_t)n;
+        if(n) return 1;
+    }
+    s->eof=1;
+    return 0;
+}
+
 static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
 {
     if(!size || !count || !active(s)) return 0;
@@ -209,20 +229,25 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
         ((unsigned char *)buf)[done++]=s->byte;
         s->pending=0;
     }
-    if(!output && done<total && s->pos<s->end){
-        size_t n=s->end-s->pos;
-        if(n>total-done) n=total-done;
-        memcpy((unsigned char *)buf+done,(s->memory?s->memory:s->buffer)+s->pos,n);
-        s->pos+=n;
-        done+=n;
-    }
-    if(s->memory){
-        if(done<total) s->eof=1;
-        return done/size;
-    }
     while(done<total){
         unsigned char *p=(unsigned char *)buf+done;
-        ssize_t n=output?write(s->fd,p,total-done):read(s->fd,p,total-done);
+        size_t left=total-done;
+        if(!output){
+            if(s->pos<s->end){
+                size_t take=s->end-s->pos;
+                if(take>left) take=left;
+                memcpy(p,(s->memory?s->memory:s->buffer)+s->pos,take);
+                s->pos+=take;
+                done+=take;
+                continue;
+            }
+            if(s->memory){s->eof=1;break;}
+            if(!s->writable && left<BUFSIZ && rt_is_regular(s->fd)){
+                if(refill(s)<=0) break;
+                continue;
+            }
+        }
+        ssize_t n=output?write(s->fd,p,left):read(s->fd,p,left);
         if(n<=0){
             if(!n && !output) s->eof=1;
             else {s->error=1;if(!n) errno=EIO;}
@@ -246,6 +271,9 @@ int ungetc(int c,FILE *s)
 }
 int fgetc(FILE *s)
 {
+    if(!active(s)) return EOF;
+    if(!s->pending && s->pos<s->end)
+        return (s->memory?s->memory:s->buffer)[s->pos++];
     unsigned char c;
     return fread(&c,1,1,s)==1?c:EOF;
 }
@@ -286,26 +314,15 @@ int puts(const char *p){return fputs(p,stdout)==EOF?EOF:putchar('\n');}
 ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
 {
     if(!line || !capacity || !s){errno=EINVAL;return -1;}
-    if(!active(s) || !s->readable){s->error=1;errno=EBADF;return -1;}
+    if(!active(s)) return -1;
+    if(!s->readable){s->error=1;errno=EBADF;return -1;}
     if(s->eof) return -1;
-    /* Keep read-ahead private to read-only streams. Update streams retain
-     * the descriptor position for a subsequent write. */
-    if(!s->memory && !s->buffer){
-        s->buffer=malloc(s->writable?1:BUFSIZ);
-        if(!s->buffer){s->error=1;return -1;}
-    }
     size_t n=0;
     for(;;){
         if(!s->pending && s->pos==s->end){
-            ssize_t got=s->memory?0:read(s->fd,s->buffer,s->writable?1:BUFSIZ);
-            if(got<0){s->error=1;return -1;}
-            if(!got){
-                s->eof=1;
-                if(!n) return -1;
-                break;
-            }
-            s->pos=0;
-            s->end=(size_t)got;
+            int rc=refill(s);
+            if(rc<0 || (!rc && !n)) return -1;
+            if(!rc) break;
         }
         const unsigned char *p=s->pending?&s->byte:(s->memory?s->memory:s->buffer)+s->pos;
         size_t amount=s->pending?1:s->end-s->pos;

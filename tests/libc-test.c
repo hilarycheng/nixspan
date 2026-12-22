@@ -282,6 +282,77 @@ static int numbers(int which)
 static FILE *stream;
 static unsigned char payload[4096],received[4096];
 
+#ifdef NATIVE
+static int buffered_input(void)
+{
+    size_t rt_heap_live(void);
+    size_t baseline=rt_heap_live();
+    static unsigned char src[2*BUFSIZ+7],dst[sizeof src+2];
+    for(size_t i=0;i<sizeof src;i++) src[i]=(unsigned char)(1+i%251);
+    src[0]=255;
+    src[BUFSIZ-1]='A';
+    src[BUFSIZ]='\n';
+    FILE *f=fopen("read.dat","wb");
+    CHECK(f && fwrite(src,1,sizeof src,f)==sizeof src && !fclose(f));
+    f=fopen("read.dat","rb");
+    CHECK(f && !fread(dst,0,SIZE_MAX,f) && !ftell(f) && rt_heap_live()==baseline);
+    CHECK(getc(f)==255 && ftell(f)==1 && lseek(fileno(f),0,SEEK_CUR)==BUFSIZ);
+    CHECK(rt_heap_live()==baseline+1);
+    CHECK(ungetc('Z',f)=='Z' && ftell(f)==0 && fgetc(f)=='Z');
+    CHECK(fread(dst,1,BUFSIZ-3,f)==BUFSIZ-3 && !memcmp(dst,src+1,BUFSIZ-3));
+    char line[5];
+    CHECK(fgets(line,sizeof line,f)==line && !memcmp(line,src+BUFSIZ-2,3) && !line[3]);
+    CHECK(ftell(f)==BUFSIZ+1 && !fseek(f,-2,SEEK_CUR) && getc(f)=='A');
+    char *record=NULL;
+    size_t cap=0;
+    CHECK(getline(&record,&cap,f)==1 && !strcmp(record,"\n"));
+    free(record);
+    CHECK(!fseek(f,-3,SEEK_END) && fread(dst,2,2,f)==1 && !memcmp(dst,src+sizeof src-3,3));
+    CHECK(feof(f) && !ferror(f) && ungetc('Q',f)=='Q' && !feof(f));
+    CHECK(fgetc(f)=='Q' && fgetc(f)==EOF && feof(f));
+    rewind(f);
+    CHECK(!feof(f) && getc(f)==255 && !fseek(f,0,SEEK_CUR) && ftell(f)==1);
+    CHECK(getc(f)==src[1] && ungetc('X',f)=='X' && !fflush(f));
+    CHECK(lseek(fileno(f),0,SEEK_CUR)==1 && getc(f)==src[1]);
+    int alias=dup(fileno(f));
+    CHECK(alias>=0 && !fclose(f) && read(alias,dst,1)==1 && dst[0]==src[2]);
+    CHECK(!close(alias) && rt_heap_live()==baseline);
+    unsigned char *page=mmap(NULL,131072,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    CHECK(page!=MAP_FAILED && !mprotect(page+65536,65536,PROT_NONE));
+    size_t mapped=rt_heap_live();
+    unsigned char *edge=page+65536-BUFSIZ;
+    f=fopen("read.dat","rb");
+    CHECK(f && fread(edge,1,BUFSIZ,f)==BUFSIZ && !memcmp(edge,src,BUFSIZ));
+    CHECK(rt_heap_live()==mapped && getc(f)=='\n');
+    CHECK(fread(edge,1,BUFSIZ,f)==BUFSIZ && !memcmp(edge,src+BUFSIZ+1,BUFSIZ));
+    CHECK(!fclose(f) && !munmap(page,131072));
+    f=fopen("read.dat","r");
+    CHECK(f && fgetc(f)==255);
+    memset(dst,0xa5,sizeof dst);
+    CHECK(fread(dst+1,1,sizeof src-1,f)==sizeof src-1 && !memcmp(dst+1,src+1,sizeof src-1));
+    CHECK(dst[0]==0xa5 && dst[sizeof src]==0xa5 && !feof(f));
+    CHECK(fgetc(f)==EOF && feof(f) && !ferror(f));
+    rewind(f);
+    CHECK(fread(dst,1,7,f)==7 && !memcmp(dst,src,7));
+    volatile size_t huge=SIZE_MAX;
+    CHECK(!fread(dst,huge,2,f) && ferror(f) && errno==EOVERFLOW && ftell(f)==7);
+    clearerr(f);
+    CHECK(!fseek(f,0,SEEK_SET) && getc(f)==255 && !fpurge(f) && ftell(f)==BUFSIZ);
+    CHECK(getc(f)=='\n' && !fclose(f));
+    f=fopen("read.dat","r+b");
+    CHECK(f && fgetc(f)==255 && lseek(fileno(f),0,SEEK_CUR)==1);
+    CHECK(!fseek(f,0,SEEK_CUR) && fputc('Z',f)=='Z' && !fseek(f,1,SEEK_SET));
+    CHECK(fgetc(f)=='Z' && !fclose(f));
+    int ends[2];
+    CHECK(!pipe(ends) && write(ends[1],"ab",2)==2 && !close(ends[1]));
+    f=fdopen(ends[0],"r");
+    CHECK(f && getc(f)=='a' && ungetc('q',f)=='q' && !fflush(f));
+    CHECK(getc(f)=='q' && getc(f)=='b' && getc(f)==EOF && feof(f) && !fclose(f));
+    CHECK(rt_heap_live()==baseline);
+    return 0;
+}
+#endif
+
 static int streams(void)
 {
     FILE *f=fopen("line.dat","w+b");
@@ -428,6 +499,9 @@ int main(int argc,char **argv)
     if(!rc) rc=numbers(0);
     if(!rc) rc=numbers(1);
     if(!rc) rc=streams();
+#ifdef NATIVE
+    if(!rc) rc=buffered_input();
+#endif
     if(!rc) rc=bulk(1);
     if(!rc) rc=bulk(0);
     if(rc) return rc;

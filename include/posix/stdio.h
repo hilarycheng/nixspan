@@ -4,7 +4,6 @@ int nx_sprintf(char *,size_t,const char *,...) __attribute__((format(printf,3,4)
 int nx_vsprintf(char *,size_t,const char *,va_list);
 #define sprintf(d,...) nx_sprintf((d),__builtin_object_size((d),1),__VA_ARGS__)
 #define vsprintf(d,f,a) nx_vsprintf((d),__builtin_object_size((d),1),(f),(a))
-/* A declaration for unreachable fallback code. No buffered IO support. */
 #define setlinebuf nx_setlinebuf
 void nx_setlinebuf(FILE *);
 int asprintf(char **,const char *,...) __attribute__((format(printf,2,3)));

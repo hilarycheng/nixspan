@@ -146,3 +146,22 @@ fn shared_worker_binds_exactly_one_eligible_command() {
     assert_eq!(s.decide(Consume(Date, 2), 7, t), Granted(2));
     assert_eq!(s.decide(Claim(True), 8, t), Miss);
 }
+
+#[test]
+fn parallel_utility_starts_stay_within_two_slots() {
+    let mut s = Session::default();
+    let t = Instant::now();
+    assert_eq!(s.decide(Start(Utility, 8192, 32), 2, t), Granted(2));
+    assert_eq!(s.decide(Start(True, 1, 1), 3, t), Busy);
+    assert_eq!(s.decide(Start(Utility, 8192, 32), 4, t), Granted(4));
+    assert_eq!(s.decide(Start(Utility, 8192, 32), 5, t), Busy);
+    assert_eq!(s.decide(Ready(Utility, 4), 6, t), Granted(4));
+    assert_eq!(s.decide(Claim(Date), 7, t), Granted(4));
+    assert_eq!(s.decide(Start(Utility, 8192, 32), 8, t), Busy);
+    assert_eq!(s.decide(Consume(Date, 4), 9, t), Granted(4));
+    assert_eq!(s.decide(Start(Utility, 8192, 32), 10, t), Granted(10));
+    assert_eq!(s.decide(Ready(Utility, 2), 11, t), Granted(2));
+    assert_eq!(s.decide(Claim(True), 12, t), Granted(2));
+    assert_eq!(s.decide(Consume(Date, 4), 13, t), Denied);
+    assert_eq!(s.decide(Retire(Utility, 10), 14, t), Granted(10));
+}

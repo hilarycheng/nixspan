@@ -27,13 +27,13 @@ static long long elapsed(long long start)
     return (tick()-start)*1000000000/hz;
 }
 
-static void memory(const char *name,const char *role,HANDLE process)
+static void memory(const char *phase,const char *name,const char *role,HANDLE process)
 {
     PROCESS_MEMORY_COUNTERS_EX info={0};
     DWORD count;
     CHECK(GetProcessMemoryInfo(process,(PROCESS_MEMORY_COUNTERS *)&info,sizeof info));
     CHECK(GetProcessHandleCount(process,&count));
-    printf("memory,%s,%s,%zu,%zu,%lu\n",name,role,info.WorkingSetSize/1024,info.PrivateUsage/1024,count);
+    printf("%s,%s,%s,%zu,%zu,%lu\n",phase,name,role,info.WorkingSetSize/1024,info.PrivateUsage/1024,count);
 }
 
 static void denied(HANDLE token,HANDLE object)
@@ -51,9 +51,14 @@ static void denied(HANDLE token,HANDLE object)
           PROCESS_CREATE_THREAD|PROCESS_TERMINATE|PROCESS_SUSPEND_RESUME|PROCESS_CREATE_PROCESS|WRITE_DAC|WRITE_OWNER)));
 }
 
-static void check_pool(void)
+static NxPool *open_pool(int mode,unsigned depth)
 {
-    NxPool *p=nx_pool_open(&table,2);
+    return mode==2?nx_pool_open_parallel(&table,depth):nx_pool_open(&table,depth);
+}
+
+static void check_pool(int mode)
+{
+    NxPool *p=open_pool(mode,2);
     CHECK(p && nx_pool_fill(p));
     Worker *a=p->slots[0].worker,*b=p->slots[1].worker;
     HANDLE token,copy;
@@ -79,16 +84,75 @@ static void check_pool(void)
     CHECK(nx_pool_run(p,NX_TRUE,yes,env,home,NULL,0,NULL,2000,&kind)==0 && kind==NX_HIT);
     CHECK(nx_pool_fill(p));
     nx_pool_close(p);
-    p=nx_pool_open(&table,1);
+    p=open_pool(mode,1);
     CHECK(p && !nx_pool_run(p,NX_TRUE,yes,env,home,NULL,0,NULL,2000,&kind) && kind==NX_COLD);
     CHECK(nx_pool_fill(p));
     nx_pool_close(p);
     puts("PASS restricted access, cancellation, sibling isolation and refill");
 }
 
-static void stall(void)
+static DWORD active_workers(NxPool *p)
 {
-    NxPool *p=nx_pool_open(&table,2);
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info;
+    CHECK(QueryInformationJobObject(p->limit,JobObjectBasicAccountingInformation,&info,sizeof info,NULL));
+    CHECK(info.ActiveProcesses<=p->depth);
+    return info.ActiveProcesses;
+}
+
+static void check_parallel(void)
+{
+    CHECK(!nx_pool_open_parallel(&table,3));
+    NxPool *p=nx_pool_open_parallel(&table,2);
+    CHECK(p && nx_pool_fill(p) && active_workers(p)==2);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION info;
+    CHECK(QueryInformationJobObject(p->limit,JobObjectExtendedLimitInformation,&info,sizeof info,NULL));
+    CHECK(info.BasicLimitInformation.ActiveProcessLimit==2 && info.JobMemoryLimit==2*NX_WORKER_KIB*1024);
+    DWORD flags=JOB_OBJECT_LIMIT_ACTIVE_PROCESS|JOB_OBJECT_LIMIT_JOB_MEMORY|JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    CHECK((info.BasicLimitInformation.LimitFlags&flags)==flags);
+    DWORD last=p->slots[1].ticket.id;
+    for(int i=0;i<2;i++){
+        NxSource kind;
+        CHECK(!nx_pool_run(p,NX_TRUE,yes,env,home,NULL,0,NULL,2000,&kind) && kind==NX_HIT);
+        CHECK(p->slots[i].pending && p->slots[i].ticket.id>last);
+        CHECK(active_workers(p)<=2);
+    }
+    HANDLE done[]={p->slots[0].worker->complete,p->slots[1].worker->complete};
+    CHECK(WaitForMultipleObjects(2,done,TRUE,3000)==WAIT_OBJECT_0);
+    CHECK(active_workers(p)==2);
+    for(int i=0;i<2;i++){
+        Worker *w=p->slots[i].worker;
+        CHECK(w->ok && in_job(w) && w->reservation.id>last);
+        CHECK(p->daemon->slots[i].state==READY && p->daemon->slots[i].ticket.id>last);
+    }
+    DWORD seq=p->daemon->sequence;
+    Sleep(100);
+    CHECK(seq==p->daemon->sequence && active_workers(p)==2);
+    NxSource kind;
+    CHECK(!nx_pool_run(p,NX_TRUE,yes,env,home,NULL,0,NULL,2000,&kind) && kind==NX_HIT);
+    HANDLE process;
+    CHECK(DuplicateHandle(GetCurrentProcess(),p->daemon->process,GetCurrentProcess(),
+                          &process,SYNCHRONIZE,FALSE,0));
+    nx_pool_close(p);
+    CHECK(WaitForSingleObject(process,3000)==WAIT_OBJECT_0);
+    CloseHandle(process);
+    puts("PASS two replacements registered without another command, bounded jobs and pending close");
+    p=nx_pool_open_parallel(&table,2);
+    HANDLE gate=CreateEventW(NULL,TRUE,FALSE,NULL);
+    CHECK(p && gate && start_slot(p,&p->slots[0],TRUE,gate));
+    CHECK(start_slot(p,&p->slots[1],TRUE,NULL));
+    DWORD held=p->slots[0].ticket.id;
+    CHECK(!nx_pool_run(p,NX_TRUE,yes,env,home,NULL,0,NULL,2000,&kind));
+    CHECK(p->slots[0].ticket.id==held && p->slots[0].pending);
+    CHECK(WaitForSingleObject(p->slots[0].worker->complete,0)==WAIT_TIMEOUT);
+    CHECK(SetEvent(gate) && nx_pool_fill(p) && active_workers(p)==2);
+    CloseHandle(gate);
+    nx_pool_close(p);
+    puts("PASS second slot served while the first was blocked");
+}
+
+static void stall(int mode)
+{
+    NxPool *p=open_pool(mode,2);
     CHECK(p && nx_pool_fill(p));
     HANDLE self=GetCurrentProcess(),first=NULL;
     CHECK(DuplicateHandle(self,p->slots[0].worker->process,self,&first,SYNCHRONIZE,FALSE,0));
@@ -99,18 +163,25 @@ static void stall(void)
     CHECK(elapsed(start)<2000000000);
     CloseHandle(first);
     printf("PASS stuck worker cleanup in %lld ms, sibling alive\n",elapsed(start)/1000000);
+    if(mode==2){
+        CHECK(nx_pool_fill(p));
+        CHECK(nx_pool_run(p,NX_TRUE,yes,env,home,NULL,0,NULL,4700,&kind)==124);
+        CHECK(nx_pool_fill(p) && active_workers(p)==2);
+        puts("PASS long command timeout across the refill deadline");
+    }
     nx_pool_close(p);
 }
 
 static void bench(int pooled,int spaced)
 {
-    const char *mode=pooled?(spaced?"p2-paced":"p2"):(spaced?"generic-paced":"generic");
+    const char *mode=pooled==2?(spaced?"parallel-paced":"parallel"):
+                     pooled?(spaced?"p2-paced":"p2"):(spaced?"generic-paced":"generic");
     NxPool *p=NULL;
     Launch *ready[2]={0};
     WarmSlot *next[2]={0};
     long long start=tick();
     if(pooled){
-        p=nx_pool_open(&table,2);
+        p=open_pool(pooled,2);
         CHECK(p && nx_pool_fill(p));
     }else{
         for(int i=0;i<2;i++){
@@ -119,9 +190,9 @@ static void bench(int pooled,int spaced)
         }
     }
     printf("setup,%s,%lld\n",mode,elapsed(start));
-    memory(mode,"parent",GetCurrentProcess());
-    if(pooled) memory(mode,"daemon",p->daemon->process);
-    for(int i=0;i<2;i++) memory(mode,"worker",pooled?p->slots[i].worker->process:ns_process(ready[i]));
+    memory("memory",mode,"parent",GetCurrentProcess());
+    if(pooled) memory("memory",mode,"daemon",p->daemon->process);
+    for(int i=0;i<2;i++) memory("memory",mode,"worker",pooled?p->slots[i].worker->process:ns_process(ready[i]));
     for(int i=0;i<84;i++){
         if(spaced) Sleep(60);
         int index=i%2,stamp=(i/2)%2;
@@ -157,12 +228,17 @@ static void bench(int pooled,int spaced)
     }
     if(pooled){
         CHECK(nx_pool_fill(p));
-        nx_pool_close(p);
+        if(pooled==2) CHECK(active_workers(p)==2);
+        memory("steady",mode,"daemon",p->daemon->process);
     }else for(int i=0;i<2;i++){
-        Launch *child=ns_take_warm(next[i]);
-        CHECK(child);
-        ns_release(child);
+        ready[i]=ns_take_warm(next[i]);
+        CHECK(ready[i]);
     }
+    memory("steady",mode,"parent",GetCurrentProcess());
+    for(int i=0;i<2;i++)
+        memory("steady",mode,"worker",pooled?p->slots[i].worker->process:ns_process(ready[i]));
+    if(pooled) nx_pool_close(p);
+    else for(int i=0;i<2;i++) ns_release(ready[i]);
 }
 
 int main(int argc,char **argv)
@@ -178,9 +254,11 @@ int main(int argc,char **argv)
     table.count=1;
     CHECK(!wcscpy_s(table.entry[0].base,NS_BASE,home));
     CHECK(!wcscpy_s(table.entry[0].key,NS_POINT,L"/home"));
-    int pooled=!strcmp(argv[1],"p2");
-    if(!strcmp(argv[1],"stall")){stall();return 0;}
-    if(!strcmp(argv[1],"check")){check_pool();return 0;}
+    int pooled=!strcmp(argv[1],"parallel")?2:!strcmp(argv[1],"p2");
+    if(!strcmp(argv[1],"stall")){stall(1);return 0;}
+    if(!strcmp(argv[1],"stall-parallel")){stall(2);return 0;}
+    if(!strcmp(argv[1],"check")){check_pool(1);return 0;}
+    if(!strcmp(argv[1],"check-parallel")){check_pool(2);check_parallel();return 0;}
     CHECK(pooled || (!strcmp(argv[1],"generic") && ns_session()==1));
     bench(pooled,0);
     bench(pooled,1);

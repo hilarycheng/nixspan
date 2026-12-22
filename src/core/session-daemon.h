@@ -12,6 +12,9 @@ typedef struct {
 
 NxDaemon *nx_daemon_open(void);
 void nx_daemon_close(NxDaemon *);
+int nx_daemon_share(NxDaemon *);
+void nx_daemon_retain(NxDaemon *);
+void nx_daemon_release(NxDaemon *);
 NxDecision nx_reserve(NxDaemon *,NxCommand,uint32_t,uint32_t,NxTicket *);
 NxDecision nx_ready(NxDaemon *,const NxTicket *);
 NxDecision nx_claim(NxDaemon *,NxCommand,NxTicket *);

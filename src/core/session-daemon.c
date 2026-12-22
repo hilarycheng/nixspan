@@ -20,7 +20,8 @@ typedef struct {
 } Reservation;
 
 struct NxDaemon {
-    HANDLE process,job,pipe;
+    HANDLE process,job,pipe,guard;
+    LONG refs,closed;
     DWORD owner;
     uint32_t session[4],sequence;
     Reservation slots[MAX_SLOTS];
@@ -32,6 +33,7 @@ struct NxDaemon {
 
 static void free_session(NxDaemon *s)
 {
+    if(s->guard) CloseHandle(s->guard);
     if(s->pipe) CloseHandle(s->pipe);
     if(s->process) CloseHandle(s->process);
     if(s->job) CloseHandle(s->job);
@@ -49,9 +51,28 @@ static void CALLBACK deferred_free(PTP_CALLBACK_INSTANCE instance,void *data,PTP
     free_session(data);
 }
 
+int nx_daemon_share(NxDaemon *s)
+{
+    if(!s || s->owner!=GetCurrentThreadId() || s->guard) return FALSE;
+    s->guard=CreateMutexW(NULL,FALSE,NULL);
+    return s->guard!=NULL;
+}
+
+void nx_daemon_retain(NxDaemon *s)
+{
+    InterlockedIncrement(&s->refs);
+}
+
 void nx_daemon_close(NxDaemon *s)
 {
     if(!s) return;
+    InterlockedExchange(&s->closed,1);
+    nx_daemon_release(s);
+}
+
+void nx_daemon_release(NxDaemon *s)
+{
+    if(InterlockedDecrement(&s->refs)) return;
     if(s->pending){
         CancelIoEx(s->pipe,&s->io);
         if(s->job){CloseHandle(s->job);s->job=NULL;}
@@ -96,7 +117,8 @@ static BOOL transfer(NxDaemon *s,BOOL write,ULONGLONG deadline)
 
 static NxDecision exchange(NxDaemon *s,DWORD op,DWORD command,DWORD id,DWORD kib,DWORD handles,DWORD *ticket)
 {
-    if(!s || s->owner!=GetCurrentThreadId()) return NX_CLOSED;
+    if(!s->owner || (s->owner!=GetCurrentThreadId() && !(s->guard && op==READY && command==NX_UTILITY)))
+        return NX_CLOSED;
 #ifdef NX_POOL_HOST
     long long begin=life_now();
 #endif
@@ -120,7 +142,7 @@ static NxDecision exchange(NxDaemon *s,DWORD op,DWORD command,DWORD id,DWORD kib
     if(memcmp(&reply,&query,sizeof query)) return disconnect(s);
     if(ticket) *ticket=query.id;
 #ifdef NX_POOL_HOST
-    if(op<ARRAYSIZE(active.ipc)) active.ipc[op]+=life_now()-begin;
+    if(s->owner==GetCurrentThreadId() && op<ARRAYSIZE(active.ipc)) active.ipc[op]+=life_now()-begin;
 #endif
     return (NxDecision)reply.status;
 }
@@ -217,6 +239,7 @@ NxDaemon *nx_daemon_open(void)
 {
     NxDaemon *s=calloc(1,sizeof *s);
     if(!s) return NULL;
+    s->refs=1;
     s->owner=GetCurrentThreadId();
     s->cleanup=CreateThreadpoolWait(deferred_free,s,NULL);
     s->io.hEvent=CreateEventW(NULL,TRUE,FALSE,NULL);
@@ -239,7 +262,7 @@ static BOOL live(const Reservation *slot)
     return GetTickCount64()-slot->created<LEASE_MS;
 }
 
-NxDecision nx_reserve(NxDaemon *s,NxCommand cmd,uint32_t kib,uint32_t handles,NxTicket *out)
+static NxDecision reserve_locked(NxDaemon *s,NxCommand cmd,uint32_t kib,uint32_t handles,NxTicket *out)
 {
     if(!s || s->owner!=GetCurrentThreadId()) return NX_CLOSED;
     if(!out || (!known(cmd) && cmd!=NX_UTILITY) || !kib || kib>MAX_KIB || !handles || handles>MAX_HANDLES) return NX_DENIED;
@@ -249,7 +272,9 @@ NxDecision nx_reserve(NxDaemon *s,NxCommand cmd,uint32_t kib,uint32_t handles,Nx
     for(size_t i=0;i<MAX_SLOTS;i++){
         Reservation *slot=&s->slots[i];
         if(!slot->state){empty=slot;continue;}
-        if(slot->state==START || slot->kib>memory || slot->handles>left) return NX_BUSY;
+        if(slot->state==START && (!s->guard || cmd!=NX_UTILITY || slot->ticket.command!=NX_UTILITY))
+            return NX_BUSY;
+        if(slot->kib>memory || slot->handles>left) return NX_BUSY;
         memory-=slot->kib;
         left-=slot->handles;
     }
@@ -264,7 +289,7 @@ NxDecision nx_reserve(NxDaemon *s,NxCommand cmd,uint32_t kib,uint32_t handles,Nx
     return NX_GRANTED;
 }
 
-NxDecision nx_claim(NxDaemon *s,NxCommand cmd,NxTicket *out)
+static NxDecision claim_locked(NxDaemon *s,NxCommand cmd,NxTicket *out)
 {
     if(!s || s->owner!=GetCurrentThreadId()) return NX_CLOSED;
     if(!out || !known(cmd)) return NX_DENIED;
@@ -286,9 +311,11 @@ NxDecision nx_claim(NxDaemon *s,NxCommand cmd,NxTicket *out)
     return disconnect(s);
 }
 
-static NxDecision transition(NxDaemon *s,DWORD op,const NxTicket *ticket)
+static NxDecision transition_locked(NxDaemon *s,DWORD op,const NxTicket *ticket)
 {
-    if(!s || s->owner!=GetCurrentThreadId()) return NX_CLOSED;
+    if(!s->owner) return NX_CLOSED;
+    if(s->owner!=GetCurrentThreadId() &&
+       (!s->guard || op!=READY || !ticket || ticket->command!=NX_UTILITY)) return NX_CLOSED;
     if(!ticket || !ticket->id) return NX_DENIED;
     for(size_t i=0;i<MAX_SLOTS;i++){
         Reservation *slot=&s->slots[i];
@@ -302,6 +329,46 @@ static NxDecision transition(NxDaemon *s,DWORD op,const NxTicket *ticket)
         return NX_GRANTED;
     }
     return NX_DENIED;
+}
+
+static BOOL lock_channel(NxDaemon *s)
+{
+    if(!s) return FALSE;
+    if(!s->guard) return TRUE;
+    DWORD status=WaitForSingleObject(s->guard,REQUEST_MS+250);
+    if(status==WAIT_ABANDONED){
+        disconnect(s);
+        ReleaseMutex(s->guard);
+        return FALSE;
+    }
+    if(status!=WAIT_OBJECT_0) return FALSE;
+    if(!InterlockedCompareExchange(&s->closed,0,0)) return TRUE;
+    ReleaseMutex(s->guard);
+    return FALSE;
+}
+
+static NxDecision unlock_channel(NxDaemon *s,NxDecision result)
+{
+    if(s->guard) ReleaseMutex(s->guard);
+    return result;
+}
+
+NxDecision nx_reserve(NxDaemon *s,NxCommand cmd,uint32_t kib,uint32_t handles,NxTicket *out)
+{
+    if(!lock_channel(s)) return NX_CLOSED;
+    return unlock_channel(s,reserve_locked(s,cmd,kib,handles,out));
+}
+
+NxDecision nx_claim(NxDaemon *s,NxCommand cmd,NxTicket *out)
+{
+    if(!lock_channel(s)) return NX_CLOSED;
+    return unlock_channel(s,claim_locked(s,cmd,out));
+}
+
+static NxDecision transition(NxDaemon *s,DWORD op,const NxTicket *ticket)
+{
+    if(!lock_channel(s)) return NX_CLOSED;
+    return unlock_channel(s,transition_locked(s,op,ticket));
 }
 
 NxDecision nx_ready(NxDaemon *s,const NxTicket *ticket)

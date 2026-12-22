@@ -14,7 +14,7 @@ if (os.name != 'nt' or ctypes.windll.shell32.IsUserAnAdmin() or lab.parent != ro
 
 env = {k: v for k, v in os.environ.items() if k.upper() in ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'TMP', 'TEMP')}
 exits = ('normal', 'direct', 'cexit')
-plans = {'p2': (0, 1), 'generic': (0, 1), 'serial': (0,), **{m: (1,) for m in exits}}
+plans = {'p2': (0, 1), 'parallel': (0, 1), 'generic': (0, 1), 'serial': (0,), **{m: (1,) for m in exits}}
 fields = ('mode paced command index source hz begin end wait bind dispatch exited closed '
           'reserve register claim consume queued start image token create created resume ready '
           'entry notified wake bound env args done returned leaving primary '
@@ -33,9 +33,9 @@ def measure(target, mode, path):
 
 def run():
     timed = lab/'timing'
-    for mode in ('generic', 'p2'):
+    for mode in ('generic', 'parallel', 'p2'):
         measure(lab, mode, lab/(mode+'.csv'))
-    for mode in ('p2', 'generic', 'serial', 'exit'):
+    for mode in ('p2', 'parallel', 'generic', 'serial', 'exit'):
         measure(timed, mode, timed/(mode+'.csv'))
 
 
@@ -82,7 +82,7 @@ def unpack(fields, values):
                       child_bind=span('wake', 'bound'), env=span('bound', 'env'),
                       args=span('env', 'args'), command_io=span('args', 'done'),
                       exit_tail=span('done', 'exited'), finish_thread=span('done', 'primary'))
-        if row['mode'] == 'p2' or row['mode'] in exits:
+        if row['mode'] in ('p2', 'parallel') or row['mode'] in exits:
             result.update(unmap=span('done', 'returned'), returned_to_report=span('returned', 'leaving'),
                           report_to_thread=span('leaving', 'primary'))
     return result
@@ -92,7 +92,7 @@ def analyze(lab):
     timed = lab/'timing'
     samples = []
     schedule = []
-    for case in ('p2', 'generic', 'serial', 'exit'):
+    for case in ('p2', 'parallel', 'generic', 'serial', 'exit'):
         with (timed/(case+'.csv')).open(newline='') as stream:
             data = list(csv.reader(stream))
             rows = [unpack(fields, v) for v in data]
@@ -106,15 +106,21 @@ def analyze(lab):
                 points = [dict(zip(fields, v)) for v in data if int(v[1]) == paced]
                 windows = [(int(p['start']), int(p['ready'])) for p in points]
                 peak = max(sum(a <= start < b for a, b in windows) for start, _ in windows)
-                if peak > (2 if case == 'generic' else 1):
+                if peak > (2 if case in ('generic', 'parallel') else 1):
                     raise ValueError('Exceeded refill concurrency')
                 early = sum(int(p['start']) < int(p['begin']) for p in points)
                 ready = sum(int(p['ready']) <= int(p['begin']) for p in points)
-                schedule.append((case, paced, len(points), peak, early, ready))
+                creates = sorted((int(p['create']), int(p['created'])) for p in points)
+                overlap = [min(b, d) - c for i, (_, b) in enumerate(creates)
+                           for c, d in creates[i+1:] if c < b]
+                hz = int(points[0]['hz'])
+                schedule.append((case, paced, len(points), peak, early, ready, len(overlap),
+                                 median(overlap) * 1000 / hz if overlap else 0))
 
     with (lab/'schedule.csv').open('x', newline='') as stream:
         writer = csv.writer(stream)
-        writer.writerow(('mode', 'paced', 'n', 'peak_starts', 'started_before_request', 'ready_before_request'))
+        writer.writerow(('mode', 'paced', 'n', 'peak_starts', 'started_before_request', 'ready_before_request',
+                         'overlapping_creates', 'median_overlap_ms'))
         writer.writerows(schedule)
 
     with (lab/'stages-ms.csv').open('x', newline='') as stream:
@@ -125,7 +131,7 @@ def analyze(lab):
     output = []
     for mode, intervals in plans.items():
         base = {}
-        if mode in ('p2', 'generic'):
+        if mode in ('p2', 'parallel', 'generic'):
             with (lab/(mode+'.csv')).open(newline='') as stream:
                 for record in csv.reader(stream):
                     if record[0] == 'time':
@@ -135,7 +141,7 @@ def analyze(lab):
                 group = [r for r in samples if (r['mode'],r['paced'],r['command']) == (mode, paced, command)]
                 hits = [r for r in group if r['hit']]
                 control = base.get((paced, command), [])
-                if mode in ('p2', 'generic') and len(control) != 40:
+                if mode in ('p2', 'parallel', 'generic') and len(control) != 40:
                     raise ValueError('Incomplete control')
                 control_ms = round(median(control), 4) if control else ''
                 print(mode, 'paced' if paced else 'burst', command, f'hits={len(hits)}/40',

@@ -58,7 +58,7 @@ static void measure(const char *mode,int pooled,int paced)
         NsMounts table={.count=1};
         CHECK(!wcscpy_s(table.entry[0].key,NS_POINT,L"/home"));
         CHECK(!wcscpy_s(table.entry[0].base,NS_BASE,cwd));
-        pool=nx_pool_open(&table,2);
+        pool=pooled==2?nx_pool_open_parallel(&table,2):nx_pool_open(&table,2);
         CHECK(pool && nx_pool_fill(pool));
     }else for(int i=0;i<2;i++){
         ready[i]=ns_prewarm(L"command");
@@ -148,7 +148,7 @@ int main(int argc,char **argv)
     DWORD n=GetCurrentDirectoryW(MAX_PATH,cwd);
     CHECK(n && n<MAX_PATH);
     int exits=!strcmp(argv[1],"exit");
-    int pooled=exits || !strcmp(argv[1],"p2");
+    int pooled=!strcmp(argv[1],"parallel")?2:(exits || !strcmp(argv[1],"p2"));
     serialize_generic=!strcmp(argv[1],"serial");
     CHECK(pooled || ((serialize_generic || !strcmp(argv[1],"generic")) && ns_session()==1));
     if(!exits) measure(argv[1],pooled,0);

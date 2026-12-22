@@ -16,19 +16,26 @@
 
 typedef struct {
     HANDLE job,process,map,ready,go,stop,image,dir,complete;
+    HANDLE limit,after;
+    NxDaemon *publisher;
+    NxTicket reservation;
+    LONG aborted;
     NxDispatch *dispatch;
 #ifdef NX_POOL_HOST
     BirthClock clock;
     HANDLE primary;
 #endif
     LONG refs;
-    BOOL ok;
+    BOOL ok,expired;
 } Worker;
 
 static void drop(Worker *w)
 {
     if(!w || InterlockedDecrement(&w->refs)) return;
     if(w->job) CloseHandle(w->job);
+    if(w->limit) CloseHandle(w->limit);
+    if(w->after) CloseHandle(w->after);
+    if(w->publisher) nx_daemon_release(w->publisher);
     if(w->complete) CloseHandle(w->complete);
     if(w->process) CloseHandle(w->process);
 #ifdef NX_POOL_HOST
@@ -103,6 +110,7 @@ static BOOL in_job(const Worker *w)
     DWORD count;
     return w->process && GetProcessHandleCount(w->process,&count) && count<=96 &&
            IsProcessInJob(w->process,w->job,&joined) && joined &&
+           (!w->limit || (IsProcessInJob(w->process,w->limit,&joined) && joined)) &&
            WaitForSingleObject(w->process,0)==WAIT_TIMEOUT;
 }
 
@@ -134,6 +142,15 @@ static BOOL launch_worker(Worker *w)
     limits.BasicLimitInformation.ActiveProcessLimit=1;
     limits.ProcessMemoryLimit=NX_WORKER_KIB*1024;
     w->job=CreateJobObjectW(NULL,NULL);
+    HANDLE jobs[]={w->limit,w->job};
+    if(w->after){
+        DWORD status=WaitForSingleObject(w->after,4500);
+        CloseHandle(w->after);
+        w->after=NULL;
+        w->expired=status==WAIT_TIMEOUT;
+        if(status!=WAIT_OBJECT_0) goto done;
+    }
+    if(w->limit && InterlockedCompareExchange(&w->aborted,0,0)) goto done;
     if(!token || !w->job || !SetInformationJobObject(w->job,JobObjectExtendedLimitInformation,
        &limits,sizeof limits) || !channel(w,io) ||
        swprintf_s(line,ARRAYSIZE(line),L"nxworker.exe %p %p %p %p",io[0],io[1],io[2],io[3])<0) goto done;
@@ -148,7 +165,7 @@ static BOOL launch_worker(Worker *w)
        !UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
            io,sizeof io,NULL,NULL) ||
        !UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_JOB_LIST,
-           &w->job,sizeof w->job,NULL,NULL) ||
+           w->limit?jobs:jobs+1,w->limit?sizeof jobs:sizeof w->job,NULL,NULL) ||
        !UpdateProcThreadAttribute(si.lpAttributeList,0,PROC_THREAD_ATTRIBUTE_MITIGATION_POLICY,
            &mitigation,sizeof mitigation,NULL,NULL)) goto done;
     BIRTH(create);
@@ -190,6 +207,7 @@ typedef struct {
 
 struct NxPool {
     NxDaemon *daemon;
+    HANDLE limit;
     DWORD owner;
     unsigned depth;
     Slot slots[2];
@@ -200,13 +218,16 @@ static void CALLBACK background(PTP_CALLBACK_INSTANCE instance,void *arg)
 {
     (void)instance;
     Worker *w=arg;
-    w->ok=launch_worker(w);
+    w->ok=!InterlockedCompareExchange(&w->aborted,0,0) && launch_worker(w);
+    if(w->ok && w->publisher)
+        w->ok=nx_ready(w->publisher,&w->reservation)==NX_GRANTED;
     SetEvent(w->complete);
     drop(w);
 }
 
 static void discard(Slot *s)
 {
+    if(s->pending) InterlockedExchange(&s->worker->aborted,1);
     drop(s->worker);
     *s=(Slot){0};
 }
@@ -223,6 +244,7 @@ void nx_pool_close(NxPool *pool)
 {
     if(!pool) return;
     fail_pool(pool);
+    if(pool->limit) CloseHandle(pool->limit);
     free(pool);
 }
 
@@ -243,7 +265,25 @@ NxPool *nx_pool_open(const NsMounts *mounts,unsigned depth)
     return pool;
 }
 
-static BOOL start_slot(NxPool *pool,Slot *s,BOOL async)
+NxPool *nx_pool_open_parallel(const NsMounts *mounts,unsigned depth)
+{
+    NxPool *pool=nx_pool_open(mounts,depth);
+    if(!pool) return NULL;
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
+    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|
+        JOB_OBJECT_LIMIT_ACTIVE_PROCESS|JOB_OBJECT_LIMIT_JOB_MEMORY;
+    limits.BasicLimitInformation.ActiveProcessLimit=depth;
+    limits.JobMemoryLimit=depth*NX_WORKER_KIB*1024;
+    pool->limit=CreateJobObjectW(NULL,NULL);
+    if(!pool->limit || !SetInformationJobObject(pool->limit,JobObjectExtendedLimitInformation,
+       &limits,sizeof limits) || !nx_daemon_share(pool->daemon)){
+        nx_pool_close(pool);
+        return NULL;
+    }
+    return pool;
+}
+
+static BOOL start_slot(NxPool *pool,Slot *s,BOOL async,HANDLE after)
 {
     s->created=GetTickCount64();
     if(nx_reserve(pool->daemon,NX_UTILITY,NX_WORKER_KIB,NX_PARENT_HANDLES,&s->ticket)!=NX_GRANTED)
@@ -251,6 +291,15 @@ static BOOL start_slot(NxPool *pool,Slot *s,BOOL async)
     Worker *w=s->worker=calloc(1,sizeof *w);
     if(!w) return fail_pool(pool);
     w->refs=1;
+    if(pool->limit){
+        HANDLE me=GetCurrentProcess();
+        if(!DuplicateHandle(me,pool->limit,me,&w->limit,0,FALSE,DUPLICATE_SAME_ACCESS) ||
+           (after && !DuplicateHandle(me,after,me,&w->after,SYNCHRONIZE,FALSE,0)))
+            return fail_pool(pool);
+        w->publisher=pool->daemon;
+        nx_daemon_retain(w->publisher);
+        w->reservation=s->ticket;
+    }
     BIRTH(queued);
     if(async){
         w->complete=CreateEventW(NULL,TRUE,FALSE,NULL);
@@ -277,13 +326,24 @@ static BOOL collect(NxPool *pool,BOOL wait,HANDLE cancel)
             MEASURE(active.wait+=life_now());
             if(cancel && status==WAIT_OBJECT_0+1) return FALSE;
             if(!wait && status==WAIT_TIMEOUT) continue;
-            if(status!=WAIT_OBJECT_0 || !s->worker->ok) return fail_pool(pool);
+            if(status!=WAIT_OBJECT_0) return fail_pool(pool);
+            if(s->worker->expired){
+                if(nx_retire(pool->daemon,&s->ticket)!=NX_GRANTED) return fail_pool(pool);
+                discard(s);
+                continue;
+            }
+            if(!s->worker->ok) return fail_pool(pool);
             s->pending=FALSE;
-            if(GetTickCount64()-s->created<4500 && nx_ready(pool->daemon,&s->ticket)!=NX_GRANTED)
+            if(!pool->limit && GetTickCount64()-s->created<4500 &&
+               nx_ready(pool->daemon,&s->ticket)!=NX_GRANTED)
                 return fail_pool(pool);
         }
         if(GetTickCount64()-s->created>=4500 || !in_job(s->worker)){
             if(nx_retire(pool->daemon,&s->ticket)!=NX_GRANTED) return fail_pool(pool);
+            if(pool->limit && WaitForSingleObject(s->worker->process,0)!=WAIT_OBJECT_0){
+                if(!in_job(s->worker) || !SetEvent(s->worker->stop) ||
+                   WaitForSingleObject(s->worker->process,500)!=WAIT_OBJECT_0) return fail_pool(pool);
+            }
             discard(s);
         }
     }
@@ -295,11 +355,21 @@ static BOOL available(const NxPool *pool)
     return pool && pool->owner==GetCurrentThreadId() && pool->daemon;
 }
 
+static BOOL replenish(NxPool *pool,Slot *taken,HANDLE after)
+{
+    for(unsigned i=0;i<pool->depth;i++){
+        Slot *s=&pool->slots[i];
+        if(!s->worker && !start_slot(pool,s,TRUE,s==taken?after:NULL)) return FALSE;
+    }
+    return TRUE;
+}
+
 BOOL nx_pool_fill(NxPool *pool)
 {
     if(!available(pool) || !collect(pool,TRUE,NULL)) return FALSE;
+    if(pool->limit) return replenish(pool,NULL,NULL) && collect(pool,TRUE,NULL);
     for(unsigned i=0;i<pool->depth;i++)
-        if(!pool->slots[i].worker && !start_slot(pool,&pool->slots[i],FALSE)) return FALSE;
+        if(!pool->slots[i].worker && !start_slot(pool,&pool->slots[i],FALSE,NULL)) return FALSE;
     return TRUE;
 }
 
@@ -311,7 +381,24 @@ static void refill(NxPool *pool)
         if(s->pending) return;
         if(!s->worker) empty=s;
     }
-    if(empty) start_slot(pool,empty,TRUE);
+    if(empty) start_slot(pool,empty,TRUE,NULL);
+}
+
+static BOOL wait_first(NxPool *pool,HANDLE cancel)
+{
+    HANDLE waits[3];
+    DWORD n=0;
+    if(cancel) waits[n++]=cancel;
+    for(unsigned i=0;i<pool->depth;i++){
+        Slot *s=&pool->slots[i];
+        if(s->pending) waits[n++]=s->worker->complete;
+    }
+    MEASURE(active.wait-=life_now());
+    DWORD status=WaitForMultipleObjects(n,waits,FALSE,2500);
+    MEASURE(active.wait+=life_now());
+    if(cancel && status==WAIT_OBJECT_0) return FALSE;
+    if(status>=WAIT_OBJECT_0+n) return fail_pool(pool);
+    return collect(pool,FALSE,cancel);
 }
 
 static Slot *take(NxPool *pool,NxCommand cmd,HANDLE cancel,NxSource *source)
@@ -323,6 +410,11 @@ static Slot *take(NxPool *pool,NxCommand cmd,HANDLE cancel,NxSource *source)
         else if(pool->slots[i].worker) ready=TRUE;
     }
     *source=NX_HIT;
+    if(!ready && pool->limit){
+        *source=pending?NX_REFILL:NX_COLD;
+        if(!replenish(pool,NULL,NULL) || !wait_first(pool,cancel)) return NULL;
+        ready=TRUE;
+    }
     if(!ready && pending){
         *source=NX_REFILL;
         if(!collect(pool,TRUE,cancel)) return NULL;
@@ -330,12 +422,16 @@ static Slot *take(NxPool *pool,NxCommand cmd,HANDLE cancel,NxSource *source)
     }
     if(!ready){
         *source=NX_COLD;
-        if(!start_slot(pool,&pool->slots[0],FALSE)) return NULL;
+        if(!start_slot(pool,&pool->slots[0],FALSE,NULL)) return NULL;
     }
     NxTicket ticket;
     if(nx_claim(pool->daemon,cmd,&ticket)==NX_GRANTED){
         for(unsigned i=0;i<pool->depth;i++){
             Slot *s=&pool->slots[i];
+            if(pool->limit && s->pending && s->ticket.id==ticket.id){
+                if(WaitForSingleObject(s->worker->complete,2500)!=WAIT_OBJECT_0 || !s->worker->ok) break;
+                s->pending=FALSE;
+            }
             if(s->worker && !s->pending && s->ticket.id==ticket.id &&
                ticket.command==(uint32_t)cmd && in_job(s->worker)){
                 s->ticket=ticket;
@@ -395,6 +491,8 @@ DWORD nx_pool_run(NxPool *pool,NxCommand cmd,const WCHAR *const argv[],const WCH
         if(cancel && pool->daemon) result=130;
         goto done;
     }
+    Slot running={0};
+    ULONGLONG claimed=pool->limit?GetTickCount64():0;
     Worker *w=s->worker;
     MEASURE(active.born=w->clock);
     MEASURE(active.bind_start=life_now());
@@ -407,8 +505,16 @@ DWORD nx_pool_run(NxPool *pool,NxCommand cmd,const WCHAR *const argv[],const WCH
     d->magic=NX_WORKER_MAGIC;
     MEASURE(active.bind+=life_now()-active.bind_start);
     if(nx_consume(pool->daemon,&s->ticket)!=NX_GRANTED) goto failed;
-    refill(pool);
-    if(!pool->daemon) goto done;
+    if(pool->limit){
+        Slot *taken=s;
+        running=*s;
+        *taken=(Slot){0};
+        s=&running;
+        if(!replenish(pool,taken,w->process)) goto failed;
+    }else{
+        refill(pool);
+        if(!pool->daemon) goto done;
+    }
     if(cancel && WaitForSingleObject(cancel,0)!=WAIT_TIMEOUT){
         result=130;
         discard(s);
@@ -426,9 +532,12 @@ DWORD nx_pool_run(NxPool *pool,NxCommand cmd,const WCHAR *const argv[],const WCH
     MEASURE(active.final=cpu_clock(w->process));
     discard(s);
     MEASURE(active.closed=life_now()-active.exited);
-    if(!result) refill(pool);
+    if(pool->limit){
+        if(GetTickCount64()-claimed>=4500 && collect(pool,FALSE,NULL)) replenish(pool,NULL,NULL);
+    }else if(!result) refill(pool);
     goto done;
 failed:
+    discard(&running);
     fail_pool(pool);
 done:
     MEASURE(active.close_start=life_now());

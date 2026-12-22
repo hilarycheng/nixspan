@@ -200,6 +200,7 @@ These checks use private sessions. Persistent history requires a separate test.
 ## Reusable Native workers (proposal)
 
 Match Linux end-to-end latency for the same commands and pipelines on the same hardware, without sacrificing security or stability.
+Balance speed and memory use by eliminating unnecessary work in the launch path before allocating more memory to the worker pool.
 
 ### Session design
 

@@ -2,7 +2,8 @@
 #include <stdint.h>
 
 typedef struct NxDaemon NxDaemon;
-typedef enum { NX_TRUE=1, NX_DATE, NX_LS } NxCommand;
+enum { NX_WORKER_KIB=8192, NX_PARENT_HANDLES=32 };
+typedef enum { NX_TRUE=1, NX_DATE, NX_LS, NX_UTILITY } NxCommand;
 typedef enum { NX_CLOSED, NX_GRANTED, NX_MISS, NX_BUSY, NX_DENIED } NxDecision;
 typedef struct {
     uint32_t session[4];

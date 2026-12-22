@@ -132,3 +132,17 @@ fn expiry_cannot_free_capacity_or_resurrect_a_slot() {
     assert_eq!(s.decide(Ready(Date, 2), 9, late), Denied);
     assert_eq!(s.decide(Ready(Date, 8), 10, late + LEASE), Denied);
 }
+
+#[test]
+fn shared_worker_binds_exactly_one_eligible_command() {
+    let mut s = Session::default();
+    let t = Instant::now();
+    assert_eq!(s.decide(Start(Utility, 1, 32), 1, t), Denied);
+    assert_eq!(s.decide(Start(Utility, 8192, 32), 2, t), Granted(2));
+    assert_eq!(s.decide(Ready(Utility, 2), 3, t), Granted(2));
+    assert_eq!(s.decide(Claim(Ls), 4, t), Miss);
+    assert_eq!(s.decide(Claim(Date), 5, t), Granted(2));
+    assert_eq!(s.decide(Consume(True, 2), 6, t), Denied);
+    assert_eq!(s.decide(Consume(Date, 2), 7, t), Granted(2));
+    assert_eq!(s.decide(Claim(True), 8, t), Miss);
+}

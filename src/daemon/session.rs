@@ -42,6 +42,9 @@ impl Session {
         handles: u32,
         now: Instant,
     ) -> Decision {
+        if command == Command::Utility && (memory != MEMORY_KIB / 2 || handles != HANDLES / 2) {
+            return Decision::Denied;
+        }
         if !(1..=MEMORY_KIB).contains(&memory) || !(1..=HANDLES).contains(&handles) {
             return Decision::Denied;
         }
@@ -80,11 +83,17 @@ impl Session {
                     .slots
                     .iter_mut()
                     .flatten()
-                    .filter(|s| s.command == c && s.state == State::Ready && s.live(now))
+                    .filter(|s| {
+                        let matches = s.command == c
+                            || (s.command == Command::Utility
+                                && matches!(c, Command::True | Command::Date));
+                        matches && s.state == State::Ready && s.live(now)
+                    })
                     .min_by_key(|s| s.id)
                 else {
                     return Decision::Miss;
                 };
+                slot.command = c;
                 slot.state = State::Claimed;
                 return Decision::Granted(slot.id);
             }

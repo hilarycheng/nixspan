@@ -97,6 +97,9 @@ static BOOL transfer(NxDaemon *s,BOOL write,ULONGLONG deadline)
 static NxDecision exchange(NxDaemon *s,DWORD op,DWORD command,DWORD id,DWORD kib,DWORD handles,DWORD *ticket)
 {
     if(!s || s->owner!=GetCurrentThreadId()) return NX_CLOSED;
+#ifdef NX_POOL_HOST
+    long long begin=life_now();
+#endif
     if(s->sequence==UINT32_MAX || WaitForSingleObject(s->process,0)!=WAIT_TIMEOUT) return disconnect(s);
     Frame query={.magic=0x4453584e,.version=1,.sequence=++s->sequence,
                  .op=op,.command=command,.id=id,.kib=kib,.handles=handles};
@@ -116,6 +119,9 @@ static NxDecision exchange(NxDaemon *s,DWORD op,DWORD command,DWORD id,DWORD kib
     query.status=reply.status;
     if(memcmp(&reply,&query,sizeof query)) return disconnect(s);
     if(ticket) *ticket=query.id;
+#ifdef NX_POOL_HOST
+    if(op<ARRAYSIZE(active.ipc)) active.ipc[op]+=life_now()-begin;
+#endif
     return (NxDecision)reply.status;
 }
 

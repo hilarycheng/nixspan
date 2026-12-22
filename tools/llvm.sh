@@ -393,7 +393,7 @@ fish_interop()(
     (cd "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" git"; PATH=/bin "$exe" -N -P "$script")
 )
 case ${1:-all} in
-    worker-pool) source tests/lifecycle/worker-pool.sh ;;
+    worker-pool|pool-timing) source tests/lifecycle/worker-pool.sh ;;
     session-daemon) source tests/lifecycle/session-daemon.sh ;;
     generic-warm) source tests/lifecycle/generic-warm.sh ;;
     creation) source tests/lifecycle/creation.sh ;;

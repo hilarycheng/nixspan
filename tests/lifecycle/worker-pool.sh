@@ -20,6 +20,10 @@ host=("$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentrop
 "${cc[@]}" /UNATIVE /MD /Isrc /Fo"$obj/" src/core/worker-pool.c src/core/session-daemon.c src/win32-launch.c tests/lifecycle/pool-win.c
 "${host[@]}" /out:"$native/compare.exe" "$obj/pool-win.obj" "$obj/win32-launch.obj" \
     advapi32.lib bcrypt.lib kernel32.lib psapi.lib ntdll.lib msvcrt.lib
+if [[ $1 == pool-timing ]]; then
+    source tests/lifecycle/pool-timing.sh
+    exit 0
+fi
 mkdir "$lab/stall"
 "${cc[@]}" /UNATIVE /Fo"$obj/stall.obj" tests/lifecycle/pool-stall.c
 "${host[@]}" /out:"$lab/stall/nxworker.exe" "$obj/worker.obj" "$obj/stall.obj" kernel32.lib

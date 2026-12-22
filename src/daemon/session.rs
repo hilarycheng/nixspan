@@ -51,7 +51,8 @@ impl Session {
         let mut free_memory = MEMORY_KIB - memory;
         let mut free_handles = HANDLES - handles;
         for slot in self.slots.iter().flatten() {
-            if slot.state == State::Starting
+            if (slot.state == State::Starting
+                && (slot.command != Command::Utility || command != Command::Utility))
                 || slot.memory > free_memory
                 || slot.handles > free_handles
             {

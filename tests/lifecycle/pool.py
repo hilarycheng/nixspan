@@ -25,12 +25,12 @@ def report(path):
         timings = sorted(v[0] for v in values)
         hits = sum(v[1] == '1' for v in values)
         print(f'{mode} {cmd} median={statistics.median(timings):.3f} p95={timings[37]:.3f} '
-              f'mean={statistics.mean(timings):.3f} ms hits={hits if mode.startswith("p2") else "-"} '
+              f'mean={statistics.mean(timings):.3f} ms hits={hits if mode.startswith(("p2", "parallel")) else "-"} '
               f'peak_rss_KiB={statistics.median(v[2] for v in values) or "-"}')
 
 
-for mode in ('check', 'stall', 'p2', 'generic'):
-    exe = lab/('stall' if mode == 'stall' else 'bin')/'compare.exe'
+for mode in ('check', 'check-parallel', 'stall', 'stall-parallel', 'p2', 'parallel', 'generic'):
+    exe = lab/('stall' if mode.startswith('stall') else 'bin')/'compare.exe'
     path = lab/(mode+'.csv')
     with path.open('xb') as out:
         subprocess.run([exe, mode], cwd=lab/'home', env=env, stdin=subprocess.DEVNULL, stdout=out,

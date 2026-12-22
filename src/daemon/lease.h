@@ -62,19 +62,13 @@ static BOOL pin_tool(const WCHAR *name,HANDLE *image,HANDLE *module)
        !(pe.FileHeader.Characteristics&IMAGE_FILE_DLL) ||
        pe.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
        pe.OptionalHeader.Subsystem!=IMAGE_SUBSYSTEM_NATIVE || pe.OptionalHeader.AddressOfEntryPoint) goto done;
-    BYTE tag[40],digest[32];
-    LARGE_INTEGER back={.QuadPart=-40},size;
-    if(!SetFilePointerEx(exe,back,NULL,FILE_END) || !ReadFile(exe,tag,sizeof tag,&got,NULL) ||
-       got!=sizeof tag || memcmp(tag,"NXTOOL01",8) || !GetFileSizeEx(lib,&size) ||
-       size.QuadPart<=0 || size.QuadPart>64*1024*1024) goto done;
-    HANDLE section=CreateFileMappingW(lib,NULL,PAGE_READONLY,0,0,NULL);
-    if(!section) goto done;
-    BYTE *view=MapViewOfFile(section,FILE_MAP_READ,0,0,0);
-    CloseHandle(section);
-    if(!view) goto done;
-    ok=BCryptHash(BCRYPT_SHA256_ALG_HANDLE,NULL,0,view,size.LowPart,digest,sizeof digest)==0 &&
-       !memcmp(tag+8,digest,sizeof digest);
-    UnmapViewOfFile(view);
+    BYTE tag[40],pair[40];
+    LARGE_INTEGER back={.QuadPart=-(LONGLONG)sizeof tag},size;
+    if(!GetFileSizeEx(lib,&size) || size.QuadPart<=(LONGLONG)sizeof pair || size.QuadPart>64*1024*1024 ||
+       !SetFilePointerEx(exe,back,NULL,FILE_END) || !ReadFile(exe,tag,sizeof tag,&got,NULL) ||
+       got!=sizeof tag || memcmp(tag,"NXTOOL02",8)) goto done;
+    ok=SetFilePointerEx(lib,back,NULL,FILE_END) && ReadFile(lib,pair,sizeof pair,&got,NULL) &&
+       got==sizeof pair && !memcmp(tag,pair,sizeof tag);
 done:
     if(ok){*image=exe;*module=lib;}
     else{

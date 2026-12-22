@@ -14,8 +14,8 @@ def generate(root, out):
     patch('daemon/lease.h', [
         ('HANDLE *module)', 'HANDLE *module,long long *marks)'),
         ('pin_tool(name,&exe,&lib)', 'pin_tool(name,&exe,&lib,NULL)'),
-        ('    ok=BCryptHash', '    if(marks) marks[0]=life_counter();\n    ok=BCryptHash'),
-        ('    UnmapViewOfFile(view);', '    if(marks) marks[1]=life_counter();\n    UnmapViewOfFile(view);')])
+        ('    ok=SetFilePointerEx(lib', '    if(marks) marks[0]=life_counter();\n    ok=SetFilePointerEx(lib'),
+        ('    got==sizeof pair && !memcmp(tag,pair,sizeof tag);', '    got==sizeof pair && !memcmp(tag,pair,sizeof tag);\n    if(marks) marks[1]=life_counter();')])
     patch('daemon/native.c', [
         ('#include "lease.h"', '#include "lifecycle/child.h"\n#include "lease.h"'),
         ('const WCHAR *cwd,HANDLE write)', 'const WCHAR *cwd,HANDLE write,long long *marks)'),
@@ -133,24 +133,24 @@ def analyze(profile, log):
              'describe --tags', 'symbolic-ref --quiet', 'rev-parse --show-prefix', 'rev-parse --show-toplevel']
     for i, (line, (duration, cmd)) in enumerate(zip(lines, commands)):
         (query, code, freq, begin, bound, exited, entry, main, ready, start, end, finish,
-         acquire, calls, metadata, stats, prior, through, fd, env, hash_start, hash_end,
+         acquire, calls, metadata, stats, prior, through, fd, env, pair_start, pair_end,
          pinned, repository) = map(int, line.split()[1:])
         if (not line.startswith('stages ') or not cmd.startswith('command git ' + names[i%8])
                 or (query,code) != expected[i%8] or freq <= 0):
             raise ValueError(line)
         if i < 8:
             continue
-        if not (begin <= hash_start <= hash_end <= pinned <= repository <= bound <= entry
+        if not (begin <= pair_start <= pair_end <= pinned <= repository <= bound <= entry
                 <= fd <= env <= main <= ready <= start <= end <= finish <= exited):
             raise ValueError(line)
         total = int(duration)/1000
-        hashing = hash_end - hash_start
-        times = [hashing, pinned-begin-hashing, repository-pinned, bound-repository, entry-bound,
+        pairing = pair_end - pair_start
+        times = [pairing, pinned-begin-pairing, repository-pinned, bound-repository, entry-bound,
                  main-entry, start-main, end-start, finish-end, exited-finish]
         durations = [t*1000/freq for t in times]
         rows.append([total, *durations, total-sum(durations), acquire*1000/freq, metadata*1000/freq,
                      calls, stats, prior*1000/freq, (through-prior)*1000/freq])
-    print('id total hash pin repo bind load runtime setup builtin cleanup exit residual acquire metadata calls stats setup_acquire builtin_acquire')
+    print('id total pair pin repo bind load runtime setup builtin cleanup exit residual acquire metadata calls stats setup_acquire builtin_acquire')
     for i in range(9):
         part=rows[i::8] if i<8 else [[sum(col) for col in zip(*rows[j:j+8])] for j in range(0,len(rows),8)]
         print(i if i<8 else 'sum',*[round(st.median(c),3) for c in zip(*part)])

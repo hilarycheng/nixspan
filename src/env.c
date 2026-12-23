@@ -35,8 +35,22 @@ int rt_env_init(const WCHAR *bound)
     return 0;
 }
 
+/* POSIX applications such as GNU env -i can replace environ with an
+   empty vector. Drop ownership of the previous entries before appending. */
+static void sync_empty_environment(void)
+{
+    if(environ==items || (environ && *environ)) return;
+    while(count){
+        --count;
+        free(owned[count]);
+        items[count]=owned[count]=NULL;
+    }
+    environ=items;
+}
+
 static int lookup(const char *name,size_t *len)
 {
+    sync_empty_environment();
     size_t n=0;
     if(!name || !*name) return fail(EINVAL);
     while(name[n]){
@@ -83,6 +97,7 @@ int setenv(const char *name,const char *value,int overwrite)
 int unsetenv(const char *);
 int nx_putenv(char *entry)
 {
+    sync_empty_environment();
     if(!entry) return fail(EINVAL);
     char *eq=strchr(entry,'=');
     if(!eq) return unsetenv(entry);

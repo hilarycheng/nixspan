@@ -113,3 +113,25 @@ for operand in ('parent/child/.', 'parent/child/..', r'parent\child\.', r'parent
 check('command ln -s ../a parent/link')
 check('command rm -r parent')
 assert not (cwd/'parent').exists() and (cwd/'a').read_bytes() == b'a\nb\n'
+
+check('command cmp --version', b'GNU diffutils) 3.12')
+check('command rev --version', b'rev from util-linux 2.42.4')
+assert check('command rev', data='AB\u9999\u6e2f\n'.encode()) == '\u6e2f\u9999BA\n'.encode()
+check('command cmp a a')
+check('command cmp a b', b'differ', 1)
+check('command cmp -s a missing', code=2)
+check('command kill -l TERM', b'15')
+check(f'command kill -0 {os.getpid()}', code=1)
+assert check('command env -i KEY=value') == b'KEY=value\n'
+assert check('command env -i KEY=value /bin/printenv KEY') == b'value\n'
+assert check('command tail -n 1 a') == b'b\n'
+assert check('command cat a | command tail -n 1') == b'b\n'
+start = time.monotonic()
+check('command sleep 0.15')
+assert time.monotonic() - start >= .13
+check('command ls -l a', b'nixspan')
+check('command ls -1 --hide=b', b'a\n')
+check('command nl a', b'2\tb')
+assert check('command tac < a') == b'b\na\n'
+assert check('command cat a | command tac') == b'b\na\n'
+check('command od -tx1 a', b'61 0a 62 0a')

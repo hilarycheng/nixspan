@@ -21,9 +21,9 @@ static int dump(FILE *f,int plain,int reverse)
     unsigned long long pos=0;
     size_t n;
     while((n=fread(b,1,plain?30:16,f))){
-        if(!plain) printf(IS("od")?"%07llo":"%08llx:",pos);
+        if(!plain) printf("%08llx:",pos);
         for(size_t i=0;i<n;i++){
-            if(!plain && (IS("od") || !(i%2))) putchar(' ');
+            if(!plain && !(i%2)) putchar(' ');
             printf("%02x",(unsigned)b[i]);
         }
         if(!plain && IS("xxd")){
@@ -33,28 +33,19 @@ static int dump(FILE *f,int plain,int reverse)
         putchar('\n');
         pos+=n;
     }
-    if(IS("od")) printf("%07llo\n",pos);
     return ferror(f);
 }
 
 typedef struct { char *s;size_t n; } Line;
-static int lines(FILE *f,int all,const char *sep)
+static int lines(FILE *f,const char *sep)
 {
     Line *rows=NULL;
     size_t count=0,max=0,widths[128]={0};
-    unsigned long long line=1;
     for(;;){
         size_t cap=0;
         char *s=NULL;
         ssize_t n=getline(&s,&cap,f);
         if(n<0){free(s);break;}
-        if(IS("nl")){
-            if(all || *s!='\n') printf("%6llu\t",line++);
-            else fputs("       ",stdout);
-            fwrite(s,1,(size_t)n,stdout);
-            free(s);
-            continue;
-        }
         if(count==max){
             max=max?max*2:64;
             if(max>SIZE_MAX/sizeof(Line)) return 1;
@@ -77,9 +68,8 @@ static int lines(FILE *f,int all,const char *sep)
         rows[count++]=(Line){s,(size_t)n};
     }
     for(size_t i=0;i<count;i++){
-        Line r=rows[IS("tac")?count-i-1:i];
-        if(IS("tac")) fwrite(r.s,1,r.n,stdout);
-        else{
+        Line r=rows[i];
+        {
             size_t col=0;
             for(char *p=r.s;*p;){
                 p+=strspn(p,sep);
@@ -103,24 +93,22 @@ int main(int argc,char **argv)
 {
     (void)argc;
     char **a=argv+1;
-    int plain=0,reverse=0,all=0;
+    int plain=0,reverse=0;
     const char *sep=" \t";
     for(;*a && **a=='-' && (*a)[1];a++){
         char *v=*a;
         if(!strcmp(v,"--")){a++;break;}
         if(IS("column") && !strcmp(v,"-t")) continue;
         else if(IS("column") && !strcmp(v,"-s") && a[1]) sep=*++a;
-        else if(IS("nl") && !strcmp(v,"-ba")) all=1;
         else if(IS("xxd") && !strcmp(v,"-p")) plain=1;
         else if(IS("xxd") && !strcmp(v,"-r")) reverse=1;
-        else if(IS("od") && !strcmp(v,"-tx1")) continue;
         else return 2;
     }
     if(reverse && !plain) return 2;
     if(*a && a[1]) return 2;
     FILE *f=!*a || !strcmp(*a,"-")?stdin:fopen(*a,"r");
     if(!f){perror(*a);return 1;}
-    int rc=IS("xxd") || IS("od")?dump(f,plain,reverse):lines(f,all,sep);
+    int rc=IS("xxd")?dump(f,plain,reverse):lines(f,sep);
     if(ferror(f) || ferror(stdout)) rc=1;
     if(f!=stdin) fclose(f);
     return rc;

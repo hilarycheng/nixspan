@@ -15,7 +15,6 @@ static int number(const char *arg)
 static int usage(void)
 {
     fprintf(stderr,"usage: %s %s\n",NX_NAME,
-        !strcmp(NX_NAME,"kill")?"[-0|-9|-15] pid ...":
         !strcmp(NX_NAME,"pgrep")?"[-ilx] pattern":
         "[-ix] [-0|-9|-15] pattern");
     return 2;
@@ -66,15 +65,14 @@ static int open_files(int argc,char **argv)
 int main(int argc,char **argv)
 {
     if(!strcmp(NX_NAME,"lsof")) return open_files(argc,argv);
-    int kill=!strcmp(NX_NAME,"kill");
     int pkill=!strcmp(NX_NAME,"pkill"),grep=pkill || !strcmp(NX_NAME,"pgrep");
     int sig=15,exact=0,show=0,flags=REG_EXTENDED,i=1;
     for(;i<argc && argv[i][0]=='-';i++){
         char *a=argv[i]+1;
         if(!strcmp(a,"-")){i++;break;}
-        if((kill || pkill) && !strcmp(a,"0")) sig=0;
-        else if((kill || pkill) && (!strcmp(a,"9") || !strcmp(a,"KILL"))) sig=9;
-        else if((kill || pkill) && (!strcmp(a,"15") || !strcmp(a,"TERM"))) sig=15;
+        if(pkill && !strcmp(a,"0")) sig=0;
+        else if(pkill && (!strcmp(a,"9") || !strcmp(a,"KILL"))) sig=9;
+        else if(pkill && (!strcmp(a,"15") || !strcmp(a,"TERM"))) sig=15;
         else if(grep && *a){
             for(;*a;a++){
                 if(*a=='i') flags|=REG_ICASE;
@@ -84,18 +82,8 @@ int main(int argc,char **argv)
             }
         }else return usage();
     }
-    if(kill?i==argc:argc-i!=grep) return usage();
+    if(argc-i!=grep) return usage();
     int failed=0,matched=0;
-    if(kill){
-        for(int j=i;j<argc;j++) if(number(argv[j])<1) return usage();
-        for(;i<argc;i++){
-            if(!nx_process_signal(number(argv[i]),NULL,sig)){
-                fprintf(stderr,"kill: %s: unavailable or outside Nixspan\n",argv[i]);
-                failed=1;
-            }
-        }
-        return failed;
-    }
     regex_t regex;
     if(grep && regcomp(&regex,argv[i],flags)) return usage();
     struct nx_process *list;

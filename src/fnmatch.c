@@ -6,7 +6,9 @@
  * No recursion or allocation, including on runs of stars. */
 int fnmatch(const char *pattern,const char *name,int flags)
 {
-    if(!pattern || !name || flags){errno=EINVAL;return -1;}
+    if(!pattern || !name || (flags&~FNM_PERIOD)){errno=EINVAL;return -1;}
+    if((flags&FNM_PERIOD) && *name=='.' && *pattern!='.' &&
+       !(pattern[0]=='\\' && pattern[1]=='.')) return FNM_NOMATCH;
     const char *retry=NULL,*cursor=NULL;
     while(*name){
         if(*pattern=='*'){

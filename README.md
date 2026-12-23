@@ -1,10 +1,8 @@
 # Nixspan
 
-A fast, lightweight Unix-like environment for Windows 11.
-
-Nixspan brings Fish, Bash and Unix command-line tools to Windows. Use Fish to
-browse your files, run pipelines and see your Git branch in the prompt.
-Fish is the main interactive shell.
+Nixspan is a lightweight Unix-like environment for Windows 11.
+Its goal is to make everyday shell work fast, from starting a shell to
+running commands and refreshing the prompt.
 
 **Experimental · Windows 11 x64 only**
 
@@ -13,7 +11,7 @@ Fish is the main interactive shell.
 This replay compares how long it takes to start Fish, enter a Git repository,
 list files and run a Git query. Each step ends when the prompt is ready.
 
-![Three terminals replay the same commands in Nixspan, MSYS2 and Cygwin.](docs/fish-demo.svg)
+[![Play the Fish comparison on Nixspan, MSYS2 and Cygwin](docs/fish-demo.svg)](docs/fish-demo.mp4)
 
 ## Project status
 

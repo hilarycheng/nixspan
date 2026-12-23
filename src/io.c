@@ -354,7 +354,13 @@ int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
    The broker checks the actual objects before starting a console client. */
 int rt_client_streams(ClientKey *key,ClientRequest *request)
 {
-    if(!client_enabled(&clients) || rt_shell_image) return fail(EACCES);
+    if(rt_shell_image) return fail(EACCES);
+    return rt_console_streams(key,request);
+}
+
+int rt_console_streams(ClientKey *key,ClientRequest *request)
+{
+    if(!client_enabled(&clients)) return fail(EACCES);
     for(int i=0;i<3;i++){
         if(!valid(i) || (descriptor_flags[i]&FD_CLOEXEC)) return fail(EBADF);
         ULONG kind;

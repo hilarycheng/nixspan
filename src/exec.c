@@ -1,6 +1,7 @@
 #define _CRT_SECURE_NO_WARNINGS
 #include "internal.h"
 #include "core/tool-exec.h"
+#include "core/client-send.h"
 API NtResumeThread(HANDLE,PULONG);
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
 int rt_pack(char *const [],char *const [],UNICODE_STRING *,WCHAR **);
@@ -9,6 +10,20 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
 {
     UNICODE_STRING image,dos,line,dir;
     WCHAR *env;
+    static ClientRequest request;
+    if(!spawn && argv && argv[0] && rt_console_image(name,request.image,NULL)){
+        ClientKey key;
+        if(rt_console_streams(&key,&request) || rt_pack(argv,envp,&line,&env)) return -1;
+        ULONG n=RtlGetCurrentDirectory_U(sizeof request.cwd,request.cwd);
+        if(n<6 || n>=sizeof request.cwd || line.Length>=sizeof request.line) return fail(E2BIG);
+        request.cwd[n/2]=0;
+        memcpy(request.line,line.Buffer,line.Length+sizeof(WCHAR));
+        size_t size=0;
+        while(size+1<CLIENT_UNITS && (env[size] || env[size+1])) size++;
+        if(size+1>=CLIENT_UNITS) return fail(E2BIG);
+        memcpy(request.environment,env,(size+2)*sizeof(WCHAR));
+        _exit(rt_send_client(key,&request,sizeof request));
+    }
     /* Resolve scripts through the installed Bash. Keep the script
        path and arguments as separate words, including leading dashes. */
     char *script[1025];

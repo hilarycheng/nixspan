@@ -866,7 +866,14 @@ int stat(const char *name,struct stat *st)
     if(installed(name)) return command_info(name,st);
 #endif
     Lookup lookup;
-    if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,1,&lookup)) return -1;
+    if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,1,&lookup)){
+#ifndef NIXSPAN_HOSTED_FILES
+        int saved=errno;
+        if((saved==ENOENT || saved==EACCES) && rt_console_image(name,NULL,st)) return 0;
+        errno=saved;
+#endif
+        return -1;
+    }
     int rc=metadata(h,st,&lookup);
     NtClose(h);
 #ifndef NIXSPAN_HOSTED_FILES
@@ -903,7 +910,12 @@ int access(const char *name,int mode)
     if(mode&W_OK) rights|=FILE_WRITE_DATA;
     if(mode&X_OK) rights|=FILE_EXECUTE;
     HANDLE h;
-    if(acquire(name,&h,rights,FILE_OPEN,0)) return -1;
+    if(acquire(name,&h,rights,FILE_OPEN,0)){
+        int saved=errno;
+        if(mode==X_OK && (saved==ENOENT || saved==EACCES) && rt_console_image(name,NULL,NULL)) return 0;
+        errno=saved;
+        return -1;
+    }
     int rc=0;
     if((mode&X_OK) && rt_mounts.count){
         FILE_STANDARD_INFORMATION data;
@@ -1717,7 +1729,7 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
     return 0;
 }
 
-static int image_file(HANDLE h)
+static int check_image(HANDLE h,WORD subsystem)
 {
     FILE_STANDARD_INFORMATION data;
     if(info(h,&data)) return -1;
@@ -1738,8 +1750,64 @@ static int image_file(HANDLE h)
        !(pe.FileHeader.Characteristics&IMAGE_FILE_EXECUTABLE_IMAGE) ||
        (pe.FileHeader.Characteristics&IMAGE_FILE_DLL) ||
        pe.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
-       pe.OptionalHeader.Subsystem!=IMAGE_SUBSYSTEM_NATIVE) return fail(ENOEXEC);
+       pe.OptionalHeader.Subsystem!=subsystem) return fail(ENOEXEC);
     return 0;
+}
+
+static int image_file(HANDLE h){return check_image(h,IMAGE_SUBSYSTEM_NATIVE);}
+
+/* Only the mounted SDK has a supervising Windows console host. */
+int rt_console_image(const char *name,WCHAR *out,struct stat *st)
+{
+    if(!rt_mounts.count || !rt_shell_image || !name || installed(name) || null_name(name)) return 0;
+    size_t n=strlen(name);
+    if(!n || n>=MAX_PATH || init_dir()) return 0;
+    WCHAR target[MAX_PATH+4];
+    UNICODE_STRING u;
+    if(name[0]=='/' && drive_letter(name[1]) && name[2]=='/'){
+        /* A drive path may be outside the mounted tree. Only query a
+           non-reparse executable here, never expose a filesystem handle. */
+        ULONG count;
+        if(convert(name,(ULONG)n,&count) || count>=MAX_PATH) return 0;
+        copy_units(target,L"\\??\\",4);
+        target[4]=drive_letter(input[1]);
+        target[5]=':';
+        for(ULONG i=2;i<count;i++){
+            WCHAR c=input[i];
+            if(c=='/' && (i+1==count || input[i+1]=='/' || (input[i+1]=='.' &&
+                (i+2==count || input[i+2]=='/' || (input[i+2]=='.' &&
+                (i+3==count || input[i+3]=='/')))))) return 0;
+            if(c<32 || c==':' || c=='\\' || c=='?' || c=='*') return 0;
+            target[i+4]=c=='/'?'\\':c;
+        }
+        n=count+4;
+        target[n]=0;
+    }else{
+        if(resolve(name,&u)) return 0;
+        n=0;
+        while(path[n]) if(++n>=ARRAYSIZE(target)) return 0;
+        copy_units(target,path,n+1);
+    }
+    OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,.ObjectName=&u};
+    HANDLE h;
+    IO_STATUS_BLOCK io;
+    RtlInitUnicodeString(&u,target);
+    if(!ns_exe_suffix(target,(ULONG)n)){
+        if(n+4>=ARRAYSIZE(target)) return 0;
+        NTSTATUS status=NtOpenFile(&h,FILE_READ_ATTRIBUTES,&oa,&io,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,0);
+        if(!status){NtClose(h);return 0;}
+        if((ULONG)status!=0xc0000034) return 0;
+        copy_units(target+n,L".exe",5);
+        n+=4;
+        RtlInitUnicodeString(&u,target);
+    }
+    if(NtOpenFile(&h,FILE_READ_ATTRIBUTES|FILE_READ_DATA|FILE_EXECUTE|SYNCHRONIZE,&oa,&io,
+                  FILE_SHARE_READ,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT)<0) return 0;
+    int ok=!check_image(h,IMAGE_SUBSYSTEM_WINDOWS_CUI);
+    if(ok && st) ok=!metadata(h,st,NULL);
+    if(ok && out) copy_units(out,target+4,n-3);
+    NtClose(h);
+    return ok;
 }
 
 static int lock_path(UNICODE_STRING u,int command,ULONG directory_access)

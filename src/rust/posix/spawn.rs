@@ -250,12 +250,18 @@ pub unsafe fn posix_spawn(
     }
     let call = || -> Result<i32> {
         let path = unsafe { CStr::from_ptr(cmd) }.to_str().map_err(|_| Error::EILSEQ)?;
+        let mut console = None;
         let (name, script) = match crate::path::command(path) {
             Ok(name) => (name, None),
             Err(_) => {
                 let host = crate::path::host(path)?;
-                let shell = crate::fs::script_shell(&host).ok_or(Error::EACCES)?;
-                ("bash", Some((shell, path)))
+                if let Some(image) = crate::fs::windows_image(&host) {
+                    console = Some(image);
+                    ("", None)
+                } else {
+                    let shell = crate::fs::script_shell(&host).ok_or(Error::EACCES)?;
+                    ("bash", Some((shell, path)))
+                }
             }
         };
         let attr = unsafe { &*attr };
@@ -277,7 +283,10 @@ pub unsafe fn posix_spawn(
         let mut line = unsafe { pack(argv, false, adapter.as_deref_mut(), script) }?;
         let env = unsafe { pack(envp, true, adapter, None) }?;
         let image = match &client {
-            None => process::Image::Native(name),
+            None => match console.as_deref() {
+                Some(image) => process::Image::Console(image),
+                None => process::Image::Native(name),
+            },
             Some(c) if c.posix() => process::Image::Port(&c.image),
             Some(c) => process::Image::Client(&c.image),
         };

@@ -140,6 +140,18 @@ static BOOL admit(const ClientHost *host,Slot *s)
     if(!s->peer || GetProcessId(s->peer)!=pid || !IsProcessInJob(s->peer,host->job,&member) || !member ||
        !ordinary_user(&identity,GetCurrentProcess(),TRUE) || !ordinary_user(&identity,s->peer,FALSE) ||
        !QueryFullProcessImageNameW(s->peer,0,path,&size)) return FALSE;
+#ifdef NX_POOL_CLIENT
+    /* Only the installed interpreters in this job may send a PE request.
+       Existing adapter identities remain bound to their own fixed tools. */
+    const WCHAR *runners[]={L"bash-native",L"env"};
+    for(unsigned i=0;i<ARRAYSIZE(runners);i++){
+        if(swprintf_s(expected,MAX_PATH,L"%ls\\bin\\%ls.exe",host->base,runners[i])<0) return FALSE;
+        if(!_wcsicmp(path,expected)){
+            s->tool=ARRAYSIZE(client_names);
+            return ns_native_adapter(expected) && WaitForSingleObject(s->peer,0)==WAIT_TIMEOUT;
+        }
+    }
+#endif
     for(unsigned i=0;i<ARRAYSIZE(client_names);i++){
         if(swprintf_s(expected,MAX_PATH,L"%ls\\bin\\%ls.exe",host->base,client_names[i].leaf)<0) return FALSE;
         if(CompareStringOrdinal(expected,-1,path,-1,TRUE)==CSTR_EQUAL){
@@ -165,14 +177,28 @@ static BOOL working_directory(const ClientHost *host,const WCHAR *cwd)
 BOOL client_host_request(const ClientHost *host,unsigned tool,const ClientRequest *r,DWORD bytes)
 {
     size_t base=offsetof(ClientRequest,line);
-    if(!r || tool>=ARRAYSIZE(client_names) || bytes<base+sizeof(WCHAR) ||
-       bytes>base+sizeof r->line || bytes%sizeof(WCHAR)) return FALSE;
-    size_t units=(bytes-base)/sizeof(WCHAR)-1;
-    const WCHAR *leaf=client_names[tool].leaf;
-    size_t n=wcslen(leaf);
-    if(units<n+2 || wcsnlen(r->line,units+1)!=units || r->line[0]!='"' ||
-       wcsncmp(leaf,r->line+1,n) || r->line[n+1]!='"' ||
-       (r->line[n+2] && r->line[n+2]!=' ') || !working_directory(host,r->cwd)) return FALSE;
+    if(!r || tool>ARRAYSIZE(client_names) || bytes<base || !working_directory(host,r->cwd)) return FALSE;
+    if(tool==ARRAYSIZE(client_names)){
+        if(bytes!=sizeof *r || !r->image[0] || !r->line[0] ||
+           wcsnlen(r->image,CLIENT_PATH)==CLIENT_PATH || wcsnlen(r->line,CLIENT_UNITS)==CLIENT_UNITS)
+            return FALSE;
+        size_t off=0;
+        while(off<CLIENT_UNITS && r->environment[off]){
+            size_t len=wcsnlen(r->environment+off,CLIENT_UNITS-off);
+            if(len>=CLIENT_UNITS-off || !wcschr(r->environment+off,'=')) return FALSE;
+            off+=len+1;
+        }
+        if(off>=CLIENT_UNITS) return FALSE;
+    }else{
+        if(bytes<base+sizeof(WCHAR) ||
+           bytes>base+sizeof r->line || bytes%sizeof(WCHAR)) return FALSE;
+        size_t units=(bytes-base)/sizeof(WCHAR)-1;
+        const WCHAR *leaf=client_names[tool].leaf;
+        size_t n=wcslen(leaf);
+        if(units<n+2 || wcsnlen(r->line,units+1)!=units || r->line[0]!='"' ||
+           wcsncmp(leaf,r->line+1,n) || r->line[n+1]!='"' ||
+           (r->line[n+2] && r->line[n+2]!=' ')) return FALSE;
+    }
     for(unsigned i=0;i<3;i++){
         ULONG k=r->kind[i];
         if(k!=CLIENT_NUL && (!k || k>NS_STREAM_ERR ||
@@ -231,12 +257,12 @@ static Launch *start_client(ClientHost *host,Slot *s,DWORD bytes)
     ClientRequest *r=s->request;
     if(!client_host_request(host,s->tool,r,bytes)) return NULL;
     WCHAR path[MAX_PATH];
-    const WCHAR *name=client_names[s->tool].leaf;
-    if(!console_path(path,host->base,name)) return NULL;
+    BOOL external=s->tool==ARRAYSIZE(client_names);
+    if(!external && !console_path(path,host->base,client_names[s->tool].leaf)) return NULL;
     HANDLE handles[3]={0};
     Launch *client=NULL;
     if(stream(host,s,0,&handles[0]) && stream(host,s,1,&handles[1]) && stream(host,s,2,&handles[2]))
-        client=ns_start_client(path,r,host->env,handles);
+        client=ns_start_client(external?r->image:path,r,external?r->environment:host->env,handles);
     for(unsigned i=0;i<3;i++) if(handles[i]) CloseHandle(handles[i]);
     return client;
 }

@@ -75,6 +75,7 @@ const MAX_CHILDREN: usize = 64;
 pub(crate) enum Image<'a> {
     Native(&'a str),
     Port(&'a str),
+    Console(&'a str),
     Client(&'a str),
 }
 
@@ -87,7 +88,7 @@ pub(crate) fn start(
     mask: u64,
 ) -> Result<i32> {
     let path = match image {
-        Image::Native(s) | Image::Port(s) | Image::Client(s) => s,
+        Image::Native(s) | Image::Port(s) | Image::Console(s) | Image::Client(s) => s,
     };
     let name: Vec<_> = path.encode_utf16().chain([0]).collect();
     let mut kinds = [0; 3];
@@ -124,7 +125,7 @@ pub(crate) fn start(
         if !matches!(image, Image::Native(_)) {
             ns_prepare_windows(
                 name.as_ptr(),
-                matches!(image, Image::Client(_)) as i32,
+                if matches!(image, Image::Console(_)) { 2 } else { matches!(image, Image::Client(_)) as i32 },
                 line.as_mut_ptr(),
                 env.as_ptr(),
                 kinds.as_ptr(),

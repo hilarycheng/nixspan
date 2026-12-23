@@ -41,6 +41,8 @@ int rt_bind_cwd(const WCHAR *);
 enum { RT_PATH_UNITS=4096, RT_FDS=32 };
 extern const UNICODE_STRING *rt_shell_image;
 int rt_script_kind(const char *);
+struct stat;
+int rt_console_image(const char *,WCHAR *,struct stat *);
 int rt_lock_image(const char *,UNICODE_STRING *,UNICODE_STRING *,UNICODE_STRING *,int *);
 void rt_unlock_image(void);
 int rt_begin_transfer(UNICODE_STRING *,int,const char *);

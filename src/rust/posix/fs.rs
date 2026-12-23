@@ -109,7 +109,13 @@ pub fn metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
     path_stat(&host(p)?, true)
 }
 fn path_stat(path: &Path, follow: bool) -> io::Result<Metadata> {
-    let file = inspect(path, FILE_READ_ATTRIBUTES, follow)?;
+    let file = match inspect(path, FILE_READ_ATTRIBUTES, follow) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let image = windows_image(path).ok_or(e)?;
+            inspect(Path::new(&image), FILE_READ_ATTRIBUTES, false)?
+        }
+        result => result?,
+    };
     let mut meta = stat(&file)?;
     if meta.mode & 0o100 == 0 && meta.info.is_file() && meta.info.len() >= 3
         && script_shell(path).is_some() {
@@ -117,6 +123,22 @@ fn path_stat(path: &Path, follow: bool) -> io::Result<Metadata> {
     }
     Ok(meta)
 }
+pub(crate) fn windows_image(path: &Path) -> Option<String> {
+    use windows_sys::Win32::Storage::FileSystem::{FILE_READ_DATA, FILE_EXECUTE};
+    unsafe extern "C" {
+        fn ns_console_image(file: *mut std::ffi::c_void) -> i32;
+    }
+    let mut file = path.to_path_buf();
+    if !file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+        if file.try_exists().ok()? { return None; }
+        file.as_mut_os_string().push(".exe");
+    }
+    let handle = inspect(&file, FILE_READ_DATA | FILE_EXECUTE | FILE_READ_ATTRIBUTES, false).ok()?;
+    // SAFETY: the file remains open throughout the PE header check.
+    if unsafe { ns_console_image(handle.as_raw_handle()) } == 0 { return None; }
+    Some(std::path::absolute(file).ok()?.to_str()?.replace('/', "\\"))
+}
+
 pub(crate) fn script_shell(path: &Path) -> Option<&'static str> {
     use windows_sys::Win32::Storage::FileSystem::{FILE_READ_DATA, FILE_EXECUTE};
     unsafe extern "C" {

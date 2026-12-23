@@ -1,4 +1,5 @@
 #pragma once
+/* 舊版 Git daemon 只保留作獨立比較用途。 */
 #include <stdint.h>
 
 enum { NX_STATUS=0x5358474e, NX_VERSION=2, NX_SNAPSHOT=1, NX_FULL=3, NX_LIMIT=512 };

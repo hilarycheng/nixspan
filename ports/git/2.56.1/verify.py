@@ -20,7 +20,8 @@ def verify(image, shell, reference):
     lab = Path(tempfile.mkdtemp(prefix='git-check-', dir=ROOT / 'build'))
     for name in ['bin', 'tmp', 'etc', 'home', 'repo']:
         (lab / name).mkdir()
-    shutil.copyfile(image, lab / 'bin/nxgit.exe')
+    shutil.copyfile(image, lab / 'bin/git.exe')
+    shutil.copyfile(image.with_suffix('.nx.dll'), lab / 'bin/git.nx.dll')
     fish = lab / 'bin/fish.exe'
     shutil.copyfile(shell, fish)
     (lab / 'etc/fstab').write_text('# isolated\n')
@@ -84,7 +85,7 @@ def verify(image, shell, reference):
     for state in scenarios():
         for query in QUERIES:
             ref = run([reference, *query.split()])
-            cmd = '/bin/nxgit ' + ' '.join("'" + a + "'" for a in query.split())
+            cmd = '/bin/git ' + ' '.join("'" + a + "'" for a in query.split())
             actual = run([fish, '-N', '-P', '-c', cmd], True)
             expected = ref.stdout.replace(root.as_posix(), '/repo')
             ok = (ref.returncode, expected) == (actual.returncode, actual.stdout)
@@ -93,7 +94,7 @@ def verify(image, shell, reference):
             checks.append(row)
             if not ok:
                 print(row, flush=True)
-    rejected = run([fish, '-N', '-P', '-c', '/bin/nxgit config demo.unsupported changed'], True)
+    rejected = run([fish, '-N', '-P', '-c', '/bin/git config demo.unsupported changed'], True)
     if rejected.returncode != 129:
         raise SystemExit('Unexpected query accepted')
     (lab / 'checks.json').write_text(json.dumps(checks, indent=2))

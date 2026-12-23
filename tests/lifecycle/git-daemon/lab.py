@@ -4,8 +4,8 @@ sys.dont_write_bytecode=True
 root=Path(__file__).resolve().parents[3]
 if not __debug__ or os.name!='nt' or Path.cwd()!=root or ctypes.windll.shell32.IsUserAnAdmin():
     raise SystemExit('Requires an ordinary Windows account in the repository root')
-if len(sys.argv) not in (3,4):
-    raise SystemExit('Usage: lab.py build/warm.<id> build/generic.<id> [build/prompt.<id>]')
+if len(sys.argv)!=3:
+    raise SystemExit('Usage: lab.py build/warm.<id> build/generic.<id>')
 lab,generic=[root/p for p in sys.argv[1:3]]
 for folder,pattern in [(lab,'warm.'),(generic,'generic.')]:
     if folder.parent!=root/'build' or not folder.name.startswith(pattern) or folder.resolve(strict=True)!=folder:
@@ -51,7 +51,7 @@ def build_server(d):
     for inc in (root/'include/posix',root/'include/libc',root/'include',res/'include',root/'include/freestanding'):
         flags+=['-isystem',inc]
     obj=d/'obj/service.obj'
-    subprocess.run([cc,*flags,'-I.', '-Icompat/regex','-I'+str(w/'zlib-1.3.1'),*['-D'+a for a in defines+FALLBACKS],'-include',port/'local.h','-c',port/'daemon.c','-o',obj],cwd=src,check=True)
+    subprocess.run([cc,*flags,'-I.', '-Icompat/regex','-I'+str(w/'zlib-1.3.1'),*['-D'+a for a in defines+FALLBACKS],'-include',port/'local.h','-c',test/'daemon.c','-o',obj],cwd=src,check=True)
     objs=sorted((w/'obj').rglob('*.obj'))
     assert len(objs)==311
     objs=[(rel/o.name if o.name in ('common-exit.obj','git.obj') and o.parent==w/'obj' else o) for o in objs if o.name!='common-main.obj']
@@ -86,13 +86,6 @@ def build_host(d):
     assert ve['LIB'] and ve['INCLUDE']
     obj=d/'obj'
     cc='--driver-mode=cl --target=x86_64-pc-windows-msvc /nologo /TC /std:c17 /O2 /W4 /WX /utf-8 /GS /guard:cf /sdl /MD /clang:-fno-builtin /DNATIVE /D_WIN32_WINNT=0x0A00 /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /c /UNATIVE /Isrc'.split()
-    if len(sys.argv)==4:
-        obj=d/'obj/fish.obj'
-        subprocess.run([tools/'clang.exe',*cc,'/DNX_PROMPT_POOL','/DNX_FISH_PREWARM','/DNX_FISH_DAEMON','/Fo'+str(obj),'src/win32-launch.c'],env=ve,check=True)
-        ld='/nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat /guard:cf /cetcompat /subsystem:console /stack:8388608 /include:main'.split()
-        libs='bcrypt.lib advapi32.lib kernel32.lib ole32.lib oleaut32.lib legacy_stdio_definitions.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib msvcrt.lib'.split()
-        subprocess.run([tools/'lld-link.exe',*ld,'/out:'+str(d/'bin/fish.exe'),'build/fish/fish-shell.lib','build/fish/pcre2-32.lib',obj,*libs],env=ve,check=True)
-        return
     subprocess.run([tools/'clang.exe', *cc, '/Fo'+str(obj/'compare.obj'),test/'compare.c'],cwd=root, env=ve,check=True)
     ld='/nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat /guard:cf /cetcompat /subsystem:console /opt:ref /stack:8388608'.split()
     subprocess.run([tools/'lld-link.exe',*ld,'/out:'+str(stage/'bin/driver.exe'),obj/'compare.obj','advapi32.lib','bcrypt.lib','ntdll.lib','kernel32.lib','msvcrt.lib','psapi.lib'],env=ve,check=True)
@@ -155,19 +148,13 @@ d=newstage()
 setup(d)
 env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC','TEMP','TMP')}
 env.update(GIT_CONFIG_NOSYSTEM='1',GIT_OPTIONAL_LOCKS='0',GIT_TERMINAL_PROMPT='0',LC_ALL='C.UTF-8')
-src=check(generic/'bin/nxgit.exe')
+src=check(generic/'bin/git.exe')
 check(root/'build/clang/interop/git/ucrt64/bin/git.exe')
 print('generic',hashlib.sha256(src.read_bytes()).hexdigest(),flush=True)
-shutil.copyfile(src,d/'bin/nxgit.exe')
+shutil.copyfile(src,d/'bin/git.exe')
+shutil.copyfile(check(src.with_suffix('.nx.dll')),d/'bin/git.nx.dll')
 build_server(d)
 build_host(d)
-if len(sys.argv)==4:
-    old=check(root/sys.argv[3])
-    if old.parent!=root/'build' or not old.name.startswith('prompt.'):
-        raise ValueError(old)
-    from prompt_bench import run_prompt
-    run_prompt(root,check,d,env,old)
-    sys.exit(0)
 repo=mkrepo(d)
 run(repo,'security')
 changes()
@@ -181,9 +168,9 @@ def report(out):
     rows=list(csv.DictReader(out.open()))
     assert len(rows)==80
     print('mode metric median p95 min max first_half second_half (ms)')
-    for mode in ['seed','demand','all']:
+    for mode in ['early','late','all']:
         sub=[r for r in rows if mode=='all' or r['mode']==mode]
-        for key in ['pool_ms','once_first_ms','once_exit_ms','daemon_ms','oneshot']:
+        for key in ['standalone_ms','once_first_ms','once_exit_ms','daemon_ms','oneshot']:
             v=[float(r[key]) if key!='oneshot' else float(r['once_first_ms'])+float(r['once_exit_ms']) for r in sub]
             print(mode,key,*[round(x,3) for x in [statistics.median(v),sorted(v)[math.ceil(.95*len(v))-1],min(v),max(v),statistics.median(v[:len(v)//2]),statistics.median(v[len(v)//2:])]])
 report(out)

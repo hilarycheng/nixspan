@@ -3,7 +3,7 @@ use std::ptr::NonNull;
 
 type Raw = *mut c_void;
 unsafe extern "C" {
-    fn shared_init(server: i32) -> i32;
+    fn shared_init(server: i32, managed: i32) -> i32;
     fn shared_listener(first: i32) -> Raw;
     fn shared_connect() -> Raw;
     fn shared_accept(pipe: Raw) -> i32;
@@ -11,6 +11,8 @@ unsafe extern "C" {
     fn shared_disconnect(pipe: Raw);
     fn shared_close(pipe: Raw);
     fn shared_shutdown();
+    fn shared_register(pipe: Raw) -> i32;
+    fn shared_watch();
     fn shared_finish();
     fn pool_start(depth: u32) -> i32;
     fn pool_end();
@@ -33,8 +35,8 @@ unsafe extern "C" {
 
 pub struct Host;
 impl Host {
-    pub fn start(depth: usize) -> Option<Self> {
-        if !(1..=64).contains(&depth) || unsafe { shared_init(1) } == 0 {
+    pub fn start(depth: usize, managed: bool) -> Option<Self> {
+        if !(1..=64).contains(&depth) || unsafe { shared_init(1, managed.into()) } == 0 {
             return None;
         }
         let host = Self;
@@ -42,6 +44,9 @@ impl Host {
     }
     pub fn stop(&self) {
         unsafe { shared_shutdown() }
+    }
+    pub fn watch(&self) {
+        unsafe { shared_watch() }
     }
 }
 impl Drop for Host {
@@ -60,7 +65,7 @@ impl Pipe {
         NonNull::new(unsafe { shared_listener(first.into()) }).map(Self)
     }
     pub fn connect() -> Option<Self> {
-        if unsafe { shared_init(0) } == 0 {
+        if unsafe { shared_init(0, 0) } == 0 {
             return None;
         }
         for _ in 0..10 {
@@ -76,8 +81,11 @@ impl Pipe {
     }
     pub fn hello(&mut self) {
         let mut key = [0; 16];
-        if unsafe { pool_hello(key.as_mut_ptr()) } != 0 {
-            self.send(&mut key);
+        if unsafe { shared_register(self.0.as_ptr()) != 0 && pool_hello(key.as_mut_ptr()) != 0 }
+            && self.send(&mut key)
+        {
+            // 等待 Shell 讀取金鑰後才斷開管道。
+            self.read(&mut [0; 1], 1000);
         }
     }
     pub fn disconnect(&mut self) {

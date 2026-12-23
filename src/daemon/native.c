@@ -106,7 +106,7 @@ static BOOL bind_query(Launch *c,DWORD op,const WCHAR *cwd,HANDLE write)
     }
     NsMounts mounts=session;
     NsMount root;
-    if(!prompt_repository(cwd,NULL,&root,&c->marker,&c->repo,NULL)) return FALSE;
+    if(!prompt_repository(cwd,NULL,&root,&c->marker,&c->repo)) return FALSE;
     size_t n=wcslen(root.base);
     if(wcsncmp(cwd,root.base,n) || (cwd[n] && cwd[n]!='\\')) return FALSE;
     const WCHAR *sub=cwd+n+(cwd[n]!=0);

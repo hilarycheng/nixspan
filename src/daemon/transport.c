@@ -34,7 +34,7 @@ static BOOL launcher(const WCHAR *path,BOOL native)
            !_wcsicmp(leaf,L"\\bash.exe") || (native && !_wcsicmp(leaf,L"\\bash-native.exe"));
 }
 
-static int peer(HANDLE pipe,BOOL server)
+static int identify_peer(HANDLE pipe,BOOL server,HANDLE *shell)
 {
     ULONG pid=0;
     if(!(server?GetNamedPipeClientProcessId(pipe,&pid):GetNamedPipeServerProcessId(pipe,&pid)) ||
@@ -58,9 +58,78 @@ static int peer(HANDLE pipe,BOOL server)
     BOOL ok=role &&
             ordinary_user(&user,process,FALSE) && authenticated(process,&other) &&
             !memcmp(&other,&login,sizeof login) && WaitForSingleObject(process,0)==WAIT_TIMEOUT;
-    CloseHandle(process);
+    if(ok && role==2 && shell) *shell=process;
+    else CloseHandle(process);
     return ok?role:0;
 }
+
+static int peer(HANDLE pipe,BOOL server){return identify_peer(pipe,server,NULL);}
+
+#ifndef NX_POOL_CLIENT
+typedef struct Shell {
+    HANDLE process;
+    struct Shell *next;
+} Shell;
+
+static SRWLOCK shells_lock=SRWLOCK_INIT;
+static Shell *shells;
+static BOOL managed;
+
+/* 保留已驗證的程序控制代碼，避免 PID 重用引致誤判。 */
+BOOL shared_register(HANDLE pipe)
+{
+    if(!managed) return TRUE;
+    HANDLE process=NULL;
+    if(identify_peer(pipe,TRUE,&process)!=2) return FALSE;
+    AcquireSRWLockExclusive(&shells_lock);
+    BOOL ok=WaitForSingleObject(shutdown_event,0)==WAIT_TIMEOUT &&
+            WaitForSingleObject(process,0)==WAIT_TIMEOUT;
+    if(ok){
+        Shell *s=shells;
+        while(s && (GetProcessId(s->process)!=GetProcessId(process) ||
+                    WaitForSingleObject(s->process,0)!=WAIT_TIMEOUT)) s=s->next;
+        if(!s){
+            s=HeapAlloc(GetProcessHeap(),0,sizeof *s);
+            if(s){
+                *s=(Shell){process,shells};
+                shells=s;
+                process=NULL;
+            }else ok=FALSE;
+        }
+    }
+    ReleaseSRWLockExclusive(&shells_lock);
+    if(process) CloseHandle(process);
+    return ok;
+}
+
+static void reap_shells(BOOL all)
+{
+    Shell **link=&shells;
+    while(*link){
+        Shell *s=*link;
+        if(!all && WaitForSingleObject(s->process,0)==WAIT_TIMEOUT){
+            link=&s->next;
+            continue;
+        }
+        *link=s->next;
+        CloseHandle(s->process);
+        HeapFree(GetProcessHeap(),0,s);
+    }
+}
+
+void shared_watch(void)
+{
+    /* 首個 Shell 在登記前退出時亦要回收 Pool。 */
+    ULONGLONG start=GetTickCount64();
+    while(WaitForSingleObject(shutdown_event,100)==WAIT_TIMEOUT){
+        AcquireSRWLockExclusive(&shells_lock);
+        BOOL started=shells!=NULL;
+        reap_shells(FALSE);
+        if(!shells && (started || GetTickCount64()-start>=5000)) SetEvent(shutdown_event);
+        ReleaseSRWLockExclusive(&shells_lock);
+    }
+}
+#endif
 
 static BOOL WINAPI console_stop(DWORD event)
 {
@@ -69,7 +138,7 @@ static BOOL WINAPI console_stop(DWORD event)
     return TRUE;
 }
 
-BOOL shared_init(BOOL server)
+BOOL shared_init(BOOL server,BOOL session)
 {
     if(server && !SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)) return FALSE;
     if(!ordinary_user(&user,GetCurrentProcess(),TRUE) || !authenticated(GetCurrentProcess(),&login)) return FALSE;
@@ -79,9 +148,10 @@ BOOL shared_init(BOOL server)
     if(!leaf) return FALSE;
 #ifdef NX_POOL_CLIENT
     size_t prefix=(size_t)(leaf-image);
-    if(server || !launcher(image,FALSE) || wcscpy_s(leaf,MAX_PATH-prefix,L"\\nxpool.exe")) return FALSE;
+    if(server || session || !launcher(image,FALSE) || wcscpy_s(leaf,MAX_PATH-prefix,L"\\nxpool.exe")) return FALSE;
 #else
     if(_wcsicmp(leaf,L"\\nxpool.exe")) return FALSE;
+    managed=session;
 #endif
     HANDLE pinned=nx_pin(image,FALSE);
     if(!pinned) return FALSE;
@@ -115,6 +185,9 @@ void shared_shutdown(void){SetEvent(shutdown_event);}
 
 void shared_finish(void)
 {
+#ifndef NX_POOL_CLIENT
+    reap_shells(TRUE);
+#endif
     SetConsoleCtrlHandler(console_stop,FALSE);
     if(pipe_acl.lpSecurityDescriptor) LocalFree(pipe_acl.lpSecurityDescriptor);
     if(shutdown_event) CloseHandle(shutdown_event);
@@ -220,39 +293,51 @@ HANDLE shared_fish_connect(const WCHAR *root)
     return NULL;
 }
 
+static BOOL start_pool(const WCHAR *root)
+{
+    WCHAR command[MAX_PATH+24],windows[MAX_PATH],env[2*MAX_PATH+40]={0};
+    DWORD n=GetWindowsDirectoryW(windows,MAX_PATH);
+    if(!n || n>=MAX_PATH ||
+       swprintf_s(command,ARRAYSIZE(command),L"\"%ls\" session 16",image)<0) return FALSE;
+    int len=swprintf_s(env,ARRAYSIZE(env),L"SystemRoot=%ls",windows);
+    if(len<0 || swprintf_s(env+len+1,ARRAYSIZE(env)-len-2,L"WINDIR=%ls",windows)<0) return FALSE;
+    HANDLE pin=nx_pin(image,FALSE);
+    if(!pin) return FALSE;
+    STARTUPINFOW si={.cb=sizeof si};
+    PROCESS_INFORMATION child={0};
+    BOOL ok=CreateProcessW(image,command,NULL,NULL,FALSE,CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,
+                           env,root,&si,&child);
+    CloseHandle(pin);
+    if(!ok) return FALSE;
+    CloseHandle(child.hThread);
+    CloseHandle(child.hProcess);
+    return TRUE;
+}
+
 BOOL nx_session_start(const WCHAR *root,NxEndpoint *ep)
 {
-    if(!shared_init(FALSE)) return FALSE;
-    HANDLE pipe=shared_fish_connect(root);
-    if(!pipe && GetLastError()==ERROR_FILE_NOT_FOUND){
-        WCHAR command[MAX_PATH+24],windows[MAX_PATH],env[2*MAX_PATH+40]={0};
-        DWORD n=GetWindowsDirectoryW(windows,MAX_PATH);
-        if(!n || n>=MAX_PATH ||
-           swprintf_s(command,ARRAYSIZE(command),L"\"%ls\" serve 16",image)<0) return FALSE;
-        int len=swprintf_s(env,ARRAYSIZE(env),L"SystemRoot=%ls",windows);
-        if(len<0 || swprintf_s(env+len+1,ARRAYSIZE(env)-len-2,L"WINDIR=%ls",windows)<0) return FALSE;
-        HANDLE pin=nx_pin(image,FALSE);
-        if(!pin) return FALSE;
-        STARTUPINFOW si={.cb=sizeof si};
-        PROCESS_INFORMATION child={0};
-        BOOL ok=CreateProcessW(image,command,NULL,NULL,FALSE,CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,
-                               env,root,&si,&child);
-        CloseHandle(pin);
-        if(!ok) return FALSE;
-        CloseHandle(child.hThread);
-        CloseHandle(child.hProcess);
-    }
-    for(unsigned i=0;i<150 && !pipe;i++){
-        Sleep(10);
-        pipe=shared_connect();
-    }
-    if(!pipe) return FALSE;
+    if(!shared_init(FALSE,FALSE)) return FALSE;
     BYTE hello[536]={'N','X','P','1',NX_HELLO,1};
-    BOOL ok=GetNamedPipeServerProcessId(pipe,&ep->server) && ep->server &&
-        swprintf_s(ep->pipe,ARRAYSIZE(ep->pipe),L"\\Device\\NamedPipe\\%ls",name+9)>=0 &&
-        shared_transfer(pipe,hello,sizeof hello,TRUE,1000) &&
-        shared_transfer(pipe,ep->key,sizeof ep->key,FALSE,3500);
-    CloseHandle(pipe);
-    return ok;
+    if(swprintf_s(ep->pipe,ARRAYSIZE(ep->pipe),L"\\Device\\NamedPipe\\%ls",name+9)<0) return FALSE;
+    ULONGLONG start=GetTickCount64();
+    BOOL launched=FALSE;
+    do{
+        HANDLE pipe=shared_connect();
+        if(pipe){
+            BYTE ack=1;
+            BOOL ok=GetNamedPipeServerProcessId(pipe,&ep->server) && ep->server &&
+                shared_transfer(pipe,hello,sizeof hello,TRUE,1000) &&
+                shared_transfer(pipe,ep->key,sizeof ep->key,FALSE,3500) &&
+                shared_transfer(pipe,&ack,1,TRUE,1000);
+            CloseHandle(pipe);
+            if(ok) return TRUE;
+        }else if(!launched && GetLastError()==ERROR_FILE_NOT_FOUND){
+            if(!start_pool(root)) return FALSE;
+            launched=TRUE;
+        }
+        /* 上一個 Pool 可能仍在關閉管道。 */
+        Sleep(10);
+    }while(GetTickCount64()-start<5000);
+    return FALSE;
 }
 #endif

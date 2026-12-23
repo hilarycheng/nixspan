@@ -72,15 +72,9 @@ struct Launch {
     HANDLE bin,interrupt,tool_exe,tool_dll;
 #ifdef NX_SHARED_HOST
     WCHAR *permit;
-#endif
-#ifdef NX_PROMPT_POOL
     HANDLE marker,repo;
-#ifdef NX_FISH_PREWARM
-    BOOL prompt_bound;
-#ifdef NX_FISH_DAEMON
+#elif defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
     struct PromptResult *result;
-#endif
-#endif
 #endif
     HANDLE release,late_image,late_dir;
     WCHAR late_path[MAX_PATH];
@@ -185,9 +179,6 @@ static HANDLE lock_path(const WCHAR *path,BOOL directory)
     return lock_path_access(path,directory,0);
 }
 
-#ifdef NX_FISH_PREWARM
-static void prompt_seed(BOOL startup);
-#endif
 #ifdef NX_POOL_CLIENT
 static NxEndpoint nx_endpoint;
 BOOL nx_session_start(const WCHAR *,NxEndpoint *);
@@ -262,7 +253,7 @@ void ns_release(Launch *child)
 #ifdef NIXSPAN_CLIENTS
     if(child->clients) client_host_close(child->clients);
 #endif
-#ifdef NX_FISH_DAEMON
+#if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
     free(child->result);
 #endif
     discard_read(child->reader);
@@ -285,7 +276,7 @@ void ns_release(Launch *child)
     if(child->bin) CloseHandle(child->bin);
     if(child->tool_exe) CloseHandle(child->tool_exe);
     if(child->tool_dll) CloseHandle(child->tool_dll);
-#ifdef NX_PROMPT_POOL
+#ifdef NX_SHARED_HOST
     if(child->marker) CloseHandle(child->marker);
     if(child->repo) CloseHandle(child->repo);
 #endif
@@ -519,11 +510,7 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
         return nx_dispatch(name,line,env,kind,handles,pid);
     }
 #endif
-    Launch *child=prepare_native(name,line,env,kind,handles,pid,bash,NULL,NS_LAUNCH);
-#ifdef NX_FISH_PREWARM
-    if(child && !bash) prompt_seed(FALSE);
-#endif
-    return child;
+    return prepare_native(name,line,env,kind,handles,pid,bash,NULL,NS_LAUNCH);
 }
 
 Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
@@ -661,14 +648,14 @@ done:
 #ifdef NX_POOL_CLIENT
 #include "core/tool-client.h"
 #endif
-#ifdef NX_PROMPT_POOL
+#if defined(NX_SHARED_HOST) || (defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT))
 #include "core/prompt-pool.h"
 #endif
 
 Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,const ULONG kind[3],
                            const HANDLE handles[3],int *pid)
 {
-#ifdef NX_PROMPT_POOL
+#if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
     if(helpers && session.count){
         BOOL handled=FALSE;
         Launch *child=prompt_git(path,line,env,kind,handles,pid,&handled);
@@ -702,16 +689,13 @@ Launch *ns_start_client(const WCHAR *path,ClientRequest *request,WCHAR *env,cons
 
 int ns_resume(Launch *child,int group)
 {
-#ifdef NX_FISH_DAEMON
+#if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
     if(child->result) return group==(int)GetCurrentProcessId() || group==child->result->pid;
 #endif
     if(child->late_image){
         BOOL valid=group==(int)child->pi.dwProcessId;
 #ifdef NX_POOL_CLIENT
         if(child->leased && group>0) valid=TRUE;
-#endif
-#ifdef NX_FISH_PREWARM
-        if(child->prompt_bound && group==(int)GetCurrentProcessId()) valid=TRUE;
 #endif
         if(!valid || InterlockedCompareExchange(&child->late_state,3,2)!=2) return FALSE;
     }
@@ -733,7 +717,7 @@ int ns_resume(Launch *child,int group)
 
 HANDLE ns_process(const Launch *child){return child->pi.hProcess;}
 int ns_terminate(const Launch *child,DWORD status){
-#ifdef NX_FISH_DAEMON
+#if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
     if(child->result) return 1;
 #endif
     return TerminateJobObject(child->job,status);
@@ -965,7 +949,7 @@ static LONG serve(Launch *child)
 #endif
 DWORD ns_wait(Launch *child)
 {
-#ifdef NX_FISH_DAEMON
+#if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
     if(child->result){
         struct PromptResult *r=child->result;
         if(r->size){

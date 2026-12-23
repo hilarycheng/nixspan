@@ -52,10 +52,10 @@ sbase()(
         local extra=()
         if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
         if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
-        link_native "$name" "$source/$name.o" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
+        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$source/$name.o" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
         awk -v program="$name" '
             BEGIN {
-                want["entry"]="crt0.obj"
+                want["nx_tool_v1"]="crt0.obj"
                 want["main"]=program ".o"
                 if (program=="rm") {
                     want["main"]="rm-nt.obj"

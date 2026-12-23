@@ -34,22 +34,22 @@ printf 'visible' >? regular; or exit 71
 printf 'sub' >? 'ls 香港/.nested'; or exit 72
 set details (ls -la 2>&1)
 test $status -eq 0; and test (count $details) -eq 4; or exit 73
-string match -qr '^d[-]{9} +[0-9]+ +nixspan +nixspan +[0-9]+ .* \.$' -- $details; or exit 74
-string match -qr '^[-]{10} +[0-9]+ +nixspan +nixspan +6 .* \.dotfile$' -- $details; or exit 75
-string match -qr '^[-]{10} +[0-9]+ +nixspan +nixspan +7 .* regular$' -- $details; or exit 76
-string match -qr '^d[-]{9} .* ls 香港$' -- $details; or exit 77
+string match -qr '^drwx------ +[0-9]+ +nixspan +nixspan +[0-9]+ .* \.$' -- $details; or exit 74
+string match -qr '^-rw------- +[0-9]+ +nixspan +nixspan +6 .* \.dotfile$' -- $details; or exit 75
+string match -qr '^-rw------- +[0-9]+ +nixspan +nixspan +7 .* regular$' -- $details; or exit 76
+string match -qr '^drwx------ .* ls 香港$' -- $details; or exit 77
 string match -qr ' \.\.$' -- $details; and exit 78
 set sub (ls -la 'ls 香港' 2>&1)
 test $status -eq 0; and test (count $sub) -eq 3; or exit 79
-string match -qr '^d[-]{9} .* \.\.$' -- $sub; or exit 80
-string match -qr '^[-]{10} .* +3 .* \.nested$' -- $sub; or exit 81
+string match -qr '^drwx------ .* \.\.$' -- $sub; or exit 80
+string match -qr '^-rw------- .* +3 .* \.nested$' -- $sub; or exit 81
 set denied (ls .. 2>&1)
 test $status -eq 1; and test "$denied" = 'ls: lstat ..: Permission denied'; or exit 68
 set absent (ls -la does-not-exist 2>&1)
 test $status -eq 1; and test "$absent" = 'ls: lstat does-not-exist: No such file or directory'; or exit 82
 ls -ld does-not-exist regular >? listed 2>? diagnostic
 test $status -eq 1; or exit 86
-string match -qr '^[-]{10} .* +7 .* regular$' -- (cat listed); or exit 87
+string match -qr '^-rw------- .* +7 .* regular$' -- (cat listed); or exit 87
 test (cat diagnostic) = 'ls: lstat does-not-exist: No such file or directory'; or exit 88
 command rm listed diagnostic 'ls 香港/.nested' .dotfile regular; or exit 83
 command rmdir 'ls 香港'; or exit 69

@@ -49,8 +49,9 @@ if [[ $1 == prompt-timing ]]; then cc+=(/DNX_PROMPT_TIMING); fi
 native=$lab/trace/bin
 runtime
 link_native nxempty "$obj/empty.obj"
-if [[ -f build/git/nxgit.exe && ! -L build/git/nxgit.exe ]]; then
-    cp build/git/nxgit.exe "$lab/control/bin/nxgit.exe"
+if [[ -f build/git/git.exe && ! -L build/git/git.exe && ! -L build/git/git.nx.dll ]]; then
+    cp build/git/git.exe "$lab/control/bin/nxgit.exe"
+    cp build/git/git.nx.dll "$lab/control/bin/nxgit.nx.dll"
 fi
 source tools/cross/export.sh
 echo "READY=$lab"

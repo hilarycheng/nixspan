@@ -7,7 +7,7 @@ sys=$lab/sysroot
 sdk=(/I"$sys/include" /Itests)
 native=$lab/bin
 mkdir -p "$obj" "$sys"/{lib,include} "$native" "$lab"/{etc,home,tmp}
-printf '[user]\nhome = /home\n\n[performance]\ngit_precreate = 2\ngit_prewarm = 1\n' > "$lab/etc/nixspan.conf"
+printf '[user]\nhome = /home\n' > "$lab/etc/nixspan.conf"
 : > "$lab/etc/fstab"
 export TMP=$(cygpath -aw "$lab/tmp")
 export TEMP=$TMP TMPDIR=$TMP RUSTUP_NO_UPDATE_CHECK=1
@@ -33,14 +33,14 @@ for module in "$native/"*.nx.dll; do
 done
 if [[ -n "${NIXSPAN_WARM_ROOT:-}" ]]; then
     python.exe -B tests/lifecycle/link-shared.py "$lab" "$NIXSPAN_WARM_ROOT"
-    "${ld[@]}" /threads:1 /opt:ref /stack:8388608 /out:"$native/git.exe" @"$obj/git.rsp"
-    "${ld[@]/\/entry:entry/\/dll}" /noentry /noimplib /export:nx_tool_v1 /threads:1 /opt:ref \
-        /out:"$native/git.nx.dll" @"$obj/git.rsp"
+    link_tool git /threads:1 /opt:ref @"$obj/git.rsp"
+    python.exe -B tests/lifecycle/shared-pool.py "$lab"
+elif [[ -f build/git/git.nx.dll ]]; then
+    [[ ! -L build/git && ! -L build/git/git.exe && ! -L build/git/git.nx.dll ]]
+    cp -- build/git/git.{exe,nx.dll} "$native/"
     check_native "$native/git.exe"
     check_native "$native/git.nx.dll"
-    python.exe -B tools/cross/pair.py "$native/git.exe" "$native/git.nx.dll"
     python.exe -B tools/cross/pair.py --verify "$native/git.exe" "$native/git.nx.dll"
-    python.exe -B tests/lifecycle/shared-pool.py "$lab"
 fi
 "${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /Fo"$obj/" src/bash-console.c src/win32-launch.c
 "${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /Fo"$obj/fish-pipe.obj" src/daemon/transport.c
@@ -55,7 +55,7 @@ if [[ -n "${NIXSPAN_BASH_NATIVE:-}" ]]; then
 fi
 if [[ -f build/fish/fish-shell.lib && -f build/fish/pcre2-32.lib ]]; then
     mkdir -p "$lab/etc/fish"
-    "${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /DNX_PROMPT_POOL /DNX_FISH_PREWARM /DNX_FISH_DAEMON \
+    "${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /DNX_PROMPT_POOL \
         /Fo"$obj/fish-pool.obj" src/win32-launch.c
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /stack:8388608 /threads:1 /include:main /out:"$native/fish-pool.exe" \

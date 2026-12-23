@@ -48,14 +48,21 @@ check_native(){
 link_native(){
     local name=$1
     shift
+    if [[ ${NIXSPAN_TOOL_MODULES:-0} == 1 ]]; then
+        link_tool "$name" "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
+        return
+    fi
     "${ld[@]}" /map:"$obj/$name.map" /out:"$native/$name.exe" "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
     check_native "$native/$name.exe"
-    if [[ ${NIXSPAN_TOOL_MODULES:-0} == 1 ]]; then
-        "${ld[@]/\/entry:entry/\/dll}" /noentry /noimplib /export:nx_tool_v1 /out:"$native/$name.nx.dll" \
-            "$@" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
-        check_native "$native/$name.nx.dll"
-        python.exe -B tools/cross/pair.py "$native/$name.exe" "$native/$name.nx.dll"
-    fi
+}
+link_tool(){
+    local name=$1
+    shift
+    "${ld[@]/\/entry:entry/\/dll}" /noentry /noimplib /export:nx_tool_v1 /map:"$obj/$name.map" \
+        /out:"$native/$name.nx.dll" "$@"
+    check_native "$native/$name.nx.dll"
+    python.exe -B tools/cross/pair.py --stub "$sys/lib/tool-stub.exe" "$native/$name.exe" "$native/$name.nx.dll"
+    check_native "$native/$name.exe"
 }
 runtime(){
     cp include/*.h include/libc/*.h "$sys/include/"
@@ -68,6 +75,9 @@ runtime(){
     for unit in "${base[@]}"; do sources+=("src/$unit.c"); done
     "${cc[@]}" "${platform[@]}" /Fo"$obj/" "${sources[@]}"
     "${cc[@]}" "${platform[@]}" /Fo"$sys/lib/crt0.obj" src/startup.c
+    "${cc[@]}" "${platform[@]}" /Fo"$obj/tool-stub.obj" src/tool-stub.c
+    "${ld[@]}" /stack:8388608 /opt:ref /out:"$sys/lib/tool-stub.exe" "$obj/tool-stub.obj" ntdll.lib libcmt.lib libvcruntime.lib
+    check_native "$sys/lib/tool-stub.exe"
     sources=()
     for unit in "${libc[@]}"; do sources+=("src/$unit.c"); done
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/" "${sources[@]}"
@@ -210,6 +220,11 @@ bash_shell()(
         [[ -f $image && ! -L $image ]]
         cp "$image" "$work/bin/"
         check_native "$work/bin/$name.exe"
+        if [[ $name != bash ]]; then
+            [[ -f $out/sbase/$name.nx.dll && ! -L $out/sbase/$name.nx.dll ]]
+            cp "$out/sbase/$name.nx.dll" "$work/bin/"
+            python.exe -B tools/cross/pair.py --verify "$work/bin/$name.exe" "$work/bin/$name.nx.dll"
+        fi
     done
     cp "$out/sbase/LICENSE" "$work/sbase-LICENSE"
     if (( clients )); then
@@ -223,7 +238,7 @@ bash_shell()(
         (cd "$work/ports"; sha256sum -c -) < ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256
         for name in nc telnet curl; do
             "${cc[@]}" "${platform[@]}" /DNS_CLIENT="$name" /Fo"$work/$name.obj" src/core/client-entry.c
-            (native=$work/bin; link_native "$name" "$work/$name.obj")
+            (native=$work/bin; NIXSPAN_TOOL_MODULES=1 link_native "$name" "$work/$name.obj")
         done
         host_flags=(/DNIXSPAN_CLIENTS src/core/client-host.c)
         host_objects=("$obj/client-host.obj")
@@ -406,7 +421,6 @@ case ${1:-all} in
     creation) source tests/lifecycle/creation.sh ;;
     lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;
     precreate) source tests/lifecycle/precreate.sh ;;
-    prompt-pool|prompt-paths) source ports/fish/4.9.3/prompt-pool.sh ;;
     fish-curl) fish_curl ;;
     fish-interop) fish_interop ;;
     fish-bench) source ports/fish/4.9.3/benchmark.sh ;;

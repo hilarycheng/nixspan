@@ -1,5 +1,11 @@
 #pragma once
 
+struct PromptResult {
+    int pid;
+    DWORD code,size;
+    char text[4096];
+};
+
 HANDLE shared_fish_connect(const WCHAR *);
 BOOL shared_transfer(HANDLE,BYTE *,DWORD,BOOL,DWORD);
 
@@ -9,7 +15,7 @@ static Launch *shared_prompt(size_t query,const WCHAR *cwd,const WCHAR *ceiling,
     NsMount root;
     HANDLE marker=NULL,repo=NULL;
     if(query>=ARRAYSIZE(prompt_args) ||
-       !prompt_repository(cwd,ceiling,&root,&marker,&repo,NULL)) return NULL;
+       !prompt_repository(cwd,ceiling,&root,&marker,&repo)) return NULL;
     size_t bytes=wcsnlen(cwd,MAX_PATH)*sizeof(WCHAR);
     BYTE request[536]={'N','X','P','1',(BYTE)query,1};
     BYTE reply[4112]={0},ack=1;
@@ -22,7 +28,7 @@ static Launch *shared_prompt(size_t query,const WCHAR *cwd,const WCHAR *ceiling,
     request[7]=(BYTE)(bytes>>8);
     memcpy(request+16,cwd,bytes);
     port=shared_fish_connect(session.entry[0].base);
-    if(!port || !GetNamedPipeServerProcessId(port,&server) || !server ||
+    if(!port || !GetNamedPipeServerProcessId(port,&server) || !server || server!=nx_endpoint.server ||
        server>INT_MAX || server==GetCurrentProcessId()) goto done;
     child=calloc(1,sizeof *child);
     if(!child || !(child->result=calloc(1,sizeof *child->result))) goto done;

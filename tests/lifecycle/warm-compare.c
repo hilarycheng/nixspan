@@ -1,5 +1,5 @@
-#define NX_PROMPT_POOL
 #include "win32-launch.c"
+#include "core/git-queries.h"
 
 int ns_foreground(int pid){return pid>0;}
 
@@ -25,7 +25,7 @@ static void arguments(size_t index,WCHAR *text,const WCHAR **v)
 {
     CHECK(!wcscpy_s(text,192,prompt_args[index]));
     size_t n=0;
-    v[n++]=L"nxgit";
+    v[n++]=L"git";
     WCHAR *s=text;
     while(*s){
         CHECK(*s++=='"' && n<15);
@@ -45,7 +45,7 @@ static void run(int batch,int mode)
     long long start=tick();
     if(mode==2){
         for(int i=0;i<DEPTH;i++){
-            slots[i]=ns_queue_warm(L"nxgit");
+            slots[i]=ns_queue_warm(L"git");
             CHECK(slots[i]);
         }
         for(int i=0;i<DEPTH;i++){
@@ -69,33 +69,27 @@ static void run(int batch,int mode)
         Launch *child;
         int pid=0;
         int j=i%DEPTH;
-        if(!mode){
-            BOOL handled=FALSE;
-            child=prompt_git(L"\\git.exe",line,env,kind,handles,&pid,&handled);
-            CHECK(handled);
+        if(!mode || (mode==1 && i<2)){
+            child=prepare_native(L"git",line,env,kind,handles,&pid,FALSE,cwd,NS_LAUNCH);
         }else{
-            if(mode==1 && i<2){
-                child=prompt_start(i,env,cwd,kind,handles,&pid,FALSE);
-            }else{
-                long long t=tick();
-                child=ready[j]?ready[j]:ns_take_warm(slots[j]);
-                ready[j]=NULL;
-                slots[j]=NULL;
-                long long taken=tick();
-                waiting+=taken-t;
-                CHECK(child);
-                pid=ns_bind_warm(child,argv,envp,cwd,fd,2);
-                binding+=tick()-taken;
+            long long t=tick();
+            child=ready[j]?ready[j]:ns_take_warm(slots[j]);
+            ready[j]=NULL;
+            slots[j]=NULL;
+            long long taken=tick();
+            waiting+=taken-t;
+            CHECK(child);
+            pid=ns_bind_warm(child,argv,envp,cwd,fd,2);
+            binding+=tick()-taken;
+        }
+        if(mode==1 && i==1){
+            for(int k=0;k<DEPTH;k++){
+                slots[k]=ns_queue_warm(L"git");
+                CHECK(slots[k]);
             }
-            if(mode==1 && i==1){
-                for(int k=0;k<DEPTH;k++){
-                    slots[k]=ns_queue_warm(L"nxgit");
-                    CHECK(slots[k]);
-                }
-            }else if((mode==2 || i>=2) && i+DEPTH<QUERIES){
-                slots[j]=ns_queue_warm(L"nxgit");
-                CHECK(slots[j]);
-            }
+        }else if(mode && (mode==2 || i>=2) && i+DEPTH<QUERIES){
+            slots[j]=ns_queue_warm(L"git");
+            CHECK(slots[j]);
         }
         CHECK(child && pid>0);
         warmed+=child->release!=NULL;
@@ -117,7 +111,7 @@ static void run(int batch,int mode)
         if(i==1) first=tick();
     }
     long long end=tick();
-    CHECK(warmed==(mode==2?11:9));
+    CHECK(warmed==(mode==2?11:mode==1?9:0));
     if(batch>=0){
         printf("%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",batch,mode,warmed,
                ms(begin-start),ms(first-begin),ms(waiting),ms(binding),ms(end-begin),ms(end-start));
@@ -129,7 +123,7 @@ int main(void)
 {
     LARGE_INTEGER freq;
     CHECK(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32));
-    CHECK(QueryPerformanceFrequency(&freq) && ns_session()==1 && git_prewarm && !wcscmp(git_precreate,L"2"));
+    CHECK(QueryPerformanceFrequency(&freq) && ns_session()==1);
     hz=freq.QuadPart;
     DWORD len=GetCurrentDirectoryW(MAX_PATH,cwd);
     CHECK(len && len<MAX_PATH && ns_valid_cwd(cwd,&session) && wcsstr(cwd,L"\\home\\case-"));

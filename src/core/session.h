@@ -3,8 +3,6 @@
 
 static NsMounts session;
 static WCHAR home[1024];
-static WCHAR git_precreate[7]=L"0";
-static int git_prewarm;
 
 static int append_mount(const WCHAR *key,const WCHAR *base)
 {
@@ -92,6 +90,7 @@ static int read_config(const WCHAR *root,int mounts)
         if(!user && !wcscmp(s,L"[user]")){user=1;in_performance=0;continue;}
         if(!performance && !wcscmp(s,L"[performance]")){performance=in_performance=1;continue;}
         if(in_performance){
+            /* 兼容舊設定，不再啟動獨立 Git Pool。 */
             const WCHAR key[]=L"git_precreate",warm[]=L"git_prewarm";
             int prewarm=!wcsncmp(s,warm,ARRAYSIZE(warm)-1);
             if(prewarm){
@@ -110,11 +109,9 @@ static int read_config(const WCHAR *root,int mounts)
             while(len && (s[len-1]==' ' || s[len-1]=='\t')) s[--len]=0;
             if(prewarm){
                 if(len!=1 || (*s!='0' && *s!='1')) return 0;
-                git_prewarm=*s=='1';
                 continue;
             }
             if((len!=1 || *s<'0' || *s>'4') && wcscmp(s,L"native")) return 0;
-            if(wcscpy_s(git_precreate,ARRAYSIZE(git_precreate),s)) return 0;
             continue;
         }
         if(!user || home[0] || wcsncmp(s,L"home",4)) return 0;
@@ -181,9 +178,6 @@ int ns_session(void)
         fputs("nixspan: session daemon unavailable\n",stderr);
         return -1;
     }
-#endif
-#ifdef NX_FISH_PREWARM
-    prompt_seed(TRUE);
 #endif
     return 1;
 }

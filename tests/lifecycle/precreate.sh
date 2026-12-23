@@ -11,8 +11,9 @@ printf '[user]\nhome = /home\n' > "$out/etc/nixspan.conf"
 runtime
 "${cc[@]}" "${sdk[@]}" /Fo"$obj/empty.obj" tests/lifecycle/empty.c
 link_native nxempty "$obj/empty.obj"
-[[ -f build/git/nxgit.exe && ! -L build/git/nxgit.exe ]]
-cp build/git/nxgit.exe "$native/nxgit.exe"
+[[ -f build/git/git.exe && ! -L build/git/git.exe && ! -L build/git/git.nx.dll ]]
+cp build/git/git.exe "$native/nxgit.exe"
+cp build/git/git.nx.dll "$native/nxgit.nx.dll"
 check_native "$native/nxgit.exe"
 "${cc[@]}" /UNATIVE /MD /Gy /Isrc /Itests /Fo"$obj/precreate.obj" tests/lifecycle/precreate.c
 "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \

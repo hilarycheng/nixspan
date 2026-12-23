@@ -30,6 +30,6 @@ cross_link_inputs()(
         "$base/llvm-ar.exe" rcs support.lib "${objects[@]}"
     )
     cp "$nt/ntdll.lib" "$work/support.lib" "$sys/lib/"
-    (cd "$sys/lib"; sha256sum crt0.obj libc.lib ntdll.lib support.lib > cross.sha256)
+    (cd "$sys/lib"; sha256sum crt0.obj libc.lib ntdll.lib support.lib tool-stub.exe > cross.sha256)
 )
 cross_link_inputs

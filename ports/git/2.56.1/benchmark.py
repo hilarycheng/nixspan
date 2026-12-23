@@ -33,12 +33,9 @@ def peak_kib(proc):
 
 
 def profile(engine, shell, repo, theme, rounds, env):
-    native = engine == 'nxgit'
-    tool = 'nxgit' if native else 'git'
+    tool = 'git'
     text = (theme / 'fish_prompt.fish').read_text(encoding='utf-8')
     text = text.replace('and [ (id -u)', 'and command -q id; and [ (id -u)')
-    if native:
-        text = re.sub(r'\bcommand (-q )?git\b', r'command \1nxgit', text)
     setup = ['set -g theme_git_worktree_support yes', 'set -g theme_display_git_untracked no',
              'set -g theme_display_git_default_branch yes', 'set -g theme_ignore_ssh_awareness yes',
              'set -g theme_display_user no', 'set -g theme_display_hostname no']
@@ -124,8 +121,8 @@ def main():
             str(ref.parent), str(Path(env['SYSTEMROOT'])/'System32')]))
         native = dict(env, PATH='/bin')
         unix = dict(env, PATH=os.pathsep.join([str(lab/'msys/usr/bin'),str(msys),env['SYSTEMROOT']+'\\System32']))
-        targets = [('nxgit', lab/'bin/fish.exe', native), ('mingit', lab/'bin/fish.exe', native),
-                   ('msys2', msys/'fish.exe', unix)]
+        engine = 'native' if (lab/'bin/git.nx.dll').is_file() else 'mingit'
+        targets = [(engine, lab/'bin/fish.exe', native), ('msys2', msys/'fish.exe', unix)]
     else:
         ref = Path('/usr/bin/git')
         targets = [('linux',lab/'optimized/debug/fish',dict(env,PATH=str(lab/'bin')+':/usr/bin:/bin'))]
@@ -146,7 +143,7 @@ def main():
     report = {}
     for engine, shell, e in targets:
         if engine != 'mingit':
-            for binary in (['nxmeta','oldmeta'] if engine == 'nxgit' else ['nxmeta']):
+            for binary in (['nxmeta','oldmeta'] if engine == 'native' else ['nxmeta']):
                 cmd = [shell, '-N', '-P', '-c', f'{binary} entry0']
                 run = subprocess.run(cmd, cwd=repo, env=e, text=True, capture_output=True)
                 if run.returncode:

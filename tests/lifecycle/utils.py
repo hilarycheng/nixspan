@@ -227,6 +227,9 @@ if phase == 5:
             check('command wget -q -O - '+url,b'local')
             check(f'command nc 127.0.0.1 {port}',b'local',data=b'GET / HTTP/1.0\r\n\r\n')
             check('/bin/curl -q -fsS '+url,b'local',bash=True)
+            check('/bin/wget -q -O - '+url,b'local',bash=True)
+            check('env wget -q -O - '+url,b'local')
+            check('env curl -q -fsS '+url,b'local',bash=True)
         finally:
             server.shutdown()
             thread.join()

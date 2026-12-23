@@ -23,7 +23,9 @@ fn system_dir() -> Result<PathBuf> {
 }
 
 pub(crate) fn image(name: &str) -> Result<Option<PathBuf>> {
-    if (name == "git" || hosted(name)) && path::bin()?.join(format!("{name}.nx.dll")).is_file() {
+    if (matches!(name, "git" | "curl") || hosted(name))
+        && path::bin()?.join(format!("{name}.nx.dll")).is_file()
+    {
         return Ok(None);
     }
     let file = match name {

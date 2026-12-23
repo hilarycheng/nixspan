@@ -1,6 +1,6 @@
 gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
     pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du sort split printf seq cp mv ln df stat)
-external_programs=(cmp rev grep sed find strings xxd tree which column)
+external_programs=(cmp rev grep sed find strings xxd tree which column file)
 
 # Use the Native linker and PE checks shared by the other utilities.
 gnu_prepare()(
@@ -99,6 +99,10 @@ gnu_prepare()(
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" column "* ]]; then
         source ports/upstream/build.sh
         prepare_column
+    fi
+    if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" file "* ]]; then
+        source ports/upstream/file/build.sh
+        prepare_file
     fi
     for unit in cmp rev grep sed find; do
         if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" $unit "* ]]; then

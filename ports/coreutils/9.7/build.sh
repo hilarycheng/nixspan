@@ -1,5 +1,6 @@
 gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
-    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date)
+    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od)
+external_programs=(cmp rev)
 
 # Use the Native linker and PE checks shared by the other utilities.
 gnu_prepare()(
@@ -41,9 +42,12 @@ gnu_prepare()(
         filenamecat-lgpl fprintftime gettime gettime-res hash-pjw hash-triple-simple
         malloc/scratch_buffer_grow malloc/scratch_buffer_grow_preserve md5 md5-stream
         parse-datetime posixtm posixver readtokens settime sha256 sha256-stream tempname time_rz
-        c-file-type dirchownmod file-type mkancesdirs mkdir-p savewd write-any-file yesno)
-    local units=("$recipe/platform.c" src/posix/{checked,clock,process,signals,termios,utf8}.c
-        "$src/src"/{chown-chown,chown-core,expand-common,group-list,iopoll,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
+        c-file-type dirchownmod file-type mkancesdirs mkdir-p savewd write-any-file yesno
+        acl-errno-valid c-strncasecmp c-strtod cl-strtod dtoastr dtotimespec file-has-acl
+        filevercmp ftoastr human idcache ldtoastr malloc/dynarray_resize mbswidth mkstemp-safer
+        mpsort nstrftime regex sig2str strsignal tmpdir xnanosleep xprintf xstrtol-error)
+    local units=("$recipe/platform.c" "$recipe/runtime.c" src/posix/{checked,clock,process,signals,termios,utf8}.c
+        "$src/src"/{chown-chown,chown-core,expand-common,group-list,iopoll,ls-ls,operand2sig,temp-stream,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
     for unit in "${lib[@]}"; do units+=("$src/lib/$unit.c"); done
     # Keep main objects out of the archive even when a gnulib file shares a name.
     local jobs=() members=() flags=() dest pid
@@ -55,6 +59,7 @@ gnu_prepare()(
         else
             dest="$obj/$unit.o"
             case $unit in
+                kill) flags=(-Dkill=nx_utility_kill); unit="$src/src/kill.c" ;;
                 base64) flags=(-DBASE_TYPE=64); unit="$src/src/basenc.c" ;;
                 md5sum) flags=(-DHASH_ALGO_MD5=1); unit="$src/src/digest.c" ;;
                 sha256sum) flags=(-DHASH_ALGO_SHA256=1); unit="$src/src/digest.c" ;;
@@ -70,5 +75,7 @@ gnu_prepare()(
     done
     for pid in "${jobs[@]}"; do wait "$pid" || exit 1; done
     "$tools/llvm-lib.exe" /out:"$obj/gnu.lib" "${members[@]}"
+    source ports/upstream/build.sh
+    prepare_external
     cp "$src/COPYING" "$native/COPYING.coreutils"
 )

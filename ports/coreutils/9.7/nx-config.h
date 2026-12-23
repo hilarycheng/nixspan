@@ -30,6 +30,7 @@ int fchdir(int);
 #define DEFAULT_POSIX2_VERSION 200112L
 #define _FILE_OFFSET_BITS 64
 #define GNU_PACKAGE PACKAGE_NAME
+#define strtold strtod
 #define strtoumax strtoull
 #define strtoimax strtoll
 #define HAVE_DIRENT_H 1
@@ -193,3 +194,31 @@ int getloadavg(double *,int);
 #define GNULIB_PARSE_DATETIME2 1
 int lchmod(const char *,mode_t);
 int faccessat(int,const char *,int,int);
+#define DT_FIFO 1
+#define DT_CHR 2
+#define DT_BLK 6
+#define DT_LNK 10
+#define DT_SOCK 12
+#define DT_WHT 14
+#define SIG2STR_MAX 32
+int sig2str(int,char *);
+int str2sig(const char *,int *);
+char *strsignal(int);
+char *strtok(char *,const char *);
+typedef off_t off64_t;
+#define c32iscntrl iswcntrl
+struct lconv {char *decimal_point,*thousands_sep,*grouping;};
+struct lconv *localeconv(void);
+#define IFTODT(x) (((x)>>12)&15)
+typedef long long blksize_t;
+#define vzprintf(f,a) vfprintf(stdout,f,a)
+#define vfzprintf vfprintf
+#define btowc(c) ((unsigned)(c)<128?(unsigned)(c):(unsigned)-1)
+int nanosleep(const struct timespec *,struct timespec *);
+#define _GL_DT_NOTDIR 32
+#define HAVE_LOCALE_H 1
+#define HAVE_NANOSLEEP 1
+#include <wchar.h>
+wint_t fgetwc(FILE *);
+wint_t fputwc(wchar_t,FILE *);
+#define secure_getenv getenv

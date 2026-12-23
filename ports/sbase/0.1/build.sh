@@ -15,18 +15,19 @@ source ports/procps-ng/4.0.4/build.sh
 # Nixspan-specific tools share the Native ABI, packaging and loader checks.
 local_source(){
     if [[ " ${gnu_programs[*]} " == *" $1 "* ]]; then echo gnu; return; fi
+    if [[ " ${external_programs[*]} " == *" $1 "* ]]; then echo upstream; return; fi
     case $1 in
         ps|top) echo procps ;;
-        kill|pgrep|pkill|lsof) echo ps ;;
+        pgrep|pkill|lsof) echo ps ;;
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
         free) echo system ;;
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
-        column|nl|tac|xxd|od) echo text ;;
+        column|xxd) echo text ;;
         ln|stat|du|df|tree|file) echo files ;;
-        which|env|xargs|time|timeout|watch) echo run ;;
+        which|xargs|time|timeout|watch) echo run ;;
         printf|seq) echo output ;;
         *) return 1 ;;
     esac
@@ -35,7 +36,7 @@ local_source(){
 compile_local(){
     local source_name
     source_name=$(local_source "$1") || return 1
-    if [[ $source_name == gnu || $source_name == procps ]]; then
+    if [[ $source_name == gnu || $source_name == upstream || $source_name == procps ]]; then
         if [[ $obj != "$2" ]]; then cp "$obj/$1.o" "$2/$1.o"; fi
         return 0
     fi
@@ -48,6 +49,9 @@ port_libs(){
         procps)
             if [[ $1 == top ]]; then libs+=("$obj/top.lib"); fi
             libs+=("$obj/procps.lib" "$obj/gnu.lib") ;;
+        upstream)
+            if [[ $1 == cmp ]]; then libs+=("$obj/diffutils.lib"); fi
+            libs+=("$obj/gnu.lib") ;;
         gnu) libs=("$obj/gnu.lib") ;;
     esac
 }
@@ -109,7 +113,7 @@ sbase()(
     source=$work/sbase-0.1
     cp "$source/LICENSE" "$native/LICENSE"
     local change
-    for change in ls-win64 ls-metadata ls-color sed-bounds; do
+    for change in sed-bounds; do
         "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"
     done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
@@ -141,14 +145,14 @@ sbase()(
         NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
         libutf.a libutil.a "${upstream[@]}"
     "${cc[@]}" /I"$sys/include" /I"$recipe" /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
-        /Fo"$work/" "$recipe"/{copy-check,find-nt,ls-nt,util-nt}.c
-    "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,ls-nt,util-nt}.obj
+        /Fo"$work/" "$recipe"/{copy-check,find-nt,util-nt}.c
+    "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,util-nt}.obj
     link_program(){
         local name=$1
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
         local extra=() libs
         port_libs "$name"
-        if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
+        if [[ $name == cp || $name == mv ]]; then extra+=(/stack:8388608); fi
         if ! local_source "$name" >/dev/null; then
             libs+=("$source/libutil.a" "$source/libutf.a" "$work/adapters.lib")
         fi
@@ -160,20 +164,19 @@ sbase()(
                 if (port=="gnu") {
                     want["set_program_name"]="gnu:progname.c.obj"
                     if (program=="cat") want["read"]=want["write"]="libc:io.obj"
+                } else if (port=="upstream") {
+                    if (program=="rev") want["fgetwc"]="gnu:runtime.c.obj"
+                    if (program=="cmp") want["buffer_lcm"]="diffutils:cmpbuf.c.obj"
                 } else {
-                if (program=="ls" || program=="find") {
+                if (program=="find") {
                     want["getpwuid"]=want["getgrgid"]="libc:identity.obj"
                     want["reallocarray"]="libc:heap.obj"
-                }
-                if (program=="find") {
                     want["fnmatch"]="libc:fnmatch.obj"
                     want["clock_gettime"]="libc:calendar.obj"
                     want["opendir"]=want["lstat"]="libc:fs.obj"
                 }
                 if (program=="cp") want["creat"]="libc:fs.obj"
                 if (program=="mv") want["rename"]="libc:fs.obj"
-                if (program=="rev") want["getline"]="libc:stream.obj"
-                if (program=="sleep" || program=="tail") want["sleep"]="libc:calendar.obj"
                 if (program=="sort") want["strtod"]=want["qsort"]="libc:convert.obj"
                 if (program=="grep") {
                     want["regcomp"]=want["regexec"]="libc:regex.obj"
@@ -184,13 +187,8 @@ sbase()(
                     want["regcomp"]=want["regexec"]=want["regfree"]="libc:regex.obj"
                     want["getline"]=want["ungetc"]=want["fmemopen"]="libc:stream.obj"
                 }
-                if (program=="cmp" || program=="split") want["getc"]="libc:stream.obj"
+                if (program=="split") want["getc"]="libc:stream.obj"
                 if (program=="split") want["putc"]="libc:stream.obj"
-                if (program=="ls") {
-                    want["opendir"]=want["readdir"]="libc:fs.obj"
-                    want["strftime"]="libc:calendar.obj"
-                    want["qsort"]="libc:convert.obj"
-                }
                 }
             }
             $2 in want && $4==want[$2] { delete want[$2] }

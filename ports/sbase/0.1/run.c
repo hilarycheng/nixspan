@@ -52,36 +52,6 @@ static int run(char **args,long long timeout,int timed)
     return WIFEXITED(status)?WEXITSTATUS(status):128+WTERMSIG(status);
 }
 
-static int envcmd(char **args)
-{
-    while(*args){
-        if(!strcmp(*args,"-i")){
-            while(*environ){
-                char *key=malloc(strlen(*environ)+1);
-                if(key) memcpy(key,*environ,strlen(*environ)+1);
-                if(!key) return 1;
-                char *eq=strchr(key,'=');
-                if(!eq) return 1;
-                *eq=0;
-                if(unsetenv(key)) return 1;
-                free(key);
-            }
-        }else if(!strcmp(*args,"-u")){
-            if(!*++args || unsetenv(*args)) return 2;
-        }else if(!strcmp(*args,"--")){args++;break;}
-        else{
-            char *eq=strchr(*args,'=');
-            if(!eq) break;
-            *eq=0;
-            if(setenv(*args,eq+1,1)) return 2;
-        }
-        args++;
-    }
-    if(*args) return run(args,0,0);
-    for(char **e=environ;*e;e++) puts(*e);
-    return ferror(stdout);
-}
-
 static int positive(char *s)
 {
     char *end;
@@ -157,7 +127,6 @@ int main(int argc,char **argv)
         }
         return rc;
     }
-    if(!strcmp(NX_NAME,"env")) return envcmd(a);
     if(!strcmp(NX_NAME,"xargs")) return xargs(a);
     if(!*a) return 2;
     if(!strcmp(NX_NAME,"timeout")){

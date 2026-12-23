@@ -80,6 +80,26 @@ int setenv(const char *name,const char *value,int overwrite)
     return 0;
 }
 
+int unsetenv(const char *);
+int nx_putenv(char *entry)
+{
+    if(!entry) return fail(EINVAL);
+    char *eq=strchr(entry,'=');
+    if(!eq) return unsetenv(entry);
+    size_t n=(size_t)(eq-entry);
+    if(!n || n>=32767) return fail(EINVAL);
+    if(strnlen(entry,32767)>=32767) return fail(E2BIG);
+    size_t i=0;
+    while(i<count && (strncmp(items[i],entry,n) || items[i][n]!='=')) ++i;
+    if(i==LIMIT) return fail(E2BIG);
+    if(items[i]==entry) return 0;
+    free(owned[i]);
+    owned[i]=NULL;
+    items[i]=entry;
+    if(i==count) count++;
+    return 0;
+}
+
 int unsetenv(const char *name)
 {
     size_t n;

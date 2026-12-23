@@ -1263,6 +1263,13 @@ int unlinkat(int fd,const char *name,int flags)
     return s<0?error(s):0;
 }
 
+int remove(const char *name)
+{
+    struct stat st;
+    if(lstat(name,&st)) return -1;
+    return unlinkat(AT_FDCWD,name,S_ISDIR(st.st_mode)?AT_REMOVEDIR:0);
+}
+
 int unlink(const char *name){return unlinkat(AT_FDCWD,name,0);}
 int rmdir(const char *name){return unlinkat(AT_FDCWD,name,AT_REMOVEDIR);}
 

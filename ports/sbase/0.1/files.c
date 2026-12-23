@@ -4,8 +4,6 @@
 #include <fcntl.h>
 #include "libc/stdio.h"
 
-int mkstemp(char *);
-
 #define IS(name) (!strcmp(NX_NAME,name))
 static int human,summary,all,errors;
 
@@ -101,23 +99,13 @@ static int inspect(const char *name,const char *format)
     return 0;
 }
 
-static int single(const char *name,const char *format,int follow)
+static int single(const char *name,const char *format)
 {
     if(IS("df")){
         unsigned long long total,free_bytes;
         if(rt_volume(name,&total,&free_bytes)) return -1;
         size_text(total);putchar('\t');size_text(total-free_bytes);putchar('\t');size_text(free_bytes);
         printf("\t%s\n",name);
-    }else if(IS("readlink") || IS("realpath")){
-        char buf[12289];
-        if(follow || IS("realpath")){
-            if(!rt_realpath(name,buf,sizeof buf)) return -1;
-        }else{
-            ssize_t n=readlink(name,buf,sizeof buf-1);
-            if(n<0) return -1;
-            buf[n]=0;
-        }
-        puts(buf);
     }else if(IS("tree") || IS("du")) walk(name,name,0);
     else return inspect(name,format);
     return 0;
@@ -127,7 +115,6 @@ int main(int argc,char **argv)
 {
     char **a=argv+1;
     const char *format=NULL;
-    int follow=0;
     if(IS("ln")){
         int sym=argc>1 && !strcmp(*a,"-s");
         if(argc!=3+sym) return 2;
@@ -135,22 +122,10 @@ int main(int argc,char **argv)
         if(sym?symlink(a[0],a[1]):link(a[0],a[1])){perror(a[1]);return 1;}
         return 0;
     }
-    if(IS("mktemp")){
-        int dir=argc>1 && !strcmp(*a,"-d");
-        if(argc>2+dir) return 2;
-        char tmp[]="/tmp/tmp.XXXXXX";
-        char *name=a[dir]?a[dir]:tmp;
-        int fd=dir?rt_mkdtemp(name):mkstemp(name);
-        if(fd<0){perror(name);return 1;}
-        if(!dir) close(fd);
-        puts(name);
-        return 0;
-    }
     if(IS("stat") && *a && !strcmp(*a,"-c")){
         if(argc<4) return 2;
         format=a[1];a+=2;
-    }else if(IS("readlink") && *a && !strcmp(*a,"-f")){follow=1;a++;}
-    else if(IS("du") || IS("tree") || IS("df")){
+    }else if(IS("du") || IS("tree") || IS("df")){
         for(;*a && **a=='-';a++){
             if(!strcmp(*a,"--")){a++;break;}
             for(char *p=*a+1;*p;p++){
@@ -164,6 +139,6 @@ int main(int argc,char **argv)
         if(!*a) *--a=".";
     }
     if(!*a) return 2;
-    for(;*a;a++) if(single(*a,format,follow)){perror(*a);errors=1;}
+    for(;*a;a++) if(single(*a,format)){perror(*a);errors=1;}
     return errors || ferror(stdout);
 }

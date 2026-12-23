@@ -12,6 +12,8 @@ void qsort_r(void *,size_t,size_t,int (*)(const void *,const void *,void *),void
 void qsort(void *,size_t,size_t,int (*)(const void *,const void *));
 char *getenv(const char *);
 int setenv(const char *,const char *,int);
+#define putenv nx_putenv
+int nx_putenv(char *);
 int unsetenv(const char *);
 char ***__p__environ(void);
 long strtol(const char *restrict,char **restrict,int);

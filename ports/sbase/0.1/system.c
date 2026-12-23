@@ -2,7 +2,6 @@
 #include "libc/stdio.h"
 #include <stddef.h>
 
-#define IS(name) (!strcmp(NX_NAME,name))
 typedef struct {
     ULONG reserved,timer,page_size,pages,low,high,granularity;
     ULONG_PTR minimum,maximum,affinity;
@@ -14,23 +13,6 @@ int main(int argc,char **argv)
 {
     const char *opt=argc>1?argv[1]:"";
     if(argc>2) return 2;
-    if(IS("id")){
-        if(!strcmp(opt,"-un") || !strcmp(opt,"-gn") || !strcmp(opt,"-Gn")){
-            puts("nixspan");
-        }else if(!strcmp(opt,"-u")) printf("%u\n",getuid());
-        else if(!strcmp(opt,"-g") || !strcmp(opt,"-G")) printf("%u\n",getgid());
-        else if(!*opt) printf("uid=%u(nixspan) gid=%u(nixspan) groups=%u(nixspan)\n",getuid(),getgid(),getgid());
-        else return 2;
-        return 0;
-    }
-    if(IS("uptime")){
-        struct { LONGLONG boot,now; BYTE tail[32]; } time;
-        if(*opt && strcmp(opt,"-p")) return 2;
-        if(NtQuerySystemInformation(SystemTimeOfDayInformation,&time,sizeof time,NULL)<0) return 1;
-        long long seconds=(time.now-time.boot)/10000000;
-        printf("up %lld days, %02lld:%02lld:%02lld\n",seconds/86400,seconds/3600%24,seconds/60%60,seconds%60);
-        return 0;
-    }
     Basic info;
     if(NtQuerySystemInformation(SystemBasicInformation,&info,sizeof info,NULL)<0) return 1;
     struct { LONGLONG times[4]; ULONG io_counts[3],available; BYTE tail[2048]; } perf;

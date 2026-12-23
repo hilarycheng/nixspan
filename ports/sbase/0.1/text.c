@@ -4,40 +4,6 @@
 
 #define IS(s) (!strcmp(NX_NAME,s))
 
-static int base64(FILE *f,int decode,int wrap)
-{
-    const char *table="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    unsigned bits=0,n=0,pad=0,col=0;
-    for(int c;(c=fgetc(f))!=EOF;){
-        if(decode){
-            if(c=='\r' || c=='\n') continue;
-            if(c=='='){if(++pad>2) return 1;continue;}
-            const char *p=strchr(table,c);
-            if(!p || !c || pad) return 1;
-            bits=bits*64+(unsigned)(p-table);
-            n+=6;
-            if(n>=8){n-=8;putchar((int)(bits>>n)&255);}
-        }else{
-            bits=bits*256+(unsigned)c;
-            n+=8;
-            while(n>=6){
-                n-=6;
-                putchar(table[(bits>>n)&63]);
-                if(++col==(unsigned)wrap){putchar('\n');col=0;}
-            }
-        }
-    }
-    if(decode) return n!=pad*2;
-    if(n){
-        putchar(table[(bits<<(6-n))&63]);
-        if(n==2) putchar('=');
-        putchar('=');
-        col++;
-    }
-    if(col && wrap) putchar('\n');
-    return ferror(f) || ferror(stdout);
-}
-
 static int dump(FILE *f,int plain,int reverse)
 {
     if(reverse){
@@ -137,16 +103,12 @@ int main(int argc,char **argv)
 {
     (void)argc;
     char **a=argv+1;
-    int decode=0,plain=0,reverse=0,all=0,wrap=76;
+    int plain=0,reverse=0,all=0;
     const char *sep=" \t";
     for(;*a && **a=='-' && (*a)[1];a++){
         char *v=*a;
         if(!strcmp(v,"--")){a++;break;}
-        if(IS("base64") && (!strcmp(v,"-d") || !strcmp(v,"--decode"))) decode=1;
-        else if(IS("base64") && (!strcmp(v,"-w0") || (!strcmp(v,"-w") && a[1] && !strcmp(a[1],"0")))){
-            if(!v[2]) a++;
-            wrap=0;
-        }else if(IS("column") && !strcmp(v,"-t")) continue;
+        if(IS("column") && !strcmp(v,"-t")) continue;
         else if(IS("column") && !strcmp(v,"-s") && a[1]) sep=*++a;
         else if(IS("nl") && !strcmp(v,"-ba")) all=1;
         else if(IS("xxd") && !strcmp(v,"-p")) plain=1;
@@ -158,8 +120,7 @@ int main(int argc,char **argv)
     if(*a && a[1]) return 2;
     FILE *f=!*a || !strcmp(*a,"-")?stdin:fopen(*a,"r");
     if(!f){perror(*a);return 1;}
-    int rc=IS("base64")?base64(f,decode,wrap):
-        IS("xxd") || IS("od")?dump(f,plain,reverse):lines(f,all,sep);
+    int rc=IS("xxd") || IS("od")?dump(f,plain,reverse):lines(f,all,sep);
     if(ferror(f) || ferror(stdout)) rc=1;
     if(f!=stdin) fclose(f);
     return rc;

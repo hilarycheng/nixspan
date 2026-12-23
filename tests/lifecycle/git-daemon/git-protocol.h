@@ -1,4 +1,5 @@
 #pragma once
+/* Keep the legacy Git daemon only for isolated comparisons. */
 #include <stdint.h>
 
 enum { NX_STATUS=0x5358474e, NX_VERSION=2, NX_SNAPSHOT=1, NX_FULL=3, NX_LIMIT=512 };

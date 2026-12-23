@@ -32,11 +32,9 @@ $recipe=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\ports\sbase\0
 if($recipe -cnotmatch '(?m)^sbase_programs=\(([a-z0-9_ \r\n]+)\)'){throw 'Invalid package list'}
 foreach($name in $Matches[1].Trim() -split '\s+'){
     Copy-PackageFile "$build\sbase\$name.exe" "bin\$name.exe"
-    if(Test-Path -LiteralPath "$build\sbase\$name.nx.dll"){
-        Copy-PackageFile "$build\sbase\$name.nx.dll" "bin\$name.nx.dll"
-        & python.exe -B "$PSScriptRoot\cross\pair.py" --verify "$root\bin\$name.exe" "$root\bin\$name.nx.dll"
-        if($LASTEXITCODE -ne 0){throw "Invalid installed module for $name"}
-    }
+    Copy-PackageFile "$build\sbase\$name.nx.dll" "bin\$name.nx.dll"
+    & python.exe -B "$PSScriptRoot\cross\pair.py" --verify "$root\bin\$name.exe" "$root\bin\$name.nx.dll"
+    if($LASTEXITCODE -ne 0){throw "Invalid installed module for $name"}
 }
 foreach($name in 'interactive','prompt','session'){
     Copy-PackageFile "$build\share\nixspan\$name.fish" "usr\share\nixspan\$name.fish"

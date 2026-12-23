@@ -44,7 +44,7 @@ def build(dest, lab):
     if lib != dest/'lib' or (lib/'libc.lib').exists():
         raise SystemExit('Use a fresh private SDK directory')
     lib.mkdir()
-    for name in ('crt0.obj', 'libc.lib', 'cross.sha256', 'ntdll.lib', 'support.lib'):
+    for name in ('crt0.obj', 'libc.lib', 'cross.sha256', 'ntdll.lib', 'support.lib', 'tool-stub.exe'):
         shutil.copyfile(lab/'sysroot/lib'/name, lib/name)
     subprocess.run(['bash', 'tools/cross/bootstrap.sh'], cwd=dest, check=True)
     for k in list(os.environ):
@@ -66,7 +66,8 @@ def build(dest, lab):
         (dest/'control/bin/nxgit').chmod(0o700)
         instrument_git(src, (lab/'prompt-timing').is_file())
         native.native(src)
-    shutil.copyfile(cache/'nxgit.exe', lab/'trace/bin/nxgit.exe')
+    for suffix in ('.exe', '.nx.dll'):
+        shutil.copyfile(cache/('git'+suffix), lab/'trace/bin'/('nxgit'+suffix))
 
 
 if __name__ == '__main__':

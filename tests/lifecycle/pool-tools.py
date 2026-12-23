@@ -47,7 +47,17 @@ def status():
 
 
 assert launch('nxpool', 'status').returncode == 125
+# Keep one shell alive so short-lived shells share the counters.
+owner = subprocess.Popen([check(bin_dir/'fish-pool.exe'), '-N', '-P', '-c',
+                          'echo ready > owner.ready; read -l done'],
+                         cwd=case, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                         creationflags=subprocess.CREATE_NO_WINDOW)
 try:
+    deadline = time.monotonic() + 10
+    while not (case/'owner.ready').exists():
+        if owner.poll() is not None or time.monotonic() >= deadline:
+            raise RuntimeError('Could not start the shared shell')
+        time.sleep(.02)
     assert fish('echo started').stdout.strip() == b'started'
     assert status()['leased'] == 0
     r = fish('set -lx NIXSPAN_FIXTURE "two words"; command printenv NIXSPAN_FIXTURE; '
@@ -94,11 +104,16 @@ try:
         assert status()['leased'] == before+3
     print('PASS shell startup, shared workers, pipeline, environment, redirection, late tool and mismatch')
 finally:
-    if launch('nxpool', 'status').returncode == 0:
-        assert launch('nxpool', 'stop').returncode == 0
-        for attempt in range(40):
-            if launch('nxpool', 'status').returncode == 125:
-                break
-            time.sleep(.1)
-        else:
-            raise AssertionError('test daemon did not stop')
+    try:
+        owner.communicate(b'done\n', timeout=10)
+    except subprocess.TimeoutExpired:
+        owner.kill()
+        owner.wait()
+        raise
+    for attempt in range(40):
+        if launch('nxpool', 'status').returncode == 125:
+            break
+        time.sleep(.1)
+    else:
+        launch('nxpool', 'stop')
+        raise AssertionError('test daemon did not stop')

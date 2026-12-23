@@ -3,6 +3,7 @@ from pathlib import Path
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tarfile
@@ -99,21 +100,19 @@ def native(src):
     local = work / 'local.obj'
     compile_unit(src, ['-O2', '-std=c17', '-U_MSC_VER', '-include', HERE / 'local.h',
                        '-c', HERE / 'local.c', '-o', local])
-    daemon = work / 'daemon.obj'
-    compile_unit(src, [*flags, '-std=c17', '-c', HERE / 'daemon.c', '-o', daemon])
-    service = [p for p in objects if p != work / 'obj/common-main.obj']
-    if len(service) + 1 != len(objects):
-        raise SystemExit('Missing upstream main')
-    for name, units in [('nxgit.exe', objects), ('nxgitd.exe', [daemon, *service])]:
-        out = work / name
-        compile_unit(src, [*units, local, work / 'zlib.lib', '-o', out])
+    run(src, CC, *objects, local, work / 'zlib.lib', '-o', work / 'git.exe',
+        env=dict(os.environ, NIXSPAN_TOOL_MODULES='1'))
+    images = (work / 'git.nx.dll', work / 'git.exe')
+    for out in images:
         pe = run(src, 'llvm-readobj', '--file-headers', '--coff-imports', '--coff-load-config', out).stdout
         imports = [s.strip().split(': ')[1].lower() for s in pe.splitlines() if s.strip().startswith('Name: ')]
-        if imports != ['ntdll.dll'] or not all(s in pe for s in (
+        if (imports != ['ntdll.dll'] or not all(s in pe for s in (
                 'IMAGE_SUBSYSTEM_NATIVE', 'IMAGE_DLL_CHARACTERISTICS_NX_COMPAT',
-                'IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE', 'IMAGE_DLL_CHARACTERISTICS_GUARD_CF',
-                'GuardCFCheckDispatch: 0x1', 'SecurityCookie: 0x1')):
+                'IMAGE_DLL_CHARACTERISTICS_DYNAMIC_BASE', 'IMAGE_DLL_CHARACTERISTICS_GUARD_CF'))
+                or not all(re.search(key + r': 0x[1-9a-fA-F]', pe)
+                           for key in ('GuardCFCheckDispatch', 'SecurityCookie'))):
             raise SystemExit('Native image verification failed')
+    for out in images:
         out.replace(work.parent / out.name)
 
 
@@ -137,7 +136,7 @@ def main():
         print('Linux reference checks:', len(checks), flush=True)
         native(src)
         shutil.copyfile(src / 'git', cache / 'linux-git')
-        print(cache / 'nxgit.exe')
+        print(cache / 'git.exe')
 
 
 if __name__ == '__main__':

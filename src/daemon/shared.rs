@@ -351,8 +351,8 @@ fn transaction(pool: &Pool, pipe: &mut Pipe, role: i32) -> bool {
     }
     false
 }
-fn serve(depth: usize) -> Result<u8, &'static str> {
-    let host = Host::start(depth).ok_or("cannot start host or pin the native worker")?;
+fn serve(depth: usize, managed: bool) -> Result<u8, &'static str> {
+    let host = Host::start(depth, managed).ok_or("cannot start host or pin the native worker")?;
     let ports = (0..4)
         .map(|i| Pipe::listen(i == 0))
         .collect::<Option<Vec<_>>>()
@@ -363,6 +363,9 @@ fn serve(depth: usize) -> Result<u8, &'static str> {
     );
     thread::scope(|scope| {
         scope.spawn(|| pool.refill());
+        if managed {
+            scope.spawn(|| host.watch());
+        }
         for mut pipe in ports {
             let pool = &pool;
             let host = &host;
@@ -412,7 +415,7 @@ fn run() -> Result<u8, &'static str> {
         .map(|x| x.into_string().map_err(|_| "invalid argument"))
         .collect::<Result<Vec<_>, _>>()?;
     let op = match args.first().map(String::as_str) {
-        Some("serve") if args.len() <= 2 => {
+        Some("serve" | "session") if args.len() <= 2 => {
             let depth = args
                 .get(1)
                 .map_or(Ok(16), |v| v.parse::<usize>())
@@ -420,7 +423,7 @@ fn run() -> Result<u8, &'static str> {
             if !(1..=64).contains(&depth) {
                 return Err("capacity must be 1..64");
             }
-            return serve(depth);
+            return serve(depth, args[0] == "session");
         }
         Some("stop") if args.len() == 1 => STOP,
         Some("status") if args.len() == 1 => STATUS,

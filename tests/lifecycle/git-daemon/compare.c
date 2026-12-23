@@ -1,8 +1,7 @@
-#define NX_PROMPT_POOL
-#define NX_FISH_PREWARM
 #include "win32-launch.c"
 #include <psapi.h>
-#include "core/git-protocol.h"
+#include "core/git-queries.h"
+#include "git-protocol.h"
 
 int ns_foreground(int pid){return pid>0;}
 
@@ -10,7 +9,7 @@ int ns_foreground(int pid){return pid>0;}
 
 typedef struct {
     Launch *child;
-    HANDLE input,output;
+    HANDLE input,output,repo,marker;
     uint32_t sent;
 } Session;
 
@@ -33,7 +32,6 @@ static void initialize(void)
     LaunchUser owner={0};
     CHECK(ordinary_user(&owner,GetCurrentProcess(),TRUE) && ns_session()==1);
     CHECK(session.count==4 && !wcscmp(home,L"/home"));
-    CHECK(!wcscmp(git_precreate,L"2") && git_prewarm==1);
     DWORD n=GetCurrentDirectoryW(MAX_PATH,cwd);
     CHECK(n && n<MAX_PATH && ns_valid_cwd(cwd,&session));
     const WCHAR *root=session.entry[0].base;
@@ -83,8 +81,8 @@ static Session connect_session(void)
     CHECK(s.child && warm_owned(s.child,image));
     WCHAR marker[MAX_PATH];
     CHECK(swprintf_s(marker,MAX_PATH,L"%ls\\.git",cwd)>0);
-    s.child->repo=pin_directory(cwd);
-    s.child->marker=pin_directory(marker);
+    s.repo=pin_directory(cwd);
+    s.marker=pin_directory(marker);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
     CHECK(QueryInformationJobObject(s.child->job,JobObjectExtendedLimitInformation,&limits,sizeof limits,NULL));
     DWORD mask=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
@@ -107,6 +105,7 @@ static void disconnect(Session *s,DWORD expected)
     CHECK(code==expected);
     CHECK(CloseHandle(s->output));
     ns_release(s->child);
+    CHECK(CloseHandle(s->repo) && CloseHandle(s->marker));
     *s=(Session){0};
 }
 
@@ -155,9 +154,8 @@ static Status existing(void)
         CHECK(CreatePipe(&r,&w,NULL,8192));
         HANDLE handles[3]={NULL,w,NULL};
         ULONG kind[3]={0,NS_WRITER,0};
-        BOOL handled=FALSE;
-        Launch *child=prompt_git(L"\\git.exe",line,environment,kind,handles,&pid,&handled);
-        CHECK(handled && child && child->prompt_bound);
+        Launch *child=prepare_native(L"git",line,environment,kind,handles,&pid,FALSE,cwd,NS_LAUNCH);
+        CHECK(child);
         CHECK(CloseHandle(w) && ns_resume(child,pid));
         DWORD code=ns_wait(child);
         ns_release(child);
@@ -253,6 +251,7 @@ static void negative(void)
     CHECK(DuplicateHandle(GetCurrentProcess(),orphan.child->pi.hProcess,GetCurrentProcess(),&witness,
                           SYNCHRONIZE,FALSE,0));
     ns_release(orphan.child);
+    CHECK(CloseHandle(orphan.repo) && CloseHandle(orphan.marker));
     CHECK(WaitForSingleObject(witness,3000)==WAIT_OBJECT_0);
     CHECK(CloseHandle(witness) && CloseHandle(orphan.input) && CloseHandle(orphan.output));
     last=snapshot(&keeper);
@@ -306,21 +305,15 @@ static void benchmark(void)
     Response first=snapshot(&live);
     Status ref=existing();
     compare(&ref,&first.status);
-    puts("sample,mode,pool_ms,once_first_ms,once_exit_ms,daemon_ms");
+    puts("sample,mode,standalone_ms,once_first_ms,once_exit_ms,daemon_ms");
     for(int i=-4;i<80;i++){
-        BOOL seed=(i&1)!=0;
-        BOOL early=(i&2)!=0;
+        BOOL early=(i&1)!=0;
         long long t0=0,t1=0;
         Response hot;
         if(early){
             t0=tick();
             hot=snapshot(&live);
             t1=tick();
-        }
-        if(seed){
-            prompt_seed(FALSE);
-            CHECK(prompt_slots[0] && prompt_slots[1]);
-            Sleep(120);
         }
         long long a=tick();
         Status v=existing();
@@ -340,7 +333,7 @@ static void benchmark(void)
         long long z=tick();
         compare(&ref,&fresh.status);
         if(i>=0){
-            printf("%d,%s,%.6f,%.6f,%.6f,%.6f\n",i,seed?"seed":"demand",
+            printf("%d,%s,%.6f,%.6f,%.6f,%.6f\n",i,early?"early":"late",
                    (b-a)*scale,(y-x)*scale,(z-y)*scale,(t1-t0)*scale);
             fflush(stdout);
         }

@@ -24,9 +24,13 @@ host=("$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentrop
 "$native/warm-test.exe"
 if [[ -n "${NIXSPAN_WARM_GIT:-}" ]]; then
     image=$NIXSPAN_WARM_GIT
-    [[ $image == build/*/bin/nxgit.exe && $image != *..* && -f $image && ! -L $image ]]
-    cp -- "$image" "$native/nxgit.exe"
-    check_native "$native/nxgit.exe"
+    [[ $image == build/*/bin/git.exe && $image != *..* && -f $image && ! -L $image ]]
+    module=${image%.exe}.nx.dll
+    [[ -f $module && ! -L $module ]]
+    cp -- "$image" "$module" "$native/"
+    check_native "$native/git.exe"
+    check_native "$native/git.nx.dll"
+    python.exe -B tools/cross/pair.py --verify "$native/git.exe" "$native/git.nx.dll"
     python.exe -B - "$lab" <<'PY'
 import ctypes
 import os

@@ -10,7 +10,7 @@
 #include "strbuf.h"
 #include "config.h"
 #include "wt-status.h"
-#include "../../../src/core/git-protocol.h"
+#include "git-protocol.h"
 
 extern size_t rt_heap_live(void);
 

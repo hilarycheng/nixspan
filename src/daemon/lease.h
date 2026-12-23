@@ -1,3 +1,5 @@
+#include "core/tool-pair.h"
+
 static SRWLOCK clients_lock=SRWLOCK_INIT;
 static struct { HANDLE process,image,module; DWORD pid; } leases[64];
 static BYTE session_key[NX_KEY];
@@ -49,26 +51,7 @@ static BOOL pin_tool(const WCHAR *name,HANDLE *image,HANDLE *module)
     if(!exe || !verified_pe(exe,IMAGE_SUBSYSTEM_NATIVE,FALSE) ||
        swprintf_s(path,MAX_PATH,L"%ls\\bin\\%ls.nx.dll",session.entry[0].base,name)<0) goto done;
     lib=lock_path(path,FALSE);
-    BY_HANDLE_FILE_INFORMATION info;
-    IMAGE_DOS_HEADER mz;
-    IMAGE_NT_HEADERS64 pe;
-    DWORD got;
-    if(!lib || !GetFileInformationByHandle(lib,&info) || info.nNumberOfLinks!=1 ||
-       !ReadFile(lib,&mz,sizeof mz,&got,NULL) || got!=sizeof mz || mz.e_magic!=IMAGE_DOS_SIGNATURE ||
-       mz.e_lfanew<(LONG)sizeof mz || mz.e_lfanew>1024*1024 ||
-       SetFilePointer(lib,mz.e_lfanew,NULL,FILE_BEGIN)==INVALID_SET_FILE_POINTER ||
-       !ReadFile(lib,&pe,sizeof pe,&got,NULL) || got!=sizeof pe ||
-       pe.Signature!=IMAGE_NT_SIGNATURE || pe.FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
-       !(pe.FileHeader.Characteristics&IMAGE_FILE_DLL) ||
-       pe.OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
-       pe.OptionalHeader.Subsystem!=IMAGE_SUBSYSTEM_NATIVE || pe.OptionalHeader.AddressOfEntryPoint) goto done;
-    BYTE tag[40],pair[40];
-    LARGE_INTEGER back={.QuadPart=-(LONGLONG)sizeof tag},size;
-    if(!GetFileSizeEx(lib,&size) || size.QuadPart<=(LONGLONG)sizeof pair || size.QuadPart>64*1024*1024 ||
-       !SetFilePointerEx(exe,back,NULL,FILE_END) || !ReadFile(exe,tag,sizeof tag,&got,NULL) ||
-       got!=sizeof tag || memcmp(tag,"NXTOOL02",8)) goto done;
-    ok=SetFilePointerEx(lib,back,NULL,FILE_END) && ReadFile(lib,pair,sizeof pair,&got,NULL) &&
-       got==sizeof pair && !memcmp(tag,pair,sizeof tag);
+    ok=lib && nx_valid_pair(exe,lib);
 done:
     if(ok){*image=exe;*module=lib;}
     else{

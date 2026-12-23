@@ -45,6 +45,7 @@ bash_package_entries()(
         images+=("$file")
         for name in "${programs[@]}"; do
             [[ ${file##*/} == "$name.exe" ]] && continue 2
+            [[ $name != bash && ${file##*/} == "$name.nx.dll" ]] && continue 2
         done
         return 1
     done
@@ -59,9 +60,9 @@ bash_package_entries()(
 publish_bash()(
     local package=$1 shell=$2 manifest=$3 clients=${4:-0} previous= name
     local -a files=(sbase-LICENSE bash.exe bin/bash.exe)
-    for name in "${sbase_programs[@]}"; do files+=("bin/$name.exe"); done
+    for name in "${sbase_programs[@]}"; do files+=("bin/$name.exe" "bin/$name.nx.dll"); done
     if [[ $clients == 1 ]]; then
-        files+=(bin/nc.exe bin/telnet.exe bin/curl.exe ports/nc.exe ports/telnet.exe ports/busybox-LICENSE)
+        files+=(bin/{nc,telnet,curl}.{exe,nx.dll} ports/nc.exe ports/telnet.exe ports/busybox-LICENSE)
     fi
     bash_package_entries "$package" "$clients" || { echo "Unexpected staged Bash entry" >&2; exit 1; }
     (cd "$package" && sha256sum -b -- "${files[@]}") > "$manifest" || exit 1

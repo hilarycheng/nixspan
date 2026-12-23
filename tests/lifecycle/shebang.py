@@ -13,8 +13,8 @@ env = {k:v for k,v in os.environ.items() if k.upper() in
 cwd = Path(tempfile.mkdtemp(dir=root/'tmp', prefix='script-'))
 env.update(PATH='/bin', TERM='xterm-256color', TMP=str(cwd), TEMP=str(cwd))
 
-def run(cmd, expected=0, output=None, data=b''):
-    p = sp.run([*shell, '-c', cmd], cwd=cwd, env=env, input=data, capture_output=True,
+def run(cmd, expected=0, output=None, data=b'', directory=cwd):
+    p = sp.run([*shell, '-c', cmd], cwd=directory, env=env, input=data, capture_output=True,
                creationflags=sp.CREATE_NO_WINDOW, timeout=15)
     assert (p.returncode==expected if expected is not None else p.returncode!=0), (
         shell, cmd, p.returncode, p.stdout, p.stderr)
@@ -55,3 +55,14 @@ for shell in [[root/'bin/fish.exe','-N','-P'],[root/'bin/bash.exe']]:
         run('./'+name,None)
         run('env ./'+name,None)
         assert not (cwd/'ran').exists()
+    # Maven restores its logical cwd after resolving its home in a subshell.
+    # The project is outside the mounts. Its parent must stay inaccessible.
+    with tempfile.TemporaryDirectory(dir=root.parent, prefix='external project ') as tmp:
+        project = Path(tmp)/'nested'
+        project.mkdir()
+        (project/'restore').write_bytes(
+            b'#!/bin/sh\nsaved=$(pwd)\nbase=$(cd /tmp && pwd) || exit 10\n'
+            b'cd "$saved" || exit 11\n[ "$PWD" = "$saved" ] || exit 12\n'
+            b'if cd .. 2>/dev/null; then exit 13; fi\n'
+            b'echo restored\n')
+        run('./restore', output=b'restored\n', directory=project)

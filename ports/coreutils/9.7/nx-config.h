@@ -231,3 +231,14 @@ int strverscmp(const char *,const char *);
 int mkostemp(char *,int);
 #define GNULIB_AREADLINKAT 1
 char *strtok_r(char *,const char *,char **);
+
+#define GNULIB_UNISTR_U8_UCTOMB 1
+#define RLIMIT_DATA 2
+#define RLIMIT_AS 9
+#define pthread_sigmask sigprocmask
+#define ETIMEDOUT 110
+int execlp(const char *,const char *,...);
+int execl(const char *,const char *,...);
+size_t strxfrm(char *,const char *,size_t);
+#define euidaccess eaccess
+void explicit_bzero(void *,size_t);

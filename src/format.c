@@ -6,7 +6,10 @@
 #include <errno.h>
 
 typedef struct { char *dst; size_t room,total; } Output;
-enum Length { NORMAL, BYTE_LEN, SHORT_LEN, LONG_LEN, WIDE_LEN, SIZE_LEN };
+#ifdef NX_STB_FLOAT
+#include <stb_sprintf.h>
+#endif
+enum Length { FLOAT_LEN, NORMAL, BYTE_LEN, SHORT_LEN, LONG_LEN, WIDE_LEN, SIZE_LEN };
 
 static int reject(int e){errno=e;return -1;}
 
@@ -88,9 +91,39 @@ static int render(Output *out,const char *p,va_list ap)
             if(*p=='h'){++p;len=BYTE_LEN;}
         }else if(*p=='z' || *p=='t'){++p;len=SIZE_LEN;}
         else if(*p=='j'){++p;len=WIDE_LEN;}
+        else if(*p=='L'){++p;len=FLOAT_LEN;}
         char spec=*p;
         if(!spec) return reject(EINVAL);
         ++p;
+#ifdef NX_STB_FLOAT
+        if(strchr("fFgGeEaA",spec)){
+            if(len!=NORMAL && len!=LONG_LEN && len!=FLOAT_LEN) return reject(EINVAL);
+            if(width>1048576 || precision>4096) return reject(EOVERFLOW);
+            double number=len==FLOAT_LEN?(double)va_arg(ap,long double):va_arg(ap,double);
+            char fmt[16],*q=fmt;
+            *q++='%';
+            if(left) *q++='-';
+            if(zero) *q++='0';
+            if(plus) *q++='+';
+            if(space) *q++=' ';
+            if(alt) *q++='#';
+            *q++='*';
+            *q++='.';
+            *q++='*';
+            *q++=spec=='F'?'f':spec;
+            *q=0;
+            if(precision<0) precision=6;
+            int cap=width+precision+512;
+            char *formatted=malloc((size_t)cap);
+            if(!formatted) return -1;
+            int n=stbsp_snprintf(formatted,cap,fmt,width,precision,number);
+            int rc=n<0 || n>=cap?reject(EOVERFLOW):emit(out,formatted,0,(size_t)n);
+            free(formatted);
+            if(rc) return -1;
+            continue;
+        }
+#endif
+        if(len==FLOAT_LEN) return reject(EINVAL);
         char buffer[32],prefix[2];
         const char *text;
         size_t size,head=0,zeros=0;

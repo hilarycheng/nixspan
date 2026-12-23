@@ -1,5 +1,5 @@
 gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
-    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du)
+    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du sort split printf seq)
 external_programs=(cmp rev grep sed find)
 
 # Use the Native linker and PE checks shared by the other utilities.
@@ -23,6 +23,8 @@ gnu_prepare()(
     python.exe -B "$recipe/headers.py" "$src" "$work/include"
     cp "$work/include"/getopt*.h "$src/lib"/getopt*.h "$obj/"
     python.exe -B tools/cross/unicode.py > "$work/include/unicode.inc"
+    source tools/host/stb-sprintf.sh
+    cp "$fmt" "$work/include/"
     resource=$("$tools/clang.exe" -print-resource-dir)
     local compiler=("$tools/clang.exe" --target=x86_64-pc-windows-msvc -std=gnu23 -O2
         -ffreestanding -fno-ms-compatibility -fno-short-wchar -U_WIN32 -U_WIN64 -D__NIXSPAN__ -DNATIVE
@@ -48,8 +50,10 @@ gnu_prepare()(
         mpsort nstrftime regex sig2str strsignal tmpdir xnanosleep xprintf xstrtol-error
         acl-internal copy-acl di-set exclude get-permissions ino-map mountlist openat-safer qcopy-acl set-permissions
         allocator areadlink areadlinkat careadlinkat chdir-long cloexec openat-die openat-proc
-        save-cwd selinux-at xstrtod)
-    local units=("$recipe/platform.c" "$recipe/runtime.c" src/posix/{checked,clock,process,signals,termios,utf8}.c
+        save-cwd selinux-at xstrtod
+        c-strtold cl-strtold heap mkostemp pthread-cond pthread-mutex pthread-thread rand-isaac randread
+        strnumcmp unicodeio unistr/u8-uctomb xstrtold)
+    local units=(src/format.c ports/procps-ng/4.0.4/term/float.c "$recipe/platform.c" "$recipe/runtime.c" src/posix/{checked,clock,process,signals,termios,utf8}.c
         "$src/src"/{chown-chown,chown-core,expand-common,group-list,iopoll,ls-ls,operand2sig,temp-stream,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
     for unit in "${lib[@]}"; do units+=("$src/lib/$unit.c"); done
     # Keep main objects out of the archive even when a gnulib file shares a name.
@@ -57,6 +61,7 @@ gnu_prepare()(
     for unit in "${units[@]}" "${gnu_programs[@]}"; do
         flags=()
         if [[ $unit == *.c ]]; then
+            if [[ $unit == src/format.c ]]; then flags=(-DNX_STB_FLOAT); fi
             if [[ $unit == */exclude.c ]]; then flags=(-DGNULIB_MCEL_PREFER=1); fi
             dest="$work/${unit##*/}.obj"
             members+=("$dest")
@@ -79,7 +84,12 @@ gnu_prepare()(
     done
     for pid in "${jobs[@]}"; do wait "$pid" || exit 1; done
     "$tools/llvm-lib.exe" /out:"$obj/gnu.lib" "${members[@]}"
-    source ports/upstream/build.sh
-    prepare_external
+    for unit in "${external_programs[@]}"; do
+        if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" $unit "* ]]; then
+            source ports/upstream/build.sh
+            prepare_external
+            break
+        fi
+    done
     cp "$src/COPYING" "$native/COPYING.coreutils"
 )

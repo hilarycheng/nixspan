@@ -28,7 +28,6 @@ local_source(){
         column|xxd) echo text ;;
         ln|stat|df|tree|file) echo files ;;
         which|xargs|time|timeout|watch) echo run ;;
-        printf|seq) echo output ;;
         *) return 1 ;;
     esac
 }
@@ -170,9 +169,6 @@ sbase()(
                 } else {
                 if (program=="cp") want["creat"]="libc:fs.obj"
                 if (program=="mv") want["rename"]="libc:fs.obj"
-                if (program=="sort") want["strtod"]=want["qsort"]="libc:convert.obj"
-                if (program=="split") want["getc"]="libc:stream.obj"
-                if (program=="split") want["putc"]="libc:stream.obj"
                 }
             }
             $2 in want && $4==want[$2] { delete want[$2] }

@@ -2,7 +2,7 @@
 <title>Fish with Oh My Fish and Git on Windows 11</title>
 <desc>Replay of median step times. Directory listings are shortened.</desc>
 <style>
-text{font:19px Consolas,"Liberation Mono",monospace;fill:#e5eef7}.title{font:bold 24px Arial,sans-serif}.muted{fill:#a6bcd2}.accent{fill:currentColor}.number{font:bold 25px Consolas,monospace;fill:currentColor}
+text{font:16px Consolas,"Liberation Mono",monospace;fill:#e5eef7}.title{font:bold 21px Arial,sans-serif}.muted{fill:#a6bcd2}.accent{fill:currentColor}.number{font:bold 22px Consolas,monospace;fill:currentColor}
 @keyframes tick{from{transform:translateY(0)}79.091123%,to{transform:translateY(-4520px)}} .tick{animation:tick 14.28732s steps(113,end) infinite}
 @keyframes s00{0%{opacity:0}3.0275%,100%{opacity:1}} .s00{animation:s00 14.28732s steps(1,end) infinite}
 @keyframes s01{0%{opacity:0}7.3815%,100%{opacity:1}} .s01{animation:s01 14.28732s steps(1,end) infinite}

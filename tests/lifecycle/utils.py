@@ -1,0 +1,56 @@
+"""Exercise utilities in a private Nixspan installation."""
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+root = Path(sys.argv[1]).resolve(strict=True)
+assert root.parent == Path.cwd()/'build' and root.name.startswith('pooltest-')
+phase = int(sys.argv[2])
+cwd = Path(tempfile.mkdtemp(dir=root/'tmp'))
+env = {k: v for k, v in os.environ.items() if k.upper() in
+       ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
+env.update(PATH='/bin', TERM='xterm-256color', TMP=str(cwd), TEMP=str(cwd))
+options = dict(cwd=cwd, env=env, creationflags=sp.CREATE_NO_WINDOW)
+fish = [root/'bin/fish.exe', '-N', '-P', '-c']
+
+
+def check(cmd, expect=None, code=0, data=b'', bash=False):
+    shell = [root/'bin/bash.exe', '-c'] if bash else fish
+    r = sp.run([*shell, cmd], input=data, capture_output=True, timeout=15, **options)
+    assert r.returncode == code and (expect is None or expect in r.stdout), (
+        cmd, r.returncode, r.stdout[:400], r.stderr[:400])
+    print('PASS', cmd, flush=True)
+    return r.stdout
+
+
+if phase == 1:
+    check('command ps aux', b'RSS(KiB)')
+    check('command top -b -n1', b'nxpool')
+    check('command pgrep -xl fish', b' fish')
+    check('command pgrep -x nonexistent', code=1)
+    check('command clear', b'\x1b[H\x1b[2J')
+    check('command tty', b'not a tty', 1)
+    check('command stty size', code=1)
+    check('command reset', code=1)
+    check('/bin/ps -ef', b'bash-native', bash=True)
+    check(f'command kill -0 {os.getpid()}', code=1)
+    for name in ['kill', 'pkill']:
+        gate = cwd/name
+        proc = sp.Popen([root/'bin/fish-pool.exe', '-N', '-P', '-c', f'echo ready > {name}; read -l done'],
+                        stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE, **options)
+        try:
+            for _ in range(200):
+                if gate.exists():
+                    break
+                time.sleep(.02)
+            assert gate.exists()
+            check(f'command kill -0 {proc.pid}')
+            assert check('command pgrep -x fish-pool').split() == [str(proc.pid).encode()]
+            check(f'command kill {proc.pid}' if name == 'kill' else 'command pkill -x fish-pool')
+            assert proc.wait(timeout=5) == 143
+        finally:
+            if proc.poll() is None:
+                proc.communicate(b'done\n', timeout=5)

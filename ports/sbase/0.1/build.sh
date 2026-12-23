@@ -2,7 +2,35 @@
 sbase_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 basename dirname unlink head tail rev uniq printenv sleep
                 paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed
-                date hostname whoami)
+                date hostname whoami ps reset clear tty stty kill pgrep pkill top)
+
+# Nixspan-specific tools share the Native ABI, packaging and loader checks.
+local_source(){
+    case $1 in
+        ps|kill|pgrep|pkill|top) echo ps ;;
+        clear|tty|stty) echo terminal ;;
+        reset) echo reset ;;
+        *) return 1 ;;
+    esac
+}
+
+compile_local(){
+    local source_name
+    source_name=$(local_source "$1") || return 1
+    "${cc[@]}" "${platform[@]}" /DNX_NAME=\"$1\" /Fo"$2/$1.o" "ports/sbase/0.1/$source_name.c"
+}
+
+utils()(
+    local native=$out/sbase obj=$out/obj/utils name
+    mkdir -p "$obj" "$native"
+    for name in "${sbase_programs[@]}"; do
+        local_source "$name" >/dev/null || continue
+        [[ " ${NX_UTILS:-} " == *" $name "* || -z ${NX_UTILS:-} ]] || continue
+        compile_local "$name" "$obj"
+        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o"
+        echo "$name OK"
+    done
+)
 
 sbase()(
     local src=build/upstream/sbase-0.1
@@ -39,11 +67,19 @@ sbase()(
     done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
     port=$(cygpath -am "$recipe")
+    local upstream=()
+    for name in "${sbase_programs[@]}"; do
+        if local_source "$name" >/dev/null; then
+            compile_local "$name" "$source"
+        else
+            upstream+=("$name.o")
+        fi
+    done
     # Use the upstream compile and archive rules. Native PE linking needs
     # Nixspan's entry point, import checks and per-program linker maps.
     "$work/usr/bin/make.exe" -s -j1 -C "$source" -f "$port/nixspan.mk" \
         NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
-        libutf.a libutil.a "${sbase_programs[@]/%/.o}"
+        libutf.a libutil.a "${upstream[@]}"
     "${cc[@]}" /I"$sys/include" /I"$recipe" /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
         /Fo"$work/" "$recipe"/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c
     "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,ls-nt,util-nt}.obj

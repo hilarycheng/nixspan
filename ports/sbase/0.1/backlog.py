@@ -16,8 +16,11 @@ with (root / 'build/upstream/sbase-0.1.tar.gz').open('rb') as src:
         make = tar.extractfile('sbase-0.1/Makefile').read().decode()
 bins = re.search(r'^BIN\s*=(.*)$', make.replace('\\\n', ' '), re.M)[1].split()
 built = re.search(r'sbase_programs=\(([^)]+)\)', recipe)[1].split()
-if set(built) - set(bins) or len(set(bins)) != len(bins) or len(set(built)) != len(built):
+local = {name for group in re.findall(r"^        ([a-z0-9_|]+)\) echo ",recipe,re.M)
+         for name in group.split("|")}
+if set(built) - set(bins) - local or len(set(bins)) != len(bins) or len(set(built)) != len(built):
     raise SystemExit('Unexpected or duplicate tool')
+built = [name for name in built if name not in local]
 missing = sorted(set(bins) - set(built))
 print(f'{len(built)} of {len(bins)} built, {len(missing)} missing')
 for i in range(0, len(missing), 8):

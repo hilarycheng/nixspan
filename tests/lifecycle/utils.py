@@ -151,6 +151,8 @@ if phase == 4:
     patch = check('command diff -u one two', b'+three', 1)
     check('command patch one',data=patch)
     assert (cwd/'one').read_bytes() == (cwd/'two').read_bytes()
+    check('command less --version', b'less 668')
+    assert check('/bin/less -F two', bash=True).replace(b'\r\n',b'\n')==(cwd/'two').read_bytes()
     for name in ('less','more','rg three'):
         check('command '+name+' two',b'three')
     check('/bin/rg three two',b'three',bash=True)

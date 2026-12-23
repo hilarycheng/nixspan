@@ -1,6 +1,6 @@
 gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
-    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od)
-external_programs=(cmp rev)
+    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du)
+external_programs=(cmp rev grep sed find)
 
 # Use the Native linker and PE checks shared by the other utilities.
 gnu_prepare()(
@@ -45,7 +45,10 @@ gnu_prepare()(
         c-file-type dirchownmod file-type mkancesdirs mkdir-p savewd write-any-file yesno
         acl-errno-valid c-strncasecmp c-strtod cl-strtod dtoastr dtotimespec file-has-acl
         filevercmp ftoastr human idcache ldtoastr malloc/dynarray_resize mbswidth mkstemp-safer
-        mpsort nstrftime regex sig2str strsignal tmpdir xnanosleep xprintf xstrtol-error)
+        mpsort nstrftime regex sig2str strsignal tmpdir xnanosleep xprintf xstrtol-error
+        acl-internal copy-acl di-set exclude get-permissions ino-map mountlist openat-safer qcopy-acl set-permissions
+        allocator areadlink areadlinkat careadlinkat chdir-long cloexec openat-die openat-proc
+        save-cwd selinux-at xstrtod)
     local units=("$recipe/platform.c" "$recipe/runtime.c" src/posix/{checked,clock,process,signals,termios,utf8}.c
         "$src/src"/{chown-chown,chown-core,expand-common,group-list,iopoll,ls-ls,operand2sig,temp-stream,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
     for unit in "${lib[@]}"; do units+=("$src/lib/$unit.c"); done
@@ -54,6 +57,7 @@ gnu_prepare()(
     for unit in "${units[@]}" "${gnu_programs[@]}"; do
         flags=()
         if [[ $unit == *.c ]]; then
+            if [[ $unit == */exclude.c ]]; then flags=(-DGNULIB_MCEL_PREFER=1); fi
             dest="$work/${unit##*/}.obj"
             members+=("$dest")
         else

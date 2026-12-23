@@ -228,7 +228,7 @@ bash_shell()(
     done
     cp "$out/sbase/LICENSE" "$work/sbase-LICENSE"
     local license
-    for license in COPYING.coreutils COPYING.diffutils COPYING.rev COPYING.procps COPYING.LIB.procps; do
+    for license in COPYING.coreutils COPYING.diffutils COPYING.find COPYING.grep COPYING.sed COPYING.rev COPYING.procps COPYING.LIB.procps; do
         [[ -f $out/sbase/$license && ! -L $out/sbase/$license ]]
         cp "$out/sbase/$license" "$work/"
     done

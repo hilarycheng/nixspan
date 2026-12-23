@@ -8,6 +8,14 @@ static char *args[MAX_ARGS+1];
 static char storage[LINE_CAP*3+1];
 static WCHAR word[LINE_CAP+1];
 
+const char *nx_program_name(void)
+{
+    const char *base=args[0]?args[0]:"";
+    for(const char *p=base;*p;p++)
+        if(*p=='/' || *p=='\\') base=p+1;
+    return base;
+}
+
 static int store_argument(int index,const WCHAR *value,ULONG n,ULONG *pos)
 {
     ULONG bytes=0;

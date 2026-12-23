@@ -175,6 +175,7 @@ int getgroups(int,gid_t *);
 #define POLLERR 8
 #define POLLRDBAND 128
 #define GNULIB_FOPEN_SAFER 1
+#define GNULIB_OPENAT_SAFER 1
 #define _GL_ATTRIBUTE_SPEC_PRINTF_STANDARD printf
 #define EAFNOSUPPORT 97
 #include <time.h>
@@ -222,3 +223,11 @@ int nanosleep(const struct timespec *,struct timespec *);
 wint_t fgetwc(FILE *);
 wint_t fputwc(wchar_t,FILE *);
 #define secure_getenv getenv
+
+#include <strings.h>
+#define mbscasecmp strcasecmp
+#define GNULIB_EXCLUDE_SINGLE_THREAD 1
+int strverscmp(const char *,const char *);
+int mkostemp(char *,int);
+#define GNULIB_AREADLINKAT 1
+char *strtok_r(char *,const char *,char **);

@@ -923,6 +923,26 @@ int openat(int fd,const char *name,int flags,...)
         if(flags&O_DIRECTORY) return fail(ENOTDIR);
         return open(name,flags);
     }
+    if(!(flags&O_DIRECTORY)){
+        if(fd==AT_FDCWD && !(flags&O_NOFOLLOW)){
+            int opened=open(name,flags);
+            if(opened>=0 || errno!=EISDIR || (flags&~O_CLOEXEC)) return opened;
+            return openat(AT_FDCWD,name,flags|O_DIRECTORY);
+        }
+        if(flags&~(O_CLOEXEC|O_NOFOLLOW)) return fail(EINVAL);
+        HANDLE file;
+        if(fd==AT_FDCWD){
+            if(acquire_mode(name,&file,FILE_READ_DATA,FILE_OPEN,0,0)) return -1;
+        }else{
+            HANDLE parent;
+            UNICODE_STRING child;
+            if(child_name(fd,name,&parent,&child) ||
+               acquire_child(parent,&child,&file,FILE_READ_DATA,0)) return -1;
+        }
+        int marked=system_file(file);
+        if(marked){NtClose(file);return marked<0?-1:fail(ELOOP);}
+        return rt_attach(file,flags);
+    }
     if((flags&~(O_CLOEXEC|O_NOFOLLOW))!=O_DIRECTORY) return fail(EINVAL);
     HANDLE h;
     if(fd==AT_FDCWD){

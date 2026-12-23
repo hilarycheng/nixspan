@@ -33,4 +33,39 @@ prepare_external(){
     "${compiler[0]}" -I"$dir/include" -include ports/upstream/rev.h \
         "${compiler[@]:1}" "$dir/text-utils/rev.c" -o "$obj/rev.o"
     sed -n '1,/\*\//p' "$dir/text-utils/rev.c" > "$native/COPYING.rev"
+
+    upstream_source grep 3.12 2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9 \
+        grep-3.12/{COPYING,src,lib}
+    upstream_source sed 4.9 6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181 \
+        sed-4.9/{COPYING,basicdefs.h,sed,lib}
+    upstream_source findutils 4.11.0 bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd \
+        findutils-4.11.0/{COPYING,find,lib,gl/lib}
+    local program units=() target
+    for program in grep sed find; do
+        support=()
+        if [[ $program == grep ]]; then
+            dir=$work/grep-3.12
+            units=(src/grep src/{dfasearch,kwsearch,kwset,searchutils} lib/{colorize-posix,dfa,localeinfo})
+        elif [[ $program == sed ]]; then
+            dir=$work/sed-4.9
+            units=(sed/sed sed/{compile,debug,execute,mbcs,regexp,utils} lib/{dfa,localeinfo,mkostemp,strverscmp})
+        else
+            dir=$work/findutils-4.11.0
+            units=(find/{ftsfind,exec,finddata,fstype,parser,pred,print,sharefile,tree,util}
+                lib/{bugreports,buildcmd,dircallback,extendbuf,fdleak,findutils-version,listfile,printquoted,qmark,regextype,safe-atoi,splitstring}
+                gl/lib/{modf,opendir-safer,timespec-sub,trunc})
+        fi
+        for name in "${units[@]}"; do
+            target="$work/$program-${name##*/}.obj"
+            if [[ ${name##*/} == "$program" || $name == find/ftsfind ]]; then
+                target="$obj/$program.o"
+            else
+                support+=("$target")
+            fi
+            "${compiler[0]}" -I"ports/upstream/$program" "${compiler[@]:1}" \
+                -I"$dir" -I"$dir/lib" -I"$dir/src" -I"$dir/sed" -I"$dir/find" -I"$dir/gl/lib" "$dir/$name.c" -o "$target"
+        done
+        "$tools/llvm-lib.exe" /out:"$obj/$program.lib" "${support[@]}"
+        cp "$dir/COPYING" "$native/COPYING.$program"
+    done
 }

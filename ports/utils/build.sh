@@ -2,7 +2,7 @@
 utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 basename dirname unlink head tail rev uniq printenv sleep
                 paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed
-                date hostname whoami ps reset clear tty stty kill pgrep pkill top
+                date hostname whoami ps reset clear tty stty kill pgrep pkill top htop
                 which env printf xargs yes seq tee time timeout watch nohup
                 ln readlink realpath stat du df tree file mktemp chmod chown
                 diff patch less more column nl tac xxd od base64 rg
@@ -24,7 +24,7 @@ local_source(){
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
-        curl|wget|ping|nc) echo console ;;
+        curl|wget|ping|nc|htop) echo console ;;
         diff|patch|less|rg) echo console ;;
         xargs|time|timeout|watch) echo run ;;
         *) return 1 ;;

@@ -8,9 +8,16 @@ procps_prepare()(
             "https://deb.debian.org/debian/pool/main/p/procps/procps_4.0.4.orig.tar.xz" -o "$archive"
     fi
     echo "$digest  $archive" | sha256sum -c -
+    local fmt=build/upstream/stb_sprintf.h
+    [[ ! -L $fmt ]]
+    if [[ ! -f $fmt ]]; then
+        curl -fsSL --proto '=https' --retry 2 --remove-on-error \
+            https://raw.githubusercontent.com/nothings/stb/f0569113c93ad095470c54bf34a17b36646bbbb5/stb_sprintf.h -o "$fmt"
+    fi
+    echo "e0b8c56e1084602290b9a17ef59f429b5293deb8cb9d8b0f20a14abc39b56520  $fmt" | sha256sum -c -
     work=$(mktemp -d "$obj/procps.XXXXXXXX")
     trap 'rm -rf -- "$work"' EXIT
-    bsdtar -xf "$archive" -C "$work" procps-ng-4.0.4/{local,src/ps,library,COPYING,COPYING.LIB}
+    bsdtar -xf "$archive" -C "$work" procps-ng-4.0.4/{local,src/ps,src/top,library,COPYING,COPYING.LIB}
     src=$work/procps-ng-4.0.4
     resource=$("$tools/clang.exe" -print-resource-dir)
     local flags=(/Gy /X /clang:-ffreestanding /clang:-fno-ms-compatibility /U_WIN32 /U_WIN64
@@ -22,6 +29,14 @@ procps_prepare()(
         "$src/src/ps"/{global,help,output,parser,select,signames,sortformat}.c
     "$tools/llvm-lib.exe" /out:"$obj/procps.lib" "$work"/*.obj
     "${cc[@]}" "${flags[@]}" /Fo"$obj/ps.o" "$src/src/ps/display.c"
+    local term=$recipe/term
+    cp "$fmt" "$work/"
+    cp "$obj/getopt.h" "$work/"
+    flags+=(/UNX_NAME /DNX_NAME=\"top\" /I"$term" /I"$work")
+    "${cc[@]}" "${flags[@]}" /Fo"$work/" "$recipe/compat.c" "$term"/{console,float}.c
+    "${cc[@]}" "${flags[@]}" /FIterminal.h /Fo"$work/" "$src/src/top/top_nls.c"
+    "${cc[@]}" "${flags[@]}" /FIterminal.h /Fo"$obj/top.o" "$src/src/top/top.c"
+    "$tools/llvm-lib.exe" /out:"$obj/top.lib" "$work"/{compat,console,float,top_nls}.obj
     cp "$src/COPYING" "$native/COPYING.procps"
     cp "$src/COPYING.LIB" "$native/COPYING.LIB.procps"
 )

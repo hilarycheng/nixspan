@@ -15,7 +15,6 @@ static int number(const char *arg)
 static int usage(void)
 {
     fprintf(stderr,"usage: %s %s\n",NX_NAME,
-        !strcmp(NX_NAME,"top")?"[-b] [-n count] [-d seconds]":
         !strcmp(NX_NAME,"kill")?"[-0|-9|-15] pid ...":
         !strcmp(NX_NAME,"pgrep")?"[-ilx] pattern":
         "[-ix] [-0|-9|-15] pattern");
@@ -67,10 +66,9 @@ static int open_files(int argc,char **argv)
 int main(int argc,char **argv)
 {
     if(!strcmp(NX_NAME,"lsof")) return open_files(argc,argv);
-    int top=!strcmp(NX_NAME,"top"),kill=!strcmp(NX_NAME,"kill");
+    int kill=!strcmp(NX_NAME,"kill");
     int pkill=!strcmp(NX_NAME,"pkill"),grep=pkill || !strcmp(NX_NAME,"pgrep");
-    int detail=top,sig=15,exact=0,show=0,flags=REG_EXTENDED,batch=!isatty(1);
-    int count=top && !batch?-1:1,delay=2,i=1;
+    int sig=15,exact=0,show=0,flags=REG_EXTENDED,i=1;
     for(;i<argc && argv[i][0]=='-';i++){
         char *a=argv[i]+1;
         if(!strcmp(a,"-")){i++;break;}
@@ -84,11 +82,6 @@ int main(int argc,char **argv)
                 else if(*a=='x') exact=1;
                 else return usage();
             }
-        }else if(top && !strcmp(a,"b")) batch=1;
-        else if(top && (*a=='n' || *a=='d')){
-            int v=number(a[1]?a+1:++i<argc?argv[i]:"");
-            if(v<1) return usage();
-            if(*a=='n') count=v; else delay=v;
         }else return usage();
     }
     if(kill?i==argc:argc-i!=grep) return usage();
@@ -105,45 +98,31 @@ int main(int argc,char **argv)
     }
     regex_t regex;
     if(grep && regcomp(&regex,argv[i],flags)) return usage();
-    do{
-        struct nx_process *list;
-        int size=nx_processes(&list);
-        if(size<0){
-            fprintf(stderr,"%s: cannot list processes\n",NX_NAME);
-            return 1;
-        }
-        if(top && !batch) fputs("\033[H\033[2J",stdout);
-        if(!grep) puts(detail?"    PID    PPID   RSS(KiB)  THREADS CMD":"    PID    PPID CMD");
-        for(int k=0;k<size;k++){
-            const struct nx_process *p=&list[k];
-            if(p->pid!=getpid() || !grep){
-                const char *name=p->pid==getpid()?NX_NAME:p->name;
-                unsigned id=(unsigned)p->pid;
-                if(grep){
-                    regmatch_t m;
-                    if(!regexec(&regex,name,1,&m,0) && (!exact || (!m.rm_so && (size_t)m.rm_eo==strlen(name)))){
-                        matched=1;
-                        if(pkill){
-                            if(!nx_process_signal(p->pid,name,sig)){
-                                fprintf(stderr,"pkill: %u: permission denied\n",id);
-                                failed=1;
-                            }
-                        }else if(show) printf("%u %s\n",id,name);
-                        else printf("%u\n",id);
-                    }
-                }else{
-                    unsigned parent=(unsigned)p->ppid;
-                    printf("%7u %7u ",id,parent);
-                    if(detail) printf("%10zu %8u ",(size_t)(p->resident/1024),p->threads);
-                    puts(name);
+    struct nx_process *list;
+    int size=nx_processes(&list);
+    if(size<0){
+        fprintf(stderr,"%s: cannot list processes\n",NX_NAME);
+        return 1;
+    }
+    for(int k=0;k<size;k++){
+        const struct nx_process *p=&list[k];
+        if(p->pid==getpid()) continue;
+        const char *name=p->name;
+        unsigned id=(unsigned)p->pid;
+        regmatch_t m;
+        if(!regexec(&regex,name,1,&m,0) && (!exact || (!m.rm_so && (size_t)m.rm_eo==strlen(name)))){
+            matched=1;
+            if(pkill){
+                if(!nx_process_signal(p->pid,name,sig)){
+                    fprintf(stderr,"pkill: %u: permission denied\n",id);
+                    failed=1;
                 }
-            }
+            }else if(show) printf("%u %s\n",id,name);
+            else printf("%u\n",id);
         }
-        free(list);
-        if(ferror(stdout) || fflush(stdout)) return 1;
-        if(count>0) count--;
-        if(count) sleep((unsigned)delay);
-    }while(count);
-    if(grep) regfree(&regex);
-    return failed || (grep && !matched);
+    }
+    free(list);
+    if(ferror(stdout) || fflush(stdout)) return 1;
+    regfree(&regex);
+    return failed || !matched;
 }

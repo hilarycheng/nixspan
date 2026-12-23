@@ -965,9 +965,15 @@ static LONG serve(Launch *child)
         tty->raw=!(mode&ENABLE_LINE_INPUT)?1u:(mode&ENABLE_ECHO_INPUT)?0u:2u;
         return 0;
     }
+    if(!count && (op==TTY_FLUSH || op==TTY_TEMP_RAW)){
+        if(!ns_foreground((int)child->pi.dwProcessId)) return -1;
+        if(op==TTY_TEMP_RAW) return shell_input(child,input,mode,TTY_RAW,0);
+        discard_read(child->reader);
+        return FlushConsoleInputBuffer(input)?0:-1;
+    }
     if(!count && (op==TTY_NOECHO || op==TTY_LINE || op==TTY_RAW)){
         if(!ns_foreground((int)child->pi.dwProcessId)) return -1;
-        if(child->shell && (op==TTY_RAW || child->raw)){
+        if((child->shell && op==TTY_RAW) || child->raw){
             if(op==TTY_NOECHO) return -1;
             return shell_input(child,input,mode,op,count);
         }
@@ -983,7 +989,7 @@ static LONG serve(Launch *child)
         discard_read(child->reader);
         return SetConsoleMode(input,next)?0:-1;
     }
-    if(child->shell && (op!=TTY_READ || child->raw)) return shell_input(child,input,mode,op,count);
+    if(child->raw || (child->shell && op!=TTY_READ)) return shell_input(child,input,mode,op,count);
     if(op!=TTY_READ || count!=TTY_CAP || !(mode&ENABLE_LINE_INPUT)) return -1;
     /* The shell gives the terminal to the group just after spawn. */
     for(int i=0;!ns_foreground((int)child->pi.dwProcessId);i++){

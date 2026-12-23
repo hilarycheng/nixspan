@@ -17,6 +17,7 @@ gnu_prepare()(
     "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$src" < "$recipe/noacl.patch"
     "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$src" < "$recipe/console.patch"
     cp "$src/lib/getopt_.h" "$work/getopt.h"
+    cp "$work/getopt.h" "$obj/getopt.h"
     cp "$src/lib/fts_.h" "$work/fts.h"
     python.exe -B tools/cross/unicode.py > "$work/unicode.inc"
     resource=$("$tools/clang.exe" -print-resource-dir)

@@ -45,7 +45,11 @@ if phase == 1:
     check('command ps aux', b'%CPU %MEM')
     check('command ps -eo pid,ppid,comm --sort=pid',b'nxworker')
     check(f'command ps -p {os.getpid()} -o pid=',code=1)
-    check('command top -b -n1', b'nxpool')
+    check('command top -V', b'top from procps-ng')
+    check('command top -b -n1 -w 160', b'nxpool')
+    frames=check('command top -b -n2 -d 0.1 -w 160', b'Mem')
+    assert frames.count(b'Tasks:')==2 and b'Cpu' in frames
+    check('command top -b -n1 -p 0 -w 160',b'top')
     check('command pgrep -xl fish', b' fish')
     check('command pgrep -x nonexistent', code=1)
     check('command clear', b'\x1b[H\x1b[2J')

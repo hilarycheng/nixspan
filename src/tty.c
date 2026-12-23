@@ -448,7 +448,15 @@ int tcgetattr(int fd,struct termios *out)
     return 0;
 }
 
-int tcsetattr(int fd,int action,const struct termios *in)
+int rt_tty_flush(int fd)
+{
+    if(!isatty(fd) || acquire()) return -1;
+    if(foreground() || transact(TTY_FLUSH,0)) return finish(-1);
+    message->pos=message->len=0;
+    return finish(0);
+}
+
+int rt_set_console(int fd,int action,const struct termios *in,int temporary)
 {
     if(!isatty(fd)) return -1;
     if(!in) return fail(EFAULT);
@@ -460,5 +468,10 @@ int tcsetattr(int fd,int action,const struct termios *in)
     if(!raw && ((in->c_lflag&~ECHO)!=ICANON || in->c_iflag!=ICRNL)) return fail(EINVAL);
     if(acquire()) return -1;
     if(foreground()) return finish(-1);
-    return finish(transact(raw?TTY_RAW:(in->c_lflag&ECHO)?TTY_LINE:TTY_NOECHO,0));
+    return finish(transact(raw?(temporary?TTY_TEMP_RAW:TTY_RAW):(in->c_lflag&ECHO)?TTY_LINE:TTY_NOECHO,0));
+}
+
+int tcsetattr(int fd,int action,const struct termios *in)
+{
+    return rt_set_console(fd,action,in,0);
 }

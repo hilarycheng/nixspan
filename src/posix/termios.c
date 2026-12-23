@@ -9,7 +9,16 @@
 #undef tcsetattr
 #undef read
 
+int rt_set_console(int,int,const struct nx_console_mode *,int);
+int rt_tty_flush(int);
 static int input_signals;
+
+int tcflush(int fd,int what)
+{
+    if(what==TCIFLUSH) return rt_tty_flush(fd);
+    errno=EINVAL;
+    return -1;
+}
 static const cc_t defaults[NCCS]={1,0,0,0,4,0,127,21,3,17,19};
 
 /* A Windows console has no programmable serial line rate. */
@@ -55,7 +64,11 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
     console.c_lflag=mode->c_lflag&~ISIG;
     console.c_cflag=0;
     memcpy(console.c_cc,mode->c_cc,n);
-    if(tcsetattr(fd,action,&console)) return -1;
+    if(action==TCSAFLUSH){
+        if(tcflush(fd,TCIFLUSH)) return -1;
+        if(!(mode->c_lflag&ICANON)) console.c_iflag&=~(BRKINT|ICRNL);
+        if(rt_set_console(fd,TCSADRAIN,&console,1)) return -1;
+    }else if(tcsetattr(fd,action,&console)) return -1;
     input_signals=!!(mode->c_lflag&ISIG);
     return 0;
 }

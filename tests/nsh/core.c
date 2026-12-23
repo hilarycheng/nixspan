@@ -29,6 +29,7 @@ int main(int argc,char **argv)
     (void)argv;
     term=open_session(L"NSH_SESSION",sizeof(Terminal));
     if(unsetenv("NSH_SESSION") || unsetenv("PATH")) return 124;
+    if(setenv("LANG","C.UTF-8",1)) return 124;
     if(term->search[LINE-1] || (term->search[0] && setenv("PATH",term->search,1))) return 124;
     rt_set_io(terminal_read,terminal_write);
     if(term->signature!=SIGNATURE || term->owner!=(DWORD)getppid() ||

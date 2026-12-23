@@ -1,5 +1,7 @@
 #pragma once
 #include_next <config.h>
+#include <locale.h>
+#define HAVE_SETLOCALE 1
 #undef PACKAGE_NAME
 #undef PACKAGE
 #undef PACKAGE_BUGREPORT

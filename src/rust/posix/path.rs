@@ -46,7 +46,7 @@ pub fn bin() -> Result<PathBuf> {
         return Ok(root.to_owned());
     }
     let exe = std::env::current_exe().map_err(from_io)?;
-    Ok(exe.parent().ok_or(Error::ENOENT)?.join("sbase"))
+    Ok(exe.parent().ok_or(Error::ENOENT)?.join("utils"))
 }
 
 pub fn command(s: &str) -> Result<&str> {

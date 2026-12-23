@@ -147,7 +147,7 @@ tty_test(){
     link_native tty-test "$obj/tty-test.obj"
 }
 fish_probe(){
-    local native=$out/sbase
+    local native=$out/utils
     [[ -d $native && ! -L $native && -f build/fish/fish-probe.lib ]]
     tty_test
     link_native fish-probe /include:main build/fish/fish-probe.lib
@@ -171,7 +171,7 @@ fish_probe(){
     bash tests/fish-probe.sh "$out"
 }
 fish_cargo(){
-    local native=$out/sbase inputs=build/fish
+    local native=$out/utils inputs=build/fish
     [[ ! -L $native && ! -L $inputs ]]
     mkdir -p "$native"
     link_native pcre2-test /stack:8388608 "$inputs/pcre2-test.obj" "$inputs/pcre2-32.lib"
@@ -207,30 +207,29 @@ bash_shell()(
         shell=$out/bash-clients
         clients=1
     fi
-    source ports/sbase/0.1/build.sh
+    source ports/utils/build.sh
     [[ -f build/bash/bash.exe && ! -L build/bash && ! -L build/bash/bash.exe ]]
-    [[ ! -L $shell && ! -L $shell/bin && ! -L $out/sbase && ! -L $out/sbase/LICENSE ]]
+    [[ ! -L $shell && ! -L $shell/bin && ! -L $out/utils ]]
     work=$(mktemp -d "$out/bash-stage.XXXXXXXX")
     trap 'rm -rf -- "$work"' EXIT
     mkdir "$work/bin"
     # Ignore build probes and stale utilities. Check exactly the images being installed.
-    for name in bash "${sbase_programs[@]}"; do
-        image=$out/sbase/$name.exe
+    for name in bash "${utility_programs[@]}"; do
+        image=$out/utils/$name.exe
         if [[ $name == bash ]]; then image=build/bash/bash.exe; fi
         [[ -f $image && ! -L $image ]]
         cp "$image" "$work/bin/"
         check_native "$work/bin/$name.exe"
         if [[ $name != bash ]]; then
-            [[ -f $out/sbase/$name.nx.dll && ! -L $out/sbase/$name.nx.dll ]]
-            cp "$out/sbase/$name.nx.dll" "$work/bin/"
+            [[ -f $out/utils/$name.nx.dll && ! -L $out/utils/$name.nx.dll ]]
+            cp "$out/utils/$name.nx.dll" "$work/bin/"
             python.exe -B tools/cross/pair.py --verify "$work/bin/$name.exe" "$work/bin/$name.nx.dll"
         fi
     done
-    cp "$out/sbase/LICENSE" "$work/sbase-LICENSE"
     local license
-    for license in COPYING.coreutils COPYING.diffutils COPYING.find COPYING.grep COPYING.sed COPYING.rev COPYING.procps COPYING.LIB.procps; do
-        [[ -f $out/sbase/$license && ! -L $out/sbase/$license ]]
-        cp "$out/sbase/$license" "$work/"
+    for license in "${utility_licenses[@]}"; do
+        [[ -f $out/utils/$license && ! -L $out/utils/$license ]]
+        cp "$out/utils/$license" "$work/"
     done
     if (( clients )); then
         local stage=build/clients/stage
@@ -308,7 +307,7 @@ bash_shell()(
     # Keep all completion fixtures outside the publication unit.
     mkdir "$work/fixtures" "$work/package"
     mv -- "$work/bin/"{gr_directory,gr_data,gr_console,gr.dot}.exe "$work/fixtures/"
-    mv -- "$work/bin" "$work/bash.exe" "$work/sbase-LICENSE" "$work"/COPYING.* "$work/package/"
+    mv -- "$work/bin" "$work/bash.exe" "$work"/COPYING.* "$work/package/"
     if (( clients )); then mv -- "$work/ports" "$work/package/"; fi
     # This exact interpreter already ran in another directory. Check the
     # forked child too. Parent-only lookup missed a Windows relocation bug.
@@ -331,7 +330,7 @@ bash_shell()(
 fish_shell(){
     local inputs=build/fish
     [[ -d $inputs && ! -L $inputs && -f $inputs/fish-shell.lib && -f $inputs/pcre2-32.lib ]]
-    [[ -f $out/sbase/cat.exe && -f $out/sbase/grep.exe ]] || { echo "Run llvm.cmd sbase first" >&2; exit 1; }
+    [[ -f $out/utils/cat.exe && -f $out/utils/grep.exe ]] || { echo "Run llvm.cmd utils first" >&2; exit 1; }
     "${cc[@]}" /UNATIVE /MD /Isrc /Fo"$obj/win32-launch.obj" src/win32-launch.c
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /stack:8388608 /include:main /out:"$out/fish.exe" \
@@ -433,7 +432,7 @@ case ${1:-all} in
     bash|bash-clients) bash_shell "$1" ;;
     fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;
     fish-pipeline)
-        [[ -f $out/sbase/cat.exe && -f $out/sbase/grep.exe ]] || { echo "Run llvm.cmd sbase first" >&2; exit 1; }
+        [[ -f $out/utils/cat.exe && -f $out/utils/grep.exe ]] || { echo "Run llvm.cmd utils first" >&2; exit 1; }
         export NIXSPAN_TEST_PIPELINE=1
         runtime; core; shell; fish_cargo ;;
     fish-probe) runtime; core; shell; fish_probe ;;
@@ -449,8 +448,7 @@ case ${1:-all} in
     awk|awk-check) source ports/awk/20261106/build.sh ;;
     console-ports) source tools/console-ports.sh ;;
     utility-shells) source tools/utility-shells.sh; utility_shells ;;
-    utils) runtime; source ports/sbase/0.1/build.sh; utils ;;
-    sbase) runtime; core; shell; source ports/sbase/0.1/build.sh; sbase; bash tests/sbase.sh "$out" ;;
+    utils) runtime; source ports/utils/build.sh; utils ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;
 esac

@@ -16,7 +16,7 @@ rename_bash_package(){
 # Only the pinned recipe defines which entries can appear in the command path.
 bash_package_entries()(
     local dir=$1 clients=${2:-0} file name links count
-    local -a programs=(bash "${sbase_programs[@]}") images=()
+    local -a programs=(bash "${utility_programs[@]}") images=()
     [[ $clients == 0 || $clients == 1 ]] || return 1
     if [[ $clients == 1 ]]; then programs+=(nc telnet curl); fi
     shopt -s dotglob nullglob
@@ -34,7 +34,10 @@ bash_package_entries()(
                         *) return 1 ;;
                     esac
                 done ;;
-            bash.exe|sbase-LICENSE)
+            COPYING.*)
+                [[ -f $file && ! -L $file ]] || return 1
+                [[ " ${utility_licenses[*]} " == *" ${file##*/} "* ]] || return 1 ;;
+            bash.exe)
                 [[ -f $file && ! -L $file ]] || return 1
                 if [[ ${file##*/} == bash.exe ]]; then images+=("$file"); fi ;;
             *) return 1 ;;
@@ -59,8 +62,8 @@ bash_package_entries()(
 
 publish_bash()(
     local package=$1 shell=$2 manifest=$3 clients=${4:-0} previous= name
-    local -a files=(sbase-LICENSE bash.exe bin/bash.exe)
-    for name in "${sbase_programs[@]}"; do files+=("bin/$name.exe" "bin/$name.nx.dll"); done
+    local -a files=("${utility_licenses[@]}" bash.exe bin/bash.exe)
+    for name in "${utility_programs[@]}"; do files+=("bin/$name.exe" "bin/$name.nx.dll"); done
     if [[ $clients == 1 ]]; then
         files+=(bin/{nc,telnet,curl}.{exe,nx.dll} ports/nc.exe ports/telnet.exe ports/busybox-LICENSE)
     fi

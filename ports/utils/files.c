@@ -5,15 +5,7 @@
 #include "libc/stdio.h"
 
 #define IS(name) (!strcmp(NX_NAME,name))
-static int human,all,errors;
-
-static void size_text(unsigned long long bytes)
-{
-    if(!human){printf("%llu",(bytes+1023)/1024);return;}
-    int i=0;
-    while(bytes>=1024 && i<6){bytes=(bytes+512)/1024;i++;}
-    printf("%llu%c",bytes,"BKMGTPE"[i]);
-}
+static int all,errors;
 
 static void walk(const char *path,const char *leaf,int depth)
 {
@@ -66,65 +58,33 @@ static const char *kind(const char *path,struct stat *st)
     return ascii?"ASCII text":"text";
 }
 
-static int inspect(const char *name,const char *format)
+static int inspect(const char *name)
 {
     struct stat st;
     if(lstat(name,&st)) return -1;
     const char *type=kind(name,&st);
     if(!type) return -1;
-    if(IS("file")) return printf("%s: %s\n",name,type)<0?-1:0;
-    if(!format) format="  File: %n\n  Size: %s\tBlocks: %b\t%F\nAccess: %a\tLinks: %h\tInode: %i\nModify: %Y";
-    for(const char *p=format;*p;p++){
-        if(*p!='%'){putchar(*p);continue;}
-        switch(*++p){
-        case '%': putchar('%');break;
-        case 'F': fputs(type,stdout);break;
-        case 'n': fputs(name,stdout);break;
-        case 'a': printf("%o",st.st_mode&0777);break;
-        case 's': printf("%lld",st.st_size);break;
-        case 'b': printf("%lld",st.st_blocks);break;
-        case 'h': printf("%u",st.st_nlink);break;
-        case 'i': printf("%llu",st.st_ino);break;
-        case 'Y': printf("%lld",st.st_mtime);break;
-        default: errno=EINVAL;return -1;
-        }
-    }
-    putchar('\n');
-    return 0;
-}
-
-static int single(const char *name,const char *format)
-{
-    if(IS("df")){
-        unsigned long long total,free_bytes;
-        if(rt_volume(name,&total,&free_bytes)) return -1;
-        size_text(total);putchar('\t');size_text(total-free_bytes);putchar('\t');size_text(free_bytes);
-        printf("\t%s\n",name);
-    }else if(IS("tree")) walk(name,name,0);
-    else return inspect(name,format);
-    return 0;
+    return printf("%s: %s\n",name,type)<0?-1:0;
 }
 
 int main(int argc,char **argv)
 {
+    (void)argc;
     char **a=argv+1;
-    const char *format=NULL;
-    if(IS("stat") && *a && !strcmp(*a,"-c")){
-        if(argc<4) return 2;
-        format=a[1];a+=2;
-    }else if(IS("tree") || IS("df")){
+    if(IS("tree")){
         for(;*a && **a=='-';a++){
             if(!strcmp(*a,"--")){a++;break;}
             for(char *p=*a+1;*p;p++){
                 if(*p=='a') all=1;
-                else if(*p=='h') human=1;
-                else if(*p!='k') return 2;
+                else if(*p!='k' && *p!='h') return 2;
             }
         }
-        if(IS("df")) puts(human?"Size\tUsed\tAvail\tPath":"Size(KiB)\tUsed\tAvail\tPath");
         if(!*a) *--a=".";
     }
     if(!*a) return 2;
-    for(;*a;a++) if(single(*a,format)){perror(*a);errors=1;}
+    for(;*a;a++){
+        if(IS("tree")) walk(*a,*a,0);
+        else if(inspect(*a)){perror(*a);errors=1;}
+    }
     return errors || ferror(stdout);
 }

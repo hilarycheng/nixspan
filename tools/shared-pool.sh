@@ -25,9 +25,9 @@ args=(--edition=2024 -Copt-level=3 -Cpanic=abort -Coverflow-checks=yes -Ccontrol
 "${ld[@]/\/entry:entry/\/entry:worker_entry}" /threads:1 /stack:8388608 /opt:ref /out:"$native/nxworker.exe" \
     "$obj/runner.obj" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
 check_native "$native/nxworker.exe"
-source ports/sbase/0.1/build.sh
-NIXSPAN_TOOL_MODULES=1 sbase
-cp -- "$out/sbase/"*.exe "$out/sbase/"*.nx.dll "$native/"
+source ports/utils/build.sh
+NIXSPAN_TOOL_MODULES=1 utils
+cp -- "$out/utils/"*.exe "$out/utils/"*.nx.dll "$native/"
 for module in "$native/"*.nx.dll; do
     python.exe -B tools/cross/pair.py --verify "${module%.nx.dll}.exe" "$module"
 done

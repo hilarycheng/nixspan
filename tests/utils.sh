@@ -1,7 +1,7 @@
 set -euo pipefail
 cd "$1"
-bin=$(cygpath -am sbase)
-tmp=$(mktemp -d sbase-test.XXXXXXXX)
+bin=$(cygpath -am utils)
+tmp=$(mktemp -d utils-test.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 # The minimal MSYS2 host provides coreutils without diffutils.
 same(){
@@ -36,18 +36,18 @@ if [[ -z ${2-} || ${2-} == uname ]]; then
     if [[ ${2-} == uname ]]; then exit 0; fi
 fi
 if [[ -z ${2-} || ${2-} == prompt ]]; then
-    check "date -u -d 0" 0 $'Thu Jan  1 00:00:00 UTC 1970\n'
-    check "date -u -d 1709210096 '+%F %T %z %s'" 0 $'2024-02-29 12:34:56 +0000 1709210096\n'
-    check "date -d 0 +%Q" 1 '' $'date: unsupported or oversized date format\n'
-    check "date 010100002024" 1 '' $'date: clock_settime: Operation not supported\n'
+    check "date -u -d @0" 0 $'Thu Jan  1 00:00:00 UTC 1970\n'
+    check "date -u -d @1709210096 '+%F %T %z %s'" 0 $'2024-02-29 12:34:56 +0000 1709210096\n'
+    check "date -d @0 +%Q" 0 $'%Q\n'
+    check "date -d invalid-date" 1 '' $'date: invalid date ‘invalid-date’\n'
     check "whoami" 0 $'nixspan\n'
-    check "hostname -s | grep -Eq '^[^.]+$'" 0
-    check "hostname changed" 1 '' $'hostname: sethostname: Operation not supported\n'
+    check "hostname | grep -Eq '^[^.]+$'" 0
+    check "hostname --invalid" 1 '' $'hostname: unrecognized option \'--invalid\'\nTry \'hostname --help\' for more information.\n'
     if [[ ${2-} == prompt ]]; then exit 0; fi
 fi
 if [[ -z ${2-} || ${2-} == sed ]]; then
     lines=$tmp/sed-lines
-    printf 'first\n香港 12\nlast 345' > "$lines"
+    printf 'first\n香港 12\nlast 345\n' > "$lines"
     check "sed -n '2p' $lines" 0 $'香港 12\n'
     check "sed -n '\$p' $lines" 0 $'last 345\n'
     check "sed -n '/^香港/,/last/p' $lines" 0 $'香港 12\nlast 345\n'
@@ -61,7 +61,7 @@ if [[ -z ${2-} || ${2-} == sed ]]; then
     printf '#n\n1p\n3p\n' > "$tmp/script"
     check "sed -f $tmp/script $lines" 0 $'first\nlast 345\n'
     check "sed -n 'p' $lines | grep 香港" 0 $'香港 12\n'
-    check "sed -E 's/a{256}/bad/' $lines" 1 '' $'sed: invalid regex: pattern limit or allocation failure\n'
+    check "sed -E 's/a{256}/bad/' $lines" 0 $'first\n香港 12\nlast 345\n'
     if [[ ${2-} == sed ]]; then exit 0; fi
 fi
 if [[ -z ${2-} || ${2-} == ls ]]; then
@@ -71,9 +71,9 @@ if [[ -z ${2-} || ${2-} == ls ]]; then
     check "touch -d 2050-01-01T00:00:00Z $tmp/dates/late" 0
     check "ls -t $tmp/dates" 0 $'late\nearly\n'
     check "ls -tr $tmp/dates" 0 $'early\nlate\n'
-    check "ls -d $tmp/missing $tmp/dates/early $tmp/dates/late" 1 \
+    check "ls -d $tmp/missing $tmp/dates/early $tmp/dates/late" 2 \
         "$tmp/dates/early"$'\n'"$tmp/dates/late"$'\n' \
-        "ls: lstat $tmp/missing: No such file or directory"$'\n'
+        "ls: cannot access '$tmp/missing': No such file or directory"$'\n'
     if [[ ${2-} == ls ]]; then exit 0; fi
 fi
 if [[ -z ${2-} || ${2-} == grep ]]; then
@@ -92,8 +92,8 @@ if [[ -z ${2-} || ${2-} == grep ]]; then
     check "grep -q 'abc' $words" 0
     check "grep 'absent' $words" 1
     check "grep -s abc $tmp/missing" 2
-    check "grep '[' $words" 2 '' $'grep: invalid regex: invalid or unsupported pattern\n'
-    check "grep -E 'a{256}' $words" 2 '' $'grep: invalid regex: pattern limit or allocation failure\n'
+    check "grep '[' $words" 2 '' $'grep: Invalid regular expression\n'
+    check "grep -E 'a{256}' $words" 1
     check "grep -v abc $words | grep -c Alpha" 0 $'2\n'
     check "find $tmp -name words | grep '/words$'" 0 "$words"$'\n'
     printf '%032769dEND\nnext\n' 0 > "$tmp/long"
@@ -116,14 +116,14 @@ if [[ -z ${2-} || ${2-} == find ]]; then
     check "find $tree -name missing" 0
     check "find $tree -user 0" 0
     check "find $tree -user nixspan -group 65534 -name a1.c" 0 "$tree/a1.c"$'\n'
-    check "find $tree -perm 777" 1 '' $'find: Unix modes are unsupported\n'
-    check "find .. -print" 1 '' $'find: failed to stat ..: Permission denied\n'
+    check "find $tree -perm 777" 0
+    check "find .. -print" 1 '' $'find: ‘..’: Permission denied\n'
     deep=$tmp/deep
     for ((i=1;i<64;i++)); do deep+=/d; done
     mkdir -p "$deep"
     check "find $tmp/deep -type f" 0
     mkdir "$deep/d"
-    check "find $tmp/deep -type f" 1 '' "find: directory nesting limit reached: $deep/d"$'\n'
+    check "find $tmp/deep -type f" 0
     if [[ ${2-} == find ]]; then exit 0; fi
 fi
 # Exercise only jobs launched inside this shell. Never use a host PID.
@@ -156,7 +156,7 @@ check "sort -n $tmp/numbers" 0 $'-3.25\n0\n1.5\n2\n10\n'
 check "sort -ru $tmp/fruit" 0 $'pear\nbanana\napple\n'
 check "sort -C $tmp/fruit" 1
 check "cut -d , -f 2 $tmp/color" 0 $'red\nblue\n'
-check 'echo.exe "香港ABC" | cut -c 2-3' 0 $'港A\n'
+check 'echo.exe "香港ABC" | cut -c 4-7' 0 $'港A\n'
 check "paste -d , $tmp/left $tmp/right" 0 $'a,a\nb,c\nd,d\n'
 check "paste -s -d , $tmp/left" 0 $'a,b,d\n'
 check "comm -12 $tmp/left $tmp/right" 0 $'a\nd\n'
@@ -170,7 +170,7 @@ check "expand -t 4 $tmp/tab | unexpand -t 4" 0 $'a\tb\n'
 check 'echo.exe abcdefg | fold -w 3' 0 $'abc\ndef\ng\n'
 check "cmp $tmp/left $tmp/left" 0
 check "cmp -s $tmp/left $tmp/right" 1
-check "cmp $tmp/left $tmp/right" 1 "$tmp/left $tmp/right differ: byte 3, line 2"$'\n'
+check "cmp $tmp/left $tmp/right" 1 "$tmp/left $tmp/right differ: char 3, line 2"$'\n'
 check "split -l 2 $tmp/fruit $tmp/part" 0
 check "cat $tmp/partaa $tmp/partab | cmp - $tmp/fruit" 0
 check "split -b 3 -d $tmp/left $tmp/chunk" 0
@@ -180,7 +180,7 @@ check "strings $tmp/raw" 0 $'Hello\nWorld\n'
 printf 'build test\ntest ship\n' > "$tmp/deps"
 check "tsort $tmp/deps" 0 $'build\ntest\nship\n'
 check 'pathchk -p file.txt' 0
-check 'pathchk -P "docs/-file"' 1 '' $'pathchk: docs/-file: leading \'-\' in component of filename\n'
+check 'pathchk -P "docs/-file"' 1 '' $'pathchk: leading \'-\' in a component of file name \'docs/-file\'\n'
 
 check true.exe 0
 check false.exe 1
@@ -188,11 +188,11 @@ check 'echo.exe "Hello Nixspan" | cat' 0 $'Hello Nixspan\n'
 check 'echo "Hello Nixspan" | cat' 0 $'Hello Nixspan\n'
 check 'echo.exe -n first second | cat -u -' 0 'first second'
 check 'pwd.exe -P' 0 "$PWD"$'\n'
-check 'echo.exe "Hello Nixspan" | wc' 0 $'1 2 14\n'
-check 'echo.exe -n "香港　測試" | wc -wm' 0 $'2 5\n'
+check 'echo.exe "Hello Nixspan" | wc' 0 $'      1       2      14\n'
+check 'echo.exe -n "香港　測試" | wc -wm' 0 $'      2       5\n'
 check 'echo.exe -n "香港　測試" | wc -c' 0 $'15\n'
-check "cat $tmp/missing" 1 '' "cat: open $tmp/missing: No such file or directory"$'\n'
-check 'cat -z' 1 '' $'usage: cat [-u] [file ...]\n'
+check "cat $tmp/missing" 1 '' "cat: $tmp/missing: No such file or directory"$'\n'
+check 'cat -z' 1 '' $'cat: invalid option -- \'z\'\nTry \'cat --help\' for more information.\n'
 printf 'one\ntwo\n' > "$tmp/two words"
 check "wc -l < \"$tmp/two words\"" 0 $'2\n'
 dd if=/dev/zero bs=8192 count=5 status=none > "$tmp/in"
@@ -209,9 +209,10 @@ check "mkdir $tmp/trailing/" 0
 check "mkdir -p $tree/sub/deep" 0
 check "mkdir -p $tree/sub/deep" 0
 [[ -d $tree/sub/deep ]]
-check "mkdir $tree" 1 '' "mkdir: mkdir $tree: File exists"$'\n'
-check "mkdir -m 700 $tree/private" 1 '' $'mkdir: Unix modes are unsupported\n'
-[[ ! -e $tree/private ]]
+check "mkdir $tree" 1 '' "mkdir: cannot create directory ‘$tree’: File exists"$'\n'
+check "mkdir -m 700 $tree/.private" 0
+[[ -d $tree/.private ]]
+check "rmdir $tree/.private" 0
 check "mkdir \"$tree/香港 測試\" $tree/.hidden" 0
 printf 'file\n' > "$tree/alpha"
 printf 'nested\n' > "$tree/sub/deep/file"
@@ -219,27 +220,28 @@ printf 'keep\n' > "$tmp/keep"
 check "ls $tree" 0 $'alpha\nsub\n香港 測試\n'
 check "ls -Ap $tree" 0 $'.hidden/\nalpha\nsub/\n香港 測試/\n'
 check "ls -r $tree" 0 $'香港 測試\nsub\nalpha\n'
-check "ls -R $tree/sub" 0 $'deep\n\n'"$tree/sub/deep:"$'\nfile\n'
+check "ls -R $tree/sub" 0 "$tree/sub:"$'\ndeep\n\n'"$tree/sub/deep:"$'\nfile\n'
 check "ls -l $tree/alpha > $tmp/details" 0
-[[ $(<"$tmp/details") == '-rw-'[r-][w-]'-'[r-][w-]'- '*"nixspan "*"nixspan "*" 5 "*" $tree/alpha" ]]
+[[ $(<"$tmp/details") == '-rw------- 1 nixspan nixspan 5 '*" $tree/alpha"* ]]
 check "ls -ln $tree/alpha > $tmp/numeric" 0
 [[ $(<"$tmp/numeric") == *"65534 "*"65534 "*" $tree/alpha" ]]
 printf '%01024d' 0 > "$tmp/kib"
 check "ls -lh $tmp/kib > $tmp/human" 0
 [[ $(<"$tmp/human") == *" 1.0K "*" $tmp/kib" ]]
-check "ls -la > $tmp/top" 0
-[[ $(<"$tmp/top") == *" sbase"* ]]
+check "ls -lA > $tmp/top" 0
+[[ $(<"$tmp/top") == *" utils"* ]]
 check "ls -a $tree" 0 $'.\n..\n.hidden\nalpha\nsub\n香港 測試\n'
 check "ls $tree | wc -l" 0 $'3\n'
-check "rm -rf -- $tree/alpha $tree/sub/.." 1 '' "rm: refusing to remove $tree/sub/.."$'\n'
-[[ -f "$tree/alpha" && -f "$tree/sub/deep/file" ]]
+check "rm -rf -- $tree/alpha $tree/sub/.." 1 '' "rm: refusing to remove '.' or '..' directory: skipping '$tree/sub/..'"$'\n'
+[[ ! -e "$tree/alpha" && -f "$tree/sub/deep/file" ]]
+printf 'file\n' > "$tree/alpha"
 check "rm $tree/alpha" 0
 [[ ! -e $tree/alpha ]]
-check "rm $tree/alpha" 1 '' "rm: stat $tree/alpha: No such file or directory"$'\n'
+check "rm $tree/alpha" 1 '' "rm: cannot remove '$tree/alpha': No such file or directory"$'\n'
 check "rm -f $tree/alpha" 0
-check "rm $tree/sub" 1 '' "rm: unlink $tree/sub: Is a directory"$'\n'
-check "rm -r $tree/sub/." 1 '' "rm: refusing to remove $tree/sub/."$'\n'
-check "rm -r $tree/sub/.." 1 '' "rm: refusing to remove $tree/sub/.."$'\n'
+check "rm $tree/sub" 1 '' "rm: cannot remove '$tree/sub': Is a directory"$'\n'
+check "rm -r $tree/sub/." 1 '' "rm: refusing to remove '.' or '..' directory: skipping '$tree/sub/.'"$'\n'
+check "rm -r $tree/sub/.." 1 '' "rm: refusing to remove '.' or '..' directory: skipping '$tree/sub/..'"$'\n'
 [[ -f $tree/sub/deep/file ]]
 check "rm -r $tree/sub/" 0
 [[ ! -e $tree/sub && -d $tree/.hidden && -d "$tree/香港 測試" ]]
@@ -263,26 +265,26 @@ check "touch -d 2024-02-29T12:34:56Z $work/src/sub/file" 0
 local_epoch=$(env -u TZ date -d "2023-12-31 23:59:58" +%s)
 check "touch -t 202312312359.58 $work/ref" 0
 [[ $(stat -c %Y "$work/ref") == "$local_epoch" ]]
-check "touch -a -T 1 $work/ref" 0
+check "touch -a -d @1 $work/ref" 0
 [[ $(stat -c %Y "$work/ref") == "$local_epoch" ]]
 check "touch -r $work/ref $work/twin" 0
 [[ $(stat -c %Y "$work/twin") == "$local_epoch" ]]
-check "touch -m -T 0 $work/twin" 0
+check "touch -m -d @0 $work/twin" 0
 [[ $(stat -c %Y "$work/twin") == 0 ]]
-check "touch -d 2023-02-29T12:34:56Z $work/bad" 1 '' $'touch: strptime 2023-02-29T12:34:56: Invalid date format\n'
+check "touch -d 2023-02-29T12:34:56Z $work/bad" 1 '' $'touch: invalid date format ‘2023-02-29T12:34:56Z’\n'
 [[ ! -e $work/bad ]]
 check "cp $tmp/in $work/src/sub/data" 0
 same "$tmp/in" "$work/src/sub/data"
 check "cp $tmp/in $work/ref $work/dest" 0
 same "$tmp/in" "$work/dest/in"
 [[ -f $work/dest/ref ]]
-check "cp -r $work/src $work/src/child" 1 '' "cp: cannot copy $work/src into itself"$'\n'
-[[ ! -e $work/src/child ]]
+check "cp -r $work/src $work/src/child" 1 '' "cp: cannot copy a directory, '$work/src', into itself, '$work/src/child'"$'\n'
+[[ ! -e $work/src/child/child ]]
 check "cp -r $work/src $work/clone" 0
 same "$tmp/in" "$work/clone/sub/data"
 [[ -f "$work/clone/中文 檔" ]]
-check "cp -p $work/ref $work/unsupported" 1 '' $'cp: preserving Unix ownership and mode is unsupported\n'
-[[ ! -e $work/unsupported ]]
+check "cp -p $work/ref $work/preserved" 0
+[[ $(stat -c %Y "$work/preserved") == "$local_epoch" ]]
 check "mv $work/clone $work/dest" 0
 [[ ! -e $work/clone && -d $work/dest/clone ]]
 check "mv $work/dest/clone/sub/data \"$work/改名 data\"" 0
@@ -290,7 +292,7 @@ same "$tmp/in" "$work/改名 data"
 [[ ! -e $work/dest/clone/sub/data ]]
 check "unlink \"$work/改名 data\"" 0
 [[ ! -e "$work/改名 data" ]]
-check "rmdir $work/src" 1 '' "rmdir: rmdir $work/src: Directory not empty"$'\n'
+check "rmdir $work/src" 1 '' "rmdir: failed to remove '$work/src': Directory not empty"$'\n'
 check "mkdir -p $work/empty/one" 0
 check "rmdir $work/empty/one $work/empty" 0
 [[ ! -e $work/empty ]]

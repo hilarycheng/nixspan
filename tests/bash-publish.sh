@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 source ports/bash/5.3.20/publish.sh
-sbase_programs=(cat grep)
+utility_programs=(cat grep)
+utility_licenses=(COPYING.coreutils COPYING.binutils)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 slot="$work/installed 香港 & test"
@@ -10,19 +11,19 @@ stage="$work/stage space"
 manifest=$work/checks
 prepare(){
     mkdir -p "$stage/bin"
-    for file in sbase-LICENSE bash.exe bin/{cat,grep,bash}.exe; do
+    for file in "${utility_licenses[@]}" bash.exe bin/{cat,grep,bash}.exe bin/{cat,grep}.nx.dll; do
         printf '%s\n' "$1" > "$stage/$file"
     done
 }
 verify(){
     local f
-    for f in sbase-LICENSE bash.exe bin/{cat,grep,bash}.exe; do
+    for f in "${utility_licenses[@]}" bash.exe bin/{cat,grep,bash}.exe bin/{cat,grep}.nx.dll; do
         [[ $(<"$1/$f") == "$2" ]]
     done
 }
 publish(){ publish_bash "$stage" "$slot" "$manifest"; }
 reject(){
-    if publish > "$work/result" 2>&1; then echo "Unexpected success" >&2; exit 1; fi
+    if publish > "$work/result" 2>&1; then echo "Unexpected success at line ${BASH_LINENO[0]}" >&2; exit 1; fi
     verify "$slot" old
     verify "$stage" new
 }
@@ -61,7 +62,7 @@ rmdir "$slot/bin/gr_directory.exe"
 printf unexpected > "$stage/bin/gr_console.exe"
 reject
 rm -- "$stage/bin/gr_console.exe"
-if ln -s "$stage/bin/cat.exe" "$slot/bin/link.exe" 2>/dev/null; then
+if MSYS=winsymlinks:nativestrict ln -s "$stage/bin/cat.exe" "$slot/bin/link.exe" 2>/dev/null; then
     reject
     rm -- "$slot/bin/link.exe"
 fi
@@ -88,7 +89,7 @@ slot="$work/clients"
 prepare_clients(){
     prepare "$1"
     mkdir -p "$stage/ports"
-    for file in bin/{nc,telnet,curl}.exe ports/{nc.exe,telnet.exe,busybox-LICENSE}; do
+    for file in bin/{nc,telnet,curl}.{exe,nx.dll} ports/{nc.exe,telnet.exe,busybox-LICENSE}; do
         printf '%s\n' "$1" > "$stage/$file"
     done
 }
@@ -115,7 +116,7 @@ mv "$stage/ports/nc.exe" "$work/nc.exe"
 reject
 mv "$work/nc.exe" "$stage/ports/nc.exe"
 mv "$stage/ports" "$work/real"
-if ln -s "$work/real" "$stage/ports" 2>/dev/null; then
+if MSYS=winsymlinks:nativestrict ln -s "$work/real" "$stage/ports" 2>/dev/null; then
     reject
     rm -- "$stage/ports"
 fi

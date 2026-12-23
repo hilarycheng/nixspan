@@ -371,7 +371,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
         if(prefix<5 || prefix+64+5>ARRAYSIZE(path)) return NULL;
         if(shell) name=L"bash-native";
         path[prefix-1]=0;
-    }else if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"sbase")) return NULL;
+    }else if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"utils")) return NULL;
     Launch *child=calloc(1,sizeof *child);
     if(!child) return NULL;
 #ifdef NX_LIFE_PARENT
@@ -383,7 +383,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     LIFE_POINT(1);
     dir=lock_path(path,TRUE);
     if(session.count) path[prefix-1]='\\';
-    if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,session.count?L"%ls.exe":shell?L"bin\\%ls.exe":L"sbase\\%ls.exe",name)<0)
+    if(!dir || swprintf_s(leaf,ARRAYSIZE(path)-prefix,session.count?L"%ls.exe":shell?L"bin\\%ls.exe":L"utils\\%ls.exe",name)<0)
         goto fail;
     child->shell=shell;
     image=lock_path(path,FALSE);

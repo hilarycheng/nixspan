@@ -27,15 +27,14 @@ foreach($dir in 'bin','etc\fish',"home\$user",'tmp','usr\bin','usr\include','usr
 Copy-PackageFile "$build\fish.exe" 'bin\fish.exe'
 Copy-PackageFile "$build\bash\bash.exe" 'bin\bash.exe'
 Copy-PackageFile "$build\bash\bin\bash.exe" 'bin\bash-native.exe'
-Copy-PackageFile "$build\sbase\LICENSE" 'usr\share\nixspan\sbase-LICENSE'
-foreach($license in 'COPYING.coreutils','COPYING.diffutils','COPYING.find','COPYING.grep','COPYING.sed','COPYING.rev','COPYING.procps','COPYING.LIB.procps'){
-    Copy-PackageFile "$build\sbase\$license" "usr\share\nixspan\$license"
+foreach($license in 'COPYING.coreutils','COPYING.diffutils','COPYING.find','COPYING.grep','COPYING.sed','COPYING.rev','COPYING.binutils','COPYING.procps','COPYING.LIB.procps'){
+    Copy-PackageFile "$build\utils\$license" "usr\share\nixspan\$license"
 }
-$recipe=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\ports\sbase\0.1\build.sh')
-if($recipe -cnotmatch '(?m)^sbase_programs=\(([a-z0-9_ \r\n]+)\)'){throw 'Invalid package list'}
+$recipe=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\ports\utils\build.sh')
+if($recipe -cnotmatch '(?m)^utility_programs=\(([a-z0-9_ \r\n]+)\)'){throw 'Invalid package list'}
 foreach($name in $Matches[1].Trim() -split '\s+'){
-    Copy-PackageFile "$build\sbase\$name.exe" "bin\$name.exe"
-    Copy-PackageFile "$build\sbase\$name.nx.dll" "bin\$name.nx.dll"
+    Copy-PackageFile "$build\utils\$name.exe" "bin\$name.exe"
+    Copy-PackageFile "$build\utils\$name.nx.dll" "bin\$name.nx.dll"
     & python.exe -B "$PSScriptRoot\cross\pair.py" --verify "$root\bin\$name.exe" "$root\bin\$name.nx.dll"
     if($LASTEXITCODE -ne 0){throw "Invalid installed module for $name"}
 }

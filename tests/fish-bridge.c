@@ -40,7 +40,7 @@ static int pipeline(int input,int output)
     if(!left){
         if(dup2(input,0)!=0 || dup2(middle[1],1)!=1 || close(middle[0]) || close(middle[1])) _exit(94);
         char *args[]={"cat",NULL};
-        execve("./build/clang/sbase/cat.exe",args,environ);
+        execve("./build/clang/utils/cat.exe",args,environ);
         _exit(95);
     }
     pid_t right=fork();
@@ -48,7 +48,7 @@ static int pipeline(int input,int output)
     if(!right){
         if(dup2(middle[0],0)!=0 || dup2(output,1)!=1 || close(middle[0]) || close(middle[1])) _exit(97);
         char *args[]={"grep","香港",NULL};
-        execve("./build/clang/sbase/grep.exe",args,environ);
+        execve("./build/clang/utils/grep.exe",args,environ);
         _exit(98);
     }
     if(close(middle[0]) || close(middle[1]) || close(input) || close(output)) return 99;

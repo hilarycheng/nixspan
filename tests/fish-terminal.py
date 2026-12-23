@@ -116,7 +116,7 @@ def observe(connect, shell, ids=None, *, bash=False):
             'Get-Process -Name fish,sleep,cat,tail,git -ErrorAction SilentlyContinue | '
             'Where-Object { $_.Path -eq ($base + \'\\fish.exe\') -or '
             '$_.Path -eq ($base + \'\\interop\\git\\ucrt64\\bin\\git.exe\') -or '
-            '$_.Path -eq ($base + \'\\sbase\\\' + $_.Name + \'.exe\') }'
+            '$_.Path -eq ($base + \'\\utils\\\' + $_.Name + \'.exe\') }'
         )
     script += " | ForEach-Object { '{0} {1}' -f $_.Name,$_.Id }; exit 0"
     result = subprocess.run([connect, f'powershell.exe -NoProfile -NonInteractive -Command "{script}"'],

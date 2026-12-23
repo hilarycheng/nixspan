@@ -1,0 +1,15 @@
+#pragma once
+#include <sys/types.h>
+
+/* Filtered to images in this installation's bin directory. Times use
+   100 ns units. created is measured from the Windows epoch. */
+struct nx_process {
+    pid_t pid,ppid;
+    unsigned threads,handles,session;
+    int priority;
+    unsigned long long resident,virtual_size,created,user,kernel;
+    char name[65];
+};
+int nx_processes(struct nx_process **);
+int nx_process_name(pid_t,char [65]);
+int nx_process_signal(pid_t,const char *,int);

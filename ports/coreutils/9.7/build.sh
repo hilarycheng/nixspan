@@ -1,4 +1,5 @@
-gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc)
+gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
+    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date)
 
 # Use the Native linker and PE checks shared by the other utilities.
 gnu_prepare()(
@@ -35,21 +36,32 @@ gnu_prepare()(
         obstack open-safer opendirat physmem progname propername-lite quotearg rawmemchr readtokens0
         root-dev-ino safe-read safe-write stpcpy stripslash umaxtostr userspec version-etc-fsf
         version-etc xalignalloc xalloc-die xdectoimax xdectoumax xfts xgetcwd xgetgroups
-        xgethostname xmalloc xmemcoll xstrtoimax xstrtol xstrtoul xstrtoumax)
+        xgethostname xmalloc xmemcoll xstrtoimax xstrtol xstrtoul xstrtoumax
+        areadlink-with-size base64 canonicalize closein fdutimensat file-set filenamecat
+        filenamecat-lgpl fprintftime gettime gettime-res hash-pjw hash-triple-simple
+        malloc/scratch_buffer_grow malloc/scratch_buffer_grow_preserve md5 md5-stream
+        parse-datetime posixtm posixver readtokens settime sha256 sha256-stream tempname time_rz
+        c-file-type dirchownmod file-type mkancesdirs mkdir-p savewd write-any-file yesno)
     local units=("$recipe/platform.c" src/posix/{checked,clock,process,signals,termios,utf8}.c
-        "$src/src"/{chown-chown,chown-core,expand-common,group-list,iopoll,prog-fprintf,set-fields,uname-uname}.c)
+        "$src/src"/{chown-chown,chown-core,expand-common,group-list,iopoll,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
     for unit in "${lib[@]}"; do units+=("$src/lib/$unit.c"); done
     # Keep main objects out of the archive even when a gnulib file shares a name.
-    local jobs=() members=() dest pid
+    local jobs=() members=() flags=() dest pid
     for unit in "${units[@]}" "${gnu_programs[@]}"; do
+        flags=()
         if [[ $unit == *.c ]]; then
             dest="$work/${unit##*/}.obj"
             members+=("$dest")
         else
             dest="$obj/$unit.o"
-            unit="$src/src/$unit.c"
+            case $unit in
+                base64) flags=(-DBASE_TYPE=64); unit="$src/src/basenc.c" ;;
+                md5sum) flags=(-DHASH_ALGO_MD5=1); unit="$src/src/digest.c" ;;
+                sha256sum) flags=(-DHASH_ALGO_SHA256=1); unit="$src/src/digest.c" ;;
+                *) unit="$src/src/$unit.c" ;;
+            esac
         fi
-        "${compiler[@]}" "$unit" -o "$dest" &
+        "${compiler[@]}" "${flags[@]}" "$unit" -o "$dest" &
         jobs+=("$!")
         if (( ${#jobs[@]} >= 6 )); then
             for pid in "${jobs[@]}"; do wait "$pid" || exit 1; done

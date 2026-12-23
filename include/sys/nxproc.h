@@ -13,6 +13,7 @@ struct nx_process {
 int nx_processes(struct nx_process **);
 int nx_process_name(pid_t,char [65]);
 int nx_process_signal(pid_t,const char *,int);
+long long nx_process_clock(void);
 int nx_system_times(unsigned long long *,unsigned long long *,unsigned long long *);
 
 struct nx_ticks { unsigned long long user,system,idle; };

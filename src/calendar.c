@@ -101,6 +101,13 @@ static int utc_seconds(const struct tm *t,time_t *seconds)
     return 0;
 }
 
+time_t timegm(struct tm *t)
+{
+    time_t seconds;
+    if(utc_seconds(t,&seconds)) return -1;
+    return gmtime_r(&seconds,t)?seconds:-1;
+}
+
 time_t mktime(struct tm *t)
 {
     time_t seconds;

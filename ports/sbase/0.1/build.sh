@@ -21,12 +21,12 @@ local_source(){
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
-        id|uptime|free) echo system ;;
+        free) echo system ;;
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
-        column|nl|tac|xxd|od|base64) echo text ;;
-        ln|readlink|realpath|stat|du|df|tree|file|mktemp) echo files ;;
-        which|env|xargs|time|timeout|watch|nohup) echo run ;;
+        column|nl|tac|xxd|od) echo text ;;
+        ln|stat|du|df|tree|file) echo files ;;
+        which|env|xargs|time|timeout|watch) echo run ;;
         printf|seq) echo output ;;
         *) return 1 ;;
     esac
@@ -57,15 +57,26 @@ utils()(
     mkdir -p "$obj" "$native"
     gnu_prepare
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" ps "* || " $NX_UTILS " == *" top "* ]]; then procps_prepare; fi
+    local jobs=() pid failed=0
     for name in "${sbase_programs[@]}"; do
         local_source "$name" >/dev/null || continue
         [[ " ${NX_UTILS:-} " == *" $name "* || -z ${NX_UTILS:-} ]] || continue
         compile_local "$name" "$obj"
         local libs
         port_libs "$name"
-        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "${libs[@]}"
-        echo "$name OK"
+        (
+            NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "${libs[@]}"
+            echo "$name OK"
+        ) &
+        jobs+=("$!")
+        if (( ${#jobs[@]} >= 4 )); then
+            for pid in "${jobs[@]}"; do wait "$pid" || failed=1; done
+            (( failed == 0 )) || exit 1
+            jobs=()
+        fi
     done
+    for pid in "${jobs[@]}"; do wait "$pid" || failed=1; done
+    exit "$failed"
 )
 
 sbase()(
@@ -98,7 +109,7 @@ sbase()(
     source=$work/sbase-0.1
     cp "$source/LICENSE" "$native/LICENSE"
     local change
-    for change in ls-win64 ls-metadata ls-color sed-bounds date-format touch-utc hostname-short; do
+    for change in ls-win64 ls-metadata ls-color sed-bounds; do
         "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"
     done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
@@ -130,14 +141,13 @@ sbase()(
         NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
         libutf.a libutil.a "${upstream[@]}"
     "${cc[@]}" /I"$sys/include" /I"$recipe" /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
-        /Fo"$work/" "$recipe"/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c
+        /Fo"$work/" "$recipe"/{copy-check,find-nt,ls-nt,util-nt}.c
     "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,ls-nt,util-nt}.obj
     link_program(){
         local name=$1
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
         local extra=() libs
         port_libs "$name"
-        if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
         if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
         if ! local_source "$name" >/dev/null; then
             libs+=("$source/libutil.a" "$source/libutf.a" "$work/adapters.lib")
@@ -151,23 +161,10 @@ sbase()(
                     want["set_program_name"]="gnu:progname.c.obj"
                     if (program=="cat") want["read"]=want["write"]="libc:io.obj"
                 } else {
-                if (program=="rm") {
-                    want["main"]="rm-nt.obj"
-                    want["upstream_rm"]="rm.o"
-                }
                 if (program=="ls" || program=="find") {
                     want["getpwuid"]=want["getgrgid"]="libc:identity.obj"
                     want["reallocarray"]="libc:heap.obj"
                 }
-                if (program=="echo") want["fputs"]="libc:stream.obj"
-                if (program=="cat") {
-                    want["open"]="libc:fs.obj"
-                    want["read"]=want["write"]="libc:io.obj"
-                    want["perror"]="libc:stream.obj"
-                    want["strerror"]="libc:string.obj"
-                }
-                if (program=="pwd") want["getcwd"]="libc:fs.obj"
-                if (program=="mkdir") {want["mkdir"]="libc:fs.obj";want["umask"]="libc:identity.obj"}
                 if (program=="find") {
                     want["fnmatch"]="libc:fnmatch.obj"
                     want["clock_gettime"]="libc:calendar.obj"
@@ -175,18 +172,8 @@ sbase()(
                 }
                 if (program=="cp") want["creat"]="libc:fs.obj"
                 if (program=="mv") want["rename"]="libc:fs.obj"
-                if (program=="touch") {
-                    want["futimens"]=want["utimensat"]="libc:fs.obj"
-                    want["strptime"]="libc:calendar.obj"
-                }
-                if (program=="rmdir" || program=="unlink") want[program]="libc:fs.obj"
-                if (program=="date") want["clock_settime"]=want["strftime"]="libc:calendar.obj"
-                if (program=="hostname") want["gethostname"]=want["sethostname"]="libc:identity.obj"
-                if (program=="whoami") want["getpwuid"]=want["geteuid"]="libc:identity.obj"
-                if (program=="basename" || program=="dirname") want[program]="libc:string.obj"
-                if (program=="head" || program=="rev" || program=="uniq") want["getline"]="libc:stream.obj"
+                if (program=="rev") want["getline"]="libc:stream.obj"
                 if (program=="sleep" || program=="tail") want["sleep"]="libc:calendar.obj"
-                if (program=="printenv") want["getenv"]="libc:env.obj"
                 if (program=="sort") want["strtod"]=want["qsort"]="libc:convert.obj"
                 if (program=="grep") {
                     want["regcomp"]=want["regexec"]="libc:regex.obj"
@@ -199,21 +186,10 @@ sbase()(
                 }
                 if (program=="cmp" || program=="split") want["getc"]="libc:stream.obj"
                 if (program=="split") want["putc"]="libc:stream.obj"
-                if (program=="expand" || program=="unexpand") want["strcspn"]="libc:string.obj"
-                if (program=="join") want["strpbrk"]="libc:string.obj"
-                if (program=="pathchk") want["strspn"]="libc:string.obj"
-                if (program=="rm") {
-                    want["openat"]=want["unlinkat"]=want["fstatat"]="libc:fs.obj"
-                    want["fdopendir"]="libc:fs.obj"
-                }
                 if (program=="ls") {
                     want["opendir"]=want["readdir"]="libc:fs.obj"
                     want["strftime"]="libc:calendar.obj"
                     want["qsort"]="libc:convert.obj"
-                }
-                if (program=="wc") {
-                    want["bsearch"]="libc:convert.obj"
-                    want["printf"]="libc:format.obj"
                 }
                 }
             }

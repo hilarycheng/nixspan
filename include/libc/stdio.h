@@ -14,6 +14,8 @@ extern FILE *const stdin;
 extern FILE *const stdout;
 extern FILE *const stderr;
 FILE *fopen(const char *restrict,const char *restrict);
+FILE *freopen(const char *restrict,const char *restrict,FILE *restrict);
+int remove(const char *);
 FILE *fdopen(int,const char *);
 FILE *fmemopen(void *restrict,size_t,const char *restrict);
 void flockfile(FILE *);

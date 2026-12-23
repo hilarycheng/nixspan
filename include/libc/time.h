@@ -20,6 +20,7 @@ struct tm *gmtime(const time_t *);
 struct tm *gmtime_r(const time_t *,struct tm *);
 struct tm *localtime_r(const time_t *,struct tm *);
 struct tm *localtime(const time_t *);
+time_t timegm(struct tm *);
 time_t mktime(struct tm *);
 char *strptime(const char *,const char *,struct tm *);
 #define CLOCK_REALTIME 0

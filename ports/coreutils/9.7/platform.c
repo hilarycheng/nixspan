@@ -65,3 +65,41 @@ int getgroups(int size,gid_t *groups)
     }
     return 1;
 }
+
+/* Windows exposes boot time but no utmp login database or Unix load averages. */
+#include "readutmp.h"
+int read_utmp(const char *file,idx_t *count,STRUCT_UTMP **rows,int options)
+{
+    if(strcmp(file,UTMP_FILE)){errno=ENOTSUP;return -1;}
+    *count=0;
+    *rows=NULL;
+    if(options&(READ_UTMP_NO_BOOT_TIME|READ_UTMP_USER_PROCESS)) return 0;
+    unsigned long long boot,now,bytes;
+    if(nx_system_times(&boot,&now,&bytes)) return -1;
+    STRUCT_UTMP *row=calloc(1,sizeof *row);
+    if(!row) return -1;
+    row->ut_type=BOOT_TIME;
+    row->ut_ts.tv_sec=(time_t)(boot/10000000)-11644473600LL;
+    row->ut_user=row->ut_line=row->ut_id=row->ut_host="";
+    *rows=row;
+    *count=1;
+    return 0;
+}
+
+int getloadavg(double *values,int size)
+{
+    (void)values;(void)size;
+    errno=ENOTSUP;
+    return -1;
+}
+
+int lchmod(const char *path,mode_t mode)
+{
+    return fchmodat(AT_FDCWD,path,mode,AT_SYMLINK_NOFOLLOW);
+}
+
+int faccessat(int fd,const char *path,int mode,int flags)
+{
+    if(fd!=AT_FDCWD || (flags&~AT_EACCESS)){errno=ENOTSUP;return -1;}
+    return access(path,mode);
+}

@@ -24,3 +24,10 @@ header('getopt.h',(g/'lib/getopt.in.h').read_text(encoding='utf-8').replace('@GU
 header('getopt-cdefs.h',(g/'lib/getopt-cdefs.in.h').read_text(encoding='utf-8').replace('@HAVE_SYS_CDEFS_H@','0'))
 header('alloca.h','#define alloca __builtin_alloca\n')
 header('error.h',re.sub(r'@[A-Z_0-9]+@','0',(g/'lib/error.in.h').read_text(encoding='utf-8').replace('@GUARD_PREFIX@','NX')))
+
+(gen/'selinux').mkdir()
+for name in ('selinux', 'label', 'context'):
+    template = (g/'lib'/f'se-{name}.in.h').read_text(encoding='utf-8')
+    header(f'selinux/{name}.h',
+           template.replace('@PRAGMA_SYSTEM_HEADER@', '').replace('@PRAGMA_COLUMNS@', '')
+           .replace('@USE_SELINUX_SELINUX_H@', '0').replace('@GUARD_PREFIX@', 'NX'))

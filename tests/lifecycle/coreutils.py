@@ -84,3 +84,32 @@ assert not (cwd/'a').stat().st_file_attributes & 1
 check('command chown nixspan a')
 check('command tty', b'not a tty', 1)
 check('command stty -g', code=1)
+
+check('command pathchk a')
+check('command ln -s a alias')
+assert check('command readlink alias') == b'a\n'
+assert check('command realpath alias').strip().endswith(b'/a')
+check('command id -un', b'nixspan')
+assert check('command base64', data=b'abc') == b'YWJj\n'
+check('command md5sum', b'900150983cd24fb0d6963f7d28e17f72', data=b'abc')
+check('command sha256sum', b'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad', data=b'abc')
+check('command nohup echo ok', b'ok')
+(cwd/'duplicate').write_bytes(b'a\na\nb\n')
+check('command uniq duplicate unique')
+assert (cwd/'unique').read_bytes() == b'a\nb\n'
+(cwd/'order').write_bytes(b'one two\ntwo three\n')
+assert check('command tsort order') == b'one\ntwo\nthree\n'
+name = check('command mktemp example.XXXXXX').strip().decode()
+assert (cwd/name).is_file()
+check('command uptime', b'up ')
+assert check('command date -u -d @0 +%F') == b'1970-01-01\n'
+check('command touch -d 1971-01-01T00:00:00Z early')
+assert (cwd/'early').stat().st_mtime == 31536000
+check('command mkdir -p parent/child')
+(cwd/'parent/child/keep').write_bytes(b'test')
+for operand in ('parent/child/.', 'parent/child/..', r'parent\child\.', r'parent\child\..'):
+    check("command rm -rf '" + operand + "'", code=1)
+    assert (cwd/'parent/child/keep').read_bytes() == b'test'
+check('command ln -s ../a parent/link')
+check('command rm -r parent')
+assert not (cwd/'parent').exists() and (cwd/'a').read_bytes() == b'a\nb\n'

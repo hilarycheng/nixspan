@@ -106,6 +106,30 @@ static int active(FILE *s)
     return 1;
 }
 
+FILE *freopen(const char *restrict name,const char *restrict mode,FILE *restrict s)
+{
+    if(!active(s)) return NULL;
+    int fd=s->fd,flags=mode_flags(mode);
+    if(!name || flags<0 || s->memory){
+        fclose(s);
+        errno=EINVAL;
+        return NULL;
+    }
+    int replacement=open(name,flags,0666);
+    if(replacement<0 || dup2(replacement,fd)<0){
+        int saved=errno;
+        if(replacement>=0) close(replacement);
+        fclose(s);
+        errno=saved;
+        return NULL;
+    }
+    if(replacement!=fd) close(replacement);
+    free(s->buffer);
+    *s=(FILE){.fd=fd,.active=1,.readable=(flags&O_ACCMODE)!=O_WRONLY,
+              .writable=(flags&O_ACCMODE)!=O_RDONLY};
+    return s;
+}
+
 void flockfile(FILE *s)
 {
     if(!active(s)) return;

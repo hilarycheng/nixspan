@@ -184,15 +184,5 @@ int main(int argc,char **argv)
             sleep((unsigned)delay);
         }
     }
-    if(!strcmp(NX_NAME,"nohup")){
-        /* No Unix SIGHUP exists here. Keep the Nixspan job lifetime. */
-        if(isatty(0)) close(0);
-        if(isatty(1)){
-            int fd=open("nohup.out",O_CREAT|O_APPEND|O_WRONLY,0600);
-            if(fd<0 || dup2(fd,1)<0) return 1;
-            if(fd!=1) close(fd);
-        }
-        if(isatty(2) && dup2(1,2)<0) return 1;
-    }
     return run(a,0,!strcmp(NX_NAME,"time"));
 }

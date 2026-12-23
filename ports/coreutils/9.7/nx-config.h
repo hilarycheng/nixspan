@@ -1,4 +1,8 @@
 #pragma once
+/* Native paths accept Windows separators and drives. Keep POSIX I/O below. */
+#define _WIN32 1
+#include <filename.h>
+#undef _WIN32
 #define HAVE_DECL___FPENDING 0
 #define VERSION "9.7"
 #define PACKAGE "coreutils"
@@ -170,3 +174,22 @@ int getgroups(int,gid_t *);
 #define POLLERR 8
 #define POLLRDBAND 128
 #define GNULIB_FOPEN_SAFER 1
+#define _GL_ATTRIBUTE_SPEC_PRINTF_STANDARD printf
+#define EAFNOSUPPORT 97
+#include <time.h>
+#include <sys/nxproc.h>
+#define clock nx_process_clock
+timezone_t tzalloc(const char *);
+void tzfree(timezone_t);
+struct tm *localtime_rz(timezone_t,const time_t *,struct tm *);
+time_t mktime_z(timezone_t,struct tm *);
+int getloadavg(double *,int);
+#define S_ISNAM(m) 0
+#define S_ISOFD(m) 0
+#define S_ISOFL(m) 0
+#define ESTALE 116
+#define S_IXUGO 0111
+#define AT_EACCESS 512
+#define GNULIB_PARSE_DATETIME2 1
+int lchmod(const char *,mode_t);
+int faccessat(int,const char *,int,int);

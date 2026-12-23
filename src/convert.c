@@ -27,7 +27,7 @@ static void swap_item(unsigned char *a,unsigned char *b,size_t size)
 }
 
 /* In-place heapsort bounds stack usage even for already sorted directories. */
-void qsort(void *base,size_t count,size_t size,int (*compare)(const void *,const void *))
+void qsort_r(void *base,size_t count,size_t size,int (*compare)(const void *,const void *,void *),void *arg)
 {
     if(!array_span(count,size)) return;
     unsigned char *a=base;
@@ -38,12 +38,23 @@ void qsort(void *base,size_t count,size_t size,int (*compare)(const void *,const
         size_t root=start;
         while(root<count/2){
             size_t child=root*2+1;
-            if(child+1<count && compare(a+child*size,a+(child+1)*size)<0) ++child;
-            if(compare(a+root*size,a+child*size)>=0) break;
+            if(child+1<count && compare(a+child*size,a+(child+1)*size,arg)<0) ++child;
+            if(compare(a+root*size,a+child*size,arg)>=0) break;
             swap_item(a+root*size,a+child*size,size);
             root=child;
         }
     }
+}
+
+typedef int (*comparator)(const void *,const void *);
+static int compare_plain(const void *a,const void *b,void *arg)
+{
+    return (*(comparator *)arg)(a,b);
+}
+
+void qsort(void *base,size_t count,size_t size,comparator compare)
+{
+    qsort_r(base,count,size,compare_plain,&compare);
 }
 
 void *bsearch(const void *key,const void *base,size_t count,size_t size,

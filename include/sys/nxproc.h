@@ -8,8 +8,9 @@ struct nx_process {
     unsigned threads,handles,session;
     int priority;
     unsigned long long resident,virtual_size,created,user,kernel;
-    char name[65];
+    char state,name[65];
 };
 int nx_processes(struct nx_process **);
 int nx_process_name(pid_t,char [65]);
 int nx_process_signal(pid_t,const char *,int);
+int nx_system_times(unsigned long long *,unsigned long long *,unsigned long long *);

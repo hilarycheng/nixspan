@@ -10,11 +10,13 @@ sbase_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 tar gzip gunzip zip unzip xz md5sum sha256sum)
 
 source ports/coreutils/5.97/build.sh
+source ports/procps-ng/4.0.4/build.sh
 
 # Nixspan-specific tools share the Native ABI, packaging and loader checks.
 local_source(){
     case $1 in
-        ps|kill|pgrep|pkill|top|lsof) echo ps ;;
+        ps) echo procps ;;
+        kill|pgrep|pkill|top|lsof) echo ps ;;
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
@@ -33,22 +35,33 @@ local_source(){
 compile_local(){
     local source_name
     source_name=$(local_source "$1") || return 1
-    if [[ $source_name == gnu ]]; then
+    if [[ $source_name == gnu || $source_name == procps ]]; then
         if [[ $obj != "$2" ]]; then cp "$obj/$1.o" "$2/$1.o"; fi
         return 0
     fi
     "${cc[@]}" "${platform[@]}" /DNX_NAME=\"$1\" /Fo"$2/$1.o" "ports/sbase/0.1/$source_name.c"
 }
 
+port_libs(){
+    libs=()
+    case $(local_source "$1" || true) in
+        procps) libs=("$obj/procps.lib" "$obj/gnu.lib") ;;
+        gnu) libs=("$obj/gnu.lib") ;;
+    esac
+}
+
 utils()(
     local native=$out/sbase obj=$out/obj/utils name
     mkdir -p "$obj" "$native"
     gnu_prepare
+    procps_prepare
     for name in "${sbase_programs[@]}"; do
         local_source "$name" >/dev/null || continue
         [[ " ${NX_UTILS:-} " == *" $name "* || -z ${NX_UTILS:-} ]] || continue
         compile_local "$name" "$obj"
-        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "$obj/gnu.lib"
+        local libs
+        port_libs "$name"
+        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "${libs[@]}"
         echo "$name OK"
     done
 )
@@ -91,6 +104,7 @@ sbase()(
     # Batch independent tools so doubling the package does not serialize
     # every compiler, linker and PE check. Reap all children before cleanup.
     gnu_prepare
+    procps_prepare
     local upstream=() jobs=()
     wait_tools(){
         local pid failed=0
@@ -119,10 +133,11 @@ sbase()(
     link_program(){
         local name=$1
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
-        local extra=()
+        local extra=() libs
+        port_libs "$name"
         if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
         if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
-        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$source/$name.o" "$obj/gnu.lib" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
+        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$source/$name.o" "${libs[@]}" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
         awk -v program="$name" '
             BEGIN {
                 want["nx_tool_v1"]="crt0.obj"

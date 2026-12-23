@@ -41,7 +41,10 @@ for _ in range(200):
 assert (cwd/'owner').exists()
 
 if phase == 1:
-    check('command ps aux', b'RSS(KiB)')
+    check('command ps --version', b'ps from procps-ng')
+    check('command ps aux', b'%CPU %MEM')
+    check('command ps -eo pid,ppid,comm --sort=pid',b'nxworker')
+    check(f'command ps -p {os.getpid()} -o pid=',code=1)
     check('command top -b -n1', b'nxpool')
     check('command pgrep -xl fish', b' fish')
     check('command pgrep -x nonexistent', code=1)

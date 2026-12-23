@@ -8,6 +8,7 @@ void *realloc(void *,size_t);
 void *reallocarray(void *,size_t,size_t);
 void free(void *);
 void *bsearch(const void *,const void *,size_t,size_t,int (*)(const void *,const void *));
+void qsort_r(void *,size_t,size_t,int (*)(const void *,const void *,void *),void *);
 void qsort(void *,size_t,size_t,int (*)(const void *,const void *));
 char *getenv(const char *);
 int setenv(const char *,const char *,int);

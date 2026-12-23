@@ -2,40 +2,6 @@
 #include <string.h>
 #include "libc/stdio.h"
 
-#define IS(s) (!strcmp(NX_NAME,s))
-
-static int dump(FILE *f,int plain,int reverse)
-{
-    if(reverse){
-        int a=-1;
-        for(int c;(c=fgetc(f))!=EOF;){
-            if(c==' ' || c=='\n' || c=='\r' || c=='\t') continue;
-            c=c>='0' && c<='9'?c-'0':(c|32)>='a' && (c|32)<='f'?(c|32)-'a'+10:-1;
-            if(c<0) return 1;
-            if(a<0) a=c;
-            else{putchar(a*16+c);a=-1;}
-        }
-        return a>=0;
-    }
-    unsigned char b[30];
-    unsigned long long pos=0;
-    size_t n;
-    while((n=fread(b,1,plain?30:16,f))){
-        if(!plain) printf("%08llx:",pos);
-        for(size_t i=0;i<n;i++){
-            if(!plain && !(i%2)) putchar(' ');
-            printf("%02x",(unsigned)b[i]);
-        }
-        if(!plain && IS("xxd")){
-            printf("%*s",42-(int)(n*2+(n+1)/2),"");
-            for(size_t i=0;i<n;i++) putchar(b[i]>=32 && b[i]<127?b[i]:'.');
-        }
-        putchar('\n');
-        pos+=n;
-    }
-    return ferror(f);
-}
-
 typedef struct { char *s;size_t n; } Line;
 static int lines(FILE *f,const char *sep)
 {
@@ -53,7 +19,7 @@ static int lines(FILE *f,const char *sep)
             if(!p) return 1;
             rows=p;
         }
-        if(IS("column")){
+        {
             while(n && (s[n-1]=='\n' || s[n-1]=='\r')) s[--n]=0;
             size_t col=0;
             for(char *p=s;*p;){
@@ -93,22 +59,18 @@ int main(int argc,char **argv)
 {
     (void)argc;
     char **a=argv+1;
-    int plain=0,reverse=0;
     const char *sep=" \t";
     for(;*a && **a=='-' && (*a)[1];a++){
         char *v=*a;
         if(!strcmp(v,"--")){a++;break;}
-        if(IS("column") && !strcmp(v,"-t")) continue;
-        else if(IS("column") && !strcmp(v,"-s") && a[1]) sep=*++a;
-        else if(IS("xxd") && !strcmp(v,"-p")) plain=1;
-        else if(IS("xxd") && !strcmp(v,"-r")) reverse=1;
+        if(!strcmp(v,"-t")) continue;
+        else if(!strcmp(v,"-s") && a[1]) sep=*++a;
         else return 2;
     }
-    if(reverse && !plain) return 2;
     if(*a && a[1]) return 2;
     FILE *f=!*a || !strcmp(*a,"-")?stdin:fopen(*a,"r");
     if(!f){perror(*a);return 1;}
-    int rc=IS("xxd")?dump(f,plain,reverse):lines(f,sep);
+    int rc=lines(f,sep);
     if(ferror(f) || ferror(stdout)) rc=1;
     if(f!=stdin) fclose(f);
     return rc;

@@ -9,7 +9,7 @@ utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 id groups uptime free nproc lsof curl wget ping nc
                 tar gzip gunzip zip unzip xz md5sum sha256sum)
 
-utility_licenses=(COPYING.coreutils COPYING.diffutils COPYING.find COPYING.grep COPYING.sed COPYING.rev COPYING.binutils COPYING.procps COPYING.LIB.procps)
+utility_licenses=(COPYING.coreutils COPYING.diffutils COPYING.find COPYING.grep COPYING.sed COPYING.rev COPYING.binutils COPYING.xxd COPYING.tree COPYING.which COPYING.procps COPYING.LIB.procps)
 
 source ports/coreutils/9.7/build.sh
 source ports/procps-ng/4.0.4/build.sh
@@ -26,9 +26,9 @@ local_source(){
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
-        column|xxd) echo text ;;
-        tree|file) echo files ;;
-        which|xargs|time|timeout|watch) echo run ;;
+        column) echo text ;;
+        file) echo files ;;
+        xargs|time|timeout|watch) echo run ;;
         *) return 1 ;;
     esac
 }
@@ -57,7 +57,7 @@ port_libs(){
                 strings) libs+=("$obj/binutils.lib") ;;
                 cmp) libs+=("$obj/diffutils.lib") ;;
                 grep) libs+=("$obj/grep.lib" "$obj/diffutils.lib") ;;
-                sed|find) libs+=("$obj/$1.lib") ;;
+                sed|find|tree|which) libs+=("$obj/$1.lib") ;;
             esac
             libs+=("$obj/gnu.lib") ;;
         gnu) libs=("$obj/gnu.lib") ;;

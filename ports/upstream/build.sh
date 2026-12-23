@@ -1,8 +1,9 @@
 # Other upstream commands use the same freestanding target and gnulib ABI.
 upstream_source(){
-    local package=$1 version=$2 digest=$3
+    local package=$1 version=$2 digest=$3 compression=xz
+    case $package in tree|gnu-which) compression=gz ;; esac
     shift 3
-    local file=${package}_$version.orig.tar.xz
+    local file=${package}_$version.orig.tar.$compression
     local archive=build/upstream/$file
     [[ ! -L $archive ]]
     if [[ ! -f $archive ]]; then
@@ -68,4 +69,39 @@ prepare_external(){
         "$tools/llvm-lib.exe" /out:"$obj/$program.lib" "${support[@]}"
         cp "$dir/COPYING" "$native/COPYING.$program"
     done
+}
+
+prepare_inspection(){
+    local dir name
+    local compat=("${compiler[@]}" -std=gnu17)
+    upstream_source vim 9.1.1230 203640cca8fa97603868ef42f34eeb723803ab15fd141b68b1cba54b7993b2bf \
+        vim-9.1.1230/src/xxd/xxd.c
+    dir=$work/vim-9.1.1230/src/xxd
+    "${compat[@]}" "$dir/xxd.c" -o "$obj/xxd.o"
+    sed -n '1,/\*\//p' "$dir/xxd.c" > "$native/COPYING.xxd"
+
+    upstream_source tree 2.2.1 68ac45dc78c0c311ada06200ffc3c285e74223ba208061f8d15ffac25e44b2ec tree-2.2.1
+    dir=$work/tree-2.2.1
+    # LLP64: ssize_t is 64-bit but long is 32-bit in the filelimit diagnostics.
+    sed -i 's/%ld entries exceeds filelimit/%zd entries exceeds filelimit/' "$dir"/{list,tree}.c
+    local support=()
+    for name in list hash color file filter info unix xml json html strverscmp; do
+        "${compat[@]}" -include ports/upstream/tree.h "$dir/$name.c" -o "$work/tree-$name.obj"
+        support+=("$work/tree-$name.obj")
+    done
+    "${compat[@]}" -include ports/upstream/tree.h "$dir/tree.c" -o "$obj/tree.o"
+    "$tools/llvm-lib.exe" /out:"$obj/tree.lib" "${support[@]}"
+    cp "$dir/LICENSE" "$native/COPYING.tree"
+
+    upstream_source gnu-which 2.21+dfsg 0d3cfbda99a560b024006d785c9c4cc5605736948ce63b446776a278d58cbdab gnu-which-2.21+dfsg
+    dir=$work/gnu-which-2.21+dfsg
+    support=()
+    for name in which bash tilde/tilde tilde/shell; do
+        "${compat[0]}" -Iports/upstream/which -I"$dir" -DHAVE_CONFIG_H -Dmain=which_main -Wno-deprecated-non-prototype -Wno-parentheses \
+            "${compat[@]:1}" "$dir/$name.c" -o "$work/which-${name##*/}.obj"
+        support+=("$work/which-${name##*/}.obj")
+    done
+    "${cc[@]}" "${platform[@]}" /Fo"$obj/which.o" ports/upstream/which/start.c
+    "$tools/llvm-lib.exe" /out:"$obj/which.lib" "${support[@]}"
+    cp "$dir/COPYING" "$native/COPYING.which"
 }

@@ -131,26 +131,25 @@ int nixspan_cwd_is_root(void)
     return used+4==rootlen;
 }
 
-char *getcwd(char *buf,size_t size)
+static char *display_path(char *buf,size_t size,const WCHAR *full,size_t length,int mount)
 {
     if(buf && !size){fail(EINVAL);return NULL;}
-    if(init_dir()) return NULL;
     /* A UTF-16 code unit takes at most three UTF-8 bytes. init_dir and
-       resolve bound used by CAP, including for the allocation extension. */
+       resolve bound length by CAP, including for the allocation extension. */
     int allocate=!buf;
-    const WCHAR *display=cwd;
-    size_t count=used;
-    if(location){
-        const NsMount *m=&rt_mounts.entry[location-1];
+    const WCHAR *display=full;
+    size_t count=length;
+    if(mount){
+        const NsMount *m=&rt_mounts.entry[mount-1];
         size_t i=0,j=0;
         while(m->base[i]) i++;
         while(m->key[j]) j++;
-        if(i>used || used-i+j>=CAP){fail(ENAMETOOLONG);return NULL;}
-        if(j==1 && used>i) j=0;
+        if(i>length || length-i+j>=CAP){fail(ENAMETOOLONG);return NULL;}
+        if(j==1 && length>i) j=0;
         copy_units(logical,m->key,j);
-        copy_units(logical+j,cwd+i,used-i);
+        copy_units(logical+j,full+i,length-i);
         display=logical;
-        count=used-i+j;
+        count=length-i+j;
     }
     if(allocate && !size) size=3*count+1;
     if(size<=count){fail(ERANGE);return NULL;}
@@ -165,12 +164,18 @@ char *getcwd(char *buf,size_t size)
         return NULL;
     }
     for(ULONG i=0;i<bytes;i++) if(buf[i]=='\\') buf[i]='/';
-    if(!location){
+    if(!mount){
         buf[1]=(char)(buf[0]|32);
         buf[0]='/';
     }
     buf[bytes]=0;
     return buf;
+}
+
+char *getcwd(char *buf,size_t size)
+{
+    if(init_dir()) return NULL;
+    return display_path(buf,size,cwd,used,location);
 }
 
 static int reserved(const WCHAR *s,size_t n)
@@ -1309,6 +1314,31 @@ int rename(const char *source,const char *dest)
     return rc;
 }
 
+char *rt_realpath(const char *name,char *buf,size_t size)
+{
+    HANDLE h;
+    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return NULL;
+    NtClose(h);
+    size_t n=0;
+    while(path[4+n]) n++;
+    return display_path(buf,size,path+4,n,active);
+}
+
+/* No general-purpose handle escapes the runtime. */
+int rt_volume(const char *name,unsigned long long *total,unsigned long long *available)
+{
+    HANDLE h;
+    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
+    IO_STATUS_BLOCK io;
+    struct { LONGLONG units,free; ULONG sectors,bytes; } size;
+    NTSTATUS s=NtQueryVolumeInformationFile(h,&io,&size,sizeof size,3);
+    NtClose(h);
+    if(s) return error(s);
+    *total=(ULONGLONG)size.units*size.sectors*size.bytes;
+    *available=(ULONGLONG)size.free*size.sectors*size.bytes;
+    return 0;
+}
+
 int chdir(const char *name)
 {
     if(null_name(name)) return fail(ENOTDIR);
@@ -1618,7 +1648,51 @@ ssize_t getrandom(void *dst,size_t n,unsigned flags)
     return (ssize_t)size;
 }
 
-int mkstemp(char *pattern)
+API NtQuerySecurityObject(HANDLE,SECURITY_INFORMATION,PSECURITY_DESCRIPTOR,ULONG,PULONG);
+API RtlGetOwnerSecurityDescriptor(PSECURITY_DESCRIPTOR,PSID *,PBOOLEAN);
+NTSYSAPI BOOLEAN NTAPI RtlEqualSid(PSID,PSID);
+API NtSetSecurityObject(HANDLE,SECURITY_INFORMATION,PSECURITY_DESCRIPTOR);
+API RtlSetOwnerSecurityDescriptor(PSECURITY_DESCRIPTOR,PSID,BOOLEAN);
+
+/* Ownership uses the calling token, never a display UID. */
+int rt_file_change(const char *name,int owner,int writable)
+{
+    HANDLE h;
+    if(mutable_name(name) || acquire_mode(name,&h,owner?(READ_CONTROL|WRITE_OWNER):FILE_WRITE_ATTRIBUTES,
+                                          FILE_OPEN,owner?0:FILE_NON_DIRECTORY_FILE,0)) return -1;
+    FileStat d;
+    int rc=query_stat(h,&d);
+    if(!rc && ((d.attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM)) ||
+       (!(d.attrs&FILE_ATTRIBUTE_DIRECTORY) && d.links!=1))) rc=fail(EACCES);
+    if(!rc && owner){
+        union { TOKEN_USER user; BYTE data[256]; } token;
+        SECURITY_DESCRIPTOR sd;
+        union { SECURITY_DESCRIPTOR sd; BYTE bytes[256]; } current;
+        PSID sid=NULL;
+        BOOLEAN defaulted;
+        ULONG bytes;
+        if(NtQueryInformationToken((HANDLE)(LONG_PTR)-4,TokenUser,&token,sizeof token,&bytes) ||
+           NtQuerySecurityObject(h,OWNER_SECURITY_INFORMATION,&current,sizeof current,&bytes) ||
+           RtlGetOwnerSecurityDescriptor(&current,&sid,&defaulted) || !sid) rc=fail(EACCES);
+        /* Reassigning the same owner can still recompute inherited ACEs. */
+        else if(!RtlEqualSid(sid,token.user.User.Sid) &&
+                (RtlCreateSecurityDescriptor(&sd,SECURITY_DESCRIPTOR_REVISION) ||
+                 RtlSetOwnerSecurityDescriptor(&sd,token.user.User.Sid,FALSE) ||
+                 NtSetSecurityObject(h,OWNER_SECURITY_INFORMATION,&sd))) rc=fail(EACCES);
+    }else if(!rc){
+        struct { LONGLONG times[4]; ULONG attrs; } basic={0};
+        basic.attrs=d.attrs&~(FILE_ATTRIBUTE_NORMAL|FILE_ATTRIBUTE_READONLY);
+        if(!writable) basic.attrs|=FILE_ATTRIBUTE_READONLY;
+        if(!basic.attrs) basic.attrs=FILE_ATTRIBUTE_NORMAL;
+        IO_STATUS_BLOCK io;
+        NTSTATUS status=NtSetInformationFile(h,&io,&basic,sizeof basic,(FILE_INFORMATION_CLASS)4);
+        if(status) rc=error(status);
+    }
+    NtClose(h);
+    return rc;
+}
+
+static int make_temp(char *pattern,int directory)
 {
     static const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
     if(!pattern) return fail(EINVAL);
@@ -1635,7 +1709,7 @@ int mkstemp(char *pattern)
     if(NtQueryInformationToken((HANDLE)(LONG_PTR)-4,TokenUser,&user,sizeof user,&bytes)!=0 ||
        RtlCreateSecurityDescriptor(&sd,SECURITY_DESCRIPTOR_REVISION)!=0 ||
        RtlCreateAcl(&acl.acl,sizeof acl,ACL_REVISION)!=0 ||
-       RtlAddAccessAllowedAce(&acl.acl,ACL_REVISION,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE,user.u.User.Sid)!=0 ||
+       RtlAddAccessAllowedAce(&acl.acl,ACL_REVISION,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE|(directory?FILE_TRAVERSE:0),user.u.User.Sid)!=0 ||
        RtlSetDaclSecurityDescriptor(&sd,TRUE,&acl.acl,FALSE)!=0) return fail(EACCES);
     sd.Control|=SE_DACL_PROTECTED;
     for(int retry=0;retry<64;retry++){
@@ -1650,10 +1724,13 @@ int mkstemp(char *pattern)
         HANDLE h;
         NTSTATUS s=NtCreateFile(&h,FILE_GENERIC_READ|FILE_GENERIC_WRITE,&oa,&io,NULL,
             FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-            FILE_CREATE,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+            FILE_CREATE,(directory?FILE_DIRECTORY_FILE:FILE_NON_DIRECTORY_FILE)|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+        if(!s && directory){NtClose(h);return 0;}
         if(!s) return rt_attach(h,O_RDWR);
         if(s!=(NTSTATUS)0xc0000035) return error(s);
     }
     return fail(EEXIST);
 }
+int mkstemp(char *pattern){return make_temp(pattern,0);}
+int rt_mkdtemp(char *pattern){return make_temp(pattern,1);}
 #endif

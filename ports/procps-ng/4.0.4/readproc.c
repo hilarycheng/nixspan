@@ -142,8 +142,19 @@ proc_t *readproc(PROCTAB *pt,proc_t *p)
 
 proc_t *readeither(PROCTAB *pt,proc_t *p){return readproc(pt,p);}
 
-struct stat_info {struct stat_result value;};
-struct meminfo_info {struct meminfo_result value;};
+enum { CPUs=64, FIELDS=32 };
+struct stat_info {
+    struct stat_result value;
+    struct stat_reaped all;
+    struct stat_reap cpus,numa;
+    struct stat_stack *index[CPUs+1],stack[CPUs+1];
+    struct stat_result cells[CPUs+1][FIELDS];
+    struct nx_ticks previous[CPUs+1];
+};
+struct meminfo_info {
+    struct meminfo_result value,values[FIELDS];
+    struct meminfo_stack stack;
+};
 int procps_stat_new(struct stat_info **out)
 {
     *out=calloc(1,sizeof **out);
@@ -180,4 +191,76 @@ char *nx_ctime(const time_t *value)
     static char text[32];
     struct tm tm;
     return localtime_r(value,&tm) && strftime(text,sizeof text,"%a %b %e %T %Y\n",&tm)?text:NULL;
+}
+
+struct stat_reaped *procps_stat_reap(struct stat_info *s,enum stat_reap_type which,
+                                     enum stat_item *items,int n)
+{
+    (void)which;
+    struct nx_ticks current[CPUs+1]={0};
+    int count=nx_cpu_times(current,CPUs);
+    if(count<1 || n<1 || n>FIELDS) return NULL;
+    s->cpus.total=count;
+    s->cpus.stacks=s->index;
+    s->all=(struct stat_reaped){s->stack+count,&s->cpus,&s->numa};
+    for(int i=0;i<=count;i++){
+        struct nx_ticks cur=current[i],prev=s->previous[i];
+        if(i<count){
+            current[count].user+=cur.user;
+            current[count].system+=cur.system;
+            current[count].idle+=cur.idle;
+            s->index[i]=s->stack+i;
+        }
+        s->previous[i]=cur;
+        s->stack[i].head=s->cells[i];
+        unsigned long long u=cur.user-prev.user,k=cur.system-prev.system,idle=cur.idle-prev.idle;
+        for(int j=0;j<n;j++){
+            struct stat_result *r=&s->cells[i][j];
+            *r=(struct stat_result){.item=items[j]};
+            switch(items[j]){
+            case STAT_TIC_ID:r->result.s_int=i==count?STAT_SUMMARY_ID:i;break;
+            case STAT_TIC_NUMA_NODE:r->result.s_int=STAT_NODE_INVALID;break;
+            case STAT_TIC_DELTA_USER:case STAT_TIC_SUM_DELTA_USER:r->result.sl_int=(long)u;break;
+            case STAT_TIC_DELTA_SYSTEM:case STAT_TIC_SUM_DELTA_SYSTEM:r->result.sl_int=(long)k;break;
+            case STAT_TIC_DELTA_IDLE:r->result.sl_int=(long)idle;break;
+            case STAT_TIC_SUM_DELTA_TOTAL:r->result.sl_int=(long)(u+k+idle);break;
+            default:break;
+            }
+        }
+    }
+    return &s->all;
+}
+
+struct meminfo_stack *procps_meminfo_select(struct meminfo_info *m,enum meminfo_item *items,int n)
+{
+    unsigned long long total,avail;
+    if(n<1 || n>FIELDS || nx_memory(&total,&avail)) return NULL;
+    m->stack.head=m->values;
+    for(int i=0;i<n;i++){
+        unsigned long long bytes=0;
+        switch(items[i]){
+        case MEMINFO_MEM_TOTAL:bytes=total;break;
+        case MEMINFO_MEM_FREE:case MEMINFO_MEM_AVAILABLE:bytes=avail;break;
+        case MEMINFO_MEM_USED:bytes=total-avail;break;
+        default:break;
+        }
+        m->values[i]=(struct meminfo_result){.item=items[i],.result.ul_int=(unsigned long)(bytes/1024)};
+    }
+    return &m->stack;
+}
+
+int procps_linux_version(void){return 0;}
+const char *procps_ns_get_name(int id){(void)id;return "-";}
+char *procps_uptime_sprint(void)
+{
+    static char text[96];
+    double seconds;
+    if(procps_uptime(&seconds,NULL)) return "?";
+    time_t now=time(NULL);
+    struct tm tm;
+    if(!localtime_r(&now,&tm)) return "?";
+    unsigned t=(unsigned)seconds;
+    snprintf(text,sizeof text,"%02d:%02d:%02d up %u days, %02u:%02u",
+             tm.tm_hour,tm.tm_min,tm.tm_sec,t/86400,t/3600%24,t/60%60);
+    return text;
 }

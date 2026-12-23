@@ -15,8 +15,8 @@ source ports/procps-ng/4.0.4/build.sh
 # Nixspan-specific tools share the Native ABI, packaging and loader checks.
 local_source(){
     case $1 in
-        ps) echo procps ;;
-        kill|pgrep|pkill|top|lsof) echo ps ;;
+        ps|top) echo procps ;;
+        kill|pgrep|pkill|lsof) echo ps ;;
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
@@ -45,7 +45,9 @@ compile_local(){
 port_libs(){
     libs=()
     case $(local_source "$1" || true) in
-        procps) libs=("$obj/procps.lib" "$obj/gnu.lib") ;;
+        procps)
+            if [[ $1 == top ]]; then libs+=("$obj/top.lib"); fi
+            libs+=("$obj/procps.lib" "$obj/gnu.lib") ;;
         gnu) libs=("$obj/gnu.lib") ;;
     esac
 }

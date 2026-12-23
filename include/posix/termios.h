@@ -39,6 +39,8 @@
 #define CSIZE 0x30u
 #define CS8 0x30u
 #define PARENB 0x100u
+#define TCIFLUSH 0
+int tcflush(int,int);
 #define TCOOFF 0
 #define TCOON 1
 struct termios {

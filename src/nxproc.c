@@ -172,3 +172,33 @@ int nx_system_times(unsigned long long *boot,unsigned long long *now,unsigned lo
     *bytes=(ULONGLONG)info.pages*info.page_size;
     return 0;
 }
+
+int nx_cpu_times(struct nx_ticks *out,unsigned cap)
+{
+    SYSTEM_PROCESSOR_PERFORMANCE_INFORMATION data[64];
+    ULONG length=0;
+    if(NtQuerySystemInformation((SYSTEM_INFORMATION_CLASS)8,data,sizeof data,&length)<0 ||
+       !length || length>sizeof data || length%sizeof *data || length/sizeof *data>cap){
+        errno=EIO;
+        return -1;
+    }
+    for(unsigned i=0;i<length/sizeof *data;i++){
+        out[i].user=data[i].UserTime.QuadPart/100000;
+        out[i].idle=data[i].IdleTime.QuadPart/100000;
+        out[i].system=(data[i].KernelTime.QuadPart-data[i].IdleTime.QuadPart)/100000;
+    }
+    return (int)(length/sizeof *data);
+}
+
+int nx_memory(unsigned long long *total,unsigned long long *avail)
+{
+    struct { LONGLONG times[4]; ULONG io_counts[3],available; BYTE tail[2048]; } perf;
+    unsigned long long boot,now;
+    if(nx_system_times(&boot,&now,total) ||
+       NtQuerySystemInformation(SystemPerformanceInformation,&perf,sizeof perf,NULL)<0){
+        errno=EIO;
+        return -1;
+    }
+    *avail=(ULONGLONG)perf.available*4096;
+    return *avail<=*total?0:-1;
+}

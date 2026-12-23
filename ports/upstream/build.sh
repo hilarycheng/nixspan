@@ -29,8 +29,7 @@ prepare_external(){
     cp "$dir/COPYING" "$native/COPYING.diffutils"
 
     dir=$work/util-linux-2.42.4
-    upstream_source util-linux 2.42.4 fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec \
-        util-linux-2.42.4/{include,text-utils/rev.c,COPYING}
+    util_linux_source text-utils/rev.c COPYING
     "${compiler[0]}" -I"$dir/include" -include ports/upstream/rev.h \
         "${compiler[@]:1}" "$dir/text-utils/rev.c" -o "$obj/rev.o"
     sed -n '1,/\*\//p' "$dir/text-utils/rev.c" > "$native/COPYING.rev"
@@ -104,4 +103,38 @@ prepare_inspection(){
     "${cc[@]}" "${platform[@]}" /Fo"$obj/which.o" ports/upstream/which/start.c
     "$tools/llvm-lib.exe" /out:"$obj/which.lib" "${support[@]}"
     cp "$dir/COPYING" "$native/COPYING.which"
+}
+
+util_linux_source(){
+    local path paths=(util-linux-2.42.4/include)
+    for path in "$@"; do paths+=("util-linux-2.42.4/$path"); done
+    upstream_source util-linux 2.42.4 fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec \
+        "${paths[@]}"
+}
+
+prepare_column(){
+    local dir=$work/util-linux-2.42.4 name source target
+    local smart=$dir/libsmartcols/src
+    util_linux_source lib libsmartcols/src text-utils/column.c Documentation/licenses/COPYING.LGPL-2.1-or-later
+    sed 's/@LIBSMARTCOLS_VERSION@/2.42.4/g' "$smart/libsmartcols.h.in" > "$smart/libsmartcols.h"
+    # Omit the unused Linux virtual-console reset inline from the build header.
+    sed '/^static inline void reset_virtual_console(/,/^}/d' "$dir/include/ttyutils.h" > "$smart/ttyutils.h"
+    local flags=("${compiler[0]}" -I"$smart" -I"$dir/include" -include ports/upstream/column.h "${compiler[@]:1}")
+    local support=()
+    for source in "$smart"/{iter,symbols,cell,column,line,table,print,print-api,version,calculate,grouping,walk,init}.c \
+        "$dir"/lib/{strv,strutils,colors,color-names,mbsalign,ttyutils,jsonwrt,buffer,debug}.c \
+        src/posix/{wide-string,scan-sets}.c; do
+        target="$work/col-${source##*/}.obj"
+        "${flags[@]}" "$source" -o "$target"
+        support+=("$target")
+    done
+    "${flags[@]}" "$dir/text-utils/column.c" -o "$obj/column.o"
+    "$tools/llvm-lib.exe" /out:"$obj/column.lib" "${support[@]}"
+    {
+        sed -n '1,/\*\//p' "$dir/text-utils/column.c"
+        for name in "$smart"/*.c "$dir"/lib/{strv,mbsalign}.c; do
+            sed -n '1,/\*\//p' "$name"
+        done
+        cat "$dir/Documentation/licenses/COPYING.LGPL-2.1-or-later"
+    } > "$native/COPYING.column"
 }

@@ -377,7 +377,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     size_t prefix=(size_t)(leaf-path);
     if(session.count){
         if(prefix<5 || prefix+64+5>ARRAYSIZE(path)) return NULL;
-        if(shell) name=L"bash-native";
+        if(shell && !wcscmp(name,L"bash")) name=L"bash-native";
         path[prefix-1]=0;
     }else if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"utils")) return NULL;
     Launch *child=calloc(1,sizeof *child);
@@ -481,7 +481,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
 #endif
     if(!warm) child->box->mounts=session;
 #ifdef NX_POOL_CLIENT
-    if(shell) ((NxShellMailbox *)child->box)->endpoint=nx_endpoint;
+    if(shell && !wcscmp(name,L"bash-native")) ((NxShellMailbox *)child->box)->endpoint=nx_endpoint;
 #endif
     child->box->offer=offer;
     *pid=(int)child->pi.dwProcessId;
@@ -531,6 +531,10 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
 {
     BOOL bash=session.count && name && !wcscmp(name,L"bash");
 #ifdef NX_POOL_CLIENT
+    /* GNU env can exec an interpreter. Give it a supervised shell job,
+       never a single-process tool lease or a daemon credential. */
+    if(session.count && name && !wcscmp(name,L"env"))
+        return prepare_native(L"env",line,env,kind,handles,pid,TRUE,NULL,NS_LAUNCH);
     if(session.count && !bash){
 #ifdef NX_PROMPT_POOL
         for(unsigned i=0;i<ARRAYSIZE(client_names);i++)
@@ -588,6 +592,52 @@ void ns_console_interrupt(Launch *child)
     signal_group(child,child->box->message.foreground);
 }
 
+/* Both console paths use the same CA bundle. Keep the caller's explicit
+   certificate override and never search the working directory for a CA. */
+static WCHAR *download_environment(const WCHAR *ports,const WCHAR *env)
+{
+    size_t size=0;
+    BOOL custom=FALSE;
+    while(env[size]){
+        if(!_wcsnicmp(env+size,L"SSL_CERT_FILE=",14)) custom=TRUE;
+        size+=wcslen(env+size)+1;
+        if(size>=CLIENT_UNITS) return NULL;
+    }
+    size_t extra=custom?0:wcslen(ports)+ARRAYSIZE(L"SSL_CERT_FILE=\\cacert.pem");
+    if(size+extra+1>CLIENT_UNITS) return NULL;
+    WCHAR *block=calloc(size+extra+1,sizeof *block);
+    if(!block) return NULL;
+    if(!custom && swprintf_s(block,extra,L"SSL_CERT_FILE=%ls\\cacert.pem",ports)<0){
+        free(block);
+        return NULL;
+    }
+    memcpy(block+extra,env,size*sizeof *env);
+    return block;
+}
+
+/* Both SDK packers quote every word. Only translate the file operand of
+   the download option. URLs, headers and remote names are opaque. */
+static WCHAR *download_command(const WCHAR *line,BOOL wget,const WCHAR *root)
+{
+    const WCHAR *pattern=wget?L" \"-O\" \"":L" \"-o\" \"";
+    size_t size=wcslen(line)+1;
+    const WCHAR *match=wcsstr(line,pattern);
+    const WCHAR *value=match?match+wcslen(pattern):NULL;
+    const WCHAR *prefix=L"";
+    size_t skip=0;
+    if(value && !wcsncmp(value,L"/tmp/",5)) prefix=root;
+    else if(value && !wcsncmp(value,L"/dev/null\"",10)){prefix=L"NUL";skip=9;}
+    size=size-skip+wcslen(prefix);
+    if(size>CLIENT_UNITS) return NULL;
+    WCHAR *out=malloc(size*sizeof *out);
+    if(!out) return NULL;
+    size_t pos=value?(size_t)(value-line):0;
+    memcpy(out,line,pos*sizeof *out);
+    memcpy(out+pos,prefix,wcslen(prefix)*sizeof *out);
+    wcscpy_s(out+pos+wcslen(prefix),size-pos-wcslen(prefix),line+pos+skip);
+    return out;
+}
+
 /* Win32 clients use their own CRT and cannot consume a Native mailbox.
    Duplicate only the three selected endpoints. Never change the inheritance
    flags on an existing descriptor or pass an unrestricted handle table. */
@@ -620,8 +670,13 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     if(!leaf || leaf<=parent+2 || !leaf[1]) return NULL;
     BOOL curl=CompareStringOrdinal(leaf,-1,L"\\curl.exe",-1,TRUE)==CSTR_EQUAL;
     BOOL ssh=CompareStringOrdinal(leaf,-1,L"\\ssh.exe",-1,TRUE)==CSTR_EQUAL;
-    BOOL inbox=curl || ssh || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe");
+    BOOL wget=!_wcsicmp(leaf,L"\\wget.exe");
+    WCHAR installed[MAX_PATH];
+    BOOL download=(wget || curl) && session.count &&
+        console_path(installed,session.entry[0].base,wget?L"wget":L"curl") && !_wcsicmp(installed,path);
+    BOOL inbox=(curl && !download) || ssh || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe");
     /* Never fall back to the single-link policy on a failed system lookup. */
+    if(wget && !download) return NULL;
     if(inbox && !system_image(path,ssh?L"\\OpenSSH\\ssh.exe":leaf)) return NULL;
     *leaf=0;
     HANDLE directory=lock_path(parent,TRUE);
@@ -633,7 +688,15 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     STARTUPINFOEXW si={0};
     BOOL ready=FALSE,ok=FALSE;
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
+    WCHAR *download_env=NULL,*download_line=NULL;
     if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_WINDOWS_CUI,inbox)) goto done;
+    if(download){
+        download_env=download_environment(parent,env);
+        download_line=download_command(line,wget,session.entry[0].base);
+        if(!download_env || !download_line) goto done;
+        env=download_env;
+        line=download_line;
+    }
     child=calloc(1,sizeof *child);
     if(!child) goto done;
     child->job=CreateJobObjectW(NULL,NULL);
@@ -671,6 +734,8 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     *pid=(int)child->pi.dwProcessId;
     ok=TRUE;
 done:
+    free(download_env);
+    free(download_line);
     if(ready) DeleteProcThreadAttributeList(si.lpAttributeList);
     free(si.lpAttributeList);
     for(int i=0;i<3;i++) if(streams[i]) CloseHandle(streams[i]);

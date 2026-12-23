@@ -42,6 +42,9 @@ for shell in [[root/'bin/fish.exe','-N','-P'],[root/'bin/bash.exe']]:
     run('./mvnw first second > capture')
     assert (cwd/'capture').read_bytes()==b'./mvnw|first|second|\n'
     run("NX_TEST=inherited ./mvnw 'clean install' 'a;b'", output=b'./mvnw|clean install|a;b|inherited\n')
+    run("env NX_TEST=verbose ./mvnw 'clean install' 'a;b'", output=b'./mvnw|clean install|a;b|verbose\n')
+    run('env ./gradlew',37)
+    run('env ./sub/run | /bin/cat',output=b'nested\n')
     run('./gradlew',37)
     run('./nested',37)
     run("'./two words.sh' -c 'echo literal'",output=b'-c\necho literal\n')
@@ -50,4 +53,5 @@ for shell in [[root/'bin/fish.exe','-N','-P'],[root/'bin/bash.exe']]:
     for name in ['plain','fake.sh','bad','escape','long']:
         run('test -x ./'+name,1)
         run('./'+name,None)
+        run('env ./'+name,None)
         assert not (cwd/'ran').exists()

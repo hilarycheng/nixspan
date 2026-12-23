@@ -9,7 +9,7 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
 {
     UNICODE_STRING image,dos,line,dir;
     WCHAR *env;
-    /* Only a shell can hand a script to its installed Bash. Keep the script
+    /* Resolve scripts through the installed Bash. Keep the script
        path and arguments as separate words, including leading dashes. */
     char *script[1025];
     if(rt_shell_image && name && argv && argv[0]){
@@ -39,6 +39,13 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
         }
         return -1;
     }
+    /* env and the installed interpreter need the shell descriptor map
+       for nested exec, including the console broker for wget and curl.
+       Match installed commands only, never a local file with that leaf. */
+    const char *cmd=!strncmp(name,"/usr/bin/",9)?name+4:name;
+    if(rt_shell_image && rt_mounts.count &&
+       (!strcmp(cmd,"/bin/env") || !strcmp(cmd,"/bin/env.exe") ||
+        !strcmp(cmd,"/bin/bash") || !strcmp(cmd,"/bin/bash.exe"))) same=1;
     if(rt_endpoint.server && !same && !client_command(name) &&
        (!strncmp(name,"/bin/",5) || !strncmp(name,"/usr/bin/",9))){
         int id=rt_dispatch(slot,dos,dir,line,env,spawn,tty);

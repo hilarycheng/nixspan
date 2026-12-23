@@ -116,6 +116,22 @@ prompt queries. Fish and Bash already support Windows drive paths through the SD
 - [ ] Verify startup files, history, completion, pipelines, job control and
       PATH lookup. Test interactive use inside tmux and Byobu.
 
+## 11. Image optimization and compression utilities
+
+- [ ] Package pngcrush. Test lossless PNG optimization with transparency,
+      palette images and metadata. Compare decoded pixels before and after.
+- [ ] Identify the intended jpegcrush upstream project and license before
+      packaging it. Verify its CLI and whether it performs lossy or lossless
+      compression. Do not silently substitute a different JPEG utility.
+- [ ] Package XZ Utils. Audit the existing xz console port and add missing
+      commands including unxz, xzcat and xzdec. Avoid conflicting xz owners.
+- [ ] Package the Brotli CLI and shared library. Test compression and
+      decompression from files and standard streams.
+- [ ] Package Zstandard (zstd, unzstd, zstdcat and libzstd). Build it during
+      pacman bootstrap if required for package archives.
+- [ ] Test XZ, Brotli and Zstandard with byte-for-byte round trips, pipelines
+      in Fish and Bash, truncated input and paths containing spaces.
+
 ## Additional package candidates
 
 These are suggestions for prioritization. Check for an existing port before
@@ -124,7 +140,7 @@ adding a recipe.
 | Priority | Packages | Use |
 | --- | --- | --- |
 | High | gawk, jq | Process text, logs and JSON in scripts |
-| High | GNU Make, pkgconf, zstd | Build packages and handle compressed archives |
+| High | GNU Make, pkgconf | Build packages and locate dependencies |
 | High | rsync | Synchronize directories locally and over SSH |
 | Medium | fzf, fd | Search files and select commands interactively |
 | Medium | bash-completion, man-db, groff | Complete commands and read local manuals |

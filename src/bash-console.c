@@ -116,7 +116,7 @@ int wmain(int argc,WCHAR **argv)
             return 2;
         }
     }
-    if(!argument(L"bash") || !argument(L"--noprofile") || !argument(L"--norc") ||
+    if(!argument(L"bash") || !argument(L"--noprofile") || (!*ns_home() && !argument(L"--norc")) ||
        !settings(interactive)) return 125;
     if(interactive){
         if(!argument(L"-i")) return 125;

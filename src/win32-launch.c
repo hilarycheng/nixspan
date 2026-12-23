@@ -197,6 +197,7 @@ static Launch *nx_dispatch(const WCHAR *,const WCHAR *,WCHAR *,const ULONG [3],c
 #endif
 #include "core/session.h"
 #include "core/console-path.h"
+#include "core/console-exec.h"
 
 /* Serviced clients can have hard links in the Windows component store.
    Only exact system paths qualify, and the locked image must be OS-owned. */
@@ -659,8 +660,9 @@ static BOOL windows_stream(HANDLE source,ULONG kind,int index,HANDLE *out)
 static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,const ULONG kind[3],
                               const HANDLE handles[3],int *pid,const WCHAR *cwd)
 {
-    /* Only the SDK's fixed client table supplies path. argv[0] is never a
-       search key. Hold both the directory and image through verification. */
+    /* Hold both directory and image through verification. */
+    BOOL external=helpers==2;
+    if(external && !console_name(path)) return NULL;
     WCHAR parent[MAX_PATH];
     LaunchUser identity={0};
     if(!path || !path[0] || path[1]!=':' || path[2]!='\\' ||
@@ -674,9 +676,11 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     WCHAR installed[MAX_PATH];
     BOOL download=(wget || curl) && session.count &&
         console_path(installed,session.entry[0].base,wget?L"wget":L"curl") && !_wcsicmp(installed,path);
-    BOOL inbox=(curl && !download) || ssh || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe");
+    BOOL inbox=!external && ((curl && !download) || ssh || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe"));
+    BOOL unpack=session.count && !_wcsicmp(leaf,L"\\unzip.exe");
+    BOOL java=!_wcsicmp(leaf,L"\\java.exe");
     /* Never fall back to the single-link policy on a failed system lookup. */
-    if(wget && !download) return NULL;
+    if(!external && wget && !download) return NULL;
     if(inbox && !system_image(path,ssh?L"\\OpenSSH\\ssh.exe":leaf)) return NULL;
     *leaf=0;
     HANDLE directory=lock_path(parent,TRUE);
@@ -690,7 +694,13 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
     WCHAR *download_env=NULL,*download_line=NULL;
     if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_WINDOWS_CUI,inbox)) goto done;
-    if(download){
+    if(external || unpack){
+        download_env=console_environment(env);
+        download_line=console_arguments(line,java);
+        if(!download_env || !download_line) goto done;
+        env=download_env;
+        line=download_line;
+    }else if(download){
         download_env=download_environment(parent,env);
         download_line=download_command(line,wget,session.entry[0].base);
         if(!download_env || !download_line) goto done;
@@ -757,7 +767,7 @@ Launch *ns_prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *env,
                            const HANDLE handles[3],int *pid)
 {
 #if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
-    if(helpers && session.count){
+    if(helpers==1 && session.count){
         BOOL handled=FALSE;
         Launch *child=prompt_git(path,line,env,kind,handles,pid,&handled);
         if(handled) return child;
@@ -781,7 +791,7 @@ Launch *ns_start_client(const WCHAR *path,ClientRequest *request,WCHAR *env,cons
     HANDLE directory=lock_path(request->cwd,TRUE);
     if(!directory) return NULL;
     int pid=0;
-    Launch *child=prepare_windows(path,0,request->line,env,request->kind,handles,&pid,request->cwd);
+    Launch *child=prepare_windows(path,path==request->image?2:0,request->line,env,request->kind,handles,&pid,request->cwd);
     CloseHandle(directory);
     if(child && !ns_resume(child,pid)){ns_release(child);return NULL;}
     return child;

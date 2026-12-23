@@ -11,6 +11,7 @@ typedef struct {
     HANDLE streams[3];
     WCHAR cwd[CLIENT_PATH];
     WCHAR line[CLIENT_UNITS];
+    WCHAR image[CLIENT_PATH],environment[CLIENT_UNITS];
 } ClientRequest;
 
 static inline void client_suffix(WCHAR *dst,const ClientKey *key)
@@ -53,4 +54,5 @@ static inline int client_command(const char *name)
 
 #ifdef NATIVE
 int rt_client_streams(ClientKey *,ClientRequest *);
+int rt_console_streams(ClientKey *,ClientRequest *);
 #endif

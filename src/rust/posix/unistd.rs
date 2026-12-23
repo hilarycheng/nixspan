@@ -50,12 +50,14 @@ pub fn access<P: NarrowPath + ?Sized>(path: &P, mode: AccessFlags) -> Result<()>
         access |= FILE_WRITE_DATA
     }
     if mode.contains(AccessFlags::X_OK) {
+        if mode.bits() == 1 && path::command(s).is_err() && fs::windows_image(&path).is_some() {
+            return Ok(());
+        }
         access |= FILE_EXECUTE
     }
     let file = fs::inspect(&path, access, true).map_err(from_io)?;
     if mode.contains(AccessFlags::X_OK) && !file.metadata().map_err(from_io)?.is_dir() {
-        // There is no Win32 PATH or extension search in the Native launcher.
-        if path::command(s).is_err() && fs::script_shell(&path).is_none() {
+        if path::command(s).is_err() && fs::script_shell(&path).is_none() && fs::windows_image(&path).is_none() {
             return Err(Error::EACCES);
         }
     }

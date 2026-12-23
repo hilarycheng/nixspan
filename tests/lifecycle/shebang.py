@@ -56,13 +56,20 @@ for shell in [[root/'bin/fish.exe','-N','-P'],[root/'bin/bash.exe']]:
         run('env ./'+name,None)
         assert not (cwd/'ran').exists()
     # Maven restores its logical cwd after resolving its home in a subshell.
-    # The project is outside the mounts. Its parent must stay inaccessible.
+    # Both the project and its parent are outside the configured mounts.
     with tempfile.TemporaryDirectory(dir=root.parent, prefix='external project ') as tmp:
         project = Path(tmp)/'nested'
         project.mkdir()
+        (project.parent/'marker').write_bytes(b'outside\n')
+        drive = '/'+project.drive[0].lower()
+        parent = drive+project.parent.as_posix()[2:]
+        run(f"/bin/cat '{parent}/marker'", output=b'outside\n')
+        run(f"cd '{parent}' && /bin/cat marker", output=b'outside\n')
+        run(f"cd {drive} && /bin/cat '{parent}/marker'", output=b'outside\n')
+        run('/bin/cat ../marker', output=b'outside\n', directory=project)
         (project/'restore').write_bytes(
             b'#!/bin/sh\nsaved=$(pwd)\nbase=$(cd /tmp && pwd) || exit 10\n'
             b'cd "$saved" || exit 11\n[ "$PWD" = "$saved" ] || exit 12\n'
-            b'if cd .. 2>/dev/null; then exit 13; fi\n'
+            b'cd .. || exit 13\n'
             b'echo restored\n')
         run('./restore', output=b'restored\n', directory=project)

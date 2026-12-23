@@ -1,5 +1,5 @@
 #pragma once
-enum { NS_MOUNTS=16, NS_POINT=260, NS_BASE=260 };
+enum { NS_MOUNTS=16, NS_DRIVE_FIRST=NS_MOUNTS+1, NS_ANCHORS=NS_DRIVE_FIRST+26, NS_POINT=260, NS_BASE=260 };
 typedef struct {
     WCHAR key[NS_POINT],base[NS_BASE];
 } NsMount;

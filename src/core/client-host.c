@@ -24,7 +24,7 @@ typedef struct {
 struct ClientHost {
     HANDLE job,streams[3];
     ULONG allowed;
-    WCHAR pipe[80],base[MAX_PATH],root[MAX_PATH],system[MAX_PATH];
+    WCHAR pipe[80],base[MAX_PATH],system[MAX_PATH];
     WCHAR env[2*MAX_PATH+64];
     PSECURITY_DESCRIPTOR acl;
     ClientKey key;
@@ -106,8 +106,6 @@ ClientHost *client_host_open(HANDLE job,ULONG allowed,HANDLE streams[3],const Cl
     if(!leaf || _wcsicmp(leaf,L"\\bin")) goto fail;
     *leaf=0;
 #endif
-    n=GetCurrentDirectoryW(MAX_PATH,host->root);
-    if(n<3 || n>=MAX_PATH || host->root[1]!=':' || host->root[2]!='\\') goto fail;
     n=GetSystemDirectoryW(host->system,MAX_PATH);
     if(!n || n>MAX_PATH-ARRAYSIZE(L"\\curl.exe")) goto fail;
     WCHAR windows[MAX_PATH];
@@ -162,13 +160,14 @@ static BOOL admit(const ClientHost *host,Slot *s)
     return FALSE;
 }
 
-static BOOL working_directory(const ClientHost *host,const WCHAR *cwd)
+/* The SDK can change drives after launch. Validate the DOS path here;
+   the launcher locks the actual directory before CreateProcessW. */
+static BOOL working_directory(const WCHAR *cwd)
 {
     WCHAR full[MAX_PATH];
-    size_t root=wcslen(host->root),n=wcsnlen(cwd,CLIENT_PATH);
-    if(n<root || n>=CLIENT_PATH || (cwd[0]|32)!=(host->root[0]|32) ||
-       wcsncmp(cwd+1,host->root+1,root-1) || (n>root && root>3 && cwd[root]!='\\') ||
-       wcspbrk(cwd+2,L":/")) return FALSE;
+    size_t n=wcsnlen(cwd,CLIENT_PATH);
+    if(n<3 || n>=CLIENT_PATH || n>=MAX_PATH || (cwd[0]|32)<'a' || (cwd[0]|32)>'z' ||
+       cwd[1]!=':' || cwd[2]!='\\' || wcspbrk(cwd+2,L":/")) return FALSE;
     return GetFullPathNameW(cwd,MAX_PATH,full,NULL)==n && !wcscmp(full,cwd);
 }
 
@@ -177,7 +176,7 @@ static BOOL working_directory(const ClientHost *host,const WCHAR *cwd)
 BOOL client_host_request(const ClientHost *host,unsigned tool,const ClientRequest *r,DWORD bytes)
 {
     size_t base=offsetof(ClientRequest,line);
-    if(!r || tool>ARRAYSIZE(client_names) || bytes<base || !working_directory(host,r->cwd)) return FALSE;
+    if(!r || tool>ARRAYSIZE(client_names) || bytes<base || !working_directory(r->cwd)) return FALSE;
     if(tool==ARRAYSIZE(client_names)){
         if(bytes!=sizeof *r || !r->image[0] || !r->line[0] ||
            wcsnlen(r->image,CLIENT_PATH)==CLIENT_PATH || wcsnlen(r->line,CLIENT_UNITS)==CLIENT_UNITS)

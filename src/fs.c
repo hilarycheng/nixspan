@@ -2,7 +2,7 @@
 #include "core/file-mode.h"
 #include "core/mount.h"
 extern NsMounts rt_mounts;
-extern HANDLE rt_anchors[NS_MOUNTS+1];
+extern HANDLE rt_anchors[NS_ANCHORS];
 #include <winioctl.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -36,6 +36,21 @@ static WCHAR drive_letter(WCHAR c)
 {
     if(c>='a' && c<='z') return (WCHAR)(c-'a'+'A');
     return c>='A' && c<='Z'?c:0;
+}
+
+/* Drive handles are local and lazy. They never consume a session mount
+   or change the worker protocol. Standalone SDK programs remain confined. */
+static int physical_anchor(const WCHAR *name)
+{
+    int length;
+    int index=ns_find(&rt_mounts,name,1,&length);
+    if(index>=0){
+        const WCHAR *key=rt_mounts.entry[index].key;
+        /* A worker may receive its cwd as a /c/... identity mapping. */
+        if(!key[1] || key[2]!='/') return index+1;
+    }
+    return rt_mounts.count && drive_letter(name[0]) ?
+        NS_DRIVE_FIRST+drive_letter(name[0])-'A':0;
 }
 
 static int init_dir_from(ULONG n);
@@ -85,8 +100,7 @@ static int init_dir_from(ULONG n)
     rt_anchors[0]=rt_root;
     initial_len=rootlen;
     copy_units(initial,root,rootlen+1);
-    int length;
-    location=1+ns_find(&rt_mounts,cwd,1,&length);
+    location=physical_anchor(cwd);
     return 0;
 }
 
@@ -97,7 +111,9 @@ static int select_anchor(int slot)
         rootlen=initial_len;
         copy_units(root,initial,rootlen+1);
     }else{
-        const WCHAR *base=rt_mounts.entry[slot-1].base;
+        WCHAR drive[4]={0,':','\\',0};
+        if(slot>=NS_DRIVE_FIRST) drive[0]=(WCHAR)('A'+slot-NS_DRIVE_FIRST);
+        const WCHAR *base=drive[0]?drive:rt_mounts.entry[slot-1].base;
         size_t n=0;
         while(base[n]) n++;
         if(!rt_anchors[slot]){
@@ -140,7 +156,7 @@ static char *display_path(char *buf,size_t size,const WCHAR *full,size_t length,
     int allocate=!buf;
     const WCHAR *display=full;
     size_t count=length;
-    if(mount){
+    if(mount && mount<NS_DRIVE_FIRST){
         const NsMount *m=&rt_mounts.entry[mount-1];
         size_t i=0,j=0;
         while(m->base[i]) i++;
@@ -165,7 +181,7 @@ static char *display_path(char *buf,size_t size,const WCHAR *full,size_t length,
         return NULL;
     }
     for(ULONG i=0;i<bytes;i++) if(buf[i]=='\\') buf[i]='/';
-    if(!mount){
+    if(!mount || mount>=NS_DRIVE_FIRST){
         buf[1]=(char)(buf[0]|32);
         buf[0]='/';
     }
@@ -271,8 +287,7 @@ static int resolve(const char *name,UNICODE_STRING *out)
     }
     if(!match && n>=3 && input[1]==':' && input[2]=='\\'){
         input[0]=drive_letter(input[0]);
-        int prefix;
-        slot=1+ns_find(&rt_mounts,input,1,&prefix);
+        slot=physical_anchor(input);
     }
     if(select_anchor(slot)) return -1;
     if(match){
@@ -700,7 +715,7 @@ static struct timespec stamp(LONGLONG t)
    才共用磁碟區序號。其他來源（包括任意 fd）一律查詢實際檔案。 */
 static int volume_id(HANDLE h,int anchor,dev_t *out)
 {
-    static struct { int state; dev_t serial; } volumes[NS_MOUNTS+1];
+    static struct { int state; dev_t serial; } volumes[NS_ANCHORS];
     IO_STATUS_BLOCK io;
     if(anchor>=0){
         if(!volumes[anchor].state){
@@ -802,40 +817,6 @@ static int open_bin(HANDLE *,ULONG);
 static int command_info(const char *,struct stat *);
 #endif
 
-static int mount_parent(const char *name,struct stat *st)
-{
-    if(!rt_mounts.count || !name || name[0]!='/' || name[1]<'a' || name[1]>'z' ||
-       (name[2] && name[2]!='/')) return 0;
-    ULONG bytes=0,n;
-    while(name[bytes]) if(++bytes>=NS_POINT*3) return 0;
-    if(convert(name,bytes,&n) || n>=NS_POINT) return 0;
-    /* POSIX cd checks each component of the logical path. An initial
-       working directory outside the configured mounts is also an anchor.
-       Expose only its exact ancestor prefixes for stat, never open them. */
-    int prefix;
-    if(!init_dir() && n+4<initial_len && initial[n+4]=='\\' &&
-       initial[4]==drive_letter(input[1]) && ns_find(&rt_mounts,initial+4,1,&prefix)<0){
-        ULONG i=2;
-        while(i<n && initial[i+4]==(input[i]=='/'?'\\':input[i])) i++;
-        if(i==n){
-            *st=(struct stat){.st_mode=S_IFDIR|0111,.st_ino=(ino_t)(1+n+NS_MOUNTS*NS_POINT),
-                              .st_nlink=1,.st_blksize=4096};
-            return 1;
-        }
-    }
-    for(ULONG slot=0;slot<rt_mounts.count;slot++){
-        const NsMount *m=&rt_mounts.entry[slot];
-        if(m->key[1]!=name[1] || m->key[2]!='/' || m->key[n]!='/') continue;
-        ULONG i=0;
-        while(i<n && m->key[i]==input[i]) i++;
-        if(i!=n) continue;
-        *st=(struct stat){.st_mode=S_IFDIR|0111,.st_ino=(ino_t)(1+n+slot*NS_POINT),
-                          .st_nlink=1,.st_blksize=4096};
-        return 1;
-    }
-    return 0;
-}
-
 #ifndef NIXSPAN_HOSTED_FILES
 #include "core/shebang.h"
 
@@ -872,7 +853,6 @@ int stat(const char *name,struct stat *st)
         if(init_dir()) return -1;
         return metadata(rt_anchors[0],st,NULL);
     }
-    if(st && mount_parent(name,st)) return 0;
     HANDLE h;
     if(!st) return fail(EFAULT);
 #ifndef NIXSPAN_HOSTED_FILES
@@ -1190,7 +1170,6 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
        Expose the anchor's metadata for GNU --preserve-root. */
     if(fd==AT_FDCWD && name && !rt_mounts.count && name[0]=='/' && !name[1])
         return stat(name,st);
-    if(fd==AT_FDCWD && mount_parent(name,st)) return 0;
     return link_metadata(fd,name,st)<0?-1:0;
 }
 
@@ -1353,13 +1332,12 @@ static int directory_path(HANDLE parent,UNICODE_STRING *child)
         end+=child->Length/2;
     }
     path[end]=0;
-    for(int slot=(int)rt_mounts.count;slot>=0;slot--){
+    for(int slot=NS_ANCHORS-1;slot>=0;slot--){
         dev_t base;
         if(!rt_anchors[slot] || volume_id(rt_anchors[slot],slot,&base) || base!=volume) continue;
         if(select_anchor(slot)) return -1;
         copy_units(path,root,6);
-        int match;
-        if(1+ns_find(&rt_mounts,path+4,1,&match)!=slot || !ns_match(path,root)) continue;
+        if(physical_anchor(path+4)!=slot || (slot<NS_DRIVE_FIRST && !ns_match(path,root))) continue;
         return 0;
     }
     return fail(EACCES);

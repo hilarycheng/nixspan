@@ -17,7 +17,7 @@ API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INT
 API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 HANDLE rt_root;
 NsMounts rt_mounts;
-HANDLE rt_anchors[NS_MOUNTS+1];
+HANDLE rt_anchors[NS_ANCHORS];
 
 static int validate_mounts(void)
 {
@@ -672,7 +672,7 @@ int rt_inherit_fds(BOOLEAN enable)
         for(int j=0;j<i;++j) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
         return -1;
     }
-    for(int k=0;k<=NS_MOUNTS;k++){
+    for(int k=0;k<NS_ANCHORS;k++){
         if(!rt_anchors[k] || !rt_inherit(rt_anchors[k],enable)) continue;
         if(!enable) _exit(118);
         for(int j=0;j<k;j++) if(rt_anchors[j] && rt_inherit(rt_anchors[j],FALSE)) _exit(118);

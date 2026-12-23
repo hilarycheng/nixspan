@@ -5,14 +5,17 @@ sbase_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 date hostname whoami ps reset clear tty stty kill pgrep pkill top
                 which env printf xargs yes seq tee time timeout watch nohup
                 ln readlink realpath stat du df tree file mktemp chmod chown
-                diff patch less more column nl tac xxd od base64 rg)
+                diff patch less more column nl tac xxd od base64 rg
+                id groups uptime free nproc lsof curl wget ping nc)
 
 # Nixspan-specific tools share the Native ABI, packaging and loader checks.
 local_source(){
     case $1 in
-        ps|kill|pgrep|pkill|top) echo ps ;;
+        ps|kill|pgrep|pkill|top|lsof) echo ps ;;
         clear|tty|stty) echo terminal ;;
         reset) echo reset ;;
+        id|groups|uptime|free|nproc) echo system ;;
+        curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
         column|nl|tac|xxd|od|base64) echo text ;;
         ln|readlink|realpath|stat|du|df|tree|file|mktemp|chmod|chown) echo files ;;

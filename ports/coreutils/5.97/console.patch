@@ -1,0 +1,146 @@
+--- a/src/stty.c
++++ b/src/stty.c
+@@ -80,7 +80,7 @@
+ # define CINTR Control ('c')
+ #endif
+ #ifndef CQUIT
+-# define CQUIT 28
++# define CQUIT 0
+ #endif
+ #ifndef CERASE
+ # define CERASE 127
+@@ -101,7 +101,7 @@
+ # define CSTOP Control ('s')
+ #endif
+ #ifndef CSUSP
+-# define CSUSP Control ('z')
++# define CSUSP 0
+ #endif
+ #if defined VEOL2 && !defined CEOL2
+ # define CEOL2 _POSIX_VDISABLE
+@@ -217,14 +217,14 @@
+   {"hupcl", control, REV, HUPCL, 0},
+   {"hup", control, REV | OMIT, HUPCL, 0},
+   {"cstopb", control, REV, CSTOPB, 0},
+-  {"cread", control, SANE_SET | REV, CREAD, 0},
++  {"cread", control, SANE_UNSET | REV, CREAD, 0},
+   {"clocal", control, REV, CLOCAL, 0},
+ #ifdef CRTSCTS
+   {"crtscts", control, REV, CRTSCTS, 0},
+ #endif
+ 
+   {"ignbrk", input, SANE_UNSET | REV, IGNBRK, 0},
+-  {"brkint", input, SANE_SET | REV, BRKINT, 0},
++  {"brkint", input, SANE_UNSET | REV, BRKINT, 0},
+   {"ignpar", input, REV, IGNPAR, 0},
+   {"parmrk", input, REV, PARMRK, 0},
+   {"inpck", input, REV, INPCK, 0},
+@@ -248,7 +248,7 @@
+   {"iutf8", input, SANE_UNSET | REV, IUTF8, 0},
+ #endif
+ 
+-  {"opost", output, SANE_SET | REV, OPOST, 0},
++  {"opost", output, SANE_UNSET | REV, OPOST, 0},
+ #ifdef OLCUC
+   {"olcuc", output, SANE_UNSET | REV, OLCUC, 0},
+ #endif
+@@ -303,15 +303,15 @@
+   {"ff0", output, SANE_SET, FF0, FFDLY},
+ #endif
+ 
+-  {"isig", local, SANE_SET | REV, ISIG, 0},
++  {"isig", local, SANE_UNSET | REV, ISIG, 0},
+   {"icanon", local, SANE_SET | REV, ICANON, 0},
+ #ifdef IEXTEN
+-  {"iexten", local, SANE_SET | REV, IEXTEN, 0},
++  {"iexten", local, SANE_UNSET | REV, IEXTEN, 0},
+ #endif
+   {"echo", local, SANE_SET | REV, ECHO, 0},
+-  {"echoe", local, SANE_SET | REV, ECHOE, 0},
++  {"echoe", local, SANE_UNSET | REV, ECHOE, 0},
+   {"crterase", local, REV | OMIT, ECHOE, 0},
+-  {"echok", local, SANE_SET | REV, ECHOK, 0},
++  {"echok", local, SANE_UNSET | REV, ECHOK, 0},
+   {"echonl", local, SANE_UNSET | REV, ECHONL, 0},
+   {"noflsh", local, SANE_UNSET | REV, NOFLSH, 0},
+ #ifdef XCASE
+@@ -1167,9 +1167,8 @@
+ 	      || (info->name[0] == 'c' && !reversed))
+ 	    {
+ 	      /* Cooked mode. */
+-	      mode->c_iflag |= BRKINT | IGNPAR | ISTRIP | ICRNL | IXON;
+-	      mode->c_oflag |= OPOST;
+-	      mode->c_lflag |= ISIG | ICANON;
++	      mode->c_iflag |= ICRNL;
++	      mode->c_lflag |= ECHO | ICANON;
+ #if VMIN == VEOF
+ 	      mode->c_cc[VEOF] = CEOF;
+ #endif
+@@ -1182,7 +1181,7 @@
+ 	      /* Raw mode. */
+ 	      mode->c_iflag = 0;
+ 	      mode->c_oflag &= ~OPOST;
+-	      mode->c_lflag &= ~(ISIG | ICANON
++	      mode->c_lflag &= ~(ISIG | ICANON | ECHO
+ #ifdef XCASE
+ 				 | XCASE
+ #endif
+@@ -1302,6 +1301,8 @@
+   speed_t baud;
+ 
+   baud = string_to_baud (arg);
++  if (baud != B38400)
++    error (EXIT_FAILURE, EINVAL, "%s", arg);
+   if (type == input_speed || type == both_speeds)
+     cfsetispeed (mode, baud);
+   if (type == output_speed || type == both_speeds)
+@@ -1657,17 +1658,27 @@
+ }
+ 
+ static bool
++read_field (char const **arg, unsigned long *result)
++{
++  char *end;
++  errno = 0;
++  *result = strtoul (*arg, &end, 16);
++  if (errno || end == *arg || (*end && *end != ':'))
++    return false;
++  *arg = end;
++  return true;
++}
++
++static bool
+ recover_mode (char const *arg, struct termios *mode)
+ {
+   size_t i;
+-  int n;
+   unsigned long int chr;
+   unsigned long int iflag, oflag, cflag, lflag;
+ 
+-  /* Scan into temporaries since it is too much trouble to figure out
+-     the right format for `tcflag_t'.  */
+-  if (sscanf (arg, "%lx:%lx:%lx:%lx%n",
+-	      &iflag, &oflag, &cflag, &lflag, &n) != 4)
++  /* The Native libc has strtoul but no scanf family.  */
++  if (!read_field (&arg, &iflag) || (*arg++ != ':' || !read_field (&arg, &oflag))
++      || (*arg++ != ':' || !read_field (&arg, &cflag)) || (*arg++ != ':' || !read_field (&arg, &lflag)))
+     return false;
+   mode->c_iflag = iflag;
+   mode->c_oflag = oflag;
+@@ -1678,15 +1689,13 @@
+       || mode->c_cflag != cflag
+       || mode->c_lflag != lflag)
+     return false;
+-  arg += n;
+   for (i = 0; i < NCCS; ++i)
+     {
+-      if (sscanf (arg, ":%lx%n", &chr, &n) != 1)
++      if (*arg++ != ':' || !read_field (&arg, &chr))
+ 	return false;
+       mode->c_cc[i] = chr;
+       if (mode->c_cc[i] != chr)
+ 	return false;
+-      arg += n;
+     }
+ 
+   /* Fail if there are too many fields.  */

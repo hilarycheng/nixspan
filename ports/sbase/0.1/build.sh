@@ -15,7 +15,7 @@ source ports/coreutils/5.97/build.sh
 local_source(){
     case $1 in
         ps|kill|pgrep|pkill|top|lsof) echo ps ;;
-        clear|tty|stty) echo terminal ;;
+        clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
         id|groups|uptime|free|nproc) echo system ;;
@@ -23,7 +23,7 @@ local_source(){
         diff|patch|less|more|rg) echo console ;;
         column|nl|tac|xxd|od|base64) echo text ;;
         ln|readlink|realpath|stat|du|df|tree|file|mktemp) echo files ;;
-        chmod|chown) echo gnu ;;
+        chmod|chown|stty|tty) echo gnu ;;
         which|env|xargs|time|timeout|watch|nohup) echo run ;;
         printf|yes|seq|tee) echo output ;;
         *) return 1 ;;

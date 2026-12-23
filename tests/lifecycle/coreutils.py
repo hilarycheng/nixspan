@@ -155,3 +155,11 @@ assert check("command find search -name 'li*'") == b'search/lines\n'
 assert check('command find search -type f -size +2c') == b'search/lines\n'
 check('command find search -maxdepth 0 -type d', b'search')
 check('command find . -type l', b'./alias')
+assert check("command printf '%.2f' 1.25") == b'1.25'
+assert check("command printf '\\u9999\\u6e2f'") == '\u9999\u6e2f'.encode()
+assert check('command seq 0 .25 1') == b'0.00\n0.25\n0.50\n0.75\n1.00\n'
+assert check('command sort -nu',data=b'100\n2\n2\n') == b'2\n100\n'
+check('command split -l 1 a part')
+assert (cwd/'partaa').read_bytes() == b'a\n' and (cwd/'partab').read_bytes() == b'b\n'
+check('command split -b 3 -d a block')
+assert (cwd/'block00').read_bytes() == b'a\nb' and (cwd/'block01').read_bytes() == b'\n'

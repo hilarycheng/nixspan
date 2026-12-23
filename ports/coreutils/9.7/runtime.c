@@ -91,3 +91,46 @@ wint_t fputwc(wchar_t wc,FILE *stream)
     size_t size=wcrtomb(buf,wc,&state);
     return size==(size_t)-1 || fwrite(buf,1,size,stream)!=size?WEOF:(wint_t)wc;
 }
+
+
+size_t strxfrm(char *dst,const char *src,size_t n)
+{
+    size_t len=strlen(src);
+    if(n>len) memcpy(dst,src,len+1);
+    return len;
+}
+
+void explicit_bzero(void *s,size_t n)
+{
+    volatile unsigned char *p=s;
+    while(n--) *p++=0;
+}
+
+static int exec_args(const char *file,const char *arg,va_list rest,int search)
+{
+    char *argv[1025];
+    size_t n=0;
+    while(arg){
+        if(n==1024){errno=E2BIG;return -1;}
+        argv[n++]=(char *)arg;
+        arg=va_arg(rest,const char *);
+    }
+    argv[n]=NULL;
+    return search?execvp(file,argv):execve(file,argv,environ);
+}
+int execl(const char *file,const char *arg,...)
+{
+    va_list rest;
+    va_start(rest,arg);
+    int rc=exec_args(file,arg,rest,0);
+    va_end(rest);
+    return rc;
+}
+int execlp(const char *file,const char *arg,...)
+{
+    va_list rest;
+    va_start(rest,arg);
+    int rc=exec_args(file,arg,rest,1);
+    va_end(rest);
+    return rc;
+}

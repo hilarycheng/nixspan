@@ -31,3 +31,10 @@ for name in ('selinux', 'label', 'context'):
     header(f'selinux/{name}.h',
            template.replace('@PRAGMA_SYSTEM_HEADER@', '').replace('@PRAGMA_COLUMNS@', '')
            .replace('@USE_SELINUX_SELINUX_H@', '0').replace('@GUARD_PREFIX@', 'NX'))
+
+ptext=(g/'lib/pthread.in.h').read_text(encoding='utf-8').replace('@GUARD_PREFIX@','NX').replace('@PRAGMA_SYSTEM_HEADER@','').replace('@PRAGMA_COLUMNS@','')
+for name in ('THREAD','COND','MUTEX'):
+    ptext=ptext.replace('@GNULIB_PTHREAD_'+name+'@','1')
+header('pthread.h',re.sub(r'@[A-Z_0-9]+@','0',ptext))
+for name in ('unitypes','unistr'):
+    header(name+'.h', (g/'lib'/(name+'.in.h')).read_text(encoding='utf-8'))

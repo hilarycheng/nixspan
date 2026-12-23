@@ -3,37 +3,6 @@
 #include <string.h>
 #include "libc/stdio.h"
 
-static int copy(int fd,const char *data,size_t size)
-{
-    while(size){
-        ssize_t n=write(fd,data,size);
-        if(n<=0) return -1;
-        data+=n;
-        size-=(size_t)n;
-    }
-    return 0;
-}
-
-static int tee(char **a)
-{
-    int fds[30]={1},count=1,rc=0;
-    int append=*a && !strcmp(*a,"-a");
-    if(append) a++;
-    if(*a && !strcmp(*a,"--")) a++;
-    for(;*a;a++){
-        if(count==30) return 1;
-        int fd=open(*a,O_WRONLY|O_CREAT|(append?O_APPEND:O_TRUNC),0666);
-        if(fd<0){perror(*a);rc=1;}
-        else fds[count++]=fd;
-    }
-    char data[8192];
-    ssize_t n;
-    while((n=read(0,data,sizeof data))>0)
-        for(int i=0;i<count;i++) if(copy(fds[i],data,(size_t)n)) rc=1;
-    for(int i=1;i<count;i++) if(close(fds[i])) rc=1;
-    return n<0 || rc;
-}
-
 static int seq(int argc,char **a)
 {
     char *sep="\n";
@@ -115,21 +84,6 @@ static int format(const char *fmt,char **a)
 
 int main(int argc,char **argv)
 {
-    if(!strcmp(NX_NAME,"tee")) return tee(argv+1);
     if(!strcmp(NX_NAME,"seq")) return seq(argc-1,argv+1);
-    if(!strcmp(NX_NAME,"printf")) return argc<2?2:format(argv[1],argv+2);
-    static char line[65536];
-    size_t n=0;
-    if(argc==1) line[n++]='y';
-    for(int i=1;i<argc;i++){
-        size_t len=strlen(argv[i]);
-        if(n+len+2>sizeof line) return 1;
-        if(i>1) line[n++]=' ';
-        memcpy(line+n,argv[i],len);
-        n+=len;
-    }
-    line[n++]='\n';
-    while(n<=2048){memcpy(line+n,line,n);n*=2;}
-    while(!copy(1,line,n)){}
-    return 1;
+    return argc<2?2:format(argv[1],argv+2);
 }

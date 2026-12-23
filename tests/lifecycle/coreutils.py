@@ -1,0 +1,86 @@
+"""Exercise utilities in a private Nixspan installation."""
+import atexit
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+import time
+
+root = Path(sys.argv[1]).resolve(strict=True)
+if not __debug__ or root.parent != Path.cwd()/'build' or not root.name.startswith('pooltest-'):
+    raise SystemExit('Use an isolated pooltest- installation under build with assertions enabled')
+cwd = Path(tempfile.mkdtemp(dir=root/'tmp'))
+env = {k: v for k, v in os.environ.items() if k.upper() in
+       ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
+env.update(LANG='C.UTF-8', PATH='/bin', TERM='xterm-256color', TMP=str(cwd), TEMP=str(cwd))
+options = dict(cwd=cwd, env=env, creationflags=sp.CREATE_NO_WINDOW)
+fish = [root/'bin/fish.exe', '-N', '-P', '-c']
+
+
+def check(cmd, expect=None, code=0, data=b'', bash=False):
+    shell = [root/'bin/bash.exe', '-c'] if bash else fish
+    r = sp.run([*shell, cmd], input=data, capture_output=True, timeout=15, **options)
+    assert r.returncode == code and (expect is None or expect in r.stdout), (
+        cmd, r.returncode, r.stdout[:400], r.stderr[:400])
+    print('PASS', cmd, flush=True)
+    return r.stdout
+
+
+# Keep the shared pool alive across separate shell invocations.
+owner = sp.Popen([*fish, 'echo ready > owner; read -l done'], stdin=sp.PIPE,
+                 stdout=sp.DEVNULL, **options)
+atexit.register(owner.communicate, b'done\n', timeout=10)
+for _ in range(200):
+    if (cwd/'owner').exists():
+        break
+    time.sleep(.02)
+assert (cwd/'owner').exists()
+
+programs = (Path('ports/coreutils/9.7/build.sh').read_text().split('gnu_programs=(', 1)[1]
+            .split(')', 1)[0].split())
+for program in programs:
+    check('command '+program+' --version', b'GNU coreutils) 9.7', int(program == 'false'))
+
+(cwd/'a').write_bytes(b'a\nb\n')
+(cwd/'b').write_bytes(b'b\nc\n')
+check('command true')
+check('command false', code=1)
+assert check('command echo text | command cat') == b'text\n'
+assert check('command cat', data=bytes(range(256))*64) == bytes(range(256))*64
+assert check('command wc -l a').split() == [b'2', b'a']
+assert check('command wc -wm',data='\u9999\u6e2f\u3000\u6e2c\u8a66'.encode()).split() == [b'2',b'5']
+check('command pwd', cwd.name.encode())
+check('command basename /a/b', b'b\n')
+check('command dirname /a/b', b'/a\n')
+check('command printenv TERM', b'xterm-256color')
+assert check('command head -n 1 a') == b'a\n'
+assert check('command paste a b') == b'a\tb\nb\tc\n'
+assert check('command cut -c 2', data=b'abc\n') == b'b\n'
+assert check('command tr a z < a') == b'z\nb\n'
+assert check('command expand -t 2', data=b'\ta\n') == b'  a\n'
+assert check('command unexpand -t 2', data=b'  a\n') == b'\ta\n'
+assert check('command fold -w 2', data=b'abcd\n') == b'ab\ncd\n'
+assert check('command comm -12 a b') == b'b\n'
+assert check('command join a b') == b'b\n'
+assert check('command tee c < a') == (cwd/'c').read_bytes() == b'a\nb\n'
+check('command unlink c')
+assert not (cwd/'c').exists()
+(cwd/'empty').mkdir()
+check('command rmdir empty')
+assert not (cwd/'empty').exists()
+check('command uname -m', b'x86_64')
+assert check('command hostname').strip()
+check('command whoami', b'nixspan')
+check('command groups', b'nixspan')
+assert int(check('command nproc')) >= 1
+assert check('command yes ok | command head -n 2') == b'ok\nok\n'
+check('command chmod a-w a')
+try:
+    assert (cwd/'a').stat().st_file_attributes & 1
+finally:
+    check('command chmod u+w a')
+assert not (cwd/'a').stat().st_file_attributes & 1
+check('command chown nixspan a')
+check('command tty', b'not a tty', 1)
+check('command stty -g', code=1)

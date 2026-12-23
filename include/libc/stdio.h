@@ -48,4 +48,5 @@ int vprintf(const char *restrict,va_list);
 int vfprintf(FILE *restrict,const char *restrict,va_list);
 int vsnprintf(char *restrict,size_t,const char *restrict,va_list);
 int rename(const char *,const char *);
+ssize_t getdelim(char **restrict,size_t *restrict,int,FILE *restrict);
 ssize_t getline(char **restrict,size_t *restrict,FILE *restrict);

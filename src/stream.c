@@ -311,7 +311,7 @@ int fputs(const char *p,FILE *s)
 }
 int puts(const char *p){return fputs(p,stdout)==EOF?EOF:putchar('\n');}
 
-ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
+ssize_t getdelim(char **restrict line,size_t *restrict capacity,int delim,FILE *restrict s)
 {
     if(!line || !capacity || !s){errno=EINVAL;return -1;}
     if(!active(s)) return -1;
@@ -326,7 +326,7 @@ ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
         }
         const unsigned char *p=s->pending?&s->byte:(s->memory?s->memory:s->buffer)+s->pos;
         size_t amount=s->pending?1:s->end-s->pos;
-        const unsigned char *lf=memchr(p,'\n',amount);
+        const unsigned char *lf=memchr(p,delim,amount);
         if(lf) amount=(size_t)(lf-p)+1;
         if(amount>(size_t)PTRDIFF_MAX-1-n){s->error=1;errno=EOVERFLOW;return -1;}
         size_t need=n+amount+1;
@@ -346,4 +346,39 @@ ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
     }
     (*line)[n]=0;
     return (ssize_t)n;
+}
+
+ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
+{
+    return getdelim(line,capacity,'\n',s);
+}
+
+size_t freadahead(FILE *s)
+{
+    return active(s) && s->readable?s->pending+s->end-s->pos:0;
+}
+
+const char *freadptr(FILE *s,size_t *size)
+{
+    if(!freadahead(s)) return NULL;
+    if(s->pending){*size=1;return (const char *)&s->byte;}
+    *size=s->end-s->pos;
+    return (const char *)(s->memory?s->memory:s->buffer)+s->pos;
+}
+
+int freadseek(FILE *s,size_t count)
+{
+    if(!active(s) || !s->readable){errno=EBADF;return -1;}
+    if(s->pending && count){s->pending=0;count--;}
+    while(count){
+        if(s->pos==s->end){
+            int result=refill(s);
+            if(result<=0) return result;
+        }
+        size_t take=s->end-s->pos;
+        if(take>count) take=count;
+        s->pos+=take;
+        count-=take;
+    }
+    return 0;
 }

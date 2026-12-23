@@ -117,16 +117,7 @@ static int xargs(char **args)
 int main(int argc,char **argv)
 {
     char **a=argv+1;
-    if(!strcmp(NX_NAME,"which")){
-        if(argc<2 || rt_tool_lookup()) return 1;
-        int rc=0;
-        for(;*a;a++){
-            char file[80];
-            if(path(file,*a) || access(file,X_OK)) rc=1;
-            else puts(file);
-        }
-        return rc;
-    }
+    (void)argc;
     if(!strcmp(NX_NAME,"xargs")) return xargs(a);
     if(!*a) return 2;
     if(!strcmp(NX_NAME,"timeout")){

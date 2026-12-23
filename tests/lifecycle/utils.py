@@ -82,7 +82,10 @@ if phase == 1:
                 proc.communicate(b'done\n', timeout=5)
 
 if phase == 2:
+    check('command which --version', b'GNU which v2.21')
     check('command which cat', b'/bin/cat')
+    check('command which nx-missing-tool', code=1)
+    check('/bin/which -a echo', b'/bin/echo', bash=True)
     check('command env -i XX=abc', b'XX=abc')
     check('command env XX=abc printenv XX', b'abc')
     check("command printf '%03d:%s\\n' 5 hello", b'005:hello\n')
@@ -106,6 +109,7 @@ if phase == 3:
     check('command readlink alias',b'note')
     assert check('command realpath alias').strip().endswith(b'/note')
     check('command tree',b'note')
+    check('command tree -J -L 1', b'"name":"note"')
     check('command du -sh .',b'\t.')
     check('command df -h .',b'Avail')
     name = check('command mktemp sample.XXXXXX').strip().decode()
@@ -153,6 +157,8 @@ if phase == 4:
     check('command tac two',b'three\none')
     check('command od -tx1',b'41 42',data=b'AB')
     raw = bytes(range(256))
+    check('command xxd -b -c 1', b'01000001', data=b'A')
+    assert check('command xxd -g 1 | command xxd -r', data=raw)==raw
     assert check('command xxd -p | command xxd -r -p',data=raw)==raw
     assert check('command base64 | command base64 -d',data=raw)==raw
     check('command base64 -d',code=1,data=b'??!!')

@@ -26,6 +26,17 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
     return r.stdout
 
 
+# Keep the shared pool alive across separate shell invocations.
+import atexit
+owner = sp.Popen([*fish, 'echo ready > owner; read -l done'], stdin=sp.PIPE,
+                 stdout=sp.DEVNULL, **options)
+atexit.register(owner.communicate, b'done\n', timeout=10)
+for _ in range(200):
+    if (cwd/'owner').exists():
+        break
+    time.sleep(.02)
+assert (cwd/'owner').exists()
+
 if phase == 1:
     check('command ps aux', b'RSS(KiB)')
     check('command top -b -n1', b'nxpool')
@@ -54,3 +65,20 @@ if phase == 1:
         finally:
             if proc.poll() is None:
                 proc.communicate(b'done\n', timeout=5)
+
+if phase == 2:
+    check('command which cat', b'/bin/cat')
+    check('command env -i XX=abc', b'XX=abc')
+    check('command env XX=abc printenv XX', b'abc')
+    check("command printf '%03d:%s\\n' 5 hello", b'005:hello\n')
+    check('command seq -s , 1 2 6', b'1,3,5\n')
+    check('command yes ok | command head -n 2', b'ok\nok\n')
+    check('command tee copy', b'hello', data=b'hello')
+    assert (cwd/'copy').read_bytes() == b'hello'
+    check('command time echo hello', b'hello')
+    check('command xargs -n 1 echo', b'one\ntwo words\n',data=b'one "two words"\n')
+    check('command timeout 1 sleep 4',code=124)
+    check('command timeout 2 echo ok', b'ok')
+    check('command watch -c 2 -n 1 echo test',b'test\ntest')
+    check('command nohup echo ok',b'ok')
+    check('/bin/env XX=abc /bin/printenv XX', b'abc',bash=True)

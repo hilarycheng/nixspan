@@ -51,6 +51,8 @@ int rt_fork_child(pid_t);
 pid_t rt_record(int slot,NativeProcessInfo *v);
 pid_t rt_spawnvp(const char *,char *const [],const TtyPort *);
 int rt_stop_child(pid_t,int);
+int rt_tool_lookup(void);
+pid_t rt_run_tool(const char *,char *const []);
 typedef struct {
     LARGE_INTEGER allocation,EndOfFile;
     ULONG links;

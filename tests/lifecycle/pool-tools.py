@@ -102,6 +102,17 @@ try:
         b = launch('bash', '-c', '/bin/echo b | /bin/cat; /bin/date +%H:%M:%S')
         assert b.returncode == 0 and b.stdout.startswith(b'b\n'), (b.returncode, b.stdout, b.stderr)
         assert status()['leased'] == before+3
+    listing = fish('command ps -ef')
+    server, worker = re.search(rb'pool-tool ps (\d+) (\d+)', listing.stderr).groups()
+    rows = {pid: (parent, name) for pid, parent, name in
+            (line.split() for line in listing.stdout.splitlines()[1:])}
+    assert rows[server][1] == b'nxpool' and rows[worker][1] == b'ps'
+    assert rows[str(owner.pid).encode()][1] == b'fish-pool'
+    assert str(os.getpid()).encode() not in rows
+    assert b'RSS(KiB)' in fish('command ps aux | command cat').stdout
+    assert b'usage:' in fish('command ps -z', 2).stderr
+    reset = fish('command reset > redirected', 1)
+    assert b'not a terminal' in reset.stderr and not (case/'redirected').read_bytes()
     print('PASS shell startup, shared workers, pipeline, environment, redirection, late tool and mismatch')
 finally:
     try:

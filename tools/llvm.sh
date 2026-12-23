@@ -442,6 +442,7 @@ case ${1:-all} in
     shell) shell ;;
     libc) libc ;;
     awk|awk-check) source ports/awk/20261106/build.sh ;;
+    utils) [[ -f $sys/lib/libc.lib && -f $sys/lib/tool-stub.exe && -f $sys/lib/crt0.obj ]] || runtime; source ports/sbase/0.1/build.sh; utils ;;
     sbase) runtime; core; shell; source ports/sbase/0.1/build.sh; sbase; bash tests/sbase.sh "$out" ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;

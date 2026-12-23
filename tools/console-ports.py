@@ -8,7 +8,7 @@ pins = {
     'busybox': '07bb1e5b095b00d68a695481f9240879f33c5724b40aa2308f999d54ed78f075',
     'rg': 'decdd4992f3f1b9a5ef9898f1b40ab16886d579d6516b4efd3d5eaa19364e408',
 }
-applets = {'diff', 'patch', 'less'}
+applets = {'diff', 'patch', 'less', 'wget'}
 
 
 def stage(name, folder):

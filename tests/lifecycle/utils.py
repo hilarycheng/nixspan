@@ -124,3 +124,40 @@ if phase == 4:
     assert check('command xxd -p | command xxd -r -p',data=raw)==raw
     assert check('command base64 | command base64 -d',data=raw)==raw
     check('command base64 -d',code=1,data=b'??!!')
+
+if phase == 5:
+    import http.server
+    import threading
+    check('command id',b'uid=65534')
+    check('command groups',b'nixspan')
+    check('command uptime',b'up ')
+    assert int(check('command nproc'))>=1
+    mem = check('command free -m',b'available').splitlines()[1].split()
+    assert int(mem[-3])>0 and int(mem[-2])+int(mem[-1])==int(mem[-3])
+    check('command lsof',b'fish.exe')
+    with sp.Popen([*fish, 'command sleep 3 > opened'], stdin=sp.DEVNULL, **options) as holder:
+        for _ in range(100):
+            if (cwd/'opened').exists():
+                break
+            time.sleep(.02)
+        check('command lsof opened',b'REG  opened')
+    check('command ping -n 1 127.0.0.1',b'127.0.0.1')
+    class Local(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header('Content-Length','6')
+            self.end_headers()
+            self.wfile.write(b'local\n')
+    with http.server.HTTPServer(('127.0.0.1',0), Local) as server:
+        port=server.server_port
+        thread=threading.Thread(target=server.serve_forever,daemon=True)
+        thread.start()
+        try:
+            url=f'http://127.0.0.1:{port}/probe'
+            check('command curl -q -fsS '+url,b'local')
+            check('command wget -q -O - '+url,b'local')
+            check(f'command nc 127.0.0.1 {port}',b'local',data=b'GET / HTTP/1.0\r\n\r\n')
+            check('/bin/curl -q -fsS '+url,b'local',bash=True)
+        finally:
+            server.shutdown()
+            thread.join()

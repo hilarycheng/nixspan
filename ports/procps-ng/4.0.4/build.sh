@@ -1,0 +1,27 @@
+procps_prepare()(
+    local recipe=ports/procps-ng/4.0.4 archive=build/upstream/procps_4.0.4.orig.tar.xz
+    local digest=22870d6feb2478adb617ce4f09a787addaf2d260c5a8aa7b17d889a962c5e42e
+    local work src resource
+    [[ ! -L $archive ]]
+    if [[ ! -f $archive ]]; then
+        curl -fsSL --proto '=https' --retry 2 --remove-on-error \
+            "https://deb.debian.org/debian/pool/main/p/procps/procps_4.0.4.orig.tar.xz" -o "$archive"
+    fi
+    echo "$digest  $archive" | sha256sum -c -
+    work=$(mktemp -d "$obj/procps.XXXXXXXX")
+    trap 'rm -rf -- "$work"' EXIT
+    bsdtar -xf "$archive" -C "$work" procps-ng-4.0.4/{local,src/ps,library,COPYING,COPYING.LIB}
+    src=$work/procps-ng-4.0.4
+    resource=$("$tools/clang.exe" -print-resource-dir)
+    local flags=(/Gy /X /clang:-ffreestanding /clang:-fno-ms-compatibility /U_WIN32 /U_WIN64
+        /clang:-fno-short-wchar /DHAVE_CONFIG_H /I"$recipe" /FIconfig.h /I"$src/local" /I"$src/library/include"
+        /Iinclude/posix /Iinclude/libc /Iinclude /I"$resource/include" /Iinclude/freestanding
+        /DNX_NAME=\"ps\" /clang:-Wno-error)
+    "${cc[@]}" "${flags[@]}" /Fo"$work/" "$recipe"/{compat,readproc}.c \
+        "$src/library"/{pids,numa}.c "$src/local"/{signals,fileutils,strverscmp}.c \
+        "$src/src/ps"/{global,help,output,parser,select,signames,sortformat}.c
+    "$tools/llvm-lib.exe" /out:"$obj/procps.lib" "$work"/*.obj
+    "${cc[@]}" "${flags[@]}" /Fo"$obj/ps.o" "$src/src/ps/display.c"
+    cp "$src/COPYING" "$native/COPYING.procps"
+    cp "$src/COPYING.LIB" "$native/COPYING.LIB.procps"
+)

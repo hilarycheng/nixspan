@@ -131,6 +131,15 @@ int nx_processes(struct nx_process **result)
             row.pid=(pid_t)(ULONG_PTR)p->UniqueProcessId;
             row.ppid=row.pid==getpid()?getppid():(pid_t)(ULONG_PTR)p->Reserved2;
             row.threads=p->NumberOfThreads;
+            row.state='S';
+            const SYSTEM_THREAD_INFORMATION *threads=(const SYSTEM_THREAD_INFORMATION *)(p+1);
+            unsigned suspended=0;
+            for(ULONG i=0;i<row.threads;i++){
+                ULONG state=threads[i].ThreadState;
+                if(state==1 || state==2 || state==3 || state==7){row.state='R';break;}
+                if(state==5 && threads[i].WaitReason==5) suspended++;
+            }
+            if(suspended==row.threads) row.state='T';
             row.handles=p->HandleCount;
             row.session=p->SessionId;
             row.priority=p->BasePriority;
@@ -149,4 +158,17 @@ int nx_processes(struct nx_process **result)
     free(list);
     *result=rows;
     return count;
+}
+
+int nx_system_times(unsigned long long *boot,unsigned long long *now,unsigned long long *bytes)
+{
+    struct { ULONGLONG boot,now; BYTE tail[32]; } clock;
+    struct { ULONG reserved,timer,page_size,pages; BYTE tail[48]; } info;
+    if(NtQuerySystemInformation(SystemTimeOfDayInformation,&clock,sizeof clock,NULL)<0 ||
+       NtQuerySystemInformation(SystemBasicInformation,&info,sizeof info,NULL)<0 ||
+       clock.now<clock.boot || !info.pages || !info.page_size){errno=EIO;return -1;}
+    *boot=clock.boot;
+    *now=clock.now;
+    *bytes=(ULONGLONG)info.pages*info.page_size;
+    return 0;
 }

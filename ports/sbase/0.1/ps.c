@@ -18,7 +18,7 @@ static int usage(void)
         !strcmp(NX_NAME,"top")?"[-b] [-n count] [-d seconds]":
         !strcmp(NX_NAME,"kill")?"[-0|-9|-15] pid ...":
         !strcmp(NX_NAME,"pgrep")?"[-ilx] pattern":
-        !strcmp(NX_NAME,"pkill")?"[-ix] [-0|-9|-15] pattern":"[-e | -ef | aux]");
+        "[-ix] [-0|-9|-15] pattern");
     return 2;
 }
 
@@ -89,11 +89,8 @@ int main(int argc,char **argv)
             int v=number(a[1]?a+1:++i<argc?argv[i]:"");
             if(v<1) return usage();
             if(*a=='n') count=v; else delay=v;
-        }else if(!strcmp(NX_NAME,"ps") && (!strcmp(a,"e") || !strcmp(a,"ef") || !strcmp(a,"aux")))
-            detail=!strcmp(a,"aux");
-        else return usage();
+        }else return usage();
     }
-    if(!strcmp(NX_NAME,"ps") && i<argc && !strcmp(argv[i],"aux")){detail=1;i++;}
     if(kill?i==argc:argc-i!=grep) return usage();
     int failed=0,matched=0;
     if(kill){

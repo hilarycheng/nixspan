@@ -52,6 +52,9 @@ int ftruncate(int,off_t);
 int unlink(const char *);
 int unlinkat(int,const char *,int);
 int rename(const char *,const char *);
+int chown(const char *,uid_t,gid_t);
+int lchown(const char *,uid_t,gid_t);
+int fchown(int,uid_t,gid_t);
 int chdir(const char *);
 #define HOST_NAME_MAX 255
 int gethostname(char *,size_t);

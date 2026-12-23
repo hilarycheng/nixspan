@@ -106,9 +106,24 @@ if phase == 3:
     check('command chmod u-w note')
     check('command stat -c %a note',b'400')
     check('command chmod u+w note')
-    check('command chown self note')
+    check('command chmod --version', b'GNU coreutils')
+    check('command chmod a-w note')
+    assert (cwd/'note').stat().st_file_attributes & 1
+    check('command chmod --reference=note missing',code=1)
+    (cwd/d/'child').write_bytes(b'test')
+    check(f'command chmod --reference=note {d}/child')
+    assert (cwd/d/'child').stat().st_file_attributes & 1
+    check(f'command chmod -R 755 {d}')
+    assert not (cwd/d/'child').stat().st_file_attributes & 1
+    check('/bin/chmod 644 note',bash=True)
+    check('command chmod invalid note',code=1)
+    check('command chown --version', b'GNU coreutils')
+    check('command chown nixspan:nixspan note')
+    check('command chown 1234:5678 note')
+    check('command chown --reference=note note')
     assert (cwd/'note').read_bytes()==b'abcd'
-    check('command chown unknown note',code=2)
+    check('command chown unknown note',code=1)
+    check('command chown nixspan missing',code=1)
     check('command ln note copy')
     assert (cwd/'copy').samefile(cwd/'note')
 

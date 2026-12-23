@@ -6,7 +6,8 @@ sbase_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 which env printf xargs yes seq tee time timeout watch nohup
                 ln readlink realpath stat du df tree file mktemp chmod chown
                 diff patch less more column nl tac xxd od base64 rg
-                id groups uptime free nproc lsof curl wget ping nc)
+                id groups uptime free nproc lsof curl wget ping nc
+                tar gzip gunzip zip unzip xz md5sum sha256sum)
 
 # Nixspan-specific tools share the Native ABI, packaging and loader checks.
 local_source(){
@@ -14,6 +15,7 @@ local_source(){
         ps|kill|pgrep|pkill|top|lsof) echo ps ;;
         clear|tty|stty) echo terminal ;;
         reset) echo reset ;;
+        tar|gzip|gunzip|zip|unzip|xz) echo console ;;
         id|groups|uptime|free|nproc) echo system ;;
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
@@ -78,23 +80,35 @@ sbase()(
     done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
     port=$(cygpath -am "$recipe")
-    local upstream=()
+    # Batch independent tools so doubling the package does not serialize
+    # every compiler, linker and PE check. Reap all children before cleanup.
+    local upstream=() jobs=()
+    wait_tools(){
+        local pid failed=0
+        for pid in "${jobs[@]}"; do wait "$pid" || failed=1; done
+        jobs=()
+        return "$failed"
+    }
     for name in "${sbase_programs[@]}"; do
         if local_source "$name" >/dev/null; then
-            compile_local "$name" "$source"
+            compile_local "$name" "$source" &
+            jobs+=("$!")
+            if (( ${#jobs[@]} == 4 )); then wait_tools; fi
         else
             upstream+=("$name.o")
         fi
     done
+    wait_tools
     # Use the upstream compile and archive rules. Native PE linking needs
     # Nixspan's entry point, import checks and per-program linker maps.
-    "$work/usr/bin/make.exe" -s -j1 -C "$source" -f "$port/nixspan.mk" \
+    "$work/usr/bin/make.exe" -s -j4 -C "$source" -f "$port/nixspan.mk" \
         NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
         libutf.a libutil.a "${upstream[@]}"
     "${cc[@]}" /I"$sys/include" /I"$recipe" /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
         /Fo"$work/" "$recipe"/{copy-check,find-nt,ls-nt,rm-nt,util-nt}.c
     "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,ls-nt,util-nt}.obj
-    for name in "${sbase_programs[@]}"; do
+    link_program(){
+        local name=$1
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
         local extra=()
         if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
@@ -179,5 +193,11 @@ sbase()(
             }
         ' "$obj/$name.map"
         echo "$name.exe imports ntdll.dll"
+    }
+    for name in "${sbase_programs[@]}"; do
+        link_program "$name" &
+        jobs+=("$!")
+        if (( ${#jobs[@]} == 4 )); then wait_tools; fi
     done
+    wait_tools
 )

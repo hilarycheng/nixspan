@@ -16,6 +16,14 @@
 #include "core/zone-history.h"
 #include "core/timezone.h"
 #include "core/file-mode.h"
+#include "core/shebang.h"
+int ns_script_kind(HANDLE file)
+{
+    char head[256];
+    DWORD n;
+    if(GetFileType(file)!=FILE_TYPE_DISK || !ReadFile(file,head,sizeof head,&n,NULL)) return 0;
+    return ns_shebang(head,n);
+}
 unsigned ns_display_mode(HANDLE file,DWORD attrs){return ns_file_mode(file,attrs,NULL);}
 #include <time.h>
 

@@ -163,6 +163,7 @@ unsafe fn pack(
     v: *const *mut c_char,
     env: bool,
     mut client: Option<&mut crate::interop::Client<'_>>,
+    script: Option<(&str, &str)>,
 ) -> Result<Vec<u16>> {
     if v.is_null() {
         return Err(Error::EINVAL);
@@ -213,6 +214,17 @@ unsafe fn pack(
             for unit in entry.encode_utf16().chain([0]) {
                 append(&mut units, unit)?
             }
+        } else if let Some((shell, path)) = script {
+            if i >= 1022 {
+                return Err(Error::E2BIG);
+            }
+            if i == 0 {
+                quote(&mut units, shell)?;
+                quote(&mut units, "--")?;
+                quote(&mut units, path)?;
+            } else {
+                quote(&mut units, s)?;
+            }
         } else if let Some(c) = client.as_deref_mut() {
             if i == 0 {
                 quote(&mut units, &c.image)?
@@ -237,11 +249,15 @@ pub unsafe fn posix_spawn(
         return Error::EINVAL as i32;
     }
     let call = || -> Result<i32> {
-        let name = crate::path::command(
-            unsafe { CStr::from_ptr(cmd) }
-                .to_str()
-                .map_err(|_| Error::EILSEQ)?,
-        )?;
+        let path = unsafe { CStr::from_ptr(cmd) }.to_str().map_err(|_| Error::EILSEQ)?;
+        let (name, script) = match crate::path::command(path) {
+            Ok(name) => (name, None),
+            Err(_) => {
+                let host = crate::path::host(path)?;
+                let shell = crate::fs::script_shell(&host).ok_or(Error::EACCES)?;
+                ("bash", Some((shell, path)))
+            }
+        };
         let attr = unsafe { &*attr };
         let stdio = unsafe { &*actions }.resolve()?;
         let group = (attr.flags & POSIX_SPAWN_SETPGROUP != 0).then_some(attr.group);
@@ -258,8 +274,8 @@ pub unsafe fn posix_spawn(
         let mut client = crate::interop::Client::lookup(name)?;
         // Console ports speak the same Unix argv and environment as Native tools.
         let mut adapter = client.as_mut().filter(|c| !c.posix());
-        let mut line = unsafe { pack(argv, false, adapter.as_deref_mut()) }?;
-        let env = unsafe { pack(envp, true, adapter) }?;
+        let mut line = unsafe { pack(argv, false, adapter.as_deref_mut(), script) }?;
+        let env = unsafe { pack(envp, true, adapter, None) }?;
         let image = match &client {
             None => process::Image::Native(name),
             Some(c) if c.posix() => process::Image::Port(&c.image),

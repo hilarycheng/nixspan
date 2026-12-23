@@ -61,6 +61,8 @@ if phase == 1:
     check('command stty --version', b'GNU coreutils')
     check('command stty size', code=1)
     check('command reset', code=1)
+    check('command reset --invalid', code=2)
+    check('command clear --invalid', code=2)
     check('/bin/ps -ef', b'bash-native', bash=True)
     check(f'command kill -0 {os.getpid()}', code=1)
     for name in ['kill', 'pkill']:

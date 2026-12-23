@@ -23,7 +23,7 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
     r = sp.run([*shell, cmd], input=data, capture_output=True, timeout=15, **options)
     assert r.returncode == code and (expect is None or expect in r.stdout), (
         cmd, r.returncode, r.stdout[:400], r.stderr[:400])
-    print('PASS', cmd, flush=True)
+    print('PASS', cmd.encode('ascii', 'backslashreplace').decode(), flush=True)
     return r.stdout
 
 
@@ -135,3 +135,23 @@ check('command nl a', b'2\tb')
 assert check('command tac < a') == b'b\na\n'
 assert check('command cat a | command tac') == b'b\na\n'
 check('command od -tx1 a', b'61 0a 62 0a')
+
+check('command grep --version', b'GNU grep) 3.12')
+check('command sed --version', b'GNU sed) 4.9')
+words = 'first\n\u9999\u6e2f 12\nlast 345\n'.encode()
+assert check("command grep -E '[0-9]{3}$'", data=words) == b'last 345\n'
+check("command grep -q missing", data=words, code=1)
+assert check("command sed -En 's/^(.+) ([0-9]+)$/\\2:\\1/p'", data=words) == '12:\u9999\u6e2f\n345:last\n'.encode()
+assert check("command sed 's/b/B/' a | command grep B") == b'B\n'
+assert check("command sed 'y/\u9999\u6e2f/\u4e2d\u6587/'", data=words).splitlines()[1] == '\u4e2d\u6587 12'.encode()
+check('command du -sh .', b'\t.')
+(cwd/'search').mkdir()
+(cwd/'search/lines').write_bytes(words)
+check('command grep -r last search', b'search/lines:last 345')
+check('command grep -F first search/lines', b'first\n')
+check('command find --version', b'GNU findutils) 4.11.0')
+assert check('command find search -type f -iname LINES -print0') == b'search/lines\0'
+assert check("command find search -name 'li*'") == b'search/lines\n'
+assert check('command find search -type f -size +2c') == b'search/lines\n'
+check('command find search -maxdepth 0 -type d', b'search')
+check('command find . -type l', b'./alias')

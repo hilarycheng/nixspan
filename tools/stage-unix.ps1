@@ -28,7 +28,7 @@ Copy-PackageFile "$build\fish.exe" 'bin\fish.exe'
 Copy-PackageFile "$build\bash\bash.exe" 'bin\bash.exe'
 Copy-PackageFile "$build\bash\bin\bash.exe" 'bin\bash-native.exe'
 Copy-PackageFile "$build\sbase\LICENSE" 'usr\share\nixspan\sbase-LICENSE'
-foreach($license in 'COPYING.coreutils','COPYING.diffutils','COPYING.rev','COPYING.procps','COPYING.LIB.procps'){
+foreach($license in 'COPYING.coreutils','COPYING.diffutils','COPYING.find','COPYING.grep','COPYING.sed','COPYING.rev','COPYING.procps','COPYING.LIB.procps'){
     Copy-PackageFile "$build\sbase\$license" "usr\share\nixspan\$license"
 }
 $recipe=Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\ports\sbase\0.1\build.sh')

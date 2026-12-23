@@ -26,7 +26,7 @@ local_source(){
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
         column|xxd) echo text ;;
-        ln|stat|du|df|tree|file) echo files ;;
+        ln|stat|df|tree|file) echo files ;;
         which|xargs|time|timeout|watch) echo run ;;
         printf|seq) echo output ;;
         *) return 1 ;;
@@ -50,7 +50,11 @@ port_libs(){
             if [[ $1 == top ]]; then libs+=("$obj/top.lib"); fi
             libs+=("$obj/procps.lib" "$obj/gnu.lib") ;;
         upstream)
-            if [[ $1 == cmp ]]; then libs+=("$obj/diffutils.lib"); fi
+            case $1 in
+                cmp) libs+=("$obj/diffutils.lib") ;;
+                grep) libs+=("$obj/grep.lib" "$obj/diffutils.lib") ;;
+                sed|find) libs+=("$obj/$1.lib") ;;
+            esac
             libs+=("$obj/gnu.lib") ;;
         gnu) libs=("$obj/gnu.lib") ;;
     esac
@@ -112,10 +116,6 @@ sbase()(
     bsdtar -xf "$archive" -C "$work"
     source=$work/sbase-0.1
     cp "$source/LICENSE" "$native/LICENSE"
-    local change
-    for change in sed-bounds; do
-        "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$source" < "$recipe/$change.patch"
-    done
     printf '%s\n' '_Noreturn void eprintf(const char *,...);' > "$work/fatal.h"
     port=$(cygpath -am "$recipe")
     # Batch independent tools so doubling the package does not serialize
@@ -145,8 +145,8 @@ sbase()(
         NX_SDK="$(cygpath -am "$sys/include")" NX_PORT="$port" NX_FATAL="$(cygpath -am "$work/fatal.h")" \
         libutf.a libutil.a "${upstream[@]}"
     "${cc[@]}" /I"$sys/include" /I"$recipe" /I"$source" /FI"$work/fatal.h" /DPATH_MAX=12288 \
-        /Fo"$work/" "$recipe"/{copy-check,find-nt,util-nt}.c
-    "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,find-nt,util-nt}.obj
+        /Fo"$work/" "$recipe"/{copy-check,util-nt}.c
+    "$tools/llvm-lib.exe" /out:"$work/adapters.lib" "$work"/{copy-check,util-nt}.obj
     link_program(){
         local name=$1
         # Recursive cp keeps three PATH_MAX buffers per level. Reserve stack on demand.
@@ -168,25 +168,9 @@ sbase()(
                     if (program=="rev") want["fgetwc"]="gnu:runtime.c.obj"
                     if (program=="cmp") want["buffer_lcm"]="diffutils:cmpbuf.c.obj"
                 } else {
-                if (program=="find") {
-                    want["getpwuid"]=want["getgrgid"]="libc:identity.obj"
-                    want["reallocarray"]="libc:heap.obj"
-                    want["fnmatch"]="libc:fnmatch.obj"
-                    want["clock_gettime"]="libc:calendar.obj"
-                    want["opendir"]=want["lstat"]="libc:fs.obj"
-                }
                 if (program=="cp") want["creat"]="libc:fs.obj"
                 if (program=="mv") want["rename"]="libc:fs.obj"
                 if (program=="sort") want["strtod"]=want["qsort"]="libc:convert.obj"
-                if (program=="grep") {
-                    want["regcomp"]=want["regexec"]="libc:regex.obj"
-                    want["getline"]=want["fmemopen"]="libc:stream.obj"
-                    want["strcasecmp"]="libc:string.obj"
-                }
-                if (program=="sed") {
-                    want["regcomp"]=want["regexec"]=want["regfree"]="libc:regex.obj"
-                    want["getline"]=want["ungetc"]=want["fmemopen"]="libc:stream.obj"
-                }
                 if (program=="split") want["getc"]="libc:stream.obj"
                 if (program=="split") want["putc"]="libc:stream.obj"
                 }

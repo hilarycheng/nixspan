@@ -40,16 +40,31 @@ struct lconv *localeconv(void)
     return &locale;
 }
 
+char *nx_ctime(const time_t *seconds)
+{
+    static char result[32];
+    struct tm value;
+    return localtime_r(seconds,&value) &&
+        strftime(result,sizeof result,"%a %b %e %H:%M:%S %Y\n",&value)?result:NULL;
+}
+
+double atof(const char *s){return strtod(s,NULL);}
+
+char *strtok_r(char *s,const char *delimiters,char **context)
+{
+    if(!s) s=*context;
+    s+=strspn(s,delimiters);
+    if(!*s){*context=s;return NULL;}
+    *context=s+strcspn(s,delimiters);
+    if(**context) *(*context)++=0;
+    return s;
+}
+
 char *strtok(char *s,const char *delimiters)
 {
     static char *next;
-    if(!s) s=next;
-    if(!s) return NULL;
-    s+=strspn(s,delimiters);
-    if(!*s){next=NULL;return NULL;}
-    next=s+strcspn(s,delimiters);
-    if(*next) *next++=0;
-    return s;
+    if(!s && !next) return NULL;
+    return strtok_r(s,delimiters,&next);
 }
 
 wint_t fgetwc(FILE *stream)

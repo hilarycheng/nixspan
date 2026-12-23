@@ -5,7 +5,7 @@
 #include "libc/stdio.h"
 
 #define IS(name) (!strcmp(NX_NAME,name))
-static int human,summary,all,errors;
+static int human,all,errors;
 
 static void size_text(unsigned long long bytes)
 {
@@ -15,35 +15,29 @@ static void size_text(unsigned long long bytes)
     printf("%llu%c",bytes,"BKMGTPE"[i]);
 }
 
-static unsigned long long walk(const char *path,const char *leaf,int depth)
+static void walk(const char *path,const char *leaf,int depth)
 {
     struct stat st;
-    if(depth>100 || lstat(path,&st)){perror(path);errors=1;return 0;}
-    if(IS("tree")) printf("%*s%s%s\n",depth*2,"",depth?"|- ":"",leaf);
-    unsigned long long bytes=(unsigned long long)st.st_blocks*512;
+    if(depth>100 || lstat(path,&st)){perror(path);errors=1;return;}
+    printf("%*s%s%s\n",depth*2,"",depth?"|- ":"",leaf);
     if(S_ISDIR(st.st_mode)){
         DIR *dir=opendir(path);
-        if(!dir){perror(path);errors=1;return bytes;}
+        if(!dir){perror(path);errors=1;return;}
         for(;;){
             errno=0;
             struct dirent *e=readdir(dir);
             if(!e){if(errno){perror(path);errors=1;}break;}
             char *name=e->d_name;
-            if(!strcmp(name,".") || !strcmp(name,"..") || (IS("tree") && !all && *name=='.')) continue;
+            if(!strcmp(name,".") || !strcmp(name,"..") || (!all && *name=='.')) continue;
             size_t n=strlen(path)+strlen(name)+2;
             char *sub=malloc(n);
             if(!sub){errors=1;break;}
             snprintf(sub,n,"%s/%s",path,name);
-            bytes+=walk(sub,name,depth+1);
+            walk(sub,name,depth+1);
             free(sub);
         }
         closedir(dir);
     }
-    if(!IS("tree") && (!depth || (!summary && (all || S_ISDIR(st.st_mode))))){
-        size_text(bytes);
-        printf("\t%s\n",path);
-    }
-    return bytes;
 }
 
 static const char *kind(const char *path,struct stat *st)
@@ -106,7 +100,7 @@ static int single(const char *name,const char *format)
         if(rt_volume(name,&total,&free_bytes)) return -1;
         size_text(total);putchar('\t');size_text(total-free_bytes);putchar('\t');size_text(free_bytes);
         printf("\t%s\n",name);
-    }else if(IS("tree") || IS("du")) walk(name,name,0);
+    }else if(IS("tree")) walk(name,name,0);
     else return inspect(name,format);
     return 0;
 }
@@ -125,13 +119,12 @@ int main(int argc,char **argv)
     if(IS("stat") && *a && !strcmp(*a,"-c")){
         if(argc<4) return 2;
         format=a[1];a+=2;
-    }else if(IS("du") || IS("tree") || IS("df")){
+    }else if(IS("tree") || IS("df")){
         for(;*a && **a=='-';a++){
             if(!strcmp(*a,"--")){a++;break;}
             for(char *p=*a+1;*p;p++){
                 if(*p=='a') all=1;
                 else if(*p=='h') human=1;
-                else if(*p=='s') summary=1;
                 else if(*p!='k') return 2;
             }
         }

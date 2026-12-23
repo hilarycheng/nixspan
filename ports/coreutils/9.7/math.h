@@ -11,4 +11,4 @@
 #define fabsl __builtin_fabsl
 #define floor __builtin_floor
 #define ceil __builtin_ceil
-#define trunc __builtin_trunc
+double trunc(double);

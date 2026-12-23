@@ -68,11 +68,11 @@ static inline int bracket(const char **text,int c,int glob,int fold)
             hit|=ok;
             continue;
         }
-        if(glob && *p=='\\' && p[1]) ++p;
+        if(glob==1 && *p=='\\' && p[1]) ++p;
         int a=symbol(&p),b=a;
         if(*p=='-' && p[1] && p[1]!=']'){
             ++p;
-            if(glob && *p=='\\' && p[1]) ++p;
+            if(glob==1 && *p=='\\' && p[1]) ++p;
             b=symbol(&p);
             if(b<a) return -1;
         }

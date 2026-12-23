@@ -13,7 +13,8 @@
 
 /* Native libc writes synchronously and has just one UTF-8 locale. */
 size_t __fpending(FILE *stream){(void)stream;return 0;}
-const char *getprogname(void){return program_name;}
+const char *nx_program_name(void);
+const char *getprogname(void){return program_name?program_name:nx_program_name();}
 const char *locale_charset(void){return "UTF-8";}
 int getpagesize(void){return 4096;}
 int setlocale_null_r(int category,char *buf,size_t size)

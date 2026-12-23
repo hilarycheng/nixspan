@@ -14,7 +14,7 @@ struct nx_stream {
     const unsigned char *memory;
     unsigned char *buffer;
     /* A single byte of pushback never writes into the caller's fmemopen buffer. */
-    unsigned char pending,byte;
+    unsigned char pending,byte,last_write;
     size_t pos,end;
     unsigned locks;
 };
@@ -247,6 +247,7 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
         errno=count>PTRDIFF_MAX/size?EOVERFLOW:!buf?EFAULT:EBADF;
         return 0;
     }
+    s->last_write=(unsigned char)output;
     if(!output && s->eof) return 0;
     size_t total=size*count,done=0;
     if(!output && s->pending){
@@ -375,6 +376,11 @@ ssize_t getdelim(char **restrict line,size_t *restrict capacity,int delim,FILE *
 ssize_t getline(char **restrict line,size_t *restrict capacity,FILE *restrict s)
 {
     return getdelim(line,capacity,'\n',s);
+}
+
+_Bool fwriting(FILE *s)
+{
+    return s->writable && (!s->readable || s->last_write);
 }
 
 size_t freadahead(FILE *s)

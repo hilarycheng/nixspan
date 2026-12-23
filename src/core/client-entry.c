@@ -22,7 +22,11 @@ int main(int argc,char **argv)
     UNICODE_STRING line,path;
     WCHAR *env;
     char *empty[]={NULL};
+#ifdef NX_NAME
+    argv[0]=NX_NAME;
+#else
     argv[0]=STRINGIFY(NS_CLIENT);
+#endif
     if(rt_pack(argv,empty,&line,&env) || line.Length>=sizeof request.line) return 126;
     for(unsigned i=0;i<=line.Length/2;i++) request.line[i]=line.Buffer[i];
     WCHAR name[80]=L"\\Device\\NamedPipe\\NixSpan-";

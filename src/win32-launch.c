@@ -188,6 +188,7 @@ static Launch *prompt_git(const WCHAR *,const WCHAR *,WCHAR *,const ULONG [3],co
 static Launch *nx_dispatch(const WCHAR *,const WCHAR *,WCHAR *,const ULONG [3],const HANDLE [3],int *);
 #endif
 #include "core/session.h"
+#include "core/console-path.h"
 
 /* Serviced clients can have hard links in the Windows component store.
    Only exact system paths qualify, and the locked image must be OS-owned. */
@@ -494,6 +495,30 @@ fail:
     return NULL;
 }
 
+#if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
+static Launch *prepare_windows(const WCHAR *,int,WCHAR *,WCHAR *,const ULONG [3],
+                               const HANDLE [3],int *,const WCHAR *);
+static Launch *console_port(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
+                            const HANDLE handles[3],int *pid)
+{
+    WCHAR path[MAX_PATH];
+    if(!wcscmp(name,L"more")) name=L"less";
+    if(!console_path(path,session.entry[0].base,name) || !line || *line!='"') return NULL;
+    const WCHAR *end=wcschr(line+1,'"');
+    if(!end || (end[1] && end[1]!=' ')) return NULL;
+    /* Force the selected applet name even for a multicall executable. */
+    size_t n=wcslen(name)+wcslen(end+1)+3;
+    if(n>CLIENT_UNITS) return NULL;
+    WCHAR *cmd=malloc(n*sizeof *cmd);
+    if(!cmd) return NULL;
+    Launch *child=NULL;
+    if(swprintf_s(cmd,n,L"\"%ls\"%ls",name,end+1)>0)
+        child=prepare_windows(path,0,cmd,env,kind,handles,pid,NULL);
+    free(cmd);
+    return child;
+}
+#endif
+
 Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG kind[3],
                    const HANDLE handles[3],int *pid)
 {
@@ -501,6 +526,9 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
 #ifdef NX_POOL_CLIENT
     if(session.count && !bash){
 #ifdef NX_PROMPT_POOL
+        for(unsigned i=0;i<ARRAYSIZE(client_names);i++)
+            if(!wcscmp(name,client_names[i].leaf))
+                return console_port(client_names[i].leaf,line,env,kind,handles,pid);
         if(!wcscmp(name,L"git")){
             BOOL handled=FALSE;
             Launch *child=prompt_git(L"\\git.exe",line,env,kind,handles,pid,&handled);
@@ -584,9 +612,10 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     WCHAR *leaf=wcsrchr(parent,L'\\');
     if(!leaf || leaf<=parent+2 || !leaf[1]) return NULL;
     BOOL curl=CompareStringOrdinal(leaf,-1,L"\\curl.exe",-1,TRUE)==CSTR_EQUAL;
-    BOOL inbox=curl || CompareStringOrdinal(leaf,-1,L"\\ssh.exe",-1,TRUE)==CSTR_EQUAL;
+    BOOL ssh=CompareStringOrdinal(leaf,-1,L"\\ssh.exe",-1,TRUE)==CSTR_EQUAL;
+    BOOL inbox=curl || ssh || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe");
     /* Never fall back to the single-link policy on a failed system lookup. */
-    if(inbox && !system_image(path,curl?L"\\curl.exe":L"\\OpenSSH\\ssh.exe")) return NULL;
+    if(inbox && !system_image(path,ssh?L"\\OpenSSH\\ssh.exe":leaf)) return NULL;
     *leaf=0;
     HANDLE directory=lock_path(parent,TRUE);
     if(!directory) return NULL;

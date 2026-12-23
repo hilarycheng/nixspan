@@ -106,3 +106,21 @@ if phase == 3:
     check('command chown unknown note',code=2)
     check('command ln note copy')
     assert (cwd/'copy').samefile(cwd/'note')
+
+if phase == 4:
+    (cwd/'one').write_bytes(b'one\ntwo\n')
+    (cwd/'two').write_bytes(b'one\nthree\n')
+    patch = check('command diff -u one two', b'+three', 1)
+    check('command patch one',data=patch)
+    assert (cwd/'one').read_bytes() == (cwd/'two').read_bytes()
+    for name in ('less','more','rg three'):
+        check('command '+name+' two',b'three')
+    check('/bin/rg three two',b'three',bash=True)
+    check('command column -t',b'a     b',data=b'a b\nlong c\n')
+    check('command nl two',b'2\tthree')
+    check('command tac two',b'three\none')
+    check('command od -tx1',b'41 42',data=b'AB')
+    raw = bytes(range(256))
+    assert check('command xxd -p | command xxd -r -p',data=raw)==raw
+    assert check('command base64 | command base64 -d',data=raw)==raw
+    check('command base64 -d',code=1,data=b'??!!')

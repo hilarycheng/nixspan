@@ -13,11 +13,11 @@ int main(int argc,char **argv)
         fputs("reset: stdout is not a terminal\n",stderr);
         return 1;
     }
-    /* The shell owns console input. Only switch mode if the terminal is raw. */
-    struct termios mode;
-    if(isatty(STDIN_FILENO) && !tcgetattr(STDIN_FILENO,&mode) && !(mode.c_lflag&ICANON)){
+    if(isatty(STDIN_FILENO)){
+        struct termios mode;
         const struct termios line={ICRNL,0,0,ICANON|ECHO,{1,0,0,0}};
-        if(tcsetattr(STDIN_FILENO,TCSANOW,&line)){
+        if(tcgetattr(STDIN_FILENO,&mode) ||
+           (mode.c_lflag!=line.c_lflag && tcsetattr(STDIN_FILENO,TCSANOW,&line))){
             fputs("reset: cannot restore terminal input\n",stderr);
             return 1;
         }

@@ -1,35 +1,33 @@
-
-
-https://github.com/user-attachments/assets/6c18293d-74b5-4224-a31e-589fb7cfb790
-
 # Nixspan
 
 Nixspan is a lightweight Unix-like environment for Windows 11.
-Its goal is to make everyday shell work fast, from starting a shell to
-running commands and refreshing the prompt.
+It aims to keep shell startup, commands and prompt updates fast.
 
 **Experimental · Windows 11 x64 only**
 
 ## Fish with Oh My Fish and Git
 
-This replay compares how long it takes to start Fish, enter a Git repository,
-list files and run a Git query. Each step ends when the prompt is ready.
+This replay compares Nixspan, MSYS2 and Cygwin. Each terminal starts Fish,
+enters a Git repository, lists files and runs a Git query. The timer stops
+when the final prompt is ready.
 
-[![Play the Fish comparison on Nixspan, MSYS2 and Cygwin](docs/fish-demo.svg)](docs/fish-demo.mp4)
+https://github.com/user-attachments/assets/6c18293d-74b5-4224-a31e-589fb7cfb790
 
 ## Project status
 
-Fish supports interactive editing, tab completion and pipelines. Bash also
-runs with GNU Readline. The runtime supports a subset of POSIX and targets
-single-threaded programs. Full job control is still missing.
+Fish is the main interactive shell. It supports tab completion and pipelines.
+Bash is also available with GNU Readline.
+
+The runtime supports a subset of POSIX for single-threaded programs.
+Full job control is not yet available.
 
 ## Get started
 
-Building from source takes a Linux build host for the Fish libraries and
-Windows for the final build. Follow the [Fish build steps](tests/README.md#fish-shell-checks)
-and the [Windows tool setup](tests/README.md#upstream-sbase-checks).
+Build the [Fish libraries](tests/README.md#fish-shell-checks) on Linux.
+Then [set up the Windows build tools](tests/README.md#upstream-sbase-checks)
+and finish the Fish build on Windows.
 
-After building Fish, open PowerShell in the project root and start a private session.
+Open PowerShell in the project root and start a private Fish session.
 
 ```powershell
 .\build\clang\fish.exe -N -P -i -C 'source (path dirname (status fish-path))/share/nixspan/session.fish'
@@ -42,7 +40,7 @@ printf '%s\n' hello world | grep hello
 ```
 
 See [Oh My Fish and Git setup](tests/README.md#windows-clients-and-oh-my-fish)
-to try the theme shown above.
+to try the theme in the video.
 
 ## How it works
 

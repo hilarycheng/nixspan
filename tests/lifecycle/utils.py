@@ -26,7 +26,7 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
     r = sp.run([*shell, cmd], input=data, capture_output=True, timeout=15, **options)
     assert r.returncode == code and (expect is None or expect in r.stdout), (
         cmd, r.returncode, r.stdout[:400], r.stderr[:400])
-    print('PASS', cmd, flush=True)
+    print('PASS', cmd.encode('ascii', 'backslashreplace').decode(), flush=True)
     return r.stdout
 
 
@@ -219,6 +219,7 @@ if phase == 6:
     assert check('command gunzip -c payload.gz') == raw
     check('command xz -k payload')
     assert check('/bin/xz -dc payload.xz',bash=True) == raw
+    check('command zip -v', b'Info-ZIP')
     check('command zip -q output.zip payload')
     with zipfile.ZipFile(cwd/'output.zip') as z:
         assert z.read('payload')==raw
@@ -229,8 +230,12 @@ if phase == 6:
     with zipfile.ZipFile(cwd/'output.zip') as z:
         assert z.read('folder/two words')==raw and z.read('payload')==raw
     original = (cwd/'output.zip').read_bytes()
-    check('command zip -q output.zip absent',code=1)
+    check('command zip -q output.zip absent',code=12)  # Info-ZIP ZE_NONE
     assert original==(cwd/'output.zip').read_bytes()
+    (cwd/'\u9999\u6e2f.txt').write_bytes(raw)
+    check('command zip -q unicode.zip \u9999\u6e2f.txt')
+    with zipfile.ZipFile(cwd/'unicode.zip') as z:
+        assert z.read('\u9999\u6e2f.txt')==raw
     for algorithm in ('md5','sha256'):
         cmd='command '+algorithm+'sum'
         digest = hashlib.new(algorithm,raw).hexdigest().encode()

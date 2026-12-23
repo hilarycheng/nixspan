@@ -70,7 +70,13 @@ int fchdir(int);
 #define HAVE_DECL_STRTOULL 1
 #define HAVE_DECL_STRTOUMAX 1
 #define HAVE_DECL_STRTOIMAX 1
-#define O_SEARCH O_DIRECTORY
+/* savewd needs a real directory handle for fchdir. For FTS use the
+   upstream fallback to full paths: Nixspan rejects openat(fd, ".."). */
+#ifdef NX_SAVEWD
+# define O_SEARCH O_DIRECTORY
+#else
+# define O_SEARCH 0
+#endif
 #define S_TYPEISSHM(s) 0
 #define S_TYPEISTMO(s) 0
 #define _GL_ATTRIBUTE_SPEC_PRINTF_SYSTEM printf
@@ -214,6 +220,7 @@ struct lconv *localeconv(void);
 typedef long long blksize_t;
 #define vzprintf(f,a) vfprintf(stdout,f,a)
 #define vfzprintf vfprintf
+#define vaszprintf vasprintf
 #define btowc(c) ((unsigned)(c)<128?(unsigned)(c):(unsigned)-1)
 int nanosleep(const struct timespec *,struct timespec *);
 #define _GL_DT_NOTDIR 32
@@ -251,3 +258,9 @@ char *canonicalize_file_name(const char *);
 int lchmodat(int,const char *,mode_t);
 int mknodat(int,const char *,mode_t,dev_t);
 int mkfifoat(int,const char *,mode_t);
+
+#define STAT_STATVFS 1
+#define HAVE_STRUCT_STATVFS_F_NAMEMAX 1
+#define HAVE_STRUCT_STATVFS_F_FSTYPENAME 1
+#define STRUCT_STATVFS_F_FSID_IS_INTEGER 1
+#define MOUNTED_GETMNTINFO2 1

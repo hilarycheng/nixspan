@@ -3,7 +3,7 @@ cd "$1"
 tmp=$(mktemp -d fish-test.XXXXXXXX)
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" path/bin"
-cp sbase/{tty-test,fish-probe,echo,false,grep,pwd}.exe "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" path/bin/"
+cp utils/{tty-test,fish-probe,echo,false,grep,pwd}.exe "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" path/bin/"
 (
     cd "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" path"
     bin=$(cygpath -am bin)

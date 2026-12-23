@@ -1,0 +1,90 @@
+# Single package list for the Native build and the standalone Bash installation.
+utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
+                basename dirname unlink head tail rev uniq printenv sleep
+                paste cut tr expand unexpand fold comm join cmp split strings tsort pathchk sort find grep uname sed
+                date hostname whoami ps reset clear tty stty kill pgrep pkill top
+                which env printf xargs yes seq tee time timeout watch nohup
+                ln readlink realpath stat du df tree file mktemp chmod chown
+                diff patch less more column nl tac xxd od base64 rg
+                id groups uptime free nproc lsof curl wget ping nc
+                tar gzip gunzip zip unzip xz md5sum sha256sum)
+
+utility_licenses=(COPYING.coreutils COPYING.diffutils COPYING.find COPYING.grep COPYING.sed COPYING.rev COPYING.binutils COPYING.procps COPYING.LIB.procps)
+
+source ports/coreutils/9.7/build.sh
+source ports/procps-ng/4.0.4/build.sh
+
+# Nixspan-specific tools share the Native ABI, packaging and loader checks.
+local_source(){
+    if [[ " ${gnu_programs[*]} " == *" $1 "* ]]; then echo gnu; return; fi
+    if [[ " ${external_programs[*]} " == *" $1 "* ]]; then echo upstream; return; fi
+    case $1 in
+        ps|top) echo procps ;;
+        pgrep|pkill|lsof) echo ps ;;
+        clear) echo terminal ;;
+        reset) echo reset ;;
+        tar|gzip|gunzip|zip|unzip|xz) echo console ;;
+        free) echo system ;;
+        curl|wget|ping|nc) echo console ;;
+        diff|patch|less|more|rg) echo console ;;
+        column|xxd) echo text ;;
+        tree|file) echo files ;;
+        which|xargs|time|timeout|watch) echo run ;;
+        *) return 1 ;;
+    esac
+}
+
+compile_local(){
+    local source_name
+    source_name=$(local_source "$1") || return 1
+    if [[ $source_name == gnu || $source_name == upstream || $source_name == procps ]]; then
+        return 0
+    fi
+    "${cc[@]}" "${platform[@]}" /DNX_NAME=\"$1\" /Fo"$obj/$1.o" "ports/utils/$source_name.c"
+}
+
+port_libs(){
+    libs=()
+    case $(local_source "$1" || true) in
+        procps)
+            if [[ $1 == top ]]; then libs+=("$obj/top.lib"); fi
+            libs+=("$obj/procps.lib" "$obj/gnu.lib") ;;
+        upstream)
+            case $1 in
+                strings) libs+=("$obj/binutils.lib") ;;
+                cmp) libs+=("$obj/diffutils.lib") ;;
+                grep) libs+=("$obj/grep.lib" "$obj/diffutils.lib") ;;
+                sed|find) libs+=("$obj/$1.lib") ;;
+            esac
+            libs+=("$obj/gnu.lib") ;;
+        gnu) libs=("$obj/gnu.lib") ;;
+    esac
+}
+
+utils()(
+    local native=$out/utils obj=$out/obj/utils name
+    [[ ! -L $obj && ! -L $native && ! -L build/upstream ]]
+    mkdir -p "$obj" "$native" build/upstream
+    gnu_prepare
+    if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" ps "* || " $NX_UTILS " == *" top "* ]]; then procps_prepare; fi
+    local jobs=() pid failed=0
+    for name in "${utility_programs[@]}"; do
+        local_source "$name" >/dev/null || { echo "Missing recipe for $name" >&2; exit 1; }
+        [[ " ${NX_UTILS:-} " == *" $name "* || -z ${NX_UTILS:-} ]] || continue
+        compile_local "$name"
+        local libs
+        port_libs "$name"
+        (
+            NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "${libs[@]}"
+            echo "$name OK"
+        ) &
+        jobs+=("$!")
+        if (( ${#jobs[@]} >= 4 )); then
+            for pid in "${jobs[@]}"; do wait "$pid" || failed=1; done
+            (( failed == 0 )) || exit 1
+            jobs=()
+        fi
+    done
+    for pid in "${jobs[@]}"; do wait "$pid" || failed=1; done
+    exit "$failed"
+)

@@ -6,6 +6,7 @@ extern HANDLE rt_anchors[NS_MOUNTS+1];
 #include <winioctl.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <stdint.h>
 #include <dirent.h>
 #include <stdlib.h>
@@ -823,6 +824,14 @@ static int mount_parent(const char *name,struct stat *st)
 
 int stat(const char *name,struct stat *st)
 {
+    /* A virtual mount's root is its own parent for metadata queries.
+       No traversal, open or mutation through ".." is authorized here. */
+    if(name && name[0]=='.' && name[1]=='.' && !name[2] &&
+       !init_dir() && location && nixspan_cwd_is_root()==1) name=".";
+    if(st && name && !rt_mounts.count && name[0]=='/' && !name[1]){
+        if(init_dir()) return -1;
+        return metadata(rt_anchors[0],st,NULL);
+    }
     if(st && mount_parent(name,st)) return 0;
     HANDLE h;
     if(!st) return fail(EFAULT);
@@ -1116,6 +1125,10 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
         return linked;
     }
     if(flags!=AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
+    /* Standalone tools have a confined root but no session mount table.
+       Expose the anchor's metadata for GNU --preserve-root. */
+    if(fd==AT_FDCWD && name && !rt_mounts.count && name[0]=='/' && !name[1])
+        return stat(name,st);
     if(fd==AT_FDCWD && mount_parent(name,st)) return 0;
     return link_metadata(fd,name,st)<0?-1:0;
 }
@@ -1240,18 +1253,23 @@ int closedir(DIR *d)
     return s<0?error(s):0;
 }
 
-static int mutable_name(const char *name)
+static int mutable_path(const char *name,int directory)
 {
     if(!name) return fail(EFAULT);
-    size_t start=0,i=0;
-    for(;name[i];++i) if(name[i]=='/' || name[i]=='\\') start=i+1;
+    size_t i=0;
+    while(name[i]) if(++i>=CAP) return fail(ENAMETOOLONG);
     if(!i) return fail(ENOENT);
+    if(directory) while(i && (name[i-1]=='/' || name[i-1]=='\\')) --i;
+    size_t start=i;
+    while(start && name[start-1]!='/' && name[start-1]!='\\') --start;
     if(i==start || (name[start]=='.' && (i==start+1 ||
        (name[start+1]=='.' && i==start+2)))) return fail(EINVAL);
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
     return u.Length?0:fail(EACCES);
 }
+
+static int mutable_name(const char *name){return mutable_path(name,0);}
 
 /* Recover the current directory name only within a known volume and mount.
    File creation stays anchored to the descriptor even across renames. */
@@ -1375,7 +1393,7 @@ int unlinkat(int fd,const char *name,int flags)
     ULONG options=flags?FILE_DIRECTORY_FILE:FILE_NON_DIRECTORY_FILE;
     HANDLE h;
     if(fd==AT_FDCWD){
-        if(mutable_name(name) || acquire(name,&h,DELETE,FILE_OPEN,options)) return -1;
+        if(mutable_path(name,flags==AT_REMOVEDIR) || acquire(name,&h,DELETE,FILE_OPEN,options)) return -1;
     }else{
         HANDLE parent;
         UNICODE_STRING child;
@@ -1472,21 +1490,61 @@ char *rt_realpath(const char *name,char *buf,size_t size)
     return display_path(buf,size,path+4,n,active);
 }
 
-/* No general-purpose handle escapes the runtime. */
-int rt_volume(const char *name,unsigned long long *total,unsigned long long *available)
+
+/* Query the filesystem through the same confined handle as stat. NT's
+   allocation units account for quotas. There is no fixed inode pool. */
+int statvfs(const char *name,struct statvfs *out)
 {
+    if(!out) return fail(EFAULT);
     HANDLE h;
     if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
     IO_STATUS_BLOCK io;
-    struct { LONGLONG units,free; ULONG sectors,bytes; } size;
-    NTSTATUS s=NtQueryVolumeInformationFile(h,&io,&size,sizeof size,3);
+    struct { LONGLONG total,available,free; ULONG sectors,bytes; } size;
+    struct { ULONG flags,max,length; WCHAR type[64]; } attrs;
+    NTSTATUS status=NtQueryVolumeInformationFile(h,&io,&size,sizeof size,7);
+    if(!status) status=NtQueryVolumeInformationFile(h,&io,&attrs,sizeof attrs,5);
+    dev_t id;
+    int rc=status?error(status):volume_id(h,active,&id);
     NtClose(h);
-    if(s) return error(s);
-    *total=(ULONGLONG)size.units*size.sectors*size.bytes;
-    *available=(ULONGLONG)size.free*size.sectors*size.bytes;
-    return 0;
+    if(rc) return -1;
+    if(attrs.length>sizeof attrs.type || !size.sectors || !size.bytes) return fail(EIO);
+    *out=(struct statvfs){0};
+    ULONG n;
+    if(RtlUnicodeToUTF8N(out->f_fstypename,sizeof out->f_fstypename-1,&n,attrs.type,attrs.length))
+        return fail(EILSEQ);
+    out->f_bsize=out->f_frsize=(ULONGLONG)size.sectors*size.bytes;
+    out->f_blocks=(ULONGLONG)size.total;
+    out->f_bfree=(ULONGLONG)size.free;
+    out->f_bavail=(ULONGLONG)size.available;
+    out->f_files=out->f_ffree=out->f_favail=UINT64_MAX;
+    out->f_namemax=attrs.max;
+    out->f_fsid=id;
+    out->f_mntfromname[0]=(char)root[4];
+    out->f_mntfromname[1]=':';
+    return display_path(out->f_mntonname,sizeof out->f_mntonname,root+4,rootlen-4,active)?0:-1;
 }
 
+int getmntinfo(struct statvfs **list,int flags)
+{
+    static struct statvfs mounts[NS_MOUNTS+1];
+    if(!list || flags!=MNT_NOWAIT) return fail(EINVAL);
+    if(init_dir()) return -1;
+    int count=0;
+    for(ULONG i=0;i<rt_mounts.count;i++){
+        const NsMount *m=&rt_mounts.entry[i];
+        size_t n=0;
+        while(m->base[n]) n++;
+        char key[4*NS_POINT];
+        if(!display_path(key,sizeof key,m->base,n,(int)i+1)) return -1;
+        if(!statvfs(key,&mounts[count])) count++;
+    }
+    if(!count){
+        if(statvfs(".",&mounts[0])) return -1;
+        count++;
+    }
+    *list=mounts;
+    return count;
+}
 static int set_cwd(void)
 {
     used=0;

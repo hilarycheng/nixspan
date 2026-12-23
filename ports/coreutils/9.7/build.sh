@@ -1,6 +1,6 @@
 gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
-    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du sort split printf seq cp mv ln)
-external_programs=(cmp rev grep sed find)
+    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du sort split printf seq cp mv ln df stat)
+external_programs=(cmp rev grep sed find strings)
 
 # Use the Native linker and PE checks shared by the other utilities.
 gnu_prepare()(
@@ -54,9 +54,9 @@ gnu_prepare()(
         c-strtold cl-strtold heap mkostemp pthread-cond pthread-mutex pthread-thread rand-isaac randread
         strnumcmp unicodeio unistr/u8-uctomb xstrtold
         areadlinkat-with-size backup-find backup-rename backupfile buffer-lcm hash-triple
-        qset-acl renameatu same savedir set-acl targetdir unlinkdir utimecmp)
-    local units=(src/format.c ports/procps-ng/4.0.4/term/float.c "$recipe/platform.c" "$recipe/runtime.c" src/posix/{checked,clock,process,signals,termios,utf8}.c
-        "$src/src"/{chown-chown,chown-core,copy,cp-hash,force-link,expand-common,group-list,iopoll,ls-ls,operand2sig,temp-stream,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
+        qset-acl renameatu same savedir set-acl targetdir unlinkdir utimecmp fsusage xasprintf xvasprintf)
+    local units=(src/format.c ports/procps-ng/4.0.4/term/float.c "$recipe/platform.c" "$recipe/runtime.c" src/posix/{checked,clock,process,scan,signals,termios,utf8}.c
+        "$src/src"/{chown-chown,chown-core,copy,cp-hash,force-link,find-mount-point,expand-common,group-list,iopoll,ls-ls,operand2sig,temp-stream,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
     for unit in "${lib[@]}"; do units+=("$src/lib/$unit.c"); done
     # Keep main objects out of the archive even when a gnulib file shares a name.
     local jobs=() members=() flags=() dest pid
@@ -64,6 +64,7 @@ gnu_prepare()(
         flags=()
         if [[ $unit == *.c ]]; then
             if [[ $unit == src/format.c ]]; then flags=(-DNX_STB_FLOAT); fi
+            if [[ $unit == */savewd.c ]]; then flags=(-DNX_SAVEWD); fi
             if [[ $unit == */exclude.c ]]; then flags=(-DGNULIB_MCEL_PREFER=1); fi
             dest="$work/${unit##*/}.obj"
             members+=("$dest")
@@ -86,7 +87,12 @@ gnu_prepare()(
     done
     for pid in "${jobs[@]}"; do wait "$pid" || exit 1; done
     "$tools/llvm-lib.exe" /out:"$obj/gnu.lib" "${members[@]}"
-    for unit in "${external_programs[@]}"; do
+    if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" strings "* ]]; then
+        source ports/upstream/build.sh
+        source ports/upstream/binutils/build.sh
+        prepare_binutils
+    fi
+    for unit in cmp rev grep sed find; do
         if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" $unit "* ]]; then
             source ports/upstream/build.sh
             prepare_external

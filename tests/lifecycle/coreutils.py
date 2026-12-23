@@ -1,6 +1,7 @@
 """Exercise utilities in a private Nixspan installation."""
 import atexit
 import os
+import shutil
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -107,7 +108,7 @@ check('command touch -d 1971-01-01T00:00:00Z early')
 assert (cwd/'early').stat().st_mtime == 31536000
 check('command mkdir -p parent/child')
 (cwd/'parent/child/keep').write_bytes(b'test')
-for operand in ('parent/child/.', 'parent/child/..', r'parent\child\.', r'parent\child\..'):
+for operand in ('parent/child/.', 'parent/child/..', 'parent/child/../', 'parent/child/./', r'parent\child\.', r'parent\child\..'):
     check("command rm -rf '" + operand + "'", code=1)
     assert (cwd/'parent/child/keep').read_bytes() == b'test'
 check('command ln -s ../a parent/link')
@@ -155,6 +156,15 @@ assert check("command find search -name 'li*'") == b'search/lines\n'
 assert check('command find search -type f -size +2c') == b'search/lines\n'
 check('command find search -maxdepth 0 -type d', b'search')
 check('command find . -type l', b'./alias')
+deep = cwd/'deep'
+for _ in range(12):
+    deep = deep/'child'
+deep.mkdir(parents=True)
+(deep/'target').write_bytes(b'x')
+assert check('command find deep -type f').strip() == (deep/'target').relative_to(cwd).as_posix().encode()
+check('command rm -r deep/')
+assert not (cwd/'deep').exists()
+assert check("command grep -x '..'", data='\u9999\u6e2f\n'.encode()) == '\u9999\u6e2f\n'.encode()
 assert check("command printf '%.2f' 1.25") == b'1.25'
 assert check("command printf '\\u9999\\u6e2f'") == '\u9999\u6e2f'.encode()
 assert check('command seq 0 .25 1') == b'0.00\n0.25\n0.50\n0.75\n1.00\n'
@@ -188,3 +198,24 @@ check('command cp -P dest/moved second-link')
 assert check('command readlink second-link') == b'../moved\n'
 check('command ln -s /bin/ls outside', code=1)
 assert not (cwd/'outside').exists()
+
+check('command strings --version', b'GNU strings 2.47')
+assert check('command strings', data=b'ab\0testString\0xxx\0') == b'testString\n'
+assert check('command strings -e l', data='NativeWindows'.encode('utf-16-le')) == b'NativeWindows\n'
+assert check('command strings -n 2 -t x', data=b'ab\0xyz\0').split() == [b'0', b'ab', b'3', b'xyz']
+# BFD must read initialized sections and ignore bytes outside the image.
+suffix = b'END_OF_IMAGE_SUFFIX'
+(cwd/'image').write_bytes((root/'bin/strings.nx.dll').read_bytes() + b'\0' + suffix + b'\0')
+assert suffix in check('command strings image')
+sections = check('command strings -d image')
+assert b'ntdll.dll' in sections and suffix not in sections
+
+assert check('command stat -c %s large').strip() == str((cwd/'large').stat().st_size).encode()
+assert check('command stat -c %m large').strip() == b'/tmp'
+fs_type = check('command stat -f -c %T .').strip()
+assert fs_type and fs_type in check('command df -T .')
+block, total, available = map(int, check("command stat -f -c '%S %b %a' .").split())
+assert block > 0 and total >= available > 0
+assert block * total == shutil.disk_usage(cwd).total
+check('command df -h .', b'Avail')
+check('command df missing', code=1)

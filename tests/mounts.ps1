@@ -86,7 +86,7 @@ try {
     $images=@("$root\bin")
     if($Baseline){
         $Baseline=(Resolve-Path -LiteralPath $Baseline).Path
-        $images+=@($Baseline,"$Baseline\sbase","$Baseline\bash","$Baseline\bash\bin")
+        $images+=@($Baseline,"$Baseline\utils","$Baseline\bash","$Baseline\bash\bin")
     }
     foreach($dir in $images){
         if((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint){throw $dir}

@@ -30,7 +30,7 @@ def check(args):
     with TemporaryDirectory(dir=args.shell.resolve().parent) as scratch:
         base = Path(scratch)
         cwd = base / '\u9999\u6e2f clients'
-        native = base / 'sbase'
+        native = base / 'utils'
         ports = base / 'ports'
         for directory in (cwd, native, ports):
             directory.mkdir()

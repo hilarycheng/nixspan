@@ -104,7 +104,7 @@ static int handoff(void)
     return 0;
 }
 
-/* Two real sbase processes, with one pipeline end redirected on each. */
+/* Two real utils processes, with one pipeline end redirected on each. */
 static int pipeline(void)
 {
     int f[2];

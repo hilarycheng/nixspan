@@ -152,6 +152,15 @@ if phase == 4:
     for name in ('less','more','rg three'):
         check('command '+name+' two',b'three')
     check('/bin/rg three two',b'three',bash=True)
+    import json
+    check('command column --version', b'util-linux 2.42.4')
+    check('command column -c invalid', code=1)
+    check('command column -c 1', b'abc\nxyz\n', data=b'abc\nxyz\n')
+    rows = json.loads(check('command column -t -J -s : -N name,value', data=b'a:1\nb:2\n'))
+    assert rows['table']==[{'name':'a','value':'1'},{'name':'b','value':'2'}], rows
+    check('/bin/column -t -s : -o ,', b'one,two', data=b'one:two\n', bash=True)
+    check('env LANG=C.UTF-8 column -t', '\u9999\u6e2f  1\nA     2\n'.encode(),
+          data='\u9999\u6e2f 1\nA 2\n'.encode())
     check('command column -t',b'a     b',data=b'a b\nlong c\n')
     check('command nl two',b'2\tthree')
     check('command tac two',b'three\none')

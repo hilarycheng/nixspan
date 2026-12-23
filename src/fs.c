@@ -809,6 +809,20 @@ static int mount_parent(const char *name,struct stat *st)
     ULONG bytes=0,n;
     while(name[bytes]) if(++bytes>=NS_POINT*3) return 0;
     if(convert(name,bytes,&n) || n>=NS_POINT) return 0;
+    /* POSIX cd checks each component of the logical path. An initial
+       working directory outside the configured mounts is also an anchor.
+       Expose only its exact ancestor prefixes for stat, never open them. */
+    int prefix;
+    if(!init_dir() && n+4<initial_len && initial[n+4]=='\\' &&
+       initial[4]==drive_letter(input[1]) && ns_find(&rt_mounts,initial+4,1,&prefix)<0){
+        ULONG i=2;
+        while(i<n && initial[i+4]==(input[i]=='/'?'\\':input[i])) i++;
+        if(i==n){
+            *st=(struct stat){.st_mode=S_IFDIR|0111,.st_ino=(ino_t)(1+n+NS_MOUNTS*NS_POINT),
+                              .st_nlink=1,.st_blksize=4096};
+            return 1;
+        }
+    }
     for(ULONG slot=0;slot<rt_mounts.count;slot++){
         const NsMount *m=&rt_mounts.entry[slot];
         if(m->key[1]!=name[1] || m->key[2]!='/' || m->key[n]!='/') continue;

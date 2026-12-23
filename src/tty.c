@@ -327,6 +327,16 @@ static ssize_t tty_read(void *buf,size_t count)
     return finish((int)take);
 }
 
+/* A pager reads commands from the controlling terminal while stdin can
+   carry the document. Keep the same foreground check as a normal tty read. */
+ssize_t rt_read_tty(int fd,void *buf,size_t count)
+{
+    if(!isatty(fd)) return fail(ENOTTY);
+    if(!count) return 0;
+    if(!buf) return fail(EFAULT);
+    return tty_read(buf,count);
+}
+
 static ssize_t tty_write(int fd,const void *buf,size_t count)
 {
     ULONG n=(ULONG)min(count,TTY_CAP);

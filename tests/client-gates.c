@@ -62,7 +62,7 @@ static BOOL packets(const ClientHost *host)
     if(!n || n>=CLIENT_PATH) return FALSE;
     for(unsigned i=0;i<3;i++) r.kind[i]=CLIENT_NUL;
     wcscpy_s(r.line,CLIENT_UNITS,L"\"nc\"");
-    if(!client_command("/bin/nc") || !client_command("/bin/telnet.exe") ||
+    if(client_command("/bin/more") || !client_command("/bin/nc") || !client_command("/bin/telnet.exe") ||
        client_command("/bin/curl.exe.old") || client_command("nc") ||
        !client_host_request(host,0,&r,bytes) || client_host_request(host,1,&r,bytes) ||
        client_host_request(host,ARRAYSIZE(client_names),&r,bytes)) return FALSE;

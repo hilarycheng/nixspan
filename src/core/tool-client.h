@@ -57,6 +57,14 @@ static Launch *nx_dispatch(const WCHAR *name,const WCHAR *line,WCHAR *env,
        !nx_tool_args(&box->warm.binding,line,env,cwd)) goto fail;
     LaunchOffer offer={.magic=NS_LAUNCH,.parent=r.caller,.child=r.pid};
     if(!bind_native(child,&offer,kind,handles)) goto fail;
+    /* For an interactive pager the pipe carries the document. Console
+       keystrokes still travel over the foreground tty, never through fd 0. */
+    if(!wcscmp(name,L"more") && kind[1]==NS_OUTPUT && kind[2]==NS_ERROR &&
+       (kind[0]==NS_READER || kind[0]==NS_STREAM_IN || kind[0]==NS_READ_FILE)){
+        DWORD mode;
+        if(GetConsoleMode(GetStdHandle(STD_INPUT_HANDLE),&mode))
+            child->allowed|=1u<<NS_INPUT;
+    }
     box->warm.launch.offer=offer;
     box->warm.launch.mounts=session;
     NsMounts *mounts=&box->warm.launch.mounts;

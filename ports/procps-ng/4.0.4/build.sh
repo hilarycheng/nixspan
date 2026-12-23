@@ -11,7 +11,7 @@ procps_prepare()(
     source tools/host/stb-sprintf.sh
     work=$(mktemp -d "$obj/procps.XXXXXXXX")
     trap 'rm -rf -- "$work"' EXIT
-    bsdtar -xf "$archive" -C "$work" procps-ng-4.0.4/{local,src/ps,src/top,library,COPYING,COPYING.LIB}
+    bsdtar -xf "$archive" -C "$work" procps-ng-4.0.4/{local,src/ps,src/top,src/pgrep.c,src/free.c,library,COPYING,COPYING.LIB}
     src=$work/procps-ng-4.0.4
     resource=$("$tools/clang.exe" -print-resource-dir)
     local flags=(/Gy /X /clang:-ffreestanding /clang:-fno-ms-compatibility /U_WIN32 /U_WIN64
@@ -26,6 +26,16 @@ procps_prepare()(
     local term=$recipe/term
     cp "$fmt" "$work/"
     cp "$obj"/getopt*.h "$work/"
+    local cmd unit
+    for cmd in pgrep pkill free; do
+        unit=pgrep
+        if [[ $cmd == free ]]; then unit=free; fi
+        "${cc[@]}" "${flags[@]}" /UNX_NAME /DNX_NAME=\"$cmd\" /I"$work" /FIextra.h \
+            /Dkill=nx_procps_kill /Fo"$obj/$cmd.o" "$src/src/$unit.c"
+        "${cc[@]}" "${flags[@]}" /UNX_NAME /DNX_NAME=\"$cmd\" /Fo"$obj/$cmd-name.obj" "$recipe/compat.c"
+    done
+    "${cc[@]}" "${flags[@]}" /I"$work" /FIextra.h /Fo"$work/" "$recipe/selection.c" "$src/local/strutils.c"
+    "$tools/llvm-lib.exe" /out:"$obj/selection.lib" "$work"/{selection,strutils}.obj
     flags+=(/UNX_NAME /DNX_NAME=\"top\" /I"$term" /I"$work")
     "${cc[@]}" "${flags[@]}" /Fo"$work/" "$recipe/compat.c" "$term"/{console,float}.c
     "${cc[@]}" "${flags[@]}" /FIterminal.h /Fo"$work/" "$src/src/top/top_nls.c"

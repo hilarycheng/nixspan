@@ -50,6 +50,9 @@ if phase == 1:
     frames=check('command top -b -n2 -d 0.1 -w 160', b'Mem')
     assert frames.count(b'Tasks:')==2 and b'Cpu' in frames
     check('command top -b -n1 -p 0 -w 160',b'top')
+    check('command pgrep --version', b'pgrep from procps-ng 4.0.4')
+    check('command pkill --version', b'pkill from procps-ng 4.0.4')
+    check("command pgrep -l '^fish$'", b' fish')
     check('command pgrep -xl fish', b' fish')
     check('command pgrep -x nonexistent', code=1)
     check('command clear', b'\x1b[H\x1b[2J')
@@ -161,8 +164,12 @@ if phase == 5:
     check('command groups',b'nixspan')
     check('command uptime',b'up ')
     assert int(check('command nproc'))>=1
+    check('command free --version', b'free from procps-ng 4.0.4')
+    assert check('command free -s .1 -c 2').count(b'Mem:') == 2
     mem = check('command free -m',b'available').splitlines()[1].split()
-    assert int(mem[-3])>0 and int(mem[-2])+int(mem[-1])==int(mem[-3])
+    total, used, available = int(mem[1]), int(mem[2]), int(mem[-1])
+    assert total > 0 and 0 <= used <= total and 0 <= available <= total
+    assert abs(total - used - available) <= 1
     check('command lsof',b'fish.exe')
     with sp.Popen([*fish, 'command sleep 3 > opened'], stdin=sp.DEVNULL, **options) as holder:
         for _ in range(100):

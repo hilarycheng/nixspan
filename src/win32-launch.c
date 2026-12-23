@@ -502,7 +502,6 @@ static Launch *console_port(const WCHAR *name,const WCHAR *line,WCHAR *env,const
                             const HANDLE handles[3],int *pid)
 {
     WCHAR path[MAX_PATH];
-    if(!wcscmp(name,L"more")) name=L"less";
     if(!console_path(path,session.entry[0].base,name) || !line || *line!='"') return NULL;
     const WCHAR *end=wcschr(line+1,'"');
     if(!end || (end[1] && end[1]!=' ')) return NULL;

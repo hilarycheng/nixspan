@@ -232,10 +232,6 @@ static Launch *start_client(ClientHost *host,Slot *s,DWORD bytes)
     if(!client_host_request(host,s->tool,r,bytes)) return NULL;
     WCHAR path[MAX_PATH];
     const WCHAR *name=client_names[s->tool].leaf;
-    if(!wcscmp(name,L"more")){
-        name=L"less";
-        memcpy(r->line+1,name,4*sizeof(WCHAR));
-    }
     if(!console_path(path,host->base,name)) return NULL;
     HANDLE handles[3]={0};
     Launch *client=NULL;

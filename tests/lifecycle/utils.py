@@ -161,6 +161,12 @@ if phase == 4:
     assert (cwd/'one').read_bytes() == (cwd/'two').read_bytes()
     check('command less --version', b'less 668')
     assert check('/bin/less -F two', bash=True).replace(b'\r\n',b'\n')==(cwd/'two').read_bytes()
+    check('command more --version', b'more from util-linux 2.32.1')
+    check('/bin/more --version', b'more from util-linux 2.32.1',bash=True)
+    assert check('command more',data=b'one\ntwo\n') == b'one\ntwo\n'
+    # With non-tty stdin, more treats the named file as the next input.
+    assert check('/bin/more two',bash=True)==b'::::::::::::::\ntwo\n::::::::::::::\n'+(cwd/'two').read_bytes()
+    assert check('command cat two | command more')==(cwd/'two').read_bytes()
     for name in ('less','more','rg three'):
         check('command '+name+' two',b'three')
     check('/bin/rg three two',b'three',bash=True)

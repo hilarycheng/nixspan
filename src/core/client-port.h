@@ -35,7 +35,7 @@ static inline int client_enabled(const ClientKey *key)
 static const struct { const char *command; const WCHAR *leaf; } client_names[]={
     {"/bin/nc",L"nc"},{"/bin/telnet",L"telnet"},{"/bin/curl",L"curl"},
     {"/bin/diff",L"diff"},{"/bin/patch",L"patch"},{"/bin/less",L"less"},
-    {"/bin/more",L"more"},{"/bin/rg",L"rg"},{"/bin/wget",L"wget"},
+    {"/bin/rg",L"rg"},{"/bin/wget",L"wget"},
     {"/bin/ping",L"ping"},{"/bin/tar",L"tar"},{"/bin/zip",L"zip"},
     {"/bin/unzip",L"unzip"},{"/bin/xz",L"xz"},{"/bin/gzip",L"gzip"},
     {"/bin/gunzip",L"gunzip"}

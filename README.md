@@ -1,3 +1,7 @@
+
+
+https://github.com/user-attachments/assets/6c18293d-74b5-4224-a31e-589fb7cfb790
+
 # Nixspan
 
 Nixspan is a lightweight Unix-like environment for Windows 11.

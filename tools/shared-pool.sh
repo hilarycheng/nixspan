@@ -42,12 +42,9 @@ elif [[ -f build/git/git.nx.dll ]]; then
     check_native "$native/git.nx.dll"
     python.exe -B tools/cross/pair.py --verify "$native/git.exe" "$native/git.nx.dll"
 fi
-"${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /Fo"$obj/" src/bash-console.c src/win32-launch.c
-"${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /Fo"$obj/fish-pipe.obj" src/daemon/transport.c
-"$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
-    /guard:cf /cetcompat /subsystem:console /threads:1 /manifest:embed /manifestinput:tools/utf8.manifest \
-    /out:"$native/bash.exe" "$obj/bash-console.obj" "$obj/win32-launch.obj" "$obj/fish-pipe.obj" \
-    advapi32.lib bcrypt.lib ntdll.lib kernel32.lib msvcrt.lib
+source tools/utility-shells.sh
+utility_shells
+cp "$out/utility-shells/bash.exe" "$native/"
 if [[ -n "${NIXSPAN_BASH_NATIVE:-}" ]]; then
     [[ -f $NIXSPAN_BASH_NATIVE && ! -L $NIXSPAN_BASH_NATIVE ]]
     check_native "$NIXSPAN_BASH_NATIVE"
@@ -55,13 +52,7 @@ if [[ -n "${NIXSPAN_BASH_NATIVE:-}" ]]; then
 fi
 if [[ -f build/fish/fish-shell.lib && -f build/fish/pcre2-32.lib ]]; then
     mkdir -p "$lab/etc/fish"
-    "${cc[@]}" /UNATIVE /MD /Isrc /DNX_POOL_CLIENT /DNX_PROMPT_POOL \
-        /Fo"$obj/fish-pool.obj" src/win32-launch.c
-    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
-        /guard:cf /cetcompat /subsystem:console /stack:8388608 /threads:1 /include:main /out:"$native/fish-pool.exe" \
-        build/fish/{fish-shell,pcre2-32}.lib "$obj/fish-pool.obj" "$obj/fish-pipe.obj" bcrypt.lib advapi32.lib \
-        kernel32.lib ole32.lib oleaut32.lib legacy_stdio_definitions.lib ntdll.lib userenv.lib \
-        ws2_32.lib dbghelp.lib msvcrt.lib
+    cp "$out/utility-shells/fish-pool.exe" "$native/"
     cp ports/fish/4.9.3/precreate.fish "$lab/etc/fish/precreate.fish"
     python.exe -B tests/lifecycle/pool-tools.py "$lab"
 fi

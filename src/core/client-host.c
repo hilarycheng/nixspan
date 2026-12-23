@@ -8,6 +8,7 @@
 #include <wchar.h>
 #include "nt-client.h"
 #include "client-host.h"
+#include "console-path.h"
 
 enum { ACCEPT=1, PROVE, RECEIVE, RUNNING, REPLY, DELIVERED };
 _Static_assert(3+CLIENT_WAITS<=MAXIMUM_WAIT_OBJECTS,"client wait set");
@@ -100,6 +101,11 @@ ClientHost *client_host_open(HANDLE job,ULONG allowed,HANDLE streams[3],const Cl
     WCHAR *leaf=wcsrchr(host->base,L'\\');
     if(!leaf || (size_t)(leaf-host->base)+ARRAYSIZE(L"\\ports\\telnet.exe")>MAX_PATH) goto fail;
     *leaf=0;
+#ifdef NX_POOL_CLIENT
+    leaf=wcsrchr(host->base,L'\\');
+    if(!leaf || _wcsicmp(leaf,L"\\bin")) goto fail;
+    *leaf=0;
+#endif
     n=GetCurrentDirectoryW(MAX_PATH,host->root);
     if(n<3 || n>=MAX_PATH || host->root[1]!=':' || host->root[2]!='\\') goto fail;
     n=GetSystemDirectoryW(host->system,MAX_PATH);
@@ -226,9 +232,11 @@ static Launch *start_client(ClientHost *host,Slot *s,DWORD bytes)
     if(!client_host_request(host,s->tool,r,bytes)) return NULL;
     WCHAR path[MAX_PATH];
     const WCHAR *name=client_names[s->tool].leaf;
-    if(!wcscmp(name,L"curl")){
-        if(swprintf_s(path,MAX_PATH,L"%ls\\curl.exe",host->system)<0) return NULL;
-    }else if(swprintf_s(path,MAX_PATH,L"%ls\\ports\\%ls.exe",host->base,name)<0) return NULL;
+    if(!wcscmp(name,L"more")){
+        name=L"less";
+        memcpy(r->line+1,name,4*sizeof(WCHAR));
+    }
+    if(!console_path(path,host->base,name)) return NULL;
     HANDLE handles[3]={0};
     Launch *client=NULL;
     if(stream(host,s,0,&handles[0]) && stream(host,s,1,&handles[1]) && stream(host,s,2,&handles[2]))

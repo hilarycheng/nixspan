@@ -7,4 +7,5 @@ struct dirent { unsigned long long d_ino; char d_name[1024]; unsigned char d_typ
 DIR *opendir(const char *);
 DIR *fdopendir(int);
 struct dirent *readdir(DIR *);
+void rewinddir(DIR *);
 int closedir(DIR *);

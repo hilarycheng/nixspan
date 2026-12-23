@@ -163,3 +163,28 @@ check('command split -l 1 a part')
 assert (cwd/'partaa').read_bytes() == b'a\n' and (cwd/'partab').read_bytes() == b'b\n'
 check('command split -b 3 -d a block')
 assert (cwd/'block00').read_bytes() == b'a\nb' and (cwd/'block01').read_bytes() == b'\n'
+
+(cwd/'large').write_bytes(bytes(range(256))*768)
+check('command cp large copied')
+assert (cwd/'copied').read_bytes() == (cwd/'large').read_bytes()
+check('command cp a copied')
+assert (cwd/'copied').read_bytes() == (cwd/'a').read_bytes()
+check('command cp a a', code=1)
+check('command mkdir -p nested/sub dest')
+check('command mv copied nested/sub')
+check('command cp -R nested dest')
+check('command cp -R nested dest')
+assert (cwd/'dest/nested/sub/copied').read_bytes() == (cwd/'a').read_bytes()
+check('command mv nested/sub/copied moved')
+check('command mv -n moved b')
+assert (cwd/'moved').exists() and (cwd/'b').read_bytes() == b'b\nc\n'
+check('command ln moved linked')
+assert (cwd/'moved').samefile(cwd/'linked')
+check('command cp b linked', code=1)
+assert (cwd/'moved').read_bytes() == b'a\nb\n'
+check('command ln -s ../moved dest')
+assert check('command cat dest/moved') == b'a\nb\n'
+check('command cp -P dest/moved second-link')
+assert check('command readlink second-link') == b'../moved\n'
+check('command ln -s /bin/ls outside', code=1)
+assert not (cwd/'outside').exists()

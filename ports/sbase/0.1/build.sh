@@ -26,7 +26,7 @@ local_source(){
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
         column|xxd) echo text ;;
-        ln|stat|df|tree|file) echo files ;;
+        stat|df|tree|file) echo files ;;
         which|xargs|time|timeout|watch) echo run ;;
         *) return 1 ;;
     esac

@@ -109,13 +109,6 @@ int main(int argc,char **argv)
 {
     char **a=argv+1;
     const char *format=NULL;
-    if(IS("ln")){
-        int sym=argc>1 && !strcmp(*a,"-s");
-        if(argc!=3+sym) return 2;
-        a+=sym;
-        if(sym?symlink(a[0],a[1]):link(a[0],a[1])){perror(a[1]);return 1;}
-        return 0;
-    }
     if(IS("stat") && *a && !strcmp(*a,"-c")){
         if(argc<4) return 2;
         format=a[1];a+=2;

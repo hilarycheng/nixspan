@@ -82,6 +82,8 @@ static BOOL packets(const ClientHost *host)
     r.kind[0]=CLIENT_NUL;
     WCHAR drive=r.cwd[0];
     r.cwd[0]=drive==L'X' || drive==L'x'?L'Y':L'X';
+    if(!client_host_request(host,0,&r,bytes)) return FALSE;
+    r.cwd[0]=L'1';
     if(client_host_request(host,0,&r,bytes)) return FALSE;
     r.cwd[0]=drive;
     for(unsigned i=4;i<CLIENT_UNITS;i++) r.line[i]='x';

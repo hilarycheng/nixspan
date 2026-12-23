@@ -1,7 +1,5 @@
 #include <errno.h>
 static int unsupported(void){errno=ENOTSUP;return -1;}
-int chmod(const char *p,mode_t m){return unsupported();}
-int statvfs(const char *p,struct statvfs *s){return unsupported();}
 int setsid(void){return unsupported();}
 int socket(int d,int t,int p){return unsupported();}
 int shutdown(int fd,int what){return unsupported();}

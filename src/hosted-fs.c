@@ -5,7 +5,7 @@
 #include "core/mount.h"
 HANDLE rt_root;
 NsMounts rt_mounts;
-HANDLE rt_anchors[NS_MOUNTS+1];
+HANDLE rt_anchors[NS_ANCHORS];
 
 HANDLE nx_port_open(const char *name,char mode)
 {

@@ -51,6 +51,10 @@ int rt_fork_child(pid_t);
 pid_t rt_record(int slot,NativeProcessInfo *v);
 pid_t rt_spawnvp(const char *,char *const [],const TtyPort *);
 int rt_stop_child(pid_t,int);
+char *rt_realpath(const char *,char *,size_t);
+int rt_volume(const char *,unsigned long long *,unsigned long long *);
+int rt_file_change(const char *,int,int);
+int rt_mkdtemp(char *);
 int rt_tool_lookup(void);
 pid_t rt_run_tool(const char *,char *const []);
 typedef struct {

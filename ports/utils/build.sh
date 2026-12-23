@@ -19,12 +19,11 @@ local_source(){
     if [[ " ${gnu_programs[*]} " == *" $1 "* ]]; then echo gnu; return; fi
     if [[ " ${external_programs[*]} " == *" $1 "* ]]; then echo upstream; return; fi
     case $1 in
-        ps|top) echo procps ;;
-        pgrep|pkill|lsof) echo ps ;;
+        ps|top|free|pgrep|pkill) echo procps ;;
+        lsof) echo lsof ;;
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
-        free) echo system ;;
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
         column|xxd) echo text ;;
@@ -48,6 +47,10 @@ port_libs(){
     case $(local_source "$1" || true) in
         procps)
             if [[ $1 == top ]]; then libs+=("$obj/top.lib"); fi
+            if [[ $1 == free || $1 == pgrep || $1 == pkill ]]; then
+                # Match the SDK regex_t layout used by the procps headers.
+                libs+=("$obj/$1-name.obj" "$out/obj/regex.obj" "$obj/selection.lib")
+            fi
             libs+=("$obj/procps.lib" "$obj/gnu.lib") ;;
         upstream)
             case $1 in
@@ -66,7 +69,9 @@ utils()(
     [[ ! -L $obj && ! -L $native && ! -L build/upstream ]]
     mkdir -p "$obj" "$native" build/upstream
     gnu_prepare
-    if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" ps "* || " $NX_UTILS " == *" top "* ]]; then procps_prepare; fi
+    if [[ -z ${NX_UTILS:-} || " $NX_UTILS " =~ [[:space:]](ps|top|pgrep|pkill|free)[[:space:]] ]]; then
+        procps_prepare
+    fi
     local jobs=() pid failed=0
     for name in "${utility_programs[@]}"; do
         local_source "$name" >/dev/null || { echo "Missing recipe for $name" >&2; exit 1; }

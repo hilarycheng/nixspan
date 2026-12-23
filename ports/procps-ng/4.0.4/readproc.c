@@ -59,10 +59,31 @@ PROCTAB *openproc(unsigned flags,...)
     return &t->api;
 }
 
+/* pkill calls kill only after libproc has closed its enumeration.
+   Keep the matching image names until that short-lived tool exits. */
+static struct nx_process *selected;
+static int selected_count;
+
+int nx_procps_kill(pid_t pid,int sig)
+{
+    for(int i=0;i<selected_count;i++){
+        if(selected[i].pid!=pid) continue;
+        if(nx_process_signal(pid,selected[i].name,sig)) return 0;
+        errno=EPERM;
+        return -1;
+    }
+    errno=ESRCH;
+    return -1;
+}
+
 void closeproc(PROCTAB *pt)
 {
     struct table *t=(struct table *)pt;
-    free(t->rows);
+    if(!strcmp(nx_applet,"pkill")){
+        free(selected);
+        selected=t->rows;
+        selected_count=t->count;
+    }else free(t->rows);
     free(t);
 }
 
@@ -151,6 +172,8 @@ struct stat_info {
     struct nx_ticks previous[CPUs+1];
 };
 struct meminfo_info {
+    time_t sampled;
+    unsigned long long total,available;
     struct meminfo_result value,values[FIELDS];
     struct meminfo_stack stack;
 };
@@ -175,12 +198,29 @@ struct stat_result *procps_stat_get(struct stat_info *info,enum stat_item item)
     info->value.result.ul_int=(unsigned long)(boot/10000000-11644473600ULL);
     return &info->value;
 }
+static struct meminfo_result mem_value(enum meminfo_item item,unsigned long long total,
+                                       unsigned long long available)
+{
+    unsigned long long bytes=0;
+    switch(item){
+    case MEMINFO_MEM_TOTAL:bytes=total;break;
+    case MEMINFO_MEM_FREE:case MEMINFO_MEM_AVAILABLE:bytes=available;break;
+    case MEMINFO_MEM_USED:bytes=total-available;break;
+    default:break;
+    }
+    return (struct meminfo_result){.item=item,.result.ul_int=(unsigned long)(bytes/1024)};
+}
+
 struct meminfo_result *procps_meminfo_get(struct meminfo_info *info,enum meminfo_item item)
 {
-    unsigned long long boot,now,total;
-    if(item!=MEMINFO_MEM_TOTAL || nx_system_times(&boot,&now,&total)) return NULL;
-    info->value.item=item;
-    info->value.result.ul_int=(unsigned long)(total/1024);
+    /* Match libproc2's one-second cache for individual field requests. */
+    if(!info){errno=EINVAL;return NULL;}
+    time_t now=time(NULL);
+    if(!info->total || info->sampled!=now){
+        if(nx_memory(&info->total,&info->available)) return NULL;
+        info->sampled=now;
+    }
+    info->value=mem_value(item,info->total,info->available);
     return &info->value;
 }
 
@@ -235,16 +275,7 @@ struct meminfo_stack *procps_meminfo_select(struct meminfo_info *m,enum meminfo_
     unsigned long long total,avail;
     if(n<1 || n>FIELDS || nx_memory(&total,&avail)) return NULL;
     m->stack.head=m->values;
-    for(int i=0;i<n;i++){
-        unsigned long long bytes=0;
-        switch(items[i]){
-        case MEMINFO_MEM_TOTAL:bytes=total;break;
-        case MEMINFO_MEM_FREE:case MEMINFO_MEM_AVAILABLE:bytes=avail;break;
-        case MEMINFO_MEM_USED:bytes=total-avail;break;
-        default:break;
-        }
-        m->values[i]=(struct meminfo_result){.item=items[i],.result.ul_int=(unsigned long)(bytes/1024)};
-    }
+    for(int i=0;i<n;i++) m->values[i]=mem_value(items[i],total,avail);
     return &m->stack;
 }
 

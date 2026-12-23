@@ -31,7 +31,7 @@ procps_prepare()(
     "${cc[@]}" "${flags[@]}" /Fo"$obj/ps.o" "$src/src/ps/display.c"
     local term=$recipe/term
     cp "$fmt" "$work/"
-    cp "$obj/getopt.h" "$work/"
+    cp "$obj"/getopt*.h "$work/"
     flags+=(/UNX_NAME /DNX_NAME=\"top\" /I"$term" /I"$work")
     "${cc[@]}" "${flags[@]}" /Fo"$work/" "$recipe/compat.c" "$term"/{console,float}.c
     "${cc[@]}" "${flags[@]}" /FIterminal.h /Fo"$work/" "$src/src/top/top_nls.c"

@@ -62,6 +62,8 @@ int sethostname(const char *,size_t);
 unsigned sleep(unsigned);
 #define _SC_ARG_MAX 0
 #define _SC_OPEN_MAX 4
+#define _SC_NPROCESSORS_CONF 83
+#define _SC_NPROCESSORS_ONLN 84
 #define _SC_PAGESIZE 30
 #define _POSIX_ARG_MAX 4096
 long sysconf(int);

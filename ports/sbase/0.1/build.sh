@@ -9,25 +9,25 @@ sbase_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 id groups uptime free nproc lsof curl wget ping nc
                 tar gzip gunzip zip unzip xz md5sum sha256sum)
 
-source ports/coreutils/5.97/build.sh
+source ports/coreutils/9.7/build.sh
 source ports/procps-ng/4.0.4/build.sh
 
 # Nixspan-specific tools share the Native ABI, packaging and loader checks.
 local_source(){
+    if [[ " ${gnu_programs[*]} " == *" $1 "* ]]; then echo gnu; return; fi
     case $1 in
         ps|top) echo procps ;;
         kill|pgrep|pkill|lsof) echo ps ;;
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
-        id|groups|uptime|free|nproc) echo system ;;
+        id|uptime|free) echo system ;;
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
         column|nl|tac|xxd|od|base64) echo text ;;
         ln|readlink|realpath|stat|du|df|tree|file|mktemp) echo files ;;
-        chmod|chown|stty|tty) echo gnu ;;
         which|env|xargs|time|timeout|watch|nohup) echo run ;;
-        printf|yes|seq|tee) echo output ;;
+        printf|seq) echo output ;;
         *) return 1 ;;
     esac
 }
@@ -56,7 +56,7 @@ utils()(
     local native=$out/sbase obj=$out/obj/utils name
     mkdir -p "$obj" "$native"
     gnu_prepare
-    procps_prepare
+    if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" ps "* || " $NX_UTILS " == *" top "* ]]; then procps_prepare; fi
     for name in "${sbase_programs[@]}"; do
         local_source "$name" >/dev/null || continue
         [[ " ${NX_UTILS:-} " == *" $name "* || -z ${NX_UTILS:-} ]] || continue
@@ -139,11 +139,18 @@ sbase()(
         port_libs "$name"
         if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
         if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
-        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$source/$name.o" "${libs[@]}" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
-        awk -v program="$name" '
+        if ! local_source "$name" >/dev/null; then
+            libs+=("$source/libutil.a" "$source/libutf.a" "$work/adapters.lib")
+        fi
+        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$source/$name.o" "${libs[@]}" "${extra[@]}"
+        awk -v port="$(local_source "$name" || true)" -v program="$name" '
             BEGIN {
                 want["nx_tool_v1"]="crt0.obj"
                 want["main"]=program ".o"
+                if (port=="gnu") {
+                    want["set_program_name"]="gnu:progname.c.obj"
+                    if (program=="cat") want["read"]=want["write"]="libc:io.obj"
+                } else {
                 if (program=="rm") {
                     want["main"]="rm-nt.obj"
                     want["upstream_rm"]="rm.o"
@@ -207,6 +214,7 @@ sbase()(
                 if (program=="wc") {
                     want["bsearch"]="libc:convert.obj"
                     want["printf"]="libc:format.obj"
+                }
                 }
             }
             $2 in want && $4==want[$2] { delete want[$2] }

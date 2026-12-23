@@ -227,6 +227,11 @@ bash_shell()(
         fi
     done
     cp "$out/sbase/LICENSE" "$work/sbase-LICENSE"
+    local license
+    for license in COPYING.coreutils COPYING.procps COPYING.LIB.procps; do
+        [[ -f $out/sbase/$license && ! -L $out/sbase/$license ]]
+        cp "$out/sbase/$license" "$work/"
+    done
     if (( clients )); then
         local stage=build/clients/stage
         [[ ! -L build/clients && ! -L $stage ]]
@@ -303,7 +308,7 @@ bash_shell()(
     # Keep all completion fixtures outside the publication unit.
     mkdir "$work/fixtures" "$work/package"
     mv -- "$work/bin/"{gr_directory,gr_data,gr_console,gr.dot}.exe "$work/fixtures/"
-    mv -- "$work/bin" "$work/bash.exe" "$work/sbase-LICENSE" "$work/package/"
+    mv -- "$work/bin" "$work/bash.exe" "$work/sbase-LICENSE" "$work"/COPYING.* "$work/package/"
     if (( clients )); then mv -- "$work/ports" "$work/package/"; fi
     # This exact interpreter already ran in another directory. Check the
     # forked child too. Parent-only lookup missed a Windows relocation bug.

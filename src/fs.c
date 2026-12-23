@@ -923,7 +923,7 @@ int openat(int fd,const char *name,int flags,...)
         if(flags&O_DIRECTORY) return fail(ENOTDIR);
         return open(name,flags);
     }
-    if((flags&~O_CLOEXEC)!=O_DIRECTORY) return fail(EINVAL);
+    if((flags&~(O_CLOEXEC|O_NOFOLLOW))!=O_DIRECTORY) return fail(EINVAL);
     HANDLE h;
     if(fd==AT_FDCWD){
         if(acquire_mode(name,&h,FILE_LIST_DIRECTORY|FILE_TRAVERSE,FILE_OPEN,FILE_DIRECTORY_FILE,0)) return -1;
@@ -1007,7 +1007,13 @@ int fstat(int fd,struct stat *st)
     if(!st) return fail(EFAULT);
     if(rt_is_null(fd)) return null_stat(st);
     HANDLE h=rt_file(fd);
-    return h?metadata(h,st,NULL):-1;
+    if(h) return metadata(h,st,NULL);
+    if(errno!=ESPIPE) return -1;
+    /* A broker stream has no file metadata, but is a valid descriptor. */
+    unsigned type=isatty(fd)?S_IFCHR:S_IFIFO;
+    *st=(struct stat){.st_mode=type|0600,.st_nlink=1,.st_uid=getuid(),
+                      .st_gid=getgid(),.st_blksize=4096};
+    return 0;
 }
 
 /* On a link, report its target length and leave its bytes in target_text.

@@ -14,8 +14,8 @@ int main(int argc,char **argv)
 {
     const char *opt=argc>1?argv[1]:"";
     if(argc>2) return 2;
-    if(IS("id") || IS("groups")){
-        if(IS("groups") || !strcmp(opt,"-un") || !strcmp(opt,"-gn") || !strcmp(opt,"-Gn")){
+    if(IS("id")){
+        if(!strcmp(opt,"-un") || !strcmp(opt,"-gn") || !strcmp(opt,"-Gn")){
             puts("nixspan");
         }else if(!strcmp(opt,"-u")) printf("%u\n",getuid());
         else if(!strcmp(opt,"-g") || !strcmp(opt,"-G")) printf("%u\n",getgid());
@@ -33,11 +33,6 @@ int main(int argc,char **argv)
     }
     Basic info;
     if(NtQuerySystemInformation(SystemBasicInformation,&info,sizeof info,NULL)<0) return 1;
-    if(IS("nproc")){
-        if(*opt && strcmp(opt,"--all")) return 2;
-        printf("%u\n",(unsigned)info.processors);
-        return 0;
-    }
     struct { LONGLONG times[4]; ULONG io_counts[3],available; BYTE tail[2048]; } perf;
     if(NtQuerySystemInformation(SystemPerformanceInformation,&perf,sizeof perf,NULL)<0) return 1;
     unsigned long long scale=1024;

@@ -20,7 +20,6 @@ struct table {
     unsigned long long boot;
 };
 
-int getpagesize(void){return 4096;}
 long procps_hertz_get(void){return 100;}
 unsigned procps_pid_length(void){return 10;}
 int look_up_our_self(void){char name[65];return nx_process_name(getpid(),name);}

@@ -1,7 +1,3 @@
-
-
-https://github.com/user-attachments/assets/9fad3582-0107-476f-b57f-bed2d88c7d24
-
 # Nixspan
 
 Nixspan is a lightweight Unix-like environment for Windows 11.
@@ -11,11 +7,11 @@ It aims to keep shell startup, commands and prompt updates fast.
 
 ## Fish with Oh My Fish and Git
 
-This replay compares Nixspan, MSYS2 and Cygwin. Each terminal starts Fish,
-enters a Git repository, lists files and runs a Git query. The timer stops
-when the final prompt is ready.
+This replay compares Nixspan, MSYS2, Cygwin and WSL 2. Each terminal starts
+Fish, enters a Git repository, lists files and runs a Git query. Timing ends
+when the prompt returns. We measured WSL 2 separately on its own ext4 filesystem.
 
-https://github.com/user-attachments/assets/6c18293d-74b5-4224-a31e-589fb7cfb790
+https://github.com/user-attachments/assets/9fad3582-0107-476f-b57f-bed2d88c7d24
 
 ## Project status
 

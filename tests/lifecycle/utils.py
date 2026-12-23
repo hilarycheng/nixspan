@@ -47,6 +47,8 @@ if phase == 1:
     check('command pgrep -x nonexistent', code=1)
     check('command clear', b'\x1b[H\x1b[2J')
     check('command tty', b'not a tty', 1)
+    check('command tty --version', b'GNU coreutils')
+    check('command stty --version', b'GNU coreutils')
     check('command stty size', code=1)
     check('command reset', code=1)
     check('/bin/ps -ef', b'bash-native', bash=True)

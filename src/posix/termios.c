@@ -10,7 +10,21 @@
 #undef read
 
 static int input_signals;
-static const cc_t defaults[NCCS]={1,0,0,0,4,0,127,21,3};
+static const cc_t defaults[NCCS]={1,0,0,0,4,0,127,21,3,17,19};
+
+/* A Windows console has no programmable serial line rate. */
+speed_t cfgetospeed(const struct termios *t){(void)t;return B38400;}
+speed_t cfgetispeed(const struct termios *t){return cfgetospeed(t);}
+int cfsetospeed(struct termios *t,speed_t speed)
+{
+    if(speed==cfgetospeed(t)) return 0;
+    errno=EINVAL;
+    return -1;
+}
+int cfsetispeed(struct termios *t,speed_t speed)
+{
+    return speed?cfsetospeed(t,speed):0;
+}
 
 int nx_tcgetattr(int fd,struct termios *mode)
 {

@@ -961,8 +961,29 @@ static LONG serve(Launch *child)
         if(!r->ok) return r->error==ERROR_OPERATION_ABORTED?TTY_INTERRUPTED:-1;
         return copy_line(tty,r->line,r->units);
     }
+    if(op==TTY_GET && !count){
+        tty->raw=!(mode&ENABLE_LINE_INPUT)?1u:(mode&ENABLE_ECHO_INPUT)?0u:2u;
+        return 0;
+    }
+    if(!count && (op==TTY_NOECHO || op==TTY_LINE || op==TTY_RAW)){
+        if(!ns_foreground((int)child->pi.dwProcessId)) return -1;
+        if(child->shell && (op==TTY_RAW || child->raw)){
+            if(op==TTY_NOECHO) return -1;
+            return shell_input(child,input,mode,op,count);
+        }
+        DWORD bits=ENABLE_LINE_INPUT|ENABLE_ECHO_INPUT|ENABLE_PROCESSED_INPUT;
+        DWORD next=mode&~bits;
+        if(op==TTY_RAW) next|=ENABLE_VIRTUAL_TERMINAL_INPUT;
+        else{
+            if(!(mode&ENABLE_LINE_INPUT)) next&=~ENABLE_VIRTUAL_TERMINAL_INPUT;
+            next|=ENABLE_LINE_INPUT|ENABLE_PROCESSED_INPUT;
+            if(op==TTY_LINE) next|=ENABLE_ECHO_INPUT;
+        }
+        if(next==mode) return 0;
+        discard_read(child->reader);
+        return SetConsoleMode(input,next)?0:-1;
+    }
     if(child->shell && (op!=TTY_READ || child->raw)) return shell_input(child,input,mode,op,count);
-    if(op==TTY_GET && !count){tty->raw=(mode&ENABLE_LINE_INPUT)==0;return 0;}
     if(op!=TTY_READ || count!=TTY_CAP || !(mode&ENABLE_LINE_INPUT)) return -1;
     /* The shell gives the terminal to the group just after spawn. */
     for(int i=0;!ns_foreground((int)child->pi.dwProcessId);i++){

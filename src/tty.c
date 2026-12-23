@@ -443,8 +443,8 @@ int tcgetattr(int fd,struct termios *out)
     if(transact(TTY_GET,0)) return finish(-1);
     ULONG raw=message->raw;
     finish(0);
-    if(raw>1) return fail(EIO);
-    *out=(struct termios){raw?0:ICRNL,0,0,raw?0:ICANON|ECHO,{1,0,0,0}};
+    if(raw>2) return fail(EIO);
+    *out=(struct termios){raw==1?0:ICRNL,0,0,raw==1?0:raw==2?ICANON:ICANON|ECHO,{1,0,0,0}};
     return 0;
 }
 
@@ -457,8 +457,8 @@ int tcsetattr(int fd,int action,const struct termios *in)
        in->c_cc[VMIN]!=1 || in->c_cc[VTIME] || in->c_cc[VSUSP] || in->c_cc[VQUIT])
         return fail(EINVAL);
     int raw=!in->c_lflag && !in->c_iflag;
-    if(!raw && (in->c_lflag!=(ICANON|ECHO) || in->c_iflag!=ICRNL)) return fail(EINVAL);
+    if(!raw && ((in->c_lflag&~ECHO)!=ICANON || in->c_iflag!=ICRNL)) return fail(EINVAL);
     if(acquire()) return -1;
     if(foreground()) return finish(-1);
-    return finish(transact(raw?TTY_RAW:TTY_LINE,0));
+    return finish(transact(raw?TTY_RAW:(in->c_lflag&ECHO)?TTY_LINE:TTY_NOECHO,0));
 }

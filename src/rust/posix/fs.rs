@@ -110,7 +110,28 @@ pub fn metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
 }
 fn path_stat(path: &Path, follow: bool) -> io::Result<Metadata> {
     let file = inspect(path, FILE_READ_ATTRIBUTES, follow)?;
-    stat(&file)
+    let mut meta = stat(&file)?;
+    if meta.mode & 0o100 == 0 && meta.info.is_file() && meta.info.len() >= 3
+        && script_shell(path).is_some() {
+        meta.mode |= 0o100;
+    }
+    Ok(meta)
+}
+pub(crate) fn script_shell(path: &Path) -> Option<&'static str> {
+    use windows_sys::Win32::Storage::FileSystem::{FILE_READ_DATA, FILE_EXECUTE};
+    unsafe extern "C" {
+        fn ns_script_kind(file: *mut std::ffi::c_void) -> i32;
+    }
+    let file = inspect(path, FILE_READ_DATA | FILE_EXECUTE | FILE_READ_ATTRIBUTES, true).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    // SAFETY: the probe reads only this fresh handle, live for the call.
+    match unsafe { ns_script_kind(file.as_raw_handle()) } {
+        1 => Some("sh"),
+        2 => Some("bash"),
+        _ => None,
+    }
 }
 pub fn symlink_metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
     path_stat(&host(p)?, false)

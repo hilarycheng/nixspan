@@ -1,0 +1,53 @@
+"""Local shell scripts in an isolated SDK installation."""
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+
+root = Path(sys.argv[1]).resolve(strict=True)
+if not __debug__ or root.parent != Path.cwd()/'build' or not root.name.startswith('pooltest-'):
+    raise SystemExit('Use an isolated pooltest- installation with assertions enabled')
+env = {k:v for k,v in os.environ.items() if k.upper() in
+       ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
+cwd = Path(tempfile.mkdtemp(dir=root/'tmp', prefix='script-'))
+env.update(PATH='/bin', TERM='xterm-256color', TMP=str(cwd), TEMP=str(cwd))
+
+def run(cmd, expected=0, output=None, data=b''):
+    p = sp.run([*shell, '-c', cmd], cwd=cwd, env=env, input=data, capture_output=True,
+               creationflags=sp.CREATE_NO_WINDOW, timeout=15)
+    assert (p.returncode==expected if expected is not None else p.returncode!=0), (
+        shell, cmd, p.returncode, p.stdout, p.stderr)
+    if output is not None:
+        assert p.stdout==output, (shell,cmd,p.stdout,p.stderr)
+    print('PASS', shell[0].stem, ascii(cmd), flush=True)
+
+(cwd/'mvnw').write_bytes(b'#!/bin/sh\nprintf "%s|%s|%s|%s\\n" "$0" "$1" "$2" "$NX_TEST"\n')
+(cwd/'gradlew').write_bytes(b'#!/usr/bin/env bash\nexit 37\n')
+(cwd/'two words.sh').write_bytes(b'#! /bin/bash\r\nprintf "%s\\n" "$@"\n')
+(cwd/'stream').write_bytes(b'#!/usr/bin/sh\nread -r line\nprintf "%s\\n" "$line"\n')
+(cwd/'nested').write_bytes(b'#!/bin/bash\n./gradlew\n')
+(cwd/'\u9999\u6e2f').write_bytes(b'#!/usr/bin/env sh\nprintf "%s\\n" "$1"\n')
+(cwd/'sub').mkdir()
+(cwd/'sub'/'run').write_bytes(b'#!/bin/bash\n/bin/echo nested\n')
+for name, header in [('plain',b''),('fake.sh',b'#!/missing/bash\n'),
+                     ('bad',b'#!/bin/bash -c\n'),('escape',b'#!/usr/bin/env cmd.exe\n'),
+                     ('long',b'#!'+b' '*260+b'/bin/sh\n')]:
+    (cwd/name).write_bytes(header+b'echo unexpected > ran\n')
+for shell in [[root/'bin/fish.exe','-N','-P'],[root/'bin/bash.exe']]:
+    run('test -x ./mvnw')
+    run('/bin/stat -c %a mvnw plain',output=b'700\n600\n')
+    run('/bin/find . -name mvnw -perm -100',output=b'./mvnw\n')
+    run('./\u9999\u6e2f \'\u4e2d\u6587\'',output='\u4e2d\u6587\n'.encode())
+    run('./mvnw first second > capture')
+    assert (cwd/'capture').read_bytes()==b'./mvnw|first|second|\n'
+    run("NX_TEST=inherited ./mvnw 'clean install' 'a;b'", output=b'./mvnw|clean install|a;b|inherited\n')
+    run('./gradlew',37)
+    run('./nested',37)
+    run("'./two words.sh' -c 'echo literal'",output=b'-c\necho literal\n')
+    run('./sub/run | /bin/cat', output=b'nested\n')
+    run('./stream',output=b'from stdin\n',data=b'from stdin\n')
+    for name in ['plain','fake.sh','bad','escape','long']:
+        run('test -x ./'+name,1)
+        run('./'+name,None)
+        assert not (cwd/'ran').exists()

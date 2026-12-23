@@ -822,6 +822,32 @@ static int mount_parent(const char *name,struct stat *st)
     return 0;
 }
 
+#ifndef NIXSPAN_HOSTED_FILES
+#include "core/shebang.h"
+
+int rt_script_kind(const char *name)
+{
+    if(!rt_mounts.count || installed(name) || null_name(name)) return 0;
+    HANDLE h;
+    if(acquire(name,&h,FILE_READ_ATTRIBUTES|FILE_READ_DATA|FILE_EXECUTE,FILE_OPEN,FILE_NON_DIRECTORY_FILE))
+        return 0;
+    char head[256];
+    IO_STATUS_BLOCK io;
+    int kind=NtReadFile(h,NULL,NULL,NULL,&io,head,sizeof head,NULL,NULL)==0
+        ?ns_shebang(head,io.Information):0;
+    NtClose(h);
+    return kind;
+}
+
+static void script_mode(const char *name,struct stat *st)
+{
+    if(!S_ISREG(st->st_mode) || (st->st_mode&0100) || st->st_size<3) return;
+    int saved=errno;
+    if(rt_script_kind(name)) st->st_mode|=0100;
+    errno=saved;
+}
+#endif
+
 int stat(const char *name,struct stat *st)
 {
     /* A virtual mount's root is its own parent for metadata queries.
@@ -843,6 +869,9 @@ int stat(const char *name,struct stat *st)
     if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,1,&lookup)) return -1;
     int rc=metadata(h,st,&lookup);
     NtClose(h);
+#ifndef NIXSPAN_HOSTED_FILES
+    if(!rc) script_mode(name,st);
+#endif
     return rc;
 }
 
@@ -876,7 +905,12 @@ int access(const char *name,int mode)
     HANDLE h;
     if(acquire(name,&h,rights,FILE_OPEN,0)) return -1;
     int rc=0;
-    if(mode&W_OK){
+    if((mode&X_OK) && rt_mounts.count){
+        FILE_STANDARD_INFORMATION data;
+        if(info(h,&data)) rc=-1;
+        else if(!data.Directory && !ns_handle_exe(h) && !rt_script_kind(name)) rc=fail(EACCES);
+    }
+    if(!rc && (mode&W_OK)){
         FILE_STANDARD_INFORMATION data;
         if(info(h,&data)) rc=-1;
         else if(!data.Directory && data.links!=1) rc=fail(EACCES);
@@ -1111,6 +1145,7 @@ static int link_metadata(int fd,const char *name,struct stat *st)
         st->st_size=rc;
     }
     NtClose(h);
+    if(!rc && fd==AT_FDCWD) script_mode(name,st);
     return rc;
 }
 

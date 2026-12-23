@@ -9,8 +9,36 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
 {
     UNICODE_STRING image,dos,line,dir;
     WCHAR *env;
+    /* Only a shell can hand a script to its installed Bash. Keep the script
+       path and arguments as separate words, including leading dashes. */
+    char *script[1025];
+    if(rt_shell_image && name && argv && argv[0]){
+        int kind=rt_script_kind(name);
+        if(kind){
+            script[0]=kind==1?"sh":"bash";
+            script[1]="--";
+            script[2]=(char *)name;
+            size_t i=1;
+            for(;argv[i];i++){
+                if(i>=1022) return fail(E2BIG);
+                script[i+2]=argv[i];
+            }
+            script[i+2]=NULL;
+            argv=script;
+            name="/bin/bash";
+        }
+    }
     int same=0,slot=rt_vacancy();
-    if(slot<0 || rt_pack(argv,envp,&line,&env) || rt_lock_image(name,&image,&dos,&dir,&same)) return -1;
+    if(slot<0 || rt_pack(argv,envp,&line,&env)) return -1;
+    if(rt_lock_image(name,&image,&dos,&dir,&same)){
+        /* ENOEXEC tells Bash to interpret arbitrary text itself. A rejected
+           local file has no execute permission in the mounted shell. */
+        if(errno==ENOEXEC && rt_shell_image){
+            if(access(name,F_OK)) return -1;
+            return fail(EACCES);
+        }
+        return -1;
+    }
     if(rt_endpoint.server && !same && !client_command(name) &&
        (!strncmp(name,"/bin/",5) || !strncmp(name,"/usr/bin/",9))){
         int id=rt_dispatch(slot,dos,dir,line,env,spawn,tty);

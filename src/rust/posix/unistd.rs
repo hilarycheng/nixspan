@@ -55,7 +55,9 @@ pub fn access<P: NarrowPath + ?Sized>(path: &P, mode: AccessFlags) -> Result<()>
     let file = fs::inspect(&path, access, true).map_err(from_io)?;
     if mode.contains(AccessFlags::X_OK) && !file.metadata().map_err(from_io)?.is_dir() {
         // There is no Win32 PATH or extension search in the Native launcher.
-        path::command(s)?;
+        if path::command(s).is_err() && fs::script_shell(&path).is_none() {
+            return Err(Error::EACCES);
+        }
     }
     Ok(())
 }

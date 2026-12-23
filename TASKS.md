@@ -2,7 +2,8 @@
 
 The first milestone is a working pacman installation that can install, upgrade
 and remove one Nixspan utility in an isolated prefix. Use the same package
-workflow for Git, OpenSSH, tmux, CPython, Byobu and Oh My Fish (OMF).
+workflow for Git, OpenSSH, tmux, CPython, Byobu, Oh My Fish (OMF), terminal
+editors and Zsh.
 
 Unchecked items describe planned work. The current Git port supports selected
 prompt queries. Fish and Bash already support Windows drive paths through the SDK.
@@ -96,6 +97,41 @@ prompt queries. Fish and Bash already support Windows drive paths through the SD
 - [ ] Verify theme discovery, index refresh, installation, switching, updates
       and removal with Nixspan Git. Keep user-installed themes separate from
       files owned by pacman. Verify offline startup with an installed theme.
+
+## 9. Terminal editors
+
+- [ ] Package GNU nano first. Verify UTF-8 editing, search, save and terminal
+      restoration after exit.
+- [ ] Package Vim with its runtime files. Test syntax highlighting, undo,
+      swap recovery and use as a Git commit editor.
+- [ ] Package Neovim with its runtime and dependencies. Test Lua configuration,
+      embedded terminals, external jobs and headless execution.
+- [ ] Run each editor directly and inside tmux. Check resizing, keyboard input,
+      paths containing spaces and editing files on mapped Windows drives.
+
+## 10. Zsh
+
+- [ ] Package upstream Zsh, its modules and completion functions. Keep the
+      existing default shell unchanged.
+- [ ] Verify startup files, history, completion, pipelines, job control and
+      PATH lookup. Test interactive use inside tmux and Byobu.
+
+## Additional package candidates
+
+These are suggestions for prioritization. Check for an existing port before
+adding a recipe.
+
+| Priority | Packages | Use |
+| --- | --- | --- |
+| High | gawk, jq | Process text, logs and JSON in scripts |
+| High | GNU Make, pkgconf, zstd | Build packages and handle compressed archives |
+| High | rsync | Synchronize directories locally and over SSH |
+| Medium | fzf, fd | Search files and select commands interactively |
+| Medium | bash-completion, man-db, groff | Complete commands and read local manuals |
+| Medium | bc, dos2unix | Perform calculations and convert line endings |
+| Medium | bzip2, 7-Zip | Handle additional archive formats |
+
+Move any required build dependency into the milestone that first needs it.
 
 ## Release checks for each milestone
 

@@ -39,7 +39,7 @@ static const struct { const char *command; const WCHAR *leaf; } client_names[]={
     {"/bin/rg",L"rg"},{"/bin/wget",L"wget"},
     {"/bin/ping",L"ping"},{"/bin/tar",L"tar"},{"/bin/zip",L"zip"},
     {"/bin/unzip",L"unzip"},{"/bin/xz",L"xz"},{"/bin/gzip",L"gzip"},
-    {"/bin/gunzip",L"gunzip"}
+    {"/bin/gunzip",L"gunzip"},{"/bin/htop",L"htop"}
 };
 
 static inline int client_command(const char *name)

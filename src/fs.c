@@ -1648,41 +1648,45 @@ ssize_t getrandom(void *dst,size_t n,unsigned flags)
     return (ssize_t)size;
 }
 
-API NtQuerySecurityObject(HANDLE,SECURITY_INFORMATION,PSECURITY_DESCRIPTOR,ULONG,PULONG);
-API RtlGetOwnerSecurityDescriptor(PSECURITY_DESCRIPTOR,PSID *,PBOOLEAN);
-NTSYSAPI BOOLEAN NTAPI RtlEqualSid(PSID,PSID);
-API NtSetSecurityObject(HANDLE,SECURITY_INFORMATION,PSECURITY_DESCRIPTOR);
-API RtlSetOwnerSecurityDescriptor(PSECURITY_DESCRIPTOR,PSID,BOOLEAN);
 
-/* Ownership uses the calling token, never a display UID. */
-int rt_file_change(const char *name,int owner,int writable)
+/* On noacl volumes the Windows security descriptor remains authoritative.
+   Validate existence and traversal, without acquiring WRITE_OWNER. */
+int chown(const char *name,uid_t user,gid_t group)
+{
+    (void)user;
+    (void)group;
+    struct stat st;
+    return stat(name,&st);
+}
+
+int lchown(const char *name,uid_t user,gid_t group)
+{
+    (void)user;
+    (void)group;
+    struct stat st;
+    return lstat(name,&st);
+}
+
+int fchown(int fd,uid_t user,gid_t group)
+{
+    (void)user;
+    (void)group;
+    struct stat st;
+    return fstat(fd,&st);
+}
+
+int chmod(const char *name,mode_t mode)
 {
     HANDLE h;
-    if(mutable_name(name) || acquire_mode(name,&h,owner?(READ_CONTROL|WRITE_OWNER):FILE_WRITE_ATTRIBUTES,
-                                          FILE_OPEN,owner?0:FILE_NON_DIRECTORY_FILE,0)) return -1;
+    if(mutable_name(name) || acquire_mode(name,&h,FILE_WRITE_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
     FileStat d;
     int rc=query_stat(h,&d);
     if(!rc && ((d.attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM)) ||
        (!(d.attrs&FILE_ATTRIBUTE_DIRECTORY) && d.links!=1))) rc=fail(EACCES);
-    if(!rc && owner){
-        union { TOKEN_USER user; BYTE data[256]; } token;
-        SECURITY_DESCRIPTOR sd;
-        union { SECURITY_DESCRIPTOR sd; BYTE bytes[256]; } current;
-        PSID sid=NULL;
-        BOOLEAN defaulted;
-        ULONG bytes;
-        if(NtQueryInformationToken((HANDLE)(LONG_PTR)-4,TokenUser,&token,sizeof token,&bytes) ||
-           NtQuerySecurityObject(h,OWNER_SECURITY_INFORMATION,&current,sizeof current,&bytes) ||
-           RtlGetOwnerSecurityDescriptor(&current,&sid,&defaulted) || !sid) rc=fail(EACCES);
-        /* Reassigning the same owner can still recompute inherited ACEs. */
-        else if(!RtlEqualSid(sid,token.user.User.Sid) &&
-                (RtlCreateSecurityDescriptor(&sd,SECURITY_DESCRIPTOR_REVISION) ||
-                 RtlSetOwnerSecurityDescriptor(&sd,token.user.User.Sid,FALSE) ||
-                 NtSetSecurityObject(h,OWNER_SECURITY_INFORMATION,&sd))) rc=fail(EACCES);
-    }else if(!rc){
+    if(!rc && !(d.attrs&FILE_ATTRIBUTE_DIRECTORY)){
         struct { LONGLONG times[4]; ULONG attrs; } basic={0};
         basic.attrs=d.attrs&~(FILE_ATTRIBUTE_NORMAL|FILE_ATTRIBUTE_READONLY);
-        if(!writable) basic.attrs|=FILE_ATTRIBUTE_READONLY;
+        if(!(mode&0222)) basic.attrs|=FILE_ATTRIBUTE_READONLY;
         if(!basic.attrs) basic.attrs=FILE_ATTRIBUTE_NORMAL;
         IO_STATUS_BLOCK io;
         NTSTATUS status=NtSetInformationFile(h,&io,&basic,sizeof basic,(FILE_INFORMATION_CLASS)4);

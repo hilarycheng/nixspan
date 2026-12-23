@@ -101,9 +101,8 @@ static int inspect(const char *name,const char *format)
     return 0;
 }
 
-static int single(const char *name,const char *format,int writable,int follow)
+static int single(const char *name,const char *format,int follow)
 {
-    if(IS("chmod") || IS("chown")) return rt_file_change(name,IS("chown"),writable);
     if(IS("df")){
         unsigned long long total,free_bytes;
         if(rt_volume(name,&total,&free_bytes)) return -1;
@@ -128,7 +127,7 @@ int main(int argc,char **argv)
 {
     char **a=argv+1;
     const char *format=NULL;
-    int writable=0,follow=0;
+    int follow=0;
     if(IS("ln")){
         int sym=argc>1 && !strcmp(*a,"-s");
         if(argc!=3+sym) return 2;
@@ -147,19 +146,7 @@ int main(int argc,char **argv)
         puts(name);
         return 0;
     }
-    if(IS("chmod")){
-        if(argc<3) return 2;
-        if(!strcmp(*a,"600") || !strcmp(*a,"+w") || !strcmp(*a,"u+w")) writable=1;
-        else if(strcmp(*a,"400") && strcmp(*a,"-w") && strcmp(*a,"u-w")){
-            fputs("chmod: supported modes: 400, 600, u+w, u-w\n",stderr);return 2;
-        }
-        a++;
-    }else if(IS("chown")){
-        if(argc<3 || strcmp(*a,"self")){
-            fputs("usage: chown self file ...\n",stderr);return 2;
-        }
-        a++;
-    }else if(IS("stat") && *a && !strcmp(*a,"-c")){
+    if(IS("stat") && *a && !strcmp(*a,"-c")){
         if(argc<4) return 2;
         format=a[1];a+=2;
     }else if(IS("readlink") && *a && !strcmp(*a,"-f")){follow=1;a++;}
@@ -177,6 +164,6 @@ int main(int argc,char **argv)
         if(!*a) *--a=".";
     }
     if(!*a) return 2;
-    for(;*a;a++) if(single(*a,format,writable,follow)){perror(*a);errors=1;}
+    for(;*a;a++) if(single(*a,format,follow)){perror(*a);errors=1;}
     return errors || ferror(stdout);
 }

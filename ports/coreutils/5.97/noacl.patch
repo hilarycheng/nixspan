@@ -1,0 +1,22 @@
+--- a/lib/xfts.c
++++ b/lib/xfts.c
+@@ -40,7 +40,7 @@
+ xfts_open (char * const *argv, int options,
+ 	   int (*compar) (const FTSENT **, const FTSENT **))
+ {
+-  FTS *fts = fts_open (argv, options, compar);
++  FTS *fts = fts_open (argv, options | FTS_NOCHDIR, compar);
+   if (fts == NULL)
+     {
+       /* This can fail in three ways: out of memory, invalid bit_flags,
+--- a/src/chmod.c
++++ b/src/chmod.c
+@@ -491,7 +491,7 @@
+ 	  error (0, 0, _("invalid mode: %s"), quote (mode));
+ 	  usage (EXIT_FAILURE);
+ 	}
+-      umask_value = umask (0);
++      umask_value = 0; /* No Unix mask on noacl volumes.  */
+     }
+ 
+   if (recurse & preserve_root)

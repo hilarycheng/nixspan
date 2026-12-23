@@ -9,6 +9,8 @@ sbase_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 id groups uptime free nproc lsof curl wget ping nc
                 tar gzip gunzip zip unzip xz md5sum sha256sum)
 
+source ports/coreutils/5.97/build.sh
+
 # Nixspan-specific tools share the Native ABI, packaging and loader checks.
 local_source(){
     case $1 in
@@ -20,7 +22,8 @@ local_source(){
         curl|wget|ping|nc) echo console ;;
         diff|patch|less|more|rg) echo console ;;
         column|nl|tac|xxd|od|base64) echo text ;;
-        ln|readlink|realpath|stat|du|df|tree|file|mktemp|chmod|chown) echo files ;;
+        ln|readlink|realpath|stat|du|df|tree|file|mktemp) echo files ;;
+        chmod|chown) echo gnu ;;
         which|env|xargs|time|timeout|watch|nohup) echo run ;;
         printf|yes|seq|tee) echo output ;;
         *) return 1 ;;
@@ -30,17 +33,22 @@ local_source(){
 compile_local(){
     local source_name
     source_name=$(local_source "$1") || return 1
+    if [[ $source_name == gnu ]]; then
+        if [[ $obj != "$2" ]]; then cp "$obj/$1.o" "$2/$1.o"; fi
+        return 0
+    fi
     "${cc[@]}" "${platform[@]}" /DNX_NAME=\"$1\" /Fo"$2/$1.o" "ports/sbase/0.1/$source_name.c"
 }
 
 utils()(
     local native=$out/sbase obj=$out/obj/utils name
     mkdir -p "$obj" "$native"
+    gnu_prepare
     for name in "${sbase_programs[@]}"; do
         local_source "$name" >/dev/null || continue
         [[ " ${NX_UTILS:-} " == *" $name "* || -z ${NX_UTILS:-} ]] || continue
         compile_local "$name" "$obj"
-        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o"
+        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "$obj/gnu.lib"
         echo "$name OK"
     done
 )
@@ -82,6 +90,7 @@ sbase()(
     port=$(cygpath -am "$recipe")
     # Batch independent tools so doubling the package does not serialize
     # every compiler, linker and PE check. Reap all children before cleanup.
+    gnu_prepare
     local upstream=() jobs=()
     wait_tools(){
         local pid failed=0
@@ -113,7 +122,7 @@ sbase()(
         local extra=()
         if [[ $name == rm ]]; then extra+=("$work/rm-nt.obj"); fi
         if [[ $name == cp || $name == mv || $name == ls ]]; then extra+=(/stack:8388608); fi
-        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$source/$name.o" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
+        NIXSPAN_TOOL_MODULES=1 link_native "$name" "$source/$name.o" "$obj/gnu.lib" "$source/libutil.a" "$source/libutf.a" "$work/adapters.lib" "${extra[@]}"
         awk -v program="$name" '
             BEGIN {
                 want["nx_tool_v1"]="crt0.obj"

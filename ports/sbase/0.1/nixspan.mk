@@ -2,7 +2,7 @@
 override LIBUTILOBJ = $(addprefix libutil/,$(addsuffix .o, \
     eprintf fshut putword concat writeall mkdirp strlcpy ealloc recurse \
     strtonum strlcat strsep memmem linecmp getlines parseoffset eregcomp strcasestr \
-    rm cp enmasse unescape fnck))
+    rm cp enmasse unescape fnck md5 sha256 crypt))
 
 include Makefile
 
@@ -21,6 +21,7 @@ ls.o: CFLAGS += /clang:-Wno-sign-compare /clang:-Wno-unused-but-set-global \
 find.o: CFLAGS += /clang:-Wno-unused-parameter /Dopendir=find_opendir /Dclosedir=find_closedir /Dweprintf=eprintf
 sed.o: CFLAGS += /clang:-Wno-unused-parameter /clang:-Wno-sign-compare
 tail.o paste.o sort.o libutil/enmasse.o: CFLAGS += /clang:-Wno-sign-compare
+libutil/crypt.o: CFLAGS += /clang:-Wno-sign-compare
 libutil/rm.o: CFLAGS += /clang:-Wno-unused-parameter
 libutil/unescape.o: CFLAGS += /J
 libutil/fnck.o: CFLAGS += /Dfnck=upstream_fnck

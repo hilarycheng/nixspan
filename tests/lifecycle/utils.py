@@ -1,4 +1,5 @@
 """Exercise utilities in a private Nixspan installation."""
+import atexit
 import os
 from pathlib import Path
 import subprocess as sp
@@ -7,8 +8,11 @@ import tempfile
 import time
 
 root = Path(sys.argv[1]).resolve(strict=True)
-assert root.parent == Path.cwd()/'build' and root.name.startswith('pooltest-')
+if not __debug__ or root.parent != Path.cwd()/'build' or not root.name.startswith('pooltest-'):
+    raise SystemExit('Use an isolated pooltest- installation under build with assertions enabled')
 phase = int(sys.argv[2])
+if phase not in range(1, 7):
+    raise SystemExit('Expected phase 1 through 6')
 cwd = Path(tempfile.mkdtemp(dir=root/'tmp'))
 env = {k: v for k, v in os.environ.items() if k.upper() in
        ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
@@ -27,7 +31,6 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
 
 
 # Keep the shared pool alive across separate shell invocations.
-import atexit
 owner = sp.Popen([*fish, 'echo ready > owner; read -l done'], stdin=sp.PIPE,
                  stdout=sp.DEVNULL, **options)
 atexit.register(owner.communicate, b'done\n', timeout=10)
@@ -97,7 +100,9 @@ if phase == 3:
     assert (cwd/name).is_file()
     d = check('command mktemp -d folder.XXXXXX').strip().decode()
     assert (cwd/d).is_dir()
-    check('command mktemp',b'/tmp/')
+    tmp = check('command mktemp',b'/tmp/').strip().decode()
+    assert tmp.startswith('/tmp/tmp.') and '/' not in tmp[5:]
+    (root/tmp[1:]).unlink()
     check('command chmod u-w note')
     check('command stat -c %a note',b'400')
     check('command chmod u+w note')
@@ -161,3 +166,40 @@ if phase == 5:
         finally:
             server.shutdown()
             thread.join()
+
+if phase == 6:
+    import hashlib
+    import zipfile
+    raw = bytes(range(256))*128 + b'finish'
+    (cwd/'payload').write_bytes(raw)
+    check('command tar -cf test.tar payload')
+    assert check('command tar -xOf test.tar payload') == raw
+    assert check('/bin/tar -xOf test.tar payload',bash=True) == raw
+    for command in ['command gzip -c payload | command gunzip -c',
+                    'command xz -c payload | command xz -dc']:
+        assert check(command)==raw
+    check('command gzip -k payload')
+    assert check('command gunzip -c payload.gz') == raw
+    check('command xz -k payload')
+    assert check('/bin/xz -dc payload.xz',bash=True) == raw
+    check('command zip -q output.zip payload')
+    with zipfile.ZipFile(cwd/'output.zip') as z:
+        assert z.read('payload')==raw
+    assert check('command unzip -p output.zip payload')==raw
+    (cwd/'folder').mkdir()
+    (cwd/'folder/two words').write_bytes(raw)
+    check('/bin/zip -qr output.zip folder',bash=True)
+    with zipfile.ZipFile(cwd/'output.zip') as z:
+        assert z.read('folder/two words')==raw and z.read('payload')==raw
+    original = (cwd/'output.zip').read_bytes()
+    check('command zip -q output.zip absent',code=1)
+    assert original==(cwd/'output.zip').read_bytes()
+    for algorithm in ('md5','sha256'):
+        cmd='command '+algorithm+'sum'
+        digest = hashlib.new(algorithm,raw).hexdigest().encode()
+        result=check(cmd+' payload',digest)
+        (cwd/'list').write_bytes(result)
+        check(cmd+' -c list',b'OK')
+        (cwd/'payload').write_bytes(b'changed')
+        check(cmd+' -c list',b'FAILED',1)
+        (cwd/'payload').write_bytes(raw)

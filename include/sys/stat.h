@@ -39,6 +39,7 @@ struct stat {
 #define st_mtime st_mtim.tv_sec
 #define st_ctime st_ctim.tv_sec
 int chmod(const char *,mode_t);
+int mkdirat(int,const char *,unsigned);
 int mkdir(const char *,unsigned);
 int fstat(int,struct stat *);
 int fstatat(int,const char *,struct stat *,int);

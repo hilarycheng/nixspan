@@ -43,6 +43,10 @@ off_t lseek(int,off_t,int);
 char *getcwd(char *,size_t);
 /* Nixspan extension. One at the Native root, zero below it, -1 on error. */
 int nixspan_cwd_is_root(void);
+int symlinkat(const char *,int,const char *);
+int linkat(int,const char *,int,const char *,int);
+int renameat(int,const char *,int,const char *);
+ssize_t readlinkat(int,const char *,char *,size_t);
 int symlink(const char *,const char *);
 ssize_t readlink(const char *,char *,size_t);
 int rmdir(const char *);
@@ -55,6 +59,7 @@ int rename(const char *,const char *);
 int chown(const char *,uid_t,gid_t);
 int lchown(const char *,uid_t,gid_t);
 int fchown(int,uid_t,gid_t);
+int fchdir(int);
 int chdir(const char *);
 #define HOST_NAME_MAX 255
 int gethostname(char *,size_t);

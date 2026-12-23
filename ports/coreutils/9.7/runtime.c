@@ -134,3 +134,11 @@ int execlp(const char *file,const char *arg,...)
     va_end(rest);
     return rc;
 }
+
+#include <fcntl.h>
+#include <sys/stat.h>
+int lchmodat(int fd,const char *name,mode_t mode){
+    return fchmodat(fd,name,mode,AT_SYMLINK_NOFOLLOW);
+}
+int mkfifoat(int fd,const char *name,mode_t mode){errno=ENOTSUP;return -1;}
+int mknodat(int fd,const char *name,mode_t mode,dev_t dev){errno=ENOTSUP;return -1;}

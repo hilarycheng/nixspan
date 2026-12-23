@@ -29,7 +29,6 @@ int setlocale_null_r(int category,char *buf,size_t size)
 
 bool openat_needs_fchdir(void){return true;}
 int dirfd(DIR *d){(void)d;errno=ENOTSUP;return -1;}
-int fchdir(int fd){(void)fd;errno=ENOTSUP;return -1;}
 int fchmodat(int fd,const char *path,mode_t mode,int flags)
 {
     if(fd!=AT_FDCWD || (flags&~AT_SYMLINK_NOFOLLOW)){errno=ENOTSUP;return -1;}

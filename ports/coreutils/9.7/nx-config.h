@@ -70,7 +70,7 @@ int fchdir(int);
 #define HAVE_DECL_STRTOULL 1
 #define HAVE_DECL_STRTOUMAX 1
 #define HAVE_DECL_STRTOIMAX 1
-#define O_SEARCH 0
+#define O_SEARCH O_DIRECTORY
 #define S_TYPEISSHM(s) 0
 #define S_TYPEISTMO(s) 0
 #define _GL_ATTRIBUTE_SPEC_PRINTF_SYSTEM printf
@@ -242,3 +242,12 @@ int execl(const char *,const char *,...);
 size_t strxfrm(char *,const char *,size_t);
 #define euidaccess eaccess
 void explicit_bzero(void *,size_t);
+
+#define EDQUOT 122
+#define HAVE_RENAMEAT 1
+#define LINK_FOLLOWS_SYMLINKS 0
+#define GNULIB_AREADLINKAT_WITH_SIZE 1
+char *canonicalize_file_name(const char *);
+int lchmodat(int,const char *,mode_t);
+int mknodat(int,const char *,mode_t,dev_t);
+int mkfifoat(int,const char *,mode_t);

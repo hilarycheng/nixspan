@@ -73,6 +73,21 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
     _exit(WEXITSTATUS(status));
 }
 
+/* Launch an installed module with copied stdio, retaining the caller's
+   descriptors for repeated invocations. Never use a host path or fork. */
+pid_t rt_run_tool(const char *name,char *const argv[])
+{
+    UNICODE_STRING image,dos,dir,line;
+    WCHAR *env;
+    if(strncmp(name,"/bin/",5) || rt_tool_lookup()) return fail(EACCES);
+    int slot=rt_vacancy();
+    if(slot<0 || rt_pack(argv,environ,&line,&env) ||
+       rt_lock_image(name,&image,&dos,&dir,NULL)) return -1;
+    int id=rt_dispatch(slot,dos,dir,line,env,0,NULL);
+    rt_unlock_image();
+    return id;
+}
+
 int execve(const char *name,char *const argv[],char *const envp[])
 {
     return launch_image(name,argv,envp,0,NULL);

@@ -51,6 +51,12 @@ static int remember_shell(void)
     return 0;
 }
 
+/* Only pool-backed command runners opt into installed /bin lookup. */
+int rt_tool_lookup(void)
+{
+    return rt_endpoint.server && (rt_shell_image || !remember_shell())?0:fail(EACCES);
+}
+
 #include <sys/resource.h>
 enum { FDS=RT_FDS };
 int getrlimit(int resource,struct rlimit *limit)

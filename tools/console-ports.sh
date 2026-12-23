@@ -6,3 +6,4 @@ python.exe -B tools/console-ports.py
     /guard:cf /cetcompat /subsystem:console /manifest:embed /manifestinput:tools/utf8.manifest \
     /out:"$out/ports/nc.exe" "$obj/nc.obj" ws2_32.lib kernel32.lib
 source ports/info-zip/3.0/build.sh
+source ports/less/668/build.sh

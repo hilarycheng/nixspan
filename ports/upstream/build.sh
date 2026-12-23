@@ -123,7 +123,7 @@ prepare_column(){
     local support=()
     for source in "$smart"/{iter,symbols,cell,column,line,table,print,print-api,version,calculate,grouping,walk,init}.c \
         "$dir"/lib/{strv,strutils,colors,color-names,mbsalign,ttyutils,jsonwrt,buffer,debug}.c \
-        src/posix/{wide-string,scan-sets}.c; do
+        ports/upstream/column/{wide-string,scan-sets}.c; do
         target="$work/col-${source##*/}.obj"
         "${flags[@]}" "$source" -o "$target"
         support+=("$target")

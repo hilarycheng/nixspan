@@ -79,6 +79,10 @@ impl Pipe {
     pub fn accept(&mut self) -> i32 {
         unsafe { shared_accept(self.0.as_ptr()) }
     }
+    pub fn prove_session(&mut self) -> bool {
+        let mut key = [0; 16];
+        unsafe { pool_hello(key.as_mut_ptr()) != 0 && self.send(&mut key) }
+    }
     pub fn hello(&mut self) {
         let mut key = [0; 16];
         if unsafe { shared_register(self.0.as_ptr()) != 0 && pool_hello(key.as_mut_ptr()) != 0 }

@@ -64,7 +64,7 @@ def restrict(src):
     start = 'int start_command(struct child_process *cmd)\n{'
     replace(src / 'run-command.c', start, start + '\n\terrno=ENOTSUP;\n\treturn -1;')
     for name in ['syslog.h', 'netinet/tcp.h',
-                 'netdb.h', 'sys/un.h']:
+                 'sys/un.h']:
         replace(src / 'compat/posix.h', f'#include <{name}>', '')
     replace(src / 'odb/source-packed.c', 'unsigned flags UNUSED)',
             'enum odb_write_object_flags flags UNUSED)')

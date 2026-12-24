@@ -281,6 +281,38 @@ impl Pool {
 
 const CLAIM: u8 = 13;
 const HELLO: u8 = 14;
+const RESOLVE: u8 = 15;
+
+// Prove the session before the worker discloses its hostname.
+fn resolve(pipe: &mut Pipe) {
+    use std::net::{IpAddr, ToSocketAddrs};
+    let mut query = [0; 256];
+    if !pipe.prove_session() || !pipe.read(&mut query, 1000) {
+        return;
+    }
+    let Some(end) = query.iter().position(|&b| b == 0) else { return };
+    let Ok(host) = std::str::from_utf8(&query[..end]) else { return };
+    if host.is_empty() || host.contains([':', '/', '\\']) {
+        return;
+    }
+    let mut result = [0; 1 + 64 * 17];
+    let mut count = 0;
+    if let Ok(addresses) = (host, 0).to_socket_addrs() {
+        for (item, addr) in result[1..].chunks_exact_mut(17).zip(addresses) {
+            let bytes: &[u8] = match addr.ip() {
+                IpAddr::V4(ip) => &ip.octets(),
+                IpAddr::V6(ip) => &ip.octets(),
+            };
+            item[0] = if bytes.len() == 4 { 4 } else { 6 };
+            item[1..=bytes.len()].copy_from_slice(bytes);
+            count += 1;
+        }
+    }
+    result[0] = count;
+    if pipe.send(&mut result) {
+        pipe.read(&mut [0; 1], 1000);
+    }
+}
 
 fn tool_name(r: &Request) -> Option<[u16; 65]> {
     let (op, n) = fields(r, 1)?;
@@ -324,6 +356,10 @@ fn transaction(pool: &Pool, pipe: &mut Pipe, role: i32) -> bool {
         }
         if seq == 1 && matches!(role, 2 | 3) && r[4] == CLAIM {
             lend(pool, pipe, &r);
+            break;
+        }
+        if seq == 1 && role == 3 && fields(&r, 1) == Some((RESOLVE, 0)) {
+            resolve(pipe);
             break;
         }
         if role == 3 {

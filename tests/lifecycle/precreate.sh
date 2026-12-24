@@ -12,9 +12,9 @@ runtime
 "${cc[@]}" "${sdk[@]}" /Fo"$obj/empty.obj" tests/lifecycle/empty.c
 link_native nxempty "$obj/empty.obj"
 [[ -f build/git/git.exe && ! -L build/git/git.exe && ! -L build/git/git.nx.dll ]]
-cp build/git/git.exe "$native/nxgit.exe"
-cp build/git/git.nx.dll "$native/nxgit.nx.dll"
-check_native "$native/nxgit.exe"
+cp build/git/git.exe "$native/git.exe"
+cp build/git/git.nx.dll "$native/git.nx.dll"
+check_native "$native/git.exe"
 "${cc[@]}" /UNATIVE /MD /Gy /Isrc /Itests /Fo"$obj/precreate.obj" tests/lifecycle/precreate.c
 "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
     /guard:cf /cetcompat /subsystem:console /opt:ref /stack:8388608 \

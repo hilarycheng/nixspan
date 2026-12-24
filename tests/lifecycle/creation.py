@@ -112,9 +112,9 @@ def main():
     print(out, flush=True)
     direct = args.mode == 'direct'
     if direct:
-        files = [lab/f'slot{i}/nxgit.exe' for i in range(4)] + [lab/'inner.exe', lab/'outer.exe']
+        files = [lab/f'slot{i}/git.exe' for i in range(4)] + [lab/'inner.exe', lab/'outer.exe']
     else:
-        files = [lab/'bin/nxgit.exe', lab/'bin'/(args.mode+'.exe')]
+        files = [lab/'bin/git.exe', lab/'bin'/(args.mode+'.exe')]
         repo, env = fixture(ROOT/'build', env)
     identities = {f: identity(f) for f in files}
     with (out/'images.csv').open('x', newline='') as stream:

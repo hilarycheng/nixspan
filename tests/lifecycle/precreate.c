@@ -11,12 +11,12 @@ int ns_foreground(int pid){(void)pid;return 0;}
 
 enum { LIMIT=64, QUERIES=11, COUNT=10*QUERIES };
 static const WCHAR *const commands[QUERIES]={
-    L"nxgit rev-parse --git-dir",L"nxgit config --bool bash.showDirtyState",
-    L"nxgit diff --no-ext-diff --quiet --exit-code",
-    L"nxgit diff --cached --no-ext-diff --quiet --exit-code",
-    L"nxgit rev-parse --verify --quiet refs/stash",L"nxgit rev-list --left-right @{upstream}...HEAD",
-    L"nxgit describe --tags --exact-match",L"nxgit symbolic-ref --quiet --short HEAD",
-    L"nxgit config init.defaultBranch",L"nxgit rev-parse --show-prefix",L"nxgit rev-parse --show-toplevel"
+    L"git rev-parse --git-dir",L"git config --bool bash.showDirtyState",
+    L"git diff --no-ext-diff --quiet --exit-code",
+    L"git diff --cached --no-ext-diff --quiet --exit-code",
+    L"git rev-parse --verify --quiet refs/stash",L"git rev-list --left-right @{upstream}...HEAD",
+    L"git describe --tags --exact-match",L"git symbolic-ref --quiet --short HEAD",
+    L"git config init.defaultBranch",L"git rev-parse --show-prefix",L"git rev-parse --show-toplevel"
 };
 static const DWORD expected[QUERIES]={0,0,0,0,1,0,128,0,0,0,0};
 typedef struct { Launch *child; HANDLE output; int index; } Slot;
@@ -91,7 +91,7 @@ static Slot create_slot(int index)
     ULONG kinds[]={NS_CLOSED,NS_WRITER,NS_WRITER};
     HANDLE endpoints[]={NULL,writer,writer};
     int pid=0;
-    slot.child=ns_prepare(git?L"nxgit":L"nxempty",git?commands[index%QUERIES]:L"nxempty",
+    slot.child=ns_prepare(git?L"git":L"nxempty",git?commands[index%QUERIES]:L"nxempty",
                           env,kinds,endpoints,&pid);
     CHECK(CloseHandle(writer));
     verify(slot.child);
@@ -273,7 +273,7 @@ int main(int argc,char **argv)
     CHECK(leaf);
     *leaf=0;
     HANDLE bin=lock_path(dir,TRUE);
-    CHECK(bin && swprintf_s(target,ARRAYSIZE(target),L"%ls\\%ls.exe",dir,git?L"nxgit":L"nxempty")>0);
+    CHECK(bin && swprintf_s(target,ARRAYSIZE(target),L"%ls\\%ls.exe",dir,git?L"git":L"nxempty")>0);
     HANDLE image=lock_path(target,FALSE);
     CHECK(image && compatible_image(image,IMAGE_SUBSYSTEM_NATIVE,FALSE));
     leaf=wcsrchr(dir,L'\\');

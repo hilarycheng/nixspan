@@ -26,19 +26,6 @@ def prepare(dest):
     (dest/'control/bin/nxempty').chmod(0o700)
 
 
-def instrument_git(src, prompt):
-    native.replace(src/'common-main.c', 'result = cmd_main(argc, argv);',
-                   'extern void life_git_ready(void);\n\tlife_git_ready();\n\tresult = cmd_main(argc, argv);')
-    if prompt:
-        call = 'status = p->fn(argc, argv, prefix, no_repo ? NULL : repo);'
-        native.replace(src/'git.c', call,
-                       'extern void life_builtin_start(void), life_builtin_end(void);\n'
-                       '\tlife_builtin_start();\n\t' + call + '\n\tlife_builtin_end();')
-        entry = 'int common_exit(const char *file, int line, int code)\n{'
-        native.replace(src/'common-exit.c', entry, entry +
-                       '\n\textern void life_builtin_end(void);\n\tlife_builtin_end();')
-
-
 def build(dest, lab):
     lib = native.LIB
     if lib != dest/'lib' or (lib/'libc.lib').exists():
@@ -57,17 +44,18 @@ def build(dest, lab):
         os.environ.update(HOME=str(work/'home'), LC_ALL='C', GIT_CONFIG_NOSYSTEM='1',
                           GIT_CONFIG_GLOBAL='/dev/null', GIT_CEILING_DIRECTORIES=str(work))
         src = probe.source(work)
-        native.zlib(work)
         probe.host_build(src)
         checks = probe.exercise(work)
         if len(checks) != 33:
             raise SystemExit('Unexpected Linux fixture count')
-        shutil.copyfile(src/'git', dest/'control/bin/nxgit')
-        (dest/'control/bin/nxgit').chmod(0o700)
-        instrument_git(src, (lab/'prompt-timing').is_file())
-        native.native(src)
+        shutil.copyfile(src/'git', dest/'control/bin/git')
+        (dest/'control/bin/git').chmod(0o700)
+    # Host object files must never be reused by the native Makefile.
+    for recipe in ('ports/openssl/3.6.3/build.sh', 'ports/libcurl/8.24.0/build.sh'):
+        subprocess.run(['bash', recipe], cwd=dest, check=True)
+    subprocess.run([sys.executable, '-B', 'ports/git/2.56.1/native.py'], cwd=dest, check=True)
     for suffix in ('.exe', '.nx.dll'):
-        shutil.copyfile(cache/('git'+suffix), lab/'trace/bin'/('nxgit'+suffix))
+        shutil.copyfile(cache/('git'+suffix), lab/'trace/bin'/('git'+suffix))
 
 
 if __name__ == '__main__':

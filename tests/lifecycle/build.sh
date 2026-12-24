@@ -50,8 +50,8 @@ native=$lab/trace/bin
 runtime
 link_native nxempty "$obj/empty.obj"
 if [[ -f build/git/git.exe && ! -L build/git/git.exe && ! -L build/git/git.nx.dll ]]; then
-    cp build/git/git.exe "$lab/control/bin/nxgit.exe"
-    cp build/git/git.nx.dll "$lab/control/bin/nxgit.nx.dll"
+    cp build/git/git.exe "$lab/control/bin/git.exe"
+    cp build/git/git.nx.dll "$lab/control/bin/git.nx.dll"
 fi
 source tools/cross/export.sh
 echo "READY=$lab"

@@ -1,5 +1,6 @@
 #include <netdb.h>
 #include <sys/uio.h>
+#include <poll.h>
 #include <unistd.h>
 #include <arpa/inet.h>
 #include <stdio.h>
@@ -11,12 +12,20 @@ int main(void)
 {
     int pair[2];
     CHECK(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    struct pollfd fds[]={{pair[0],POLLOUT,0},{pair[1],POLLIN,0}};
+    struct timespec now={0};
+    CHECK(ppoll(fds,2,&now,NULL)==1 && fds[0].revents==POLLOUT);
     struct iovec sendvec[]={{"ab",2},{"cd",2}};
     char a[2]={0},b[4]={0};
     struct iovec recvvec[]={{a,1},{b,3}};
     CHECK(writev(pair[0],sendvec,2)==4);
+    CHECK(ppoll(fds,2,&now,NULL)==2 && fds[1].revents==POLLIN);
     CHECK(readv(pair[1],recvvec,2)==4 && !strcmp(a,"a") && !strcmp(b,"bcd"));
     CHECK(write(pair[1],"X",1)==1 && readv(pair[0],recvvec,2)==1 && a[0]=='X');
+    CHECK(!close(pair[0]) && !close(pair[1]));
+    CHECK(!pipe(pair));
+    fds[0]=(struct pollfd){pair[1],POLLOUT,0};
+    CHECK(ppoll(fds,1,&now,NULL)==1 && fds[0].revents==POLLOUT);
     CHECK(!close(pair[0]) && !close(pair[1]));
     struct servent *ssh=getservbyname("ssh","tcp");
     CHECK(ssh && ntohs(ssh->s_port)==22 && !getservbyname("ssh","udp"));

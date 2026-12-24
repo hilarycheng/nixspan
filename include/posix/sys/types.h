@@ -2,4 +2,10 @@
 #include_next <sys/types.h>
 #include <sys/times.h>
 #include <sys/time.h>
-#include <sys/select.h>
+/* Keep the bitmap in sync with the runtime descriptor table. */
+#define FD_SETSIZE 32
+typedef struct { unsigned bits; } fd_set;
+#define FD_ZERO(s) ((void)((s)->bits=0))
+#define FD_SET(n,s) ((void)((s)->bits|=1u<<(n)))
+#define FD_CLR(n,s) ((void)((s)->bits&=~(1u<<(n))))
+#define FD_ISSET(n,s) (((s)->bits & (1u<<(n)))!=0)

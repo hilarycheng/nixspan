@@ -740,7 +740,7 @@ static int pipe_pair(int f[2],int duplex)
     NtClose(directory);
     if(s<0) return fail(EIO);
     oa.RootDirectory=r;
-    s=NtOpenFile(&w,GENERIC_WRITE|(duplex?GENERIC_READ:0)|SYNCHRONIZE,&oa,&io,3,FILE_SYNCHRONOUS_IO_NONALERT);
+    s=NtOpenFile(&w,GENERIC_WRITE|FILE_READ_ATTRIBUTES|(duplex?GENERIC_READ:0)|SYNCHRONIZE,&oa,&io,3,FILE_SYNCHRONOUS_IO_NONALERT);
     if(s<0) {NtClose(r);return fail(EIO);}
     access_flags[a]=duplex?O_RDWR:O_RDONLY;
     access_flags[b]=duplex?O_RDWR:O_WRONLY;
@@ -822,6 +822,18 @@ static int readable(int fd)
     return (info.available?POLLIN:0) | (info.state==4?POLLHUP:0);
 }
 
+static int writable(int fd)
+{
+    if(!valid(fd)) return POLLNVAL;
+    if((access_flags[fd]&O_ACCMODE)==O_RDONLY) return POLLERR;
+    if(terminal[fd] || object_kind[fd]) return POLLOUT;
+    PipeInfo info={0};
+    NTSTATUS status=pipe_info(files[fd],&info);
+    if(broken(status) || (!status && info.state==4)) return POLLERR;
+    if(status || info.state!=3) return fail(EIO);
+    return info.remaining?POLLOUT:0;
+}
+
 int poll(struct pollfd *set,nfds_t count,int timeout)
 {
     if(count>FDS) return fail(EINVAL);
@@ -839,8 +851,9 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
             int result;
             if(tcp_fd(fd)) result=tcp_request(fd,5,set[i].events,NULL,0);
             else{
-                if(fd>=0 && set[i].events!=POLLIN) return fail(ENOSYS);
-                result=readable(fd);
+                result=fd>=0 && !valid(fd)?POLLNVAL:0;
+                if(fd>=0 && (set[i].events&POLLIN)) result=readable(fd);
+                if(fd>=0 && result>=0 && (set[i].events&POLLOUT)) result|=writable(fd);
             }
             if(result<0) return -1;
             set[i].revents=(short)result;

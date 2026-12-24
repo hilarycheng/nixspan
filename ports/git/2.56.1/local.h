@@ -1,6 +1,7 @@
 #pragma once
 #include <sys/random.h>
 #include <sys/resource.h>
+#include <sys/select.h>
 #define PRIuMAX "llu"
 #define PRIdMAX "lld"
 #define PRIxMAX "llx"

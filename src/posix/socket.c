@@ -43,11 +43,12 @@ int shutdown(int fd,int how)
 
 int setsockopt(int fd,int level,int opt,const void *value,socklen_t len)
 {
-    if(level!=IPPROTO_TCP || opt!=TCP_NODELAY) return reject(ENOTSUP);
+    int keepalive=level==SOL_SOCKET && opt==SO_KEEPALIVE;
+    if(!keepalive && (level!=IPPROTO_TCP || opt!=TCP_NODELAY)) return reject(ENOTSUP);
     if(!value || len!=sizeof(int)) return reject(EINVAL);
     int enabled;
     memcpy(&enabled,value,sizeof enabled);
-    return rt_tcp_control(fd,6,enabled!=0,NULL,0);
+    return rt_tcp_control(fd,keepalive?10:6,enabled!=0,NULL,0);
 }
 
 ssize_t send(int fd,const void *data,size_t n,int flags)

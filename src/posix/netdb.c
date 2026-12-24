@@ -139,3 +139,13 @@ int getnameinfo(const struct sockaddr *sa,socklen_t len,char *host,socklen_t hle
     if(service && (unsigned)snprintf(service,slen,"%u",port)>=slen) return EAI_OVERFLOW;
     return 0;
 }
+
+/* Address lookups do not authenticate SSHFP. Never synthesize a DNSSEC result. */
+int getrrsetbyname(const char *name,unsigned cls,unsigned type,unsigned flags,struct rrsetinfo **out)
+{
+    if(!out) return ERRSET_INVAL;
+    *out=NULL;
+    if(!name || !*name || cls!=1 || type!=44 || flags) return ERRSET_INVAL;
+    return ERRSET_FAIL;
+}
+void freerrset(struct rrsetinfo *info){free(info);}

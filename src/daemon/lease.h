@@ -44,7 +44,7 @@ HANDLE shared_active(DWORD pid)
             break;
         }
     }
-    /* A forked Git child has a distinct PID. Only accept a live clone
+    /* A forked helper has a distinct PID. Only accept a live clone
        from the exact leased job with the same pinned worker image. */
     if(!h){
         HANDLE child=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_DUP_HANDLE|SYNCHRONIZE,FALSE,pid);
@@ -109,13 +109,14 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
     memcpy(ticket.key,session_key,sizeof ticket.key);
     BOOL ok=FALSE;
     if(!ticket.caller || !pin_tool(name,&exe,&lib)) goto done;
-    /* Git forks for hooks, maintenance and transport helpers. Keep the
+    /* Git and SSH tools fork for hooks, maintenance and transport helpers. Keep the
        entire tree in the original kill-on-close job. Prompt probes and
        other tools retain their one-process limit. */
     BOOL git=!wcscmp(name,L"git") || !wcscmp(name,L"git-upload-pack") ||
              !wcscmp(name,L"git-receive-pack") || !wcscmp(name,L"git-upload-archive");
     git=git || !wcscmp(name,L"git-remote-http") || !wcscmp(name,L"git-remote-https");
-    if(git){
+    BOOL helpers=git || !wcscmp(name,L"ssh") || !wcscmp(name,L"sftp") || !wcscmp(name,L"scp");
+    if(helpers){
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
         if(!QueryInformationJobObject(c->job,JobObjectExtendedLimitInformation,
                                       &limits,sizeof limits,NULL)) goto done;
@@ -129,7 +130,7 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
         if(leases[i].process) continue;
         if(DuplicateHandle(self,c->pi.hProcess,self,&leases[i].process,
             PROCESS_DUP_HANDLE|PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,0)){
-            if(git &&
+            if(helpers &&
                (!DuplicateHandle(self,c->job,self,&leases[i].helpers,JOB_OBJECT_QUERY|JOB_OBJECT_TERMINATE,FALSE,0) ||
                 !DuplicateHandle(self,peer,self,&leases[i].owner,SYNCHRONIZE,FALSE,0))){
                 if(leases[i].helpers) CloseHandle(leases[i].helpers);

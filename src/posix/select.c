@@ -2,6 +2,8 @@
 #include <limits.h>
 #include <poll.h>
 #include <sys/select.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
 
 int select(int n,fd_set *reads,fd_set *writes,fd_set *except,struct timeval *timeout)
 {
@@ -56,7 +58,34 @@ int ppoll(struct pollfd *fds,nfds_t count,const struct timespec *t,const sigset_
     }
     sigset_t saved;
     if(mask && sigprocmask(SIG_SETMASK,mask,&saved)) return -1;
-    int rc=poll(fds,count,ms);
+    struct sigaction action;
+    struct winsize size;
+    int rc,prior=errno;
+    int watch=!sigaction(SIGWINCH,NULL,&action) && action.sa_handler!=SIG_DFL &&
+              action.sa_handler!=SIG_IGN && isatty(0) && !ioctl(0,TIOCGWINSZ,&size);
+    errno=prior;
+    if(!watch) rc=poll(fds,count,ms);
+    else{
+        /* The console broker reports size on demand. Bound the polling
+           interval only when an application registered a resize handler. */
+        static unsigned short rows,cols;
+        for(;;){
+            int changed=rows && (size.ws_row!=rows || size.ws_col!=cols);
+            rows=size.ws_row;
+            cols=size.ws_col;
+            if(changed){
+                raise(SIGWINCH);
+                errno=EINTR;
+                rc=-1;
+                break;
+            }
+            int slice=ms<0 || ms>150?150:ms;
+            rc=poll(fds,count,slice);
+            if(rc || ms==slice) break;
+            if(ms>0) ms-=slice;
+            if(ioctl(0,TIOCGWINSZ,&size)){rc=-1;break;}
+        }
+    }
     if(mask && sigprocmask(SIG_SETMASK,&saved,NULL)) return -1;
     return rc;
 }

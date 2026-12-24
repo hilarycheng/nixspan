@@ -47,7 +47,7 @@ def profile(engine, shell, repo, theme, rounds, env):
     for q in QUERIES:
         args = ' '.join("'" + a + "'" for a in q.split())
         queries += [f'command {tool} {args} >/dev/null 2>/dev/null', 'echo NXRC$status']
-    body = ['command ls -l >/dev/null; or exit 71', 'echo NXLS', *queries, 'echo NXGIT',
+    body = ['command ls -l >/dev/null; or exit 71', 'echo NXLS', *queries, 'echo GIT_DONE',
             'true', 'fish_prompt', 'echo', 'echo NXPROMPT']
     cycles = ' '.join(map(str, range(rounds + 1)))
     program = '\n'.join([*setup, 'for cycle in ' + cycles, *body, 'end'])
@@ -70,7 +70,7 @@ def profile(engine, shell, repo, theme, rounds, env):
                 codes = []
             elif line.startswith('NXRC'):
                 codes.append(int(line[4:]))
-            elif line == 'NXGIT':
+            elif line == 'GIT_DONE':
                 queried = now
             elif line == 'NXPROMPT':
                 rows.append([(listed-start)/1e6, (queried-listed)/1e6, (now-queried)/1e6])

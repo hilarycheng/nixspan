@@ -18,7 +18,7 @@ from probe import QUERIES
 
 WIN = os.name == 'nt'
 EXE = '.exe' if WIN else ''
-COMMANDS = ['nxempty'] + ['nxgit ' + q for q in QUERIES]
+COMMANDS = ['nxempty'] + ['git ' + q for q in QUERIES]
 EXPECTED = [0, 0, 0, 0, 0, 1, 0, 128, 0, 0, 0, 0]
 PHASES = ['caller', 'image', 'mailbox', 'job', 'parameters', 'create', 'verify',
           'handles', 'monitor', 'resume_to_entry', 'fds', 'env', 'argv', 'git_init',

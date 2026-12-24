@@ -4,8 +4,8 @@ int ns_foreground(int pid){(void)pid;return 0;}
 
 static int sample(const WCHAR *dir,LaunchUser *owner,int round,int slot)
 {
-    WCHAR path[MAX_PATH],line[]=L"\"nxgit\"",env[2]={0};
-    if(swprintf_s(path,ARRAYSIZE(path),L"%ls\\slot%d\\nxgit.exe",dir,slot)<0) return 1;
+    WCHAR path[MAX_PATH],line[]=L"\"git\"",env[2]={0};
+    if(swprintf_s(path,ARRAYSIZE(path),L"%ls\\slot%d\\git.exe",dir,slot)<0) return 1;
     HANDLE file=lock_path(path,FALSE);
     if(!file || !compatible_image(file,IMAGE_SUBSYSTEM_NATIVE,FALSE)) return 2;
     HANDLE job=CreateJobObjectW(NULL,NULL);

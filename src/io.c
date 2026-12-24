@@ -68,7 +68,7 @@ int getrlimit(int resource,struct rlimit *limit)
     return 0;
 }
 static HANDLE files[FDS];
-enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5 };
+enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5, RT_LOCAL=6 };
 static int object_kind[FDS];
 static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
@@ -115,7 +115,7 @@ int close(int f)
 }
 static int tcp_fd(int f)
 {
-    return valid(f) && (object_kind[f]==RT_TCP4 || object_kind[f]==RT_TCP6);
+    return valid(f) && (object_kind[f]==RT_TCP4 || object_kind[f]==RT_TCP6 || object_kind[f]==RT_LOCAL);
 }
 
 static int vacant(int start)

@@ -7,7 +7,7 @@ int rt_tcp_open(int family)
 {
     HANDLE pipe=rt_tcp_channel();
     if(!pipe) return fail(EAGAIN);
-    return attach(pipe,O_RDWR|O_CLOEXEC,family==2?RT_TCP4:RT_TCP6);
+    return attach(pipe,O_RDWR|O_CLOEXEC,family==1?RT_LOCAL:family==2?RT_TCP4:RT_TCP6);
 }
 
 static int tcp_request(int fd,int op,int option,void *data,size_t size)
@@ -16,7 +16,7 @@ static int tcp_request(int fd,int op,int option,void *data,size_t size)
     BYTE req[32]={(BYTE)op,(BYTE)option};
     ULONG n=(ULONG)min(size,4096);
     if(op==1){
-        if((option==4)!=(object_kind[fd]==RT_TCP4)) return fail(102);
+        if(object_kind[fd]!=(option==4?RT_TCP4:RT_TCP6)) return fail(102);
         memcpy(req+2,data,size);
     }else{
         req[2]=(BYTE)n;
@@ -25,7 +25,7 @@ static int tcp_request(int fd,int op,int option,void *data,size_t size)
     HANDLE pipe=files[fd];
     int result;
     if(!rt_exchange(pipe,req,sizeof req,1) ||
-       (op==3 && !rt_exchange(pipe,data,n,1)) ||
+       ((op==3 || op==11 || op==13 || op==14) && !rt_exchange(pipe,data,n,1)) ||
        !rt_exchange(pipe,&result,sizeof result,0)) return fail(EIO);
     if(result<0) return fail(result>=-255?-result:EIO);
     if((op==2 || op==3) && (ULONG)result>n) return fail(EIO);
@@ -37,7 +37,9 @@ static int tcp_request(int fd,int op,int option,void *data,size_t size)
 int rt_tcp_control(int fd,int op,int option,void *data,size_t size)
 {
     if(!op) return tcp_fd(fd)?0:fail(valid(fd)?128:EBADF);
-    if(size>30) return fail(EINVAL);
+    if(op>=11){
+        if(!valid(fd) || object_kind[fd]!=RT_LOCAL || size>124) return fail(EINVAL);
+    }else if(size>30) return fail(EINVAL);
     return tcp_request(fd,op,option,data,size);
 }
 

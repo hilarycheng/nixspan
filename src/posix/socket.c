@@ -3,6 +3,9 @@
 #include <errno.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/un.h>
+#include <sys/random.h>
+#include <stddef.h>
 
 int rt_tcp_open(int);
 int rt_tcp_control(int,int,int,void *,size_t);
@@ -10,14 +13,36 @@ static int reject(int e){errno=e;return -1;}
 
 int socket(int family,int type,int protocol)
 {
-    if(family!=AF_INET && family!=AF_INET6) return reject(EAFNOSUPPORT);
-    if(type!=SOCK_STREAM || (protocol && protocol!=IPPROTO_TCP)) return reject(ENOTSUP);
+    if(family!=AF_UNIX && family!=AF_INET && family!=AF_INET6) return reject(EAFNOSUPPORT);
+    if(type!=SOCK_STREAM || (protocol && (family==AF_UNIX || protocol!=IPPROTO_TCP))) return reject(ENOTSUP);
     return rt_tcp_open(family);
+}
+
+static unsigned char tickets[32][16];
+
+static int local_address(int fd,int op,const struct sockaddr *addr,socklen_t len)
+{
+    const struct sockaddr_un *u=(const void *)addr;
+    size_t offset=offsetof(struct sockaddr_un,sun_path);
+    if(fd<0 || fd>=32 || len<=offset || len>sizeof *u) return reject(EINVAL);
+    size_t n=strnlen(u->sun_path,len-offset);
+    if(!n || n>=sizeof u->sun_path || u->sun_path[0]!='/') return reject(EINVAL);
+    unsigned char frame[124];
+    if(op==11){
+        if(getrandom(frame,16,0)!=16) return -1;
+        memcpy(frame+16,u->sun_path,n);
+        int result=rt_tcp_control(fd,11,0,frame,n+16);
+        if(!result) memcpy(tickets[fd],frame,16);
+        return result;
+    }
+    memcpy(frame,u->sun_path,n);
+    return rt_tcp_control(fd,13,0,frame,n);
 }
 
 int connect(int fd,const struct sockaddr *addr,socklen_t len)
 {
     if(!addr || len<sizeof(sa_family_t)) return reject(EINVAL);
+    if(addr->sa_family==AF_UNIX) return local_address(fd,13,addr,len);
     unsigned char dest[18];
     if(addr->sa_family==AF_INET && len>=sizeof(struct sockaddr_in)){
         const struct sockaddr_in *v=(const void *)addr;
@@ -102,17 +127,45 @@ int getsockopt(int fd,int level,int opt,void *value,socklen_t *len)
     return 0;
 }
 
-/* The outbound broker does not grant a listener or a local bind. */
+/* Only local streams may listen. No external address is exposed. */
 int bind(int fd,const struct sockaddr *addr,socklen_t len)
 {
-    (void)fd;(void)addr;(void)len;
-    return reject(ENOTSUP);
+    if(!addr || len<sizeof(sa_family_t)) return reject(EINVAL);
+    if(addr->sa_family!=AF_UNIX) return reject(ENOTSUP);
+    return local_address(fd,11,addr,len);
 }
-int listen(int fd,int backlog){(void)fd;(void)backlog;return reject(ENOTSUP);}
+int listen(int fd,int backlog)
+{
+    return rt_tcp_control(fd,12,backlog<1?1:backlog>16?16:backlog,NULL,0);
+}
 int accept(int fd,struct sockaddr *addr,socklen_t *len)
 {
-    (void)fd;(void)addr;(void)len;
-    return reject(ENOTSUP);
+    if(fd<0 || fd>=32 || (addr && !len)) return reject(EINVAL);
+    if(rt_tcp_control(fd,15,0,NULL,0)) return -1;
+    int child=socket(AF_UNIX,SOCK_STREAM,0);
+    if(child<0) return -1;
+    if(rt_tcp_control(child,14,0,tickets[fd],16)){
+        int saved=errno;
+        close(child);
+        return reject(saved);
+    }
+    if(addr){
+        sa_family_t family=AF_UNIX;
+        memcpy(addr,&family,*len<sizeof family?*len:sizeof family);
+        *len=sizeof family;
+    }
+    return child;
+}
+
+/* Local endpoints are restricted to workers in the same authenticated
+   Windows logon session. No identity is inferred from a pathname. */
+int getpeereid(int fd,uid_t *uid,gid_t *gid)
+{
+    if(!uid || !gid) return reject(EINVAL);
+    if(rt_tcp_control(fd,16,0,NULL,0)) return -1;
+    *uid=geteuid();
+    *gid=getegid();
+    return 0;
 }
 
 int rt_duplex(int [2]);

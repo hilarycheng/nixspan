@@ -24,6 +24,23 @@ void freeaddrinfo(struct addrinfo *a)
     }
 }
 
+struct servent *getservbyname(const char *name,const char *protocol)
+{
+    static struct servent entry;
+    static char *aliases[]={NULL};
+    static const struct {char *name;unsigned short port;} services[]={
+        {"ssh",22},{"http",80},{"https",443},{"git",9418}
+    };
+    if(!name || (protocol && strcmp(protocol,"tcp"))) return NULL;
+    for(unsigned i=0;i<sizeof services/sizeof *services;i++){
+        if(!strcmp(name,services[i].name)){
+            entry=(struct servent){services[i].name,aliases,htons(services[i].port),"tcp"};
+            return &entry;
+        }
+    }
+    return NULL;
+}
+
 static int service_port(const char *s)
 {
     if(!s) return 0;
@@ -49,10 +66,8 @@ int getaddrinfo(const char *name,const char *service,const struct addrinfo *h,st
        (h->ai_protocol && h->ai_protocol!=IPPROTO_TCP)) return EAI_SOCKTYPE;
     int port=service_port(service);
     if(port<0 && !(h->ai_flags&AI_NUMERICSERV)){
-        if(!strcmp(service,"ssh")) port=22;
-        else if(!strcmp(service,"https")) port=443;
-        else if(!strcmp(service,"http")) port=80;
-        else if(!strcmp(service,"git")) port=9418;
+        struct servent *service_entry=getservbyname(service,"tcp");
+        if(service_entry) port=ntohs((uint16_t)service_entry->s_port);
     }
     if(port<0) return EAI_SERVICE;
     unsigned char buf[1+64*17]={1,4};

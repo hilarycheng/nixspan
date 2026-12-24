@@ -719,7 +719,7 @@ int rt_inherit_fds(BOOLEAN enable)
     if(has_tty) inherit_terminal(rt_tty_port(),rt_read_ready,enable);
     return 0;
 }
-int pipe(int f[2])
+static int pipe_pair(int f[2],int duplex)
 {
     static UNICODE_STRING path;
     static OBJECT_ATTRIBUTES oa;
@@ -735,18 +735,20 @@ int pipe(int f[2])
     if(s<0) return fail(EIO);
     oa.RootDirectory=directory;
     RtlInitUnicodeString(&path,L"");
-    s=NtCreateNamedPipeFile(&r,GENERIC_READ|SYNCHRONIZE,&oa,&io,3,FILE_CREATE,
+    s=NtCreateNamedPipeFile(&r,GENERIC_READ|(duplex?GENERIC_WRITE:0)|SYNCHRONIZE,&oa,&io,3,FILE_CREATE,
         FILE_SYNCHRONOUS_IO_NONALERT,0,0,0,1,4096,4096,&timeout);
     NtClose(directory);
     if(s<0) return fail(EIO);
     oa.RootDirectory=r;
-    s=NtOpenFile(&w,GENERIC_WRITE|SYNCHRONIZE,&oa,&io,3,FILE_SYNCHRONOUS_IO_NONALERT);
+    s=NtOpenFile(&w,GENERIC_WRITE|(duplex?GENERIC_READ:0)|SYNCHRONIZE,&oa,&io,3,FILE_SYNCHRONOUS_IO_NONALERT);
     if(s<0) {NtClose(r);return fail(EIO);}
-    access_flags[a]=O_RDONLY;
-    access_flags[b]=O_WRONLY;
+    access_flags[a]=duplex?O_RDWR:O_RDONLY;
+    access_flags[b]=duplex?O_RDWR:O_WRONLY;
     files[a]=r;files[b]=w;f[0]=a;f[1]=b;
     return 0;
 }
+int pipe(int f[2]){return pipe_pair(f,0);}
+int rt_duplex(int f[2]){return pipe_pair(f,1);}
 static int broken(NTSTATUS s)
 {
     return (ULONG)s==0xc000014b || (ULONG)s==0xc00000b0 || (ULONG)s==0xc00000b1;

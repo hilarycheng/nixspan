@@ -1,4 +1,6 @@
 #include <netdb.h>
+#include <sys/uio.h>
+#include <unistd.h>
 #include <arpa/inet.h>
 #include <stdio.h>
 #include <string.h>
@@ -7,6 +9,17 @@
 
 int main(void)
 {
+    int pair[2];
+    CHECK(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    struct iovec sendvec[]={{"ab",2},{"cd",2}};
+    char a[2]={0},b[4]={0};
+    struct iovec recvvec[]={{a,1},{b,3}};
+    CHECK(writev(pair[0],sendvec,2)==4);
+    CHECK(readv(pair[1],recvvec,2)==4 && !strcmp(a,"a") && !strcmp(b,"bcd"));
+    CHECK(write(pair[1],"X",1)==1 && readv(pair[0],recvvec,2)==1 && a[0]=='X');
+    CHECK(!close(pair[0]) && !close(pair[1]));
+    struct servent *ssh=getservbyname("ssh","tcp");
+    CHECK(ssh && ntohs(ssh->s_port)==22 && !getservbyname("ssh","udp"));
     struct addrinfo hints={.ai_socktype=SOCK_STREAM},*list;
     char host[64],port[8];
     CHECK(!getaddrinfo("localhost","ssh",&hints,&list));

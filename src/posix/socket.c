@@ -113,3 +113,11 @@ int accept(int fd,struct sockaddr *addr,socklen_t *len)
     (void)fd;(void)addr;(void)len;
     return reject(ENOTSUP);
 }
+
+int rt_duplex(int [2]);
+int socketpair(int family,int type,int protocol,int fds[2])
+{
+    if(family!=AF_UNIX) return reject(EAFNOSUPPORT);
+    if(type!=SOCK_STREAM || protocol) return reject(ENOTSUP);
+    return rt_duplex(fds);
+}

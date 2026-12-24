@@ -63,6 +63,7 @@ pub fn serve(mut pipe: Pipe) {
                 }
                 5 => crate::bridge::tcp_poll(s, req[1]),
                 6 => s.set_nodelay(req[1] != 0).map(|_| 0).unwrap_or_else(error),
+                10 => crate::bridge::tcp_keepalive(s, req[1] != 0),
                 7 | 8 if n == 19 => {
                     let endpoint = if req[0] == 7 { s.local_addr() } else { s.peer_addr() };
                     match endpoint {

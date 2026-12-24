@@ -31,3 +31,15 @@ const char *gai_strerror(int);
 int getnameinfo(const struct sockaddr *,socklen_t,char *,socklen_t,char *,socklen_t,int);
 struct servent {char *s_name, **s_aliases; int s_port; char *s_proto;};
 struct servent *getservbyname(const char *,const char *);
+
+#define ERRSET_SUCCESS 0
+#define ERRSET_NOMEMORY 1
+#define ERRSET_FAIL 2
+#define ERRSET_INVAL 3
+#define ERRSET_NONAME 4
+#define ERRSET_NODATA 5
+#define RRSET_VALIDATED 1
+struct rdatainfo {unsigned rdi_length; unsigned char *rdi_data;};
+struct rrsetinfo { unsigned rri_flags,rri_rdclass,rri_rdtype,rri_ttl,rri_nrdatas,rri_nsigs; char *rri_name;struct rdatainfo *rri_rdatas,*rri_sigs; };
+int getrrsetbyname(const char*,unsigned,unsigned,unsigned,struct rrsetinfo**);
+void freerrset(struct rrsetinfo*);

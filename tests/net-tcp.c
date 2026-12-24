@@ -31,6 +31,7 @@ int main(int argc,char **argv)
     freeaddrinfo(a);
     int one=1;
     CHECK(!setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one));
+    CHECK(!setsockopt(fd,SOL_SOCKET,SO_KEEPALIVE,&one,sizeof one));
     struct pollfd p={fd,POLLOUT,0};
     CHECK(poll(&p,1,1000)==1 && (p.revents&POLLOUT));
     fd_set f;

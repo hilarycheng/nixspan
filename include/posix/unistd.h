@@ -14,3 +14,5 @@ char *ttyname(int);
 #define read nx_read
 ssize_t nx_read(int,void *,size_t);
 int execv(const char *,char *const []);
+int seteuid(uid_t);
+int setegid(gid_t);

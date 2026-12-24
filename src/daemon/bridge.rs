@@ -188,3 +188,18 @@ pub fn tcp_poll(s: &std::net::TcpStream, events: u8) -> i32 {
     if fd.revents & 2 != 0 { result |= 16; }
     result
 }
+
+pub fn tcp_keepalive(stream: &std::net::TcpStream, enabled: bool) -> i32 {
+    use std::os::windows::io::AsRawSocket;
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn setsockopt(socket: usize, level: i32, option: i32, value: *const i32, size: i32) -> i32;
+    }
+    let value = i32::from(enabled);
+    // SOL_SOCKET, SO_KEEPALIVE. Winsock copies the BOOL during the call.
+    if unsafe { setsockopt(stream.as_raw_socket() as usize, 0xffff, 8, &value, 4) } == 0 {
+        0
+    } else {
+        -5
+    }
+}

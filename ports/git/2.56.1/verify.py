@@ -94,9 +94,9 @@ def verify(image, shell, reference):
             checks.append(row)
             if not ok:
                 print(row, flush=True)
-    rejected = run([fish, '-N', '-P', '-c', '/bin/git config demo.unsupported changed'], True)
-    if rejected.returncode != 129:
-        raise SystemExit('Unexpected query accepted')
+    run([fish, '-N', '-P', '-c', '/bin/git config demo.test changed'], True, True)
+    if run([reference, 'config', 'demo.test'], check=True).stdout.strip() != 'changed':
+        raise SystemExit('Git configuration did not persist')
     (lab / 'checks.json').write_text(json.dumps(checks, indent=2))
     passed = sum(r['ok'] for r in checks)
     print(f'{passed}/{len(checks)}')

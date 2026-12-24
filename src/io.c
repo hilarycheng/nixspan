@@ -627,6 +627,29 @@ int rt_import_fds(NsBinding **late_data)
     return import_map((FdMap *)p->data.Buffer,p->data.Length);
 }
 
+/* A local Git transport may enter through Bash with an ordinary descriptor
+   map. Permit nested /bin lookup only for the installed Git images. Never
+   infer the image from argv[0] or pass the console broker to these tools. */
+static void git_transport_lookup(void)
+{
+    static const WCHAR *const paths[]={
+        L"\\bin\\git.exe",L"\\bin\\git-upload-pack.exe",
+        L"\\bin\\git-receive-pack.exe",L"\\bin\\git-upload-archive.exe"
+    };
+    if(!rt_mounts.count || rt_mounts.entry[0].key[1] || remember_shell()) return;
+    const WCHAR *base=rt_mounts.entry[0].base,*image=rt_shell_image->Buffer;
+    size_t n=rt_shell_image->Length/2,i=0;
+    while(i<n && base[i] && image[i]==base[i]) i++;
+    if(!base[i]){
+        for(size_t j=0;j<ARRAYSIZE(paths);j++){
+            size_t k=0;
+            while(i+k<n && paths[j][k] && paths[j][k]==image[i+k]) k++;
+            if(i+k==n && !paths[j][k]) return;
+        }
+    }
+    rt_shell_image=NULL;
+}
+
 static int import_map(FdMap *map,ULONG length)
 {
     int bridge=length==sizeof(FdMap);
@@ -640,6 +663,7 @@ static int import_map(FdMap *map,ULONG length)
     rt_mounts=map->mounts;
     if(validate_mounts()) return -1;
     if(map->magic==FD_SHELL_MAP && remember_shell()) return -1;
+    if(map->magic==FD_MAP && !bridge) git_transport_lookup();
     rt_drop_fds();
     int console_input=0;
     for(int i=0;i<FDS;i++){

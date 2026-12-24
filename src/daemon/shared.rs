@@ -2,6 +2,7 @@
 #[allow(unsafe_code)]
 mod bridge;
 mod tcp;
+mod local;
 use bridge::{Host, Pipe, Worker};
 use std::{
     collections::VecDeque,

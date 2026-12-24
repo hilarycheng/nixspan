@@ -21,11 +21,16 @@ pub fn serve(mut pipe: Pipe) {
         return;
     }
     let mut stream = None;
+    let mut local = crate::local::Socket::default();
     let mut data = [0; 4096];
     let mut req = [0; 32];
     while pipe.read(&mut req, u32::MAX) {
         let n = u16::from_le_bytes([req[2], req[3]]) as usize;
-        let reply = if req[0] == 1 && stream.is_none() {
+        let reply = if stream.is_none() && (local.active() || matches!(req[0], 11..=14)) {
+            if n > data.len() { break; }
+            let Some(result) = local.request(&mut pipe, req[0], req[1], &mut data[..n]) else { break; };
+            result
+        } else if req[0] == 1 && stream.is_none() {
             let port = u16::from_be_bytes([req[2], req[3]]);
             let ip = match req[1] {
                 4 => IpAddr::V4(Ipv4Addr::from(<[u8; 4]>::try_from(&req[4..8]).unwrap())),
@@ -95,11 +100,13 @@ pub fn serve(mut pipe: Pipe) {
         } else {
             -126
         };
+        if local.active() && req[0] == 3 { data.fill(0); }
         if !pipe.send(&mut reply.to_le_bytes()) {
             break;
         }
         if matches!(req[0], 2 | 7 | 8) && reply > 0 && !pipe.send(&mut data[..reply as usize]) {
             break;
         }
+        if local.active() && req[0] == 2 { data.fill(0); }
     }
 }

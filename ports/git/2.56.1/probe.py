@@ -50,22 +50,12 @@ def source(work):
     if archive.parent == work:
         archive.replace(work.parent / ARCHIVE)
     src = work / 'git-2.56.1'
-    path = src / 'git.c'
-    start, tail = path.read_text().split('static struct cmd_struct commands[] = {')
-    commands, end = tail.split('\n};', 1)
-    wanted = {q.split()[0] for q in QUERIES}
-    rows = [row for row in commands.splitlines() if row.split('"')[1:2]
-            and row.split('"')[1] in wanted]
-    if len(rows) != len(wanted) or not all(row.endswith('},') for row in rows):
-        raise SystemExit('Unexpected Git command table')
-    path.write_text(start + 'static struct cmd_struct commands[] = {' + '\n' +
-                    '\n'.join(rows) + '\n};' + end)
     return src
 
 
 def host_build(src):
     options = [*FALLBACKS, 'NO_REGEX', 'NO_RUST', 'NO_TCLTK', 'NO_EXPAT', 'NO_PERL', 'NO_PYTHON']
-    build = run(src, 'make', '-s', '-j2', 'git', 'CC=gcc', 'BUILTIN_OBJS=' + ' '.join(OBJECTS),
+    build = run(src, 'make', '-s', '-j2', 'git', 'CC=gcc',
                 *[x + '=YesPlease' for x in options], 'HAVE_SYNC_FILE_RANGE=', 'HAVE_SYSINFO=',
                 'HAVE_GETDELIM=', 'HAVE_GETRANDOM=', 'LDFLAGS=-Wl,--gc-sections',
                 'CFLAGS=-O1 -ffunction-sections -fdata-sections -fno-builtin -std=gnu17', check=False)
@@ -75,7 +65,7 @@ def host_build(src):
     targets = re.findall(r'^WRAP\([^,]+,(\w+),', trace.read_text(), re.M)
     run(src, 'gcc', '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-O1', '-ffunction-sections',
         '-fdata-sections', '-Wl,--gc-sections', *['-Wl,--wrap=' + n for n in targets],
-        trace, 'git.o', *OBJECTS, 'common-main.o', 'libgit.a', '-lz', '-o', '../traced')
+        trace, 'git.o', *sorted((src / 'builtin').glob('*.o')), 'common-main.o', 'libgit.a', '-lz', '-o', '../traced')
     return targets
 
 

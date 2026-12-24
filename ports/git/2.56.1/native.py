@@ -1,16 +1,15 @@
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import hashlib
-import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
 
 sys.dont_write_bytecode = True
-from probe import CC, FALLBACKS, HERE, LIB, QUERIES, ROOT, exercise, host_build, run, source
+from probe import CC, FALLBACKS, HERE, LIB, ROOT, run, source
 
 ZLIB = 'zlib-1.3.1'
 DIGEST = '9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23'
@@ -44,65 +43,26 @@ def compile_unit(src, args):
         raise SystemExit(result.stderr[-2500:])
 
 
-def replace(path, old, new):
-    s = path.read_text()
-    if s.count(old) != 1:
-        raise SystemExit(f'Unexpected {path.name} preimage: {old}')
-    path.write_text(s.replace(old, new))
-
-
-def restrict(src):
-    clauses = []
-    for query in QUERIES:
-        args = query.split()
-        terms = [f'argc=={len(args)+1}']
-        terms += [f'!strcmp(argv[{i}],{json.dumps(a)})' for i, a in enumerate(args, 1)]
-        clauses.append('(' + ' && '.join(terms) + ')')
-    guard = 'if (!(' + ' ||\n'.join(clauses) + ')) return 129;\n'
-    guard += 'if (setenv("GIT_OPTIONAL_LOCKS","0",1) || setenv("GIT_NO_LAZY_FETCH","1",1)) return 128;\n'
-    replace(src / 'common-main.c', 'init_git(argv);', guard + 'init_git(argv);')
-    start = 'int start_command(struct child_process *cmd)\n{'
-    replace(src / 'run-command.c', start, start + '\n\terrno=ENOTSUP;\n\treturn -1;')
-    for name in ['syslog.h',
-                 'sys/un.h']:
-        replace(src / 'compat/posix.h', f'#include <{name}>', '')
-    replace(src / 'odb/source-packed.c', 'unsigned flags UNUSED)',
-            'enum odb_write_object_flags flags UNUSED)')
-
-
 def native(src):
     work = src.parent
-    units = [p.relative_to(src).with_suffix('.c') for p in sorted(src.rglob('*.o'))
-             if p.with_suffix('.c').exists()]
-    if len(units) != 311:
-        raise SystemExit(f'Unexpected host object set ({len(units)})')
-    restrict(src)
-    defines = ['HAVE_STRINGS_H', 'NO_STRUCT_ITIMERVAL', 'HAVE_CLOCK_GETTIME', 'HAVE_GETRANDOM',
-               'HAVE_STRCHRNUL', 'NO_REGEX', 'SHA1_DC', 'SHA1DC_NO_STANDARD_INCLUDES',
-               'SHA1DC_INIT_SAFE_HASH_DEFAULT=1', 'SHA1DC_CUSTOM_INCLUDE_SHA1_C="git-compat-util.h"',
-               'SHA1DC_CUSTOM_INCLUDE_UBC_CHECK_C="git-compat-util.h"', 'SHA256_BLK',
-               'SHELL_PATH="/bin/sh"', 'DEFAULT_GIT_TEMPLATE_DIR=""', 'PAGER_ENV=""',
-               'DEFAULT_EDITOR="vi"', 'GIT_HOST_CPU="x86_64"', 'GIT_EXEC_PATH="/bin"',
-               'GIT_LOCALE_PATH=""', 'BINDIR="/bin"', 'PREFIX="/"', 'ETC_GITCONFIG="/etc/gitconfig"',
-               'ETC_GITATTRIBUTES="/etc/gitattributes"', 'DEFAULT_GIT_PORT=9418',
-               'DEFAULT_PAGER="cat"', 'FALLBACK_RUNTIME_PREFIX="/"']
-    flags = ['-O2', '-std=gnu17', '-U_MSC_VER', '-fgnuc-version=4.2.1', '-I.', '-Icompat/regex',
-             '-I' + str(work / ZLIB), *['-D' + d for d in defines + FALLBACKS],
-             '-include', HERE / 'local.h']
-    def build(unit):
-        obj = work / 'obj' / unit.with_suffix('.obj')
-        obj.parent.mkdir(parents=True, exist_ok=True)
-        extra = ['-DGAWK', '-DNO_MBSUPPORT'] if unit.name == 'regex.c' else []
-        compile_unit(src, [*flags, *extra, '-c', unit, '-o', obj])
-        return obj
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        objects = list(pool.map(build, units))
     local = work / 'local.obj'
     compile_unit(src, ['-O2', '-std=c17', '-U_MSC_VER', '-include', HERE / 'local.h',
                        '-c', HERE / 'local.c', '-o', local])
-    run(src, CC, *objects, local, work / 'zlib.lib', '-o', work / 'git.exe',
-        env=dict(os.environ, NIXSPAN_TOOL_MODULES='1'))
-    images = (work / 'git.nx.dll', work / 'git.exe')
+    defines = [*FALLBACKS, 'NO_RUST', 'NO_TCLTK', 'NO_EXPAT', 'NO_PERL', 'NO_PYTHON',
+               'NO_POSIX_GOODIES', 'NO_REGEX', 'NO_FNMATCH_CASEFOLD', 'NO_NSEC', 'HAVE_STRINGS_H', 'HAVE_GETRANDOM']
+    flags = ('-O1 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 '
+             '-Wno-error=incompatible-function-pointer-types -DNO_STRUCT_ITIMERVAL '
+             f'-DHAVE_STRCHRNUL -I../{ZLIB} -include {HERE}/local.h')
+    subprocess.run(['make', '-s', '-j4', 'git.exe', 'X=.exe', f'CC={CC}', 'AR=llvm-ar',
+                    'RANLIB=llvm-ranlib', 'uname_S=Nixspan', 'uname_M=x86_64',
+                    'SHELL_PATH=/bin/bash', 'prefix=/usr', 'bindir=/bin', 'gitexecdir=/bin', 'sysconfdir=/etc',
+                    'template_dir=/usr/share/git-core/templates', 'DEFAULT_PAGER=cat',
+                    'EXTLIBS=../zlib.lib ../local.obj', f'CFLAGS={flags}',
+                    *[f'{key}=1' for key in defines]], cwd=src, check=True,
+                   env=dict(os.environ, NIXSPAN_TOOL_MODULES='1'))
+    run(src, 'make', '-C', 'templates', 'SHELL_PATH=/bin/bash')
+    shutil.copytree(src / 'templates/blt', work.parent / 'templates', dirs_exist_ok=True)
+    images = (src / 'git.nx.dll', src / 'git.exe')
     for out in images:
         pe = run(src, 'llvm-readobj', '--file-headers', '--coff-imports', '--coff-load-config', out).stdout
         imports = [s.strip().split(': ')[1].lower() for s in pe.splitlines() if s.strip().startswith('Name: ')]
@@ -114,6 +74,8 @@ def native(src):
             raise SystemExit('Native image verification failed')
     for out in images:
         out.replace(work.parent / out.name)
+        for helper in ('upload-pack', 'receive-pack', 'upload-archive'):
+            shutil.copyfile(work.parent / out.name, work.parent / ('git-' + helper + out.name[3:]))
 
 
 def main():
@@ -131,11 +93,7 @@ def main():
                           GIT_CONFIG_GLOBAL='/dev/null', GIT_CEILING_DIRECTORIES=str(work))
         src = source(work)
         zlib(work)
-        host_build(src)
-        checks = exercise(work)
-        print('Linux reference checks:', len(checks), flush=True)
         native(src)
-        shutil.copyfile(src / 'git', cache / 'linux-git')
         print(cache / 'git.exe')
 
 

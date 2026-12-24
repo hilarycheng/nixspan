@@ -1,5 +1,7 @@
 #pragma once
 #include_next <unistd.h>
+int execl(const char *,const char *,...);
+int execlp(const char *,const char *,...);
 int setuid(uid_t);
 int setgid(gid_t);
 #define fork rt_job_fork

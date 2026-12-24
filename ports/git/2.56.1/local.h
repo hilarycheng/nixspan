@@ -18,8 +18,6 @@
 struct itimerval;
 int setitimer(int,const struct itimerval *,struct itimerval *);
 int chmod(const char *,mode_t);
-int sscanf(const char *,const char *,...);
-void setbuf(FILE *,char *);
 int setvbuf(FILE *,char *,int,size_t);
 int setsid(void);
 char *getpass(const char *);

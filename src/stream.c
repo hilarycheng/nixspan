@@ -14,7 +14,7 @@ struct nx_stream {
     const unsigned char *memory;
     unsigned char *buffer;
     /* A single byte of pushback never writes into the caller's fmemopen buffer. */
-    unsigned char pending,byte,last_write;
+    unsigned char pending,byte,last_write,unbuffered,borrowed;
     size_t pos,end;
     unsigned locks;
 };
@@ -124,7 +124,7 @@ FILE *freopen(const char *restrict name,const char *restrict mode,FILE *restrict
         return NULL;
     }
     if(replacement!=fd) close(replacement);
-    free(s->buffer);
+    if(!s->borrowed) free(s->buffer);
     *s=(FILE){.fd=fd,.active=1,.readable=(flags&O_ACCMODE)!=O_WRONLY,
               .writable=(flags&O_ACCMODE)!=O_RDONLY};
     return s;
@@ -154,7 +154,7 @@ int fclose(FILE *s)
     if(!active(s)) return EOF;
     int rc=fflush(s);
     s->active=0;
-    free(s->buffer);
+    if(!s->borrowed) free(s->buffer);
     s->buffer=NULL;
     if(!s->memory && close(s->fd)) return EOF;
     return rc;
@@ -221,10 +221,18 @@ long ftell(FILE *s)
 
 void rewind(FILE *s){fseek(s,0,SEEK_SET);clearerr(s);}
 
+void setbuf(FILE *s,char *buffer)
+{
+    if(!s || !s->active || s->memory || s->buffer){errno=EINVAL;return;}
+    s->unbuffered=buffer==NULL;
+    s->borrowed=buffer!=NULL;
+    s->buffer=(unsigned char *)buffer;
+}
+
 static int refill(FILE *s)
 {
     if(!s->memory){
-        size_t capacity=s->writable?1:BUFSIZ;
+        size_t capacity=(s->writable || s->unbuffered)?1:BUFSIZ;
         if(!s->buffer){
             s->buffer=malloc(capacity);
             if(!s->buffer){s->error=1;return -1;}

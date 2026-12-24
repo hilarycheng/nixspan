@@ -1,0 +1,126 @@
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern int rt_resolve_host(const char *,unsigned char *);
+
+const char *gai_strerror(int code)
+{
+    static const char *const errors[]={"Success","Temporary resolver failure","Invalid flags",
+        "Unsupported family","Out of memory","Name not found","Unknown service",
+        "Unsupported socket type","Buffer too small"};
+    return (unsigned)code<sizeof errors/sizeof *errors?errors[code]:"Unknown resolver error";
+}
+
+void freeaddrinfo(struct addrinfo *a)
+{
+    while(a){
+        struct addrinfo *next=a->ai_next;
+        free(a->ai_canonname);
+        free(a);
+        a=next;
+    }
+}
+
+static int service_port(const char *s)
+{
+    if(!s) return 0;
+    if(!*s) return -1;
+    int port=0;
+    while(*s){
+        if(*s<'0' || *s>'9') return -1;
+        port=10*port+(*s++-'0');
+        if(port>65535) return -1;
+    }
+    return port;
+}
+
+int getaddrinfo(const char *name,const char *service,const struct addrinfo *h,struct addrinfo **out)
+{
+    const struct addrinfo zero={0};
+    if(!h) h=&zero;
+    *out=NULL;
+    if((!name && !service) || (name && !*name)) return EAI_NONAME;
+    if(h->ai_flags&~(AI_PASSIVE|AI_CANONNAME|AI_NUMERICHOST|AI_NUMERICSERV)) return EAI_BADFLAGS;
+    if(h->ai_family && h->ai_family!=AF_INET && h->ai_family!=AF_INET6) return EAI_FAMILY;
+    if((h->ai_socktype && h->ai_socktype!=SOCK_STREAM) ||
+       (h->ai_protocol && h->ai_protocol!=IPPROTO_TCP)) return EAI_SOCKTYPE;
+    int port=service_port(service);
+    if(port<0 && !(h->ai_flags&AI_NUMERICSERV)){
+        if(!strcmp(service,"ssh")) port=22;
+        else if(!strcmp(service,"https")) port=443;
+        else if(!strcmp(service,"http")) port=80;
+        else if(!strcmp(service,"git")) port=9418;
+    }
+    if(port<0) return EAI_SERVICE;
+    unsigned char buf[1+64*17]={1,4};
+    if(!name){
+        buf[0]=2;
+        buf[18]=6;
+        if(!(h->ai_flags&AI_PASSIVE)){
+            buf[2]=127;
+            buf[5]=buf[34]=1;
+        }
+    }else if(inet_pton(AF_INET6,name,buf+2)==1) buf[1]=6;
+    else if(inet_pton(AF_INET,name,buf+2)!=1){
+        if((h->ai_flags&AI_NUMERICHOST) || strlen(name)>255) return EAI_NONAME;
+        if(rt_resolve_host(name,buf)) return EAI_AGAIN;
+    }
+    struct addrinfo **tail=out;
+    for(unsigned i=0;i<buf[0];i++){
+        const unsigned char *record=buf+1+i*17;
+        int family=record[0]==4?AF_INET:AF_INET6;
+        if(h->ai_family && h->ai_family!=family) continue;
+        struct addrinfo *a=calloc(1,sizeof *a+sizeof(struct sockaddr_storage));
+        if(!a){freeaddrinfo(*out);*out=NULL;return EAI_MEMORY;}
+        *tail=a;
+        tail=&a->ai_next;
+        a->ai_family=family;
+        a->ai_protocol=IPPROTO_TCP;
+        a->ai_socktype=SOCK_STREAM;
+        a->ai_addr=(struct sockaddr *)(a+1);
+        if(family==AF_INET){
+            struct sockaddr_in *v=(void *)a->ai_addr;
+            a->ai_addrlen=sizeof *v;
+            v->sin_family=AF_INET;
+            v->sin_port=htons(port);
+            memcpy(&v->sin_addr,record+1,4);
+        }else{
+            struct sockaddr_in6 *v=(void *)a->ai_addr;
+            a->ai_addrlen=sizeof *v;
+            v->sin6_family=AF_INET6;
+            v->sin6_port=htons(port);
+            memcpy(&v->sin6_addr,record+1,16);
+        }
+    }
+    if(!*out) return EAI_NONAME;
+    if(name && (h->ai_flags&AI_CANONNAME)){
+        (*out)->ai_canonname=strdup(name);
+        if(!(*out)->ai_canonname){freeaddrinfo(*out);*out=NULL;return EAI_MEMORY;}
+    }
+    return 0;
+}
+
+int getnameinfo(const struct sockaddr *sa,socklen_t len,char *host,socklen_t hlen,
+                char *service,socklen_t slen,int flags)
+{
+    if(flags&~(NI_NUMERICHOST|NI_NUMERICSERV|NI_NAMEREQD)) return EAI_BADFLAGS;
+    if((flags&NI_NAMEREQD) && !(flags&NI_NUMERICHOST)) return EAI_NONAME;
+    if(!sa || len<sizeof(sa->sa_family)) return EAI_FAMILY;
+    const void *address;
+    unsigned port;
+    if(sa->sa_family==AF_INET && len>=sizeof(struct sockaddr_in)){
+        const struct sockaddr_in *v=(const void *)sa;
+        address=&v->sin_addr;
+        port=ntohs(v->sin_port);
+    }else if(sa->sa_family==AF_INET6 && len>=sizeof(struct sockaddr_in6)){
+        const struct sockaddr_in6 *v=(const void *)sa;
+        address=&v->sin6_addr;
+        port=ntohs(v->sin6_port);
+    }else return EAI_FAMILY;
+    if(host && !inet_ntop(sa->sa_family,address,host,hlen)) return EAI_OVERFLOW;
+    if(service && (unsigned)snprintf(service,slen,"%u",port)>=slen) return EAI_OVERFLOW;
+    return 0;
+}

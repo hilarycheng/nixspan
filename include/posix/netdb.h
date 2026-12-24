@@ -29,3 +29,5 @@ int getaddrinfo(const char *,const char *,const struct addrinfo *,struct addrinf
 void freeaddrinfo(struct addrinfo *);
 const char *gai_strerror(int);
 int getnameinfo(const struct sockaddr *,socklen_t,char *,socklen_t,char *,socklen_t,int);
+struct servent {char *s_name, **s_aliases; int s_port; char *s_proto;};
+struct servent *getservbyname(const char *,const char *);

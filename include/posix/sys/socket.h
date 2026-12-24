@@ -5,6 +5,8 @@
 typedef uint16_t sa_family_t;
 typedef unsigned int socklen_t;
 #define AF_UNSPEC 0
+#define AF_UNIX 1
+#define PF_UNIX AF_UNIX
 #define AF_INET 2
 #define AF_INET6 23
 #define PF_UNSPEC AF_UNSPEC
@@ -27,6 +29,7 @@ struct sockaddr_storage {
 };
 
 int socket(int,int,int);
+int socketpair(int,int,int,int [2]);
 int connect(int,const struct sockaddr *,socklen_t);
 int shutdown(int,int);
 int bind(int,const struct sockaddr *,socklen_t);

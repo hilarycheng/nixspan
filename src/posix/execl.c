@@ -32,3 +32,5 @@ int execlp(const char *file,const char *arg,...)
     va_end(ap);
     return rc;
 }
+
+int execv(const char *path,char *const argv[]){return execve(path,argv,environ);}

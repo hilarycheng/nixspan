@@ -63,3 +63,53 @@ ssize_t recv(int fd,void *data,size_t n,int flags)
     if(rt_tcp_control(fd,0,0,NULL,0)) return -1;
     return read(fd,data,n);
 }
+
+static int endpoint(int fd,int op,struct sockaddr *addr,socklen_t *len)
+{
+    if(!addr || !len) return reject(EFAULT);
+    unsigned char data[19];
+    if(rt_tcp_control(fd,op,0,data,sizeof data)<0) return -1;
+    union {struct sockaddr_in v4;struct sockaddr_in6 v6;} value={0};
+    socklen_t size;
+    if(data[0]==4){
+        value.v4.sin_family=AF_INET;
+        memcpy(&value.v4.sin_port,data+1,2);
+        memcpy(&value.v4.sin_addr,data+3,4);
+        size=sizeof value.v4;
+    }else if(data[0]==6){
+        value.v6.sin6_family=AF_INET6;
+        memcpy(&value.v6.sin6_port,data+1,2);
+        memcpy(&value.v6.sin6_addr,data+3,16);
+        size=sizeof value.v6;
+    }else return reject(EIO);
+    memcpy(addr,&value,*len<size?*len:size);
+    *len=size;
+    return 0;
+}
+
+int getsockname(int fd,struct sockaddr *addr,socklen_t *n){return endpoint(fd,7,addr,n);}
+int getpeername(int fd,struct sockaddr *addr,socklen_t *n){return endpoint(fd,8,addr,n);}
+
+int getsockopt(int fd,int level,int opt,void *value,socklen_t *len)
+{
+    if(level!=SOL_SOCKET || opt!=SO_ERROR) return reject(ENOTSUP);
+    if(!value || !len || *len<sizeof(int)) return reject(EINVAL);
+    int result=rt_tcp_control(fd,9,0,NULL,0);
+    if(result<0) return -1;
+    memcpy(value,&result,sizeof result);
+    *len=sizeof result;
+    return 0;
+}
+
+/* The outbound broker does not grant a listener or a local bind. */
+int bind(int fd,const struct sockaddr *addr,socklen_t len)
+{
+    (void)fd;(void)addr;(void)len;
+    return reject(ENOTSUP);
+}
+int listen(int fd,int backlog){(void)fd;(void)backlog;return reject(ENOTSUP);}
+int accept(int fd,struct sockaddr *addr,socklen_t *len)
+{
+    (void)fd;(void)addr;(void)len;
+    return reject(ENOTSUP);
+}

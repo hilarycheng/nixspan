@@ -19,6 +19,15 @@ int main(int argc,char **argv)
     int fd=socket(a->ai_family,SOCK_STREAM,0);
     CHECK(fd>=0);
     CHECK(!connect(fd,a->ai_addr,a->ai_addrlen));
+    struct sockaddr_storage addr;
+    socklen_t len=sizeof addr;
+    CHECK(!getpeername(fd,(struct sockaddr *)&addr,&len));
+    CHECK(len==a->ai_addrlen && !memcmp(&addr,a->ai_addr,len));
+    len=sizeof addr;
+    CHECK(!getsockname(fd,(struct sockaddr *)&addr,&len) && addr.ss_family==a->ai_family);
+    int pending=-1;
+    len=sizeof pending;
+    CHECK(!getsockopt(fd,SOL_SOCKET,SO_ERROR,&pending,&len) && !pending);
     freeaddrinfo(a);
     int one=1;
     CHECK(!setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one));

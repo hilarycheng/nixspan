@@ -671,17 +671,16 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     WCHAR *leaf=wcsrchr(parent,L'\\');
     if(!leaf || leaf<=parent+2 || !leaf[1]) return NULL;
     BOOL curl=CompareStringOrdinal(leaf,-1,L"\\curl.exe",-1,TRUE)==CSTR_EQUAL;
-    BOOL ssh=CompareStringOrdinal(leaf,-1,L"\\ssh.exe",-1,TRUE)==CSTR_EQUAL;
     BOOL wget=!_wcsicmp(leaf,L"\\wget.exe");
     WCHAR installed[MAX_PATH];
     BOOL download=(wget || curl) && session.count &&
         console_path(installed,session.entry[0].base,wget?L"wget":L"curl") && !_wcsicmp(installed,path);
-    BOOL inbox=!external && ((curl && !download) || ssh || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe"));
+    BOOL inbox=!external && ((curl && !download) || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe"));
     BOOL unpack=session.count && !_wcsicmp(leaf,L"\\unzip.exe");
     BOOL java=!_wcsicmp(leaf,L"\\java.exe");
     /* Never fall back to the single-link policy on a failed system lookup. */
     if(!external && wget && !download) return NULL;
-    if(inbox && !system_image(path,ssh?L"\\OpenSSH\\ssh.exe":leaf)) return NULL;
+    if(inbox && !system_image(path,leaf)) return NULL;
     *leaf=0;
     HANDLE directory=lock_path(parent,TRUE);
     if(!directory) return NULL;

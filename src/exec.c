@@ -6,6 +6,18 @@ API NtResumeThread(HANDLE,PULONG);
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
 int rt_pack(char *const [],char *const [],UNICODE_STRING *,WCHAR **);
 
+HANDLE rt_tcp_channel(void)
+{
+    if(!rt_endpoint.server) return NULL;
+    HANDLE pipe=rt_connect();
+    if(!pipe) return NULL;
+    BYTE req[536]={'N','X','P','1',16,1},proof[NX_KEY];
+    if(rt_exchange(pipe,req,sizeof req,1) && rt_exchange(pipe,proof,sizeof proof,0) &&
+       !memcmp(proof,rt_endpoint.key,NX_KEY)) return pipe;
+    NtClose(pipe);
+    return NULL;
+}
+
 int rt_resolve_host(const char *name,unsigned char *result)
 {
     size_t n=strlen(name);

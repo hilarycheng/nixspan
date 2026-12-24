@@ -1,6 +1,7 @@
 #![deny(unsafe_code)]
 #[allow(unsafe_code)]
 mod bridge;
+mod tcp;
 use bridge::{Host, Pipe, Worker};
 use std::{
     collections::VecDeque,
@@ -344,7 +345,7 @@ fn lend(pool: &Pool, pipe: &mut Pipe, r: &Request) {
     pool.changed.notify_all();
 }
 
-fn transaction(pool: &Pool, pipe: &mut Pipe, role: i32) -> bool {
+fn transaction<'s>(pool: &Pool, pipe: &mut Pipe, role: i32, scope: &'s thread::Scope<'s, '_>) -> bool {
     for seq in 1..=32 {
         let mut r = [0; 536];
         if !pipe.read(&mut r, 1000) {
@@ -360,6 +361,15 @@ fn transaction(pool: &Pool, pipe: &mut Pipe, role: i32) -> bool {
         }
         if seq == 1 && role == 3 && fields(&r, 1) == Some((RESOLVE, 0)) {
             resolve(pipe);
+            break;
+        }
+        if seq == 1 && role == 3 && fields(&r, 1) == Some((16, 0)) {
+            // A live connection owns its pipe until the worker closes it.
+            // Replace the listener first, keeping normal tool requests available.
+            if let Some(listener) = Pipe::listen(false) {
+                let session = std::mem::replace(pipe, listener);
+                let _ = thread::Builder::new().spawn_scoped(scope, move || tcp::serve(session));
+            }
             break;
         }
         if role == 3 {
@@ -409,7 +419,7 @@ fn serve(depth: usize, managed: bool) -> Result<u8, &'static str> {
                 loop {
                     match pipe.accept() {
                         role @ 1..=3 => {
-                            let stop = transaction(pool, &mut pipe, role);
+                            let stop = transaction(pool, &mut pipe, role, scope);
                             pipe.disconnect();
                             if stop {
                                 break;

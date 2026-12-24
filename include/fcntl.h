@@ -21,6 +21,8 @@ int fcntl(int,int,...);
 #define O_EXCL 128
 #define O_TRUNC 512
 #define O_APPEND 1024
+#define O_NONBLOCK 2048
+#define F_SETFL 4
 int open(const char *,int,...);
 int openat(int,const char *,int,...);
 int creat(const char *,unsigned);

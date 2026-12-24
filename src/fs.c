@@ -779,7 +779,7 @@ static int METADATA_IMPL(HANDLE h,struct stat *st,const Lookup *lookup)
 }
 
 #ifndef NIXSPAN_HOSTED_FILES
-/* One virtual character device. Match only this complete Unix name.
+/* Virtual character devices. Match only this complete Unix name.
    It never resolves a Windows device name or opens a file outside rt_root. */
 static int null_name(const char *name)
 {
@@ -787,6 +787,18 @@ static int null_name(const char *name)
     if(!name) return 0;
     for(size_t i=0;i<sizeof target;i++) if(name[i]!=target[i]) return 0;
     return 1;
+}
+
+static int random_name(const char *name)
+{
+    return name && !strcmp(name,"/dev/urandom");
+}
+
+static int random_stat(struct stat *st)
+{
+    *st=(struct stat){.st_mode=S_IFCHR|0444,.st_nlink=1,.st_ino=2,.st_rdev=2,
+                      .st_uid=getuid(),.st_gid=getgid(),.st_blksize=4096};
+    return 0;
 }
 
 static int null_stat(struct stat *st)
@@ -856,6 +868,7 @@ int stat(const char *name,struct stat *st)
     HANDLE h;
     if(!st) return fail(EFAULT);
 #ifndef NIXSPAN_HOSTED_FILES
+    if(random_name(name)) return random_stat(st);
     if(null_name(name)) return null_stat(st);
     if(installed(name)) return command_info(name,st);
 #endif
@@ -884,6 +897,7 @@ int stat(const char *name,struct stat *st)
 int access(const char *name,int mode)
 {
     if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
+    if(random_name(name)) return mode&(W_OK|X_OK)?fail(EACCES):0;
     if(null_name(name)) return mode&X_OK?fail(EACCES):0;
     if(bin_directory(name)){
         if(mode&W_OK) return fail(EACCES);
@@ -1049,6 +1063,10 @@ int open(const char *name,int flags,...)
 {
     if(flags&(O_NOFOLLOW|O_DIRECTORY)) return openat(AT_FDCWD,name,flags);
     if(!rt_available()) return fail(EMFILE);
+    if(random_name(name)){
+        if(flags&~(O_CLOEXEC|O_NONBLOCK)) return fail(EACCES);
+        return rt_attach_random();
+    }
     if(null_name(name)){
         if(validate_open(flags)) return -1;
         if((flags&(O_CREAT|O_EXCL))==(O_CREAT|O_EXCL)) return fail(EEXIST);
@@ -1114,6 +1132,7 @@ int utimensat(int fd,const char *name,const struct timespec times[2],int flags)
 int fstat(int fd,struct stat *st)
 {
     if(!st) return fail(EFAULT);
+    if(rt_is_random(fd)) return random_stat(st);
     if(rt_is_null(fd)) return null_stat(st);
     HANDLE h=rt_file(fd);
     if(h) return metadata(h,st,NULL);

@@ -1,5 +1,6 @@
 #pragma once
 #include_next <stdlib.h>
+long labs(long);
 #include <wchar.h>
 #define mktemp nx_mktemp
 char *nx_mktemp(char *);

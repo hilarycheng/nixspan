@@ -15,6 +15,8 @@ int rt_available(void);
 int rt_open_regular(const char *,int,HANDLE *);
 int rt_attach(HANDLE h,int flags);
 int rt_attach_null(int flags);
+int rt_attach_random(void);
+int rt_is_random(int);
 int rt_is_null(int fd);
 HANDLE rt_file(int fd);
 void rt_tty_fork(pid_t,pid_t);

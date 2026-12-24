@@ -10,6 +10,7 @@ API NtUnmapViewOfSection(HANDLE,PVOID);
 #include <stdlib.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/random.h>
 API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULONG,ULONG,
                           ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,ULONG,PLARGE_INTEGER);
 API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
@@ -67,7 +68,7 @@ int getrlimit(int resource,struct rlimit *limit)
     return 0;
 }
 static HANDLE files[FDS];
-enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4 };
+enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5 };
 static int object_kind[FDS];
 static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
@@ -88,7 +89,8 @@ void rt_set_io(rt_input_fn in,rt_output_fn out)
     output=out;
 }
 int rt_is_null(int fd){return fd>=0 && fd<FDS && object_kind[fd]==RT_NULL;}
-static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL || rt_is_null(f));}
+int rt_is_random(int f){return f>=0 && f<FDS && object_kind[f]==RT_RANDOM;}
+static int valid(int f){return f>=0 && f<FDS && (terminal[f] || files[f]!=NULL || rt_is_null(f) || rt_is_random(f));}
 int rt_is_regular(int fd){return valid(fd) && object_kind[fd]==RT_REGULAR;}
 int isatty(int f)
 {
@@ -208,6 +210,7 @@ static int attach(HANDLE h,int flags,int kind)
 }
 
 int rt_attach(HANDLE h,int flags){return attach(h,flags,RT_REGULAR);}
+int rt_attach_random(void){return attach(NULL,O_RDONLY|O_CLOEXEC,RT_RANDOM);}
 int rt_attach_null(int flags){return attach(NULL,flags,RT_NULL);}
 
 HANDLE rt_file(int fd)
@@ -844,6 +847,7 @@ ssize_t read(int f,void *buf,size_t count)
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_WRONLY)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(rt_is_random(f)) return getrandom(buf,count,0);
     if(tcp_fd(f)) return tcp_transfer(f,2,buf,count);
     if(rt_is_null(f)) return 0;
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
@@ -860,6 +864,7 @@ ssize_t write(int f,const void *buf,size_t count)
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_RDONLY)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(rt_is_random(f)) return fail(EBADF);
     if(tcp_fd(f)) return tcp_transfer(f,3,(void *)buf,count);
     if(rt_is_null(f)) return (ssize_t)min(count,MAXLONG);
     if(terminal[f]>=STREAM_OUT) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);

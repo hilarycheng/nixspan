@@ -114,6 +114,7 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
        other tools retain their one-process limit. */
     BOOL git=!wcscmp(name,L"git") || !wcscmp(name,L"git-upload-pack") ||
              !wcscmp(name,L"git-receive-pack") || !wcscmp(name,L"git-upload-archive");
+    git=git || !wcscmp(name,L"git-remote-http") || !wcscmp(name,L"git-remote-https");
     if(git){
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
         if(!QueryInformationJobObject(c->job,JobObjectExtendedLimitInformation,

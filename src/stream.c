@@ -207,14 +207,19 @@ int fseek(FILE *s,long offset,int origin)
     return 0;
 }
 
-long ftell(FILE *s)
+off_t ftello(FILE *s)
 {
     if(!active(s)) return -1;
     off_t pos=s->memory?(off_t)s->pos:lseek(s->fd,0,SEEK_CUR);
     if(pos<0) return -1;
     if(!s->memory) pos-=(off_t)(s->end-s->pos);
     if(pos<s->pending){errno=EINVAL;return -1;}
-    pos-=s->pending;
+    return pos-s->pending;
+}
+
+long ftell(FILE *s)
+{
+    off_t pos=ftello(s);
     if(pos>LONG_MAX){errno=EOVERFLOW;return -1;}
     return (long)pos;
 }

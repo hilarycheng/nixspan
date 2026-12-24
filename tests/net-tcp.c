@@ -3,6 +3,7 @@
 #include <netinet/tcp.h>
 #include <errno.h>
 #include <poll.h>
+#include <sys/select.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -23,10 +24,19 @@ int main(int argc,char **argv)
     CHECK(!setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&one,sizeof one));
     struct pollfd p={fd,POLLOUT,0};
     CHECK(poll(&p,1,1000)==1 && (p.revents&POLLOUT));
+    fd_set f;
+    FD_ZERO(&f);
+    FD_SET(fd,&f);
+    struct timeval t={0,0};
+    CHECK(select(fd+1,NULL,&f,NULL,&t)==1 && FD_ISSET(fd,&f));
+    CHECK(select(fd+1,&f,NULL,NULL,&t)==0 && !FD_ISSET(fd,&f));
+    CHECK(select(FD_SETSIZE+1,NULL,NULL,NULL,&t)==-1 && errno==EINVAL);
+    FD_SET(fd,&f);
     CHECK(send(fd,"ping",4,0)==4);
     CHECK(!shutdown(fd,SHUT_WR));
     p.events=POLLIN;
     CHECK(poll(&p,1,3000)==1 && (p.revents&POLLIN));
+    CHECK(select(fd+1,&f,NULL,NULL,&t)==1 && FD_ISSET(fd,&f));
     char data[5]={0};
     size_t n=0;
     while(n<4){

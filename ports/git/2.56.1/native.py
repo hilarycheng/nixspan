@@ -63,7 +63,7 @@ def restrict(src):
     replace(src / 'common-main.c', 'init_git(argv);', guard + 'init_git(argv);')
     start = 'int start_command(struct child_process *cmd)\n{'
     replace(src / 'run-command.c', start, start + '\n\terrno=ENOTSUP;\n\treturn -1;')
-    for name in ['syslog.h', 'netinet/tcp.h',
+    for name in ['syslog.h',
                  'sys/un.h']:
         replace(src / 'compat/posix.h', f'#include <{name}>', '')
     replace(src / 'odb/source-packed.c', 'unsigned flags UNUSED)',

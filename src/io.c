@@ -67,7 +67,7 @@ int getrlimit(int resource,struct rlimit *limit)
     return 0;
 }
 static HANDLE files[FDS];
-enum { RT_REGULAR=1, RT_NULL=2 };
+enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4 };
 static int object_kind[FDS];
 static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
@@ -111,6 +111,11 @@ int close(int f)
     }
     return 0;
 }
+static int tcp_fd(int f)
+{
+    return valid(f) && (object_kind[f]==RT_TCP4 || object_kind[f]==RT_TCP6);
+}
+
 static int vacant(int start)
 {
     while(start<FDS && valid(start)) ++start;
@@ -148,11 +153,16 @@ int fcntl(int fd,int cmd,...)
     if(!valid(fd)) return fail(EBADF);
     if(cmd==F_GETFD) return descriptor_flags[fd];
     if(cmd==F_GETFL) return access_flags[fd];
-    if(cmd!=F_SETFD && cmd!=F_DUPFD && cmd!=F_DUPFD_CLOEXEC) return fail(EINVAL);
+    if(cmd!=F_SETFL && cmd!=F_SETFD && cmd!=F_DUPFD && cmd!=F_DUPFD_CLOEXEC) return fail(EINVAL);
     va_list args;
     va_start(args,cmd);
     int arg=va_arg(args,int);
     va_end(args);
+    if(cmd==F_SETFL){
+        if(!tcp_fd(fd) || (arg&~(O_NONBLOCK|O_ACCMODE))) return fail(EINVAL);
+        access_flags[fd]=O_RDWR|(arg&O_NONBLOCK);
+        return 0;
+    }
     if(cmd==F_SETFD){
         if(arg&~FD_CLOEXEC) return fail(EINVAL);
         descriptor_flags[fd]=arg;
@@ -765,6 +775,8 @@ int rt_receive_pipe(HANDLE h,int flags)
     return fd;
 }
 
+#include "core/tcp.h"
+
 static int readable(int fd)
 {
     if(fd<0) return 0;
@@ -795,14 +807,22 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
         int ready=0;
         for(nfds_t i=0;i<count;i++){
             int fd=set[i].fd;
-            if(fd>=0 && set[i].events!=POLLIN) return fail(ENOSYS);
-            int result=readable(fd);
+            int result;
+            if(tcp_fd(fd)) result=tcp_request(fd,5,set[i].events,NULL,0);
+            else{
+                if(fd>=0 && set[i].events!=POLLIN) return fail(ENOSYS);
+                result=readable(fd);
+            }
             if(result<0) return -1;
             set[i].revents=(short)result;
             if(result) ++ready;
         }
         if(ready || !timeout) return ready;
-        if(timeout<0) return fail(ENOSYS);
+        if(timeout<0){
+            LARGE_INTEGER delay={.QuadPart=-100000};
+            if(NtDelayExecution(FALSE,&delay)) return fail(EIO);
+            continue;
+        }
         LARGE_INTEGER now;
         if(NtQueryPerformanceCounter(&now,NULL) || now.QuadPart<start.QuadPart) return fail(EIO);
         LONGLONG elapsed=now.QuadPart-start.QuadPart;
@@ -824,6 +844,7 @@ ssize_t read(int f,void *buf,size_t count)
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_WRONLY)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(tcp_fd(f)) return tcp_transfer(f,2,buf,count);
     if(rt_is_null(f)) return 0;
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
     if(terminal[f]==1) return input?input(buf,count):fail(EBADF);
@@ -839,6 +860,7 @@ ssize_t write(int f,const void *buf,size_t count)
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_RDONLY)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    if(tcp_fd(f)) return tcp_transfer(f,3,(void *)buf,count);
     if(rt_is_null(f)) return (ssize_t)min(count,MAXLONG);
     if(terminal[f]>=STREAM_OUT) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);
     if(terminal[f]) return output?output(terminal[f]-1,buf,count):fail(EBADF);

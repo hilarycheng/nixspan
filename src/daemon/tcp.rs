@@ -1,0 +1,78 @@
+use crate::bridge::Pipe;
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpStream};
+use std::time::Duration;
+
+// Frames are local to a single authenticated worker and one outbound stream.
+// Reply is a byte count or the negative SDK errno. No remote listener.
+fn error(e: io::Error) -> i32 {
+    match e.kind() {
+        io::ErrorKind::WouldBlock => -11,
+        io::ErrorKind::ConnectionRefused => -107,
+        io::ErrorKind::ConnectionReset => -108,
+        io::ErrorKind::TimedOut => -138,
+        io::ErrorKind::BrokenPipe => -32,
+        _ => -5,
+    }
+}
+
+pub fn serve(mut pipe: Pipe) {
+    if !pipe.prove_session() {
+        return;
+    }
+    let mut stream = None;
+    let mut data = [0; 4096];
+    let mut req = [0; 32];
+    while pipe.read(&mut req, u32::MAX) {
+        let n = u16::from_le_bytes([req[2], req[3]]) as usize;
+        let reply = if req[0] == 1 && stream.is_none() {
+            let port = u16::from_be_bytes([req[2], req[3]]);
+            let ip = match req[1] {
+                4 => IpAddr::V4(Ipv4Addr::from(<[u8; 4]>::try_from(&req[4..8]).unwrap())),
+                6 => IpAddr::V6(Ipv6Addr::from(<[u8; 16]>::try_from(&req[4..20]).unwrap())),
+                _ => break,
+            };
+            let addr = SocketAddr::new(ip, port);
+            match TcpStream::connect_timeout(&addr, Duration::from_secs(3)) {
+                Ok(s) => {
+                    if s.set_nonblocking(true).is_err() {
+                        break;
+                    }
+                    stream = Some(s);
+                    0
+                }
+                Err(e) => error(e),
+            }
+        } else if let Some(s) = stream.as_mut() {
+            match req[0] {
+                2 if n <= data.len() => s.read(&mut data[..n]).map(|v| v as i32).unwrap_or_else(error),
+                3 if n <= data.len() => {
+                    if !pipe.read(&mut data[..n], 1000) {
+                        break;
+                    }
+                    s.write(&data[..n]).map(|v| v as i32).unwrap_or_else(error)
+                }
+                4 => {
+                    let how = match req[1] {
+                        0 => Shutdown::Read,
+                        1 => Shutdown::Write,
+                        2 => Shutdown::Both,
+                        _ => break,
+                    };
+                    s.shutdown(how).map(|_| 0).unwrap_or_else(error)
+                }
+                5 => crate::bridge::tcp_poll(s, req[1]),
+                6 => s.set_nodelay(req[1] != 0).map(|_| 0).unwrap_or_else(error),
+                _ => break,
+            }
+        } else {
+            -126
+        };
+        if !pipe.send(&mut reply.to_le_bytes()) {
+            break;
+        }
+        if req[0] == 2 && reply > 0 && !pipe.send(&mut data[..reply as usize]) {
+            break;
+        }
+    }
+}

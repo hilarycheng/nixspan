@@ -39,7 +39,12 @@ int *_errno(void);
 #define ENOTEMPTY 41
 #define EILSEQ 42
 #define EAFNOSUPPORT 102
+#define ECONNREFUSED 107
+#define ECONNRESET 108
 #define ELOOP 114
+#define ENOTCONN 126
+#define ENOTSOCK 128
+#define ETIMEDOUT 138
 #define ENOTSUP 129
 #define EOVERFLOW 132
 #define EWOULDBLOCK EAGAIN

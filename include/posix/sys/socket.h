@@ -21,3 +21,10 @@ struct sockaddr_storage {
     unsigned char __pad[118];
     uint64_t __align;
 };
+
+int socket(int,int,int);
+int connect(int,const struct sockaddr *,socklen_t);
+int shutdown(int,int);
+int setsockopt(int,int,int,const void *,socklen_t);
+ssize_t send(int,const void *,size_t,int);
+ssize_t recv(int,void *,size_t,int);

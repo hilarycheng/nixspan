@@ -168,3 +168,23 @@ impl Drop for Worker {
         unsafe { ns_release(self.0.as_ptr()) }
     }
 }
+
+pub fn tcp_poll(s: &std::net::TcpStream, events: u8) -> i32 {
+    use std::os::windows::io::AsRawSocket;
+    #[repr(C)]
+    struct PollFd { socket: usize, events: i16, revents: i16 }
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn WSAPoll(fds: *mut PollFd, count: u32, timeout: i32) -> i32;
+    }
+    let mut fd = PollFd { socket: s.as_raw_socket() as usize, events: 0, revents: 0 };
+    if events & 1 != 0 { fd.events |= 0x100; }
+    if events & 4 != 0 { fd.events |= 0x10; }
+    if unsafe { WSAPoll(&mut fd, 1, 0) } < 0 { return -5; }
+    let mut result = 0;
+    if fd.revents & 0x100 != 0 { result |= 1; }
+    if fd.revents & 0x10 != 0 { result |= 4; }
+    if fd.revents & 1 != 0 { result |= 8; }
+    if fd.revents & 2 != 0 { result |= 16; }
+    result
+}

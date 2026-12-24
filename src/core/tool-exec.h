@@ -12,7 +12,7 @@ API NtSetEvent(HANDLE,PLONG);
 int rt_copy_map(NxToolMailbox *,HANDLE,const UNICODE_STRING *);
 pid_t rt_record_loan(int,const NxLease *);
 
-static int rt_exchange(HANDLE pipe,void *bytes,ULONG count,int write)
+int rt_exchange(HANDLE pipe,void *bytes,ULONG count,int write)
 {
     IO_STATUS_BLOCK io={0};
     NTSTATUS s=write?NtWriteFile(pipe,NULL,NULL,NULL,&io,bytes,count,NULL,NULL):

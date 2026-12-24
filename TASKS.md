@@ -5,8 +5,9 @@ and remove one Nixspan utility in an isolated prefix. Use the same package
 workflow for Git, OpenSSH, tmux, CPython, Byobu, Oh My Fish (OMF), terminal
 editors and Zsh.
 
-Unchecked items describe planned work. The current Git port supports selected
-prompt queries. Fish and Bash already support Windows drive paths through the SDK.
+Checked items record completed work. Unchecked items include remaining work
+and known limitations. Git and OpenSSH are installed directly in `nixspan_bin`.
+Packaging them through pacman remains part of the first milestone.
 
 ## 1. Bootstrap pacman and the package repository
 
@@ -33,37 +34,62 @@ prompt queries. Fish and Bash already support Windows drive paths through the SD
 
 ## 2. Extend the SDK as packages require it
 
+- [x] Build Git and OpenSSH without changing upstream application logic.
+      Implement shared platform behavior in the Nixspan SDK.
 - [ ] Keep upstream changes limited to build integration. Implement shared
       platform behavior in the SDK. Record blockers before proposing exceptions.
 - [ ] Test drive paths, custom mounts, relative paths, rename, locking and
       permissions. Preserve Windows ACL enforcement.
 - [ ] Cover process creation, descriptor inheritance, pipes, signals, exit codes
       and the working directory inherited after `cd` in Fish and Bash.
-- [ ] Provide sockets, DNS, local IPC, terminal modes, PTY support through
-      ConPTY, resize notifications and independent service lifetimes.
-- [ ] Package shared dependencies as needed, including zlib, OpenSSL, libcurl,
-      libarchive, ncurses and libevent. Verify TLS certificate validation.
+- [x] Add DNS resolution, outbound IPv4 and IPv6 TCP connections, socket
+      pairs and local streams within an authenticated worker pool.
+- [x] Support raw console input and window changes for interactive SSH under
+      ConPTY. Verify that an agent started separately survives Fish exit.
+- [ ] Extend networking and service support beyond these cases. Local socket
+      names are scoped to the pool. Inbound TCP listeners and general service
+      lifecycle management remain unverified.
+- [x] Build zlib, OpenSSL 3.6.3 and libcurl for Git. Verify TLS hostname and
+      certificate checks, including rejection of an untrusted certificate.
+- [ ] Package shared dependencies through pacman, including zlib, OpenSSL,
+      libcurl, libarchive, ncurses and libevent.
 - [ ] Preserve the worker pool for short commands. Test isolation of process
       state and handles. Keep persistent services independent of shell cleanup.
 
 ## 3. Full upstream Git
 
-- [ ] Expand the existing Git port into one complete Git installation. Preserve
-      fast prompt queries and measure Fish prompt latency before and after.
-- [ ] Test init, add, commit, status, diff, checkout, merge and rebase in
-      disposable repositories. Include helpers, hooks, locking and configuration.
-- [ ] Test clone, fetch, pull and push against controlled HTTPS and SSH remotes.
-      Use Nixspan Git and SSH without falling back to host executables.
+- [x] Install Git 2.56.1 with upstream builtins and transport helpers. Remove
+      the legacy `nxgit` daemon and route Fish and Bash to `/bin/git`.
+- [x] Match all 33 prompt query cases. In a warm Fish session, median time
+      for `symbolic-ref --quiet --short HEAD` and `rev-parse --git-dir` together
+      fell from 56.2 ms to 40.6 ms on an empty repository.
+- [ ] Measure end-to-end Fish prompt latency with a theme and a populated
+      repository. The two-query benchmark covers only part of prompt rendering.
+- [x] Test init, add, commit, status, diff, checkout, merge and rebase in
+      disposable repositories under Fish and Bash. Cover helpers, hooks,
+      locking and configuration.
+- [x] Test clone, fetch, pull and push against controlled loopback HTTPS and
+      SSH remotes using native Nixspan clients without host fallback.
+- [ ] Enable optional Perl, Python and Tcl/Tk components, including Git GUI
+      tools. Interactive HTTPS credential prompting remains unsupported.
 
 ## 4. OpenSSH Portable
 
-- [ ] Package ssh, scp, sftp, ssh-keygen, ssh-agent and ssh-add. Defer sshd.
-- [ ] Verify interactive sessions, terminal resize, host key checks, file
-      transfers and Git over SSH using temporary test keys.
-- [ ] Retain upstream key protections and Windows ACLs. Defer additional
-      Nixspan-specific private key ACL checks.
-- [ ] Run ssh-agent independently of Fish. Test agent discovery, key loading,
-      explicit shutdown and cleanup. Avoid blocking unrelated workers.
+- [x] Install OpenSSH Portable 10.6p2 clients `ssh`, `scp`, `sftp`, `ssh-keygen`,
+      `ssh-agent` and `ssh-add`. The server (`sshd`) is out of scope.
+- [x] Verify interactive input, terminal resize, clean exit, host key rejection,
+      public key login, SFTP and SCP transfers and Git over SSH with temporary
+      keys on loopback.
+- [x] Retain upstream key protections and Windows ACL enforcement. Additional
+      Nixspan-specific private key ACL checks remain deferred.
+- [x] Run a foreground agent in a separate Bash process with
+      `ssh-agent -D -a /tmp/nixspan-agent`. Set `SSH_AUTH_SOCK` to the same path
+      in Fish. Verify key loading, listing, removal and disconnection after
+      terminating the launcher across independent Fish sessions.
+- [ ] Support automatic agent daemonization and verify graceful shutdown via
+      `ssh-agent -k`. The current test terminates the dedicated launcher.
+- [ ] Enable SSH compression and DNS SSHFP verification. The current build
+      omits zlib for SSH and the SDK lacks DNS resource record lookup for SSHFP.
 
 ## 5. tmux
 

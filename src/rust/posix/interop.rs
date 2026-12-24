@@ -4,7 +4,7 @@ use crate::{Error, Result, path};
 use std::{borrow::Cow, path::PathBuf};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-pub(crate) const CONSOLE_TOOLS: &[&str] = &["git", "ssh", "curl", "awk", "nc", "telnet"];
+pub(crate) const CONSOLE_TOOLS: &[&str] = &["curl", "awk", "nc", "telnet"];
 
 fn hosted(name: &str) -> bool {
     matches!(name, "awk" | "nc" | "telnet")
@@ -23,17 +23,12 @@ fn system_dir() -> Result<PathBuf> {
 }
 
 pub(crate) fn image(name: &str) -> Result<Option<PathBuf>> {
-    if (matches!(name, "git" | "curl") || hosted(name))
+    if (name == "curl" || hosted(name))
         && path::bin()?.join(format!("{name}.nx.dll")).is_file()
     {
         return Ok(None);
     }
     let file = match name {
-        "git" => path::bin()?
-            .parent()
-            .ok_or(Error::ENOENT)?
-            .join(r"interop\git\ucrt64\bin\git.exe"),
-        "ssh" => system_dir()?.join(r"OpenSSH\ssh.exe"),
         "curl" => system_dir()?.join("curl.exe"),
         name if hosted(name) => path::bin()?
             .parent()
@@ -59,15 +54,6 @@ fn windows_path(s: &str) -> Result<String> {
 pub(crate) struct Client<'a> {
     pub image: String,
     name: &'a str,
-    next: Arg,
-}
-
-#[derive(Clone, Copy)]
-enum Arg {
-    Option,
-    Path,
-    Value,
-    Literal,
 }
 
 impl<'a> Client<'a> {
@@ -85,55 +71,14 @@ impl<'a> Client<'a> {
         Ok(Some(Self {
             image,
             name,
-            next: Arg::Option,
         }))
-    }
-
-    pub fn wants_pager_default(&self) -> bool {
-        self.name == "git"
     }
 
     pub fn posix(&self) -> bool {
         hosted(self.name)
     }
 
-    // Only translate arguments known to be paths. Preserve messages, regexes,
-    // remote commands and arbitrary text, including words beginning with "/".
     pub fn argument<'b>(&mut self, s: &'b str) -> Result<Cow<'b, str>> {
-        match self.next {
-            Arg::Literal => (),
-            Arg::Value => self.next = Arg::Option,
-            Arg::Path => {
-                self.next = Arg::Option;
-                if drive_path(s) {
-                    return Ok(windows_path(s)?.into());
-                }
-            }
-            Arg::Option => {
-                // Stop at a subcommand or remote destination. Later text
-                // can look like a global option, e.g. a commit message.
-                self.next = match (self.name, s) {
-                    (_, "--" | "-") => Arg::Literal,
-                    (_, arg) if !arg.starts_with('-') => Arg::Literal,
-                    ("git", "-C" | "--git-dir" | "--work-tree") => Arg::Path,
-                    ("git", "-c" | "--config-env") => Arg::Value,
-                    ("ssh", "-F" | "-i" | "-E") => Arg::Path,
-                    (
-                        "ssh",
-                        "-B" | "-b" | "-c" | "-D" | "-e" | "-I" | "-J" | "-L" | "-l" | "-m" | "-O"
-                        | "-o" | "-p" | "-Q" | "-R" | "-S" | "-W" | "-w",
-                    ) => Arg::Value,
-                    _ => Arg::Option,
-                };
-                if self.name == "git" {
-                    for prefix in ["--git-dir=", "--work-tree="] {
-                        if let Some(value) = s.strip_prefix(prefix).filter(|p| drive_path(p)) {
-                            return Ok(format!("{prefix}{}", windows_path(value)?).into());
-                        }
-                    }
-                }
-            }
-        }
         Ok(s.into())
     }
 

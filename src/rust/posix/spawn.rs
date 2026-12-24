@@ -169,20 +169,10 @@ unsafe fn pack(
         return Err(Error::EINVAL);
     }
     let mut units = Vec::new();
-    // MinGit ships without less. PAGER=cat selects Git's built-in no-pager
-    // path, below core.pager, without changing Fish or other processes.
-    let mut pager = env && client.as_deref().is_some_and(|c| c.wants_pager_default());
     for i in 0..=1024 {
         let item = unsafe { *v.add(i) };
         if item.is_null() {
-            if pager {
-                if i == 1024 {
-                    return Err(Error::E2BIG);
-                }
-                for unit in "PAGER=cat".encode_utf16().chain([0]) {
-                    append(&mut units, unit)?;
-                }
-            } else if i == 0 {
+            if i == 0 {
                 if !env {
                     return Err(Error::EINVAL);
                 }
@@ -201,12 +191,9 @@ unsafe fn pack(
             return Err(Error::E2BIG);
         }
         if env {
-            let Some((key, _)) = s.split_once('=').filter(|(key, _)| !key.is_empty()) else {
+            let Some((_, _)) = s.split_once('=').filter(|(key, _)| !key.is_empty()) else {
                 return Err(Error::EINVAL);
             };
-            if key.eq_ignore_ascii_case("PAGER") || key.eq_ignore_ascii_case("GIT_PAGER") {
-                pager = false;
-            }
             let entry = match client.as_deref() {
                 Some(c) => c.environment(s)?,
                 None => s.into(),

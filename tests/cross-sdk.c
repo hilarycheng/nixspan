@@ -1,4 +1,5 @@
 /* Exercise linked target behavior before a cross configure. */
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +27,26 @@ static volatile sig_atomic_t hits;
 static void receive(int n){if(n==SIGUSR1) ++hits;}
 __attribute__((noinline)) static void jump(int value){longjmp(basic,value);}
 __attribute__((noinline)) static void jump_back(void){siglongjmp(saved,19);}
+
+static int addresses(void)
+{
+    _Static_assert(sizeof(struct sockaddr_in)==16 && sizeof(struct sockaddr_in6)==28,"IP ABI");
+    _Static_assert(sizeof(struct sockaddr_storage)==128,"socket address storage");
+    CHECK(htons(0x1234)==0x3412 && ntohl(0x12345678)==0x78563412);
+    CHECK(ntohs(htons(443))==443 && ntohl(htonl(INADDR_LOOPBACK))==INADDR_LOOPBACK);
+    struct in_addr v4;
+    struct in6_addr v6;
+    char text[INET6_ADDRSTRLEN];
+    CHECK(inet_pton(AF_INET,"127.0.0.1",&v4)==1 && v4.s_addr==htonl(INADDR_LOOPBACK));
+    CHECK(!inet_pton(AF_INET,"127.1",&v4) && !inet_pton(AF_INET,"127.0.0.1:22",&v4));
+    CHECK(inet_ntop(AF_INET,&v4,text,10)==text && !strcmp(text,"127.0.0.1"));
+    CHECK(!inet_ntop(AF_INET,&v4,text,9) && errno==ENOSPC && !strcmp(text,"127.0.0.1"));
+    CHECK(inet_pton(AF_INET6,"2001:db8::1",&v6)==1 && v6.s6_addr[15]==1);
+    CHECK(!inet_pton(AF_INET6,"::1%3",&v6));
+    CHECK(inet_ntop(AF_INET6,&v6,text,sizeof text)==text && !strcmp(text,"2001:db8::1"));
+    CHECK(inet_pton(AF_UNSPEC,"::",&v6)==-1 && errno==EAFNOSUPPORT);
+    return 0;
+}
 
 static int wide(void)
 {
@@ -229,7 +250,7 @@ int main(int argc,char **argv)
     CHECK(!opendir(argv[0]));
     struct timeval tv;
     CHECK(!gettimeofday(&tv,NULL) && tv.tv_sec>0 && tv.tv_usec>=0 && tv.tv_usec<1000000);
-    CHECK(sizeof(wchar_t)==4 && !wide() && !checked_strings());
+    CHECK(sizeof(wchar_t)==4 && !addresses() && !wide() && !checked_strings());
     CHECK(!access(".",F_OK) && !eaccess(".",R_OK|X_OK));
     CHECK(access(".",8)<0 && errno==EINVAL);
     CHECK(access("..",R_OK)<0 && errno==EACCES);

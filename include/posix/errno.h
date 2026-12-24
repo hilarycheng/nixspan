@@ -38,6 +38,7 @@ int *_errno(void);
 #define ENOSYS 40
 #define ENOTEMPTY 41
 #define EILSEQ 42
+#define EAFNOSUPPORT 102
 #define ELOOP 114
 #define ENOTSUP 129
 #define EOVERFLOW 132

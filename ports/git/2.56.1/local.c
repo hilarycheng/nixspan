@@ -13,8 +13,6 @@ int getaddrinfo(const char *host,const char *port,const struct addrinfo *h,struc
 void freeaddrinfo(struct addrinfo *p){(void)p;}
 const char *gai_strerror(int n){return "Networking unavailable";}
 int getnameinfo(const void *p,size_t n,char *a,size_t z,char *b,size_t m,int f){return unsupported();}
-unsigned short htons(unsigned short v){return __builtin_bswap16(v);}
-unsigned short ntohs(unsigned short v){return __builtin_bswap16(v);}
 char *getpass(const char *s){unsupported();return NULL;}
 int sscanf(const char *s,const char *fmt,...){return unsupported();}
 void setbuf(FILE *s,char *buf){if(buf) unsupported();}

@@ -63,6 +63,32 @@ pub fn serve(mut pipe: Pipe) {
                 }
                 5 => crate::bridge::tcp_poll(s, req[1]),
                 6 => s.set_nodelay(req[1] != 0).map(|_| 0).unwrap_or_else(error),
+                7 | 8 if n == 19 => {
+                    let endpoint = if req[0] == 7 { s.local_addr() } else { s.peer_addr() };
+                    match endpoint {
+                        Ok(addr) => {
+                            data[..19].fill(0);
+                            data[1..3].copy_from_slice(&addr.port().to_be_bytes());
+                            match addr.ip() {
+                                IpAddr::V4(ip) => {
+                                    data[0] = 4;
+                                    data[3..7].copy_from_slice(&ip.octets());
+                                }
+                                IpAddr::V6(ip) => {
+                                    data[0] = 6;
+                                    data[3..19].copy_from_slice(&ip.octets());
+                                }
+                            }
+                            19
+                        }
+                        Err(e) => error(e),
+                    }
+                }
+                9 => match s.take_error() {
+                    Ok(Some(e)) => -error(e),
+                    Ok(None) => 0,
+                    Err(e) => error(e),
+                },
                 _ => break,
             }
         } else {
@@ -71,7 +97,7 @@ pub fn serve(mut pipe: Pipe) {
         if !pipe.send(&mut reply.to_le_bytes()) {
             break;
         }
-        if req[0] == 2 && reply > 0 && !pipe.send(&mut data[..reply as usize]) {
+        if matches!(req[0], 2 | 7 | 8) && reply > 0 && !pipe.send(&mut data[..reply as usize]) {
             break;
         }
     }

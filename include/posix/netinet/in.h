@@ -3,6 +3,7 @@
 
 typedef uint16_t in_port_t;
 typedef uint32_t in_addr_t;
+#define IPPROTO_IP 0
 #define IPPROTO_TCP 6
 #define IPPROTO_UDP 17
 #define INET_ADDRSTRLEN 16
@@ -13,6 +14,10 @@ typedef uint32_t in_addr_t;
 
 struct in_addr { in_addr_t s_addr; };
 struct in6_addr { unsigned char s6_addr[16]; };
+static inline int IN6_IS_ADDR_LINKLOCAL(const struct in6_addr *a)
+{
+    return a->s6_addr[0]==0xfe && (a->s6_addr[1]&0xc0)==0x80;
+}
 struct sockaddr_in {
     sa_family_t sin_family;
     in_port_t sin_port;

@@ -29,7 +29,8 @@ static int tcp_request(int fd,int op,int option,void *data,size_t size)
        !rt_exchange(pipe,&result,sizeof result,0)) return fail(EIO);
     if(result<0) return fail(result>=-255?-result:EIO);
     if((op==2 || op==3) && (ULONG)result>n) return fail(EIO);
-    if(op==2 && result && !rt_exchange(pipe,data,(ULONG)result,0)) return fail(EIO);
+    if((op==7 || op==8) && (result!=19 || size!=19)) return fail(EIO);
+    if((op==2 || op==7 || op==8) && result && !rt_exchange(pipe,data,(ULONG)result,0)) return fail(EIO);
     return result;
 }
 

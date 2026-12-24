@@ -25,7 +25,21 @@ char *ttyname(int fd){static char tty[]="/dev/tty";return isatty(fd)?tty:NULL;}
 /* No asynchronous timer or name-only temporary file guarantee. */
 unsigned alarm(unsigned seconds){if(seconds) errno=ENOTSUP;return 0;}
 char *mktemp(char *s){if(s) *s=0;errno=ENOTSUP;return NULL;}
-void setlinebuf(FILE *s){(void)s;errno=ENOTSUP;}
+/* Output writes already go straight to the descriptor. Input buffers
+   borrowed by setbuf must always be at least BUFSIZ bytes. */
+int setvbuf(FILE *s,char *buf,int mode,size_t n)
+{
+    if(!s || (mode!=_IONBF && mode!=_IOFBF && mode!=_IOLBF)){errno=EINVAL;return -1;}
+    if(mode!=_IONBF && buf && n<BUFSIZ){errno=ENOTSUP;return -1;}
+    if(!buf && mode!=_IONBF) return 0;
+    int saved=errno;
+    errno=0;
+    setbuf(s,mode==_IONBF?NULL:buf);
+    if(errno) return -1;
+    errno=saved;
+    return 0;
+}
+void setlinebuf(FILE *s){(void)setvbuf(s,NULL,_IOLBF,0);}
 
 /* ANSI C sequence for non-security uses. Never use rand to authorize access. */
 static unsigned state=1;

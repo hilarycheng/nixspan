@@ -48,12 +48,17 @@ def native(src):
     local = work / 'local.obj'
     compile_unit(src, ['-O2', '-std=c17', '-U_MSC_VER', '-include', HERE / 'local.h',
                        '-c', HERE / 'local.c', '-o', local])
+    curl = ROOT / 'build/libcurl'
+    ssl = ROOT / 'build/openssl'
+    libs = [curl / 'libcurl.a', ssl / 'libssl.a', ssl / 'libcrypto.a']
     defines = [*FALLBACKS, 'NO_RUST', 'NO_TCLTK', 'NO_EXPAT', 'NO_PERL', 'NO_PYTHON',
                'NO_POSIX_GOODIES', 'NO_REGEX', 'NO_FNMATCH_CASEFOLD', 'NO_NSEC', 'HAVE_STRINGS_H', 'HAVE_GETRANDOM']
+    defines.remove('NO_CURL')
     flags = ('-O1 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 '
              '-Wno-error=incompatible-function-pointer-types -DNO_STRUCT_ITIMERVAL '
              f'-DHAVE_STRCHRNUL -I../{ZLIB} -include {HERE}/local.h')
-    subprocess.run(['make', '-s', '-j4', 'git.exe', 'X=.exe', f'CC={CC}', 'AR=llvm-ar',
+    subprocess.run(['make', '-s', '-j4', 'git.exe', 'git-remote-http.exe', 'X=.exe',
+                    f'CURL_CFLAGS=-DCURL_STATICLIB -I{curl}/include', 'CURL_LDFLAGS=' + ' '.join(map(str, libs)), f'CC={CC}', 'AR=llvm-ar',
                     'RANLIB=llvm-ranlib', 'uname_S=Nixspan', 'uname_M=x86_64',
                     'SHELL_PATH=/bin/bash', 'prefix=/usr', 'bindir=/bin', 'gitexecdir=/bin', 'sysconfdir=/etc',
                     'template_dir=/usr/share/git-core/templates', 'DEFAULT_PAGER=cat',
@@ -62,7 +67,8 @@ def native(src):
                    env=dict(os.environ, NIXSPAN_TOOL_MODULES='1'))
     run(src, 'make', '-C', 'templates', 'SHELL_PATH=/bin/bash')
     shutil.copytree(src / 'templates/blt', work.parent / 'templates', dirs_exist_ok=True)
-    images = (src / 'git.nx.dll', src / 'git.exe')
+    images = [src / (name + suffix) for name in ('git', 'git-remote-http')
+              for suffix in ('.nx.dll', '.exe')]
     for out in images:
         pe = run(src, 'llvm-readobj', '--file-headers', '--coff-imports', '--coff-load-config', out).stdout
         imports = [s.strip().split(': ')[1].lower() for s in pe.splitlines() if s.strip().startswith('Name: ')]
@@ -74,6 +80,9 @@ def native(src):
             raise SystemExit('Native image verification failed')
     for out in images:
         out.replace(work.parent / out.name)
+        if out.name.startswith('git-remote-http.'):
+            shutil.copyfile(work.parent / out.name, work.parent / out.name.replace('http.', 'https.'))
+            continue
         for helper in ('upload-pack', 'receive-pack', 'upload-archive'):
             shutil.copyfile(work.parent / out.name, work.parent / ('git-' + helper + out.name[3:]))
 

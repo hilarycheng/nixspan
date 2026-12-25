@@ -48,14 +48,6 @@ ssize_t copy_file_range(int src,off_t *from,int dest,off_t *to,size_t n,int flag
     return -1;
 }
 
-int setvbuf(FILE *stream,char *buf,int mode,size_t size)
-{
-    (void)stream;(void)buf;(void)size;
-    if(mode==_IONBF || mode==_IOLBF) return 0;
-    errno=ENOTSUP;
-    return -1;
-}
-
 int getgroups(int size,gid_t *groups)
 {
     if(size<0){errno=EINVAL;return -1;}

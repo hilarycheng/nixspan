@@ -86,3 +86,17 @@ Each platform ran three rounds with five warmups and 30 measurements per round. 
 | end to end | 17.51 ms | 125.81 ms |
 
 End-to-end P50 values were 17.51, 18.90 and 13.03 ms on Linux. Nixspan measured 125.37, 125.81 and 125.84 ms.
+
+### Clean Windows build and installation
+
+MINI rebuilt commit 6772ddd in a fresh directory. Components included the SDK, runtime, daemon, worker, Fish, PCRE2, Git, HTTP helper and 70 utilities. The build also compiled zlib 1.3.1, OpenSSL 3.6.3 and libcurl 8.24.0.
+
+Keep the Linux data and measurement method. Each Windows round uses five warmups and 30 observations.
+
+| workload | Linux P50 | Windows round 1 P50 | round 2 | round 3 | Windows P50 | Windows P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ls -la | 3.79 | 55.13 | 56.44 | 56.84 | 56.44 | 58.81 |
+| OMF left and right prompt | 13.64 | 67.13 | 68.01 | 67.51 | 67.51 | 70.69 |
+| end to end | 17.51 | 122.66 | 123.23 | 124.19 | 123.23 | 127.71 |
+
+End-to-end P50 was 7.04 times the Linux value and about 2.1% below the earlier Windows result.

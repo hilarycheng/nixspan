@@ -17,7 +17,7 @@ def load(path):
 timer=load('../profile-prompt/measure.py')
 fixture=timer.fixture
 
-def bench(tag,repo=None):
+def bench(tag,repo=None,samples=30,warmup=5):
     root=Path('build/abc-'+tag).resolve()
     msys=tag=='msys'
     env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
@@ -27,7 +27,7 @@ def bench(tag,repo=None):
     setup=(f'set -gx OMF_PATH {omf}; set -gx OMF_CONFIG /home/.config/omf; '
            'set -g fish_function_path /home/.config/fish/functions /usr/share/fish/functions; source $OMF_PATH/init.fish')
     cmd=('functions --details fish_prompt; git status --porcelain; echo NXCLEAN$status; for i in '+
-         ' '.join(map(str,range(35)))+'; echo NXBEGIN; ls -la; echo NXLS$status; fish_prompt; fish_right_prompt; echo NXEND; end')
+         ' '.join(map(str,range(samples+warmup)))+'; echo NXBEGIN; ls -la; echo NXLS$status; fish_prompt; fish_right_prompt; echo NXEND; end')
     exe=root/('usr/bin/fish.exe' if msys else 'bin/fish-pool.exe')
     timer.wall=[]
     flags=subprocess.CREATE_NO_WINDOW
@@ -36,20 +36,26 @@ def bench(tag,repo=None):
         if not msys:
             server=subprocess.Popen([root/'bin/nxpool.exe','session','16'],cwd=root,env=env,creationflags=flags)
             time.sleep(1)
-        p=timer.timed_run([exe,'-N','-P','-i','-C',setup,'-c',cmd],timeout=150,capture_output=True,check=True,
+        p=timer.timed_run([exe,'-N','-P','-i','-C',setup,'-c',cmd],timeout=300,capture_output=True,check=True,
                           cwd=repo or root/'home/case-io/repo',env=env,stdin=subprocess.DEVNULL,creationflags=flags)
     finally:
-        if server and server.wait(timeout=20):
-            raise RuntimeError('daemon failed')
+        if server:
+            try:
+                if server.wait(timeout=20):
+                    raise RuntimeError('daemon failed')
+            finally:
+                if server.poll() is None:
+                    server.kill()
+                    server.wait()
     header,*blocks=p.stdout.replace(b'\r\n',b'\n').split(b'NXBEGIN\n')
     assert not p.stderr and header.strip()==(omf+'/themes/default/functions/fish_prompt.fish\nNXCLEAN0').encode(),(header,p.stderr[:400])
-    assert len(blocks)==len(timer.wall)==35
+    assert len(blocks)==len(timer.wall)==samples+warmup
     for block in blocks:
         files,prompt=block.split(b'NXLS0\n')
         assert {f'entry{i}'.encode() for i in range(32)} <= {line.split()[-1] for line in files.splitlines() if line.strip()}
         assert b'nxbranch' in prompt and b'\xe2\x97\xa6' in prompt
-    times=timer.wall[5:]
-    print(tag,median(times),sorted(times)[28],flush=True)
+    times=timer.wall[warmup:]
+    print(tag,median(times),sorted(times)[(95*samples-1)//100],flush=True)
     return times
 
 if __name__=='__main__':

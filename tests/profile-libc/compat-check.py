@@ -6,7 +6,7 @@ import subprocess
 import threading
 
 def verify(repo,lab,check,env,flags):
-    lx=lab.name in ('abc-H','abc-I','abc-J','abc-K')
+    lx=lab.name in ('abc-H','abc-I','abc-J','abc-K','abc-L')
     keyname=b'$LXMOD' if lx else b'NIXSPAN.MODE'
     nt=c.windll.ntdll
     kernel=c.windll.kernel32

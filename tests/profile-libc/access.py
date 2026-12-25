@@ -1,5 +1,8 @@
 """Exercise Native access checks in disposable Windows benchmark directories."""
 import csv
+import ctypes
+from contextlib import ExitStack
+import sys
 import os
 from pathlib import Path
 import shutil
@@ -32,16 +35,22 @@ def run(tag,round_id):
             try:
                 time.sleep(1)
                 if round_id==1:
-                    denied=repo/'deny'
-                    denied.write_bytes(b'read denied')
-                    acl=['icacls',str(denied)]
-                    try:
-                        # Everyone, data rights only. Leave attributes and deletion available.
-                        subprocess.run([*acl,'/deny','*S-1-1-0:(RD,WD)'],check=True,capture_output=True)
+                    with ExitStack() as cleanup:
+                        for name,bits in [('deny','RD,WD'),('nosync','S')]:
+                            denied=repo/name
+                            denied.write_bytes(b'denied')
+                            acl=['icacls',str(denied)]
+                            cleanup.callback(subprocess.run,[*acl,'/reset'],check=True,capture_output=True)
+                            subprocess.run([*acl,'/deny',f'*S-1-1-0:({bits})'],check=True,capture_output=True)
+                        locked=repo/'locked'
+                        locked.write_bytes(b'locked')
+                        kernel=ctypes.windll.kernel32
+                        kernel.CreateFileW.restype=ctypes.c_void_p
+                        h=ctypes.c_void_p(kernel.CreateFileW(str(locked),0x80000000,0,None,3,0,None))
+                        assert h.value!=ctypes.c_void_p(-1).value
+                        cleanup.callback(kernel.CloseHandle,h)
                         check('access-check')
-                        print(tag,'ACL, link and resource checks passed',flush=True)
-                    finally:
-                        subprocess.run([*acl,'/reset'],check=True,capture_output=True)
+                        print(tag,'ACL, sharing, link and resource checks passed',flush=True)
                 lines=check('access-check bench').decode('ascii').splitlines()
                 samples=[[int(t)/16000 for t in line.split(',')] for line in lines]
                 assert len(samples)==30 and all(len(row)==len(names) and min(row)>0 for row in samples)
@@ -56,11 +65,15 @@ def run(tag,round_id):
 
 
 if __name__=='__main__':
-    with Path('build/access-exe.csv').open('w',newline='') as f:
+    prefix='effective' if '--effective' in sys.argv else 'access'
+    with Path(f'build/{prefix}-exe.csv').open('w',newline='') as f:
         out=csv.writer(f)
         out.writerow(['variant','round','sample',*[key+'_us' for key in names]])
         for i in range(1,7):
-            for tag in ('JK' if i%2 else 'KJ'):
+            order=('JK' if i%2 else 'KJ')
+            if prefix=='effective':
+                order=('JKL','KLJ','LJK','LKJ','KJL','JLK')[i-1]
+            for tag in order:
                 for j,row in enumerate(run(tag,i),1):
                     out.writerow([tag,i,j,*row])
                 f.flush()

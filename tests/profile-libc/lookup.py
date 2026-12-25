@@ -112,3 +112,32 @@ def access_missing(text,probe_exe=False):
         swap('if(test_missing && !(options&FILE_DIRECTORY_FILE)){',
              'if(test_missing && !(options&FILE_DIRECTORY_FILE) && !ns_exe_suffix(u.Buffer,u.Length/2)){')
     return text
+
+
+def effective(text):
+    """L: only metadata-only existence checks may succeed without an open."""
+    def swap(old,new):
+        nonlocal text
+        assert text.count(old)==1,old
+        text=text.replace(old,new)
+
+    swap('1,NULL,mode==R_OK || mode==F_OK)', '1,NULL,mode==F_OK?2:mode==R_OK)')
+    swap('    int rc=0;\n    if((mode&X_OK) && rt_mounts.count){',
+         '''    if(!h) return 0; /* F_OK with checked metadata and no owned handle. */
+    int rc=0;
+    if((mode&X_OK) && rt_mounts.count){''')
+    swap('            ULONG absent=absent_status(&oa);', '''            ULONG absent;
+            if(test_missing==2 && active>=0 && volumes[active].state>0 && u.Length){
+                /* Use the same local volume, alias, reparse, SYSTEM and
+                   FILE_READ_ATTRIBUTES|SYNCHRONIZE guards as H stat.
+                   EffectiveAccess alone cannot prove data sharing rights. */
+                Lookup meta;
+                int fast=by_name(&oa,&meta,0);
+                if(fast<0) return -1;
+                if(fast==1 && !(meta.data.attrs&FILE_ATTRIBUTE_DIRECTORY)){
+                    *h=NULL;
+                    return 0;
+                }
+                absent=fast==LOOKUP_PREFIX?0xc000003a:0;
+            }else absent=absent_status(&oa);''')
+    return text

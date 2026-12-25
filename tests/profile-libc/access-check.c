@@ -12,12 +12,18 @@ static unsigned long long times[RUNS][KINDS];
 
 static int permissions(void)
 {
+    struct stat warm;
+    CHECK(!stat("present",&warm) && !stat("present",&warm));
     CHECK(!mkdir("tree",0700));
     CHECK(!symlink("tree","alias") && !symlink("alias","chain"));
     CHECK(!access("tree",F_OK) && !access("tree",R_OK));
     CHECK(access("tree",8)<0 && errno==EINVAL);
     Resources start=resources();
     for(int i=0;i<128;i++){
+        CHECK(!access("locked",F_OK));
+        CHECK(access("locked",R_OK)<0 && errno==EBUSY);
+        CHECK(access("locked",W_OK)<0 && errno==EBUSY);
+        CHECK(access("nosync",F_OK)<0 && errno==EACCES);
         CHECK(!access("deny",F_OK));
         CHECK(access("deny",R_OK)<0 && errno==EACCES);
         CHECK(access("deny",W_OK)<0 && errno==EACCES);
@@ -48,6 +54,8 @@ int main(int argc,char **argv)
         snprintf(aliases[i],sizeof aliases[i],"tool%d",i);
         snprintf(missing[i],sizeof missing[i],"absent%d",i);
     }
+    struct stat warm;
+    CHECK(!stat("present",&warm));
     CHECK(!access(files[0],R_OK) && !access(aliases[0],X_OK));
     Resources start=resources();
     for(int j=0;j<RUNS;j++){

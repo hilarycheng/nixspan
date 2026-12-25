@@ -1,6 +1,6 @@
 # Run via llvm.cmd profile-libc after a clean Fish, utilities and Git build.
 lab=build/trace7
-if [[ ${NX_TEST_VARIANT:-} =~ ^[pt]([ABCEFGHIJK]|D0?)$ ]]; then lab=build/abc-$NX_TEST_VARIANT; fi
+if [[ ${NX_TEST_VARIANT:-} =~ ^[pt]([ABCEFGHIJKL]|D0?)$ ]]; then lab=build/abc-$NX_TEST_VARIANT; fi
 [[ -d build/newinstall/bin && -f build/git/git-2.56.1/libgit.a && ! -L $lab ]]
 python.exe -B tests/profile-libc/prepare.py
 out=$lab

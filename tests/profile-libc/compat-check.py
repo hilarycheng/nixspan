@@ -28,8 +28,9 @@ def verify(repo,lab,check,env,flags):
             return data.raw[21] if data.raw[6] else None
         finally:
             assert kernel.CloseHandle(h)
+    lazy=lab.name=='abc-F'
     assert mode(script) is None
-    assert check('ls -l legacy').startswith(b'-rwx')
+    assert check('ls -l legacy').startswith(b'-rw-' if lazy else b'-rwx')
     check('chmod -x legacy')
     assert mode(script)==0 and check('ls -l legacy').startswith(b'-rw-')
     # An unrelated named EA must survive mode changes.
@@ -42,7 +43,7 @@ def verify(repo,lab,check,env,flags):
     check('chmod +x ordinary')
     assert mode(plain)==1
     check('chmod -x ordinary')
-    assert mode(plain) is None
+    assert mode(plain)==(0 if lazy else None)
     h=handle(plain)
     try:
         key=bytes(4)+b'\x05OTHER\0'
@@ -51,7 +52,7 @@ def verify(repo,lab,check,env,flags):
         assert out.raw[14:15]==b'Z'
     finally:
         assert kernel.CloseHandle(h)
-    print('ordinary EA deleted, script override retained',flush=True)
+    print('explicit denials retained' if lazy else 'ordinary EA deleted, script override retained',flush=True)
     def setbit(h,bit):
         value=b'' if bit is None else bytes([bit])
         ea=bytes(5)+bytes([12,len(value),0])+b'NIXSPAN.MODE\0'+value
@@ -69,7 +70,7 @@ def verify(repo,lab,check,env,flags):
                         raise RuntimeError((i,p.wait(timeout=5)))
                     bit=[0,1,None][i%3]
                     setbit(h,bit)
-                    p.stdin.write(b'0' if bit==0 else b'1')
+                    p.stdin.write(b'0' if bit==0 or (lazy and bit is None) else b'1')
                     p.stdin.flush()
                 assert p.wait(timeout=10)==0,p.returncode
             finally:

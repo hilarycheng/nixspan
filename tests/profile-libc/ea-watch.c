@@ -11,7 +11,11 @@ int main(void)
     struct stat s;
     int fd=open(path,O_RDONLY);
     CHECK(fd>=0 && lseek(fd,2,SEEK_SET)==2);
+#ifdef FLOW_F
+    CHECK(!fstat(fd,&s) && !(s.st_mode&0100));
+#else
     CHECK(!fstat(fd,&s) && (s.st_mode&0100));
+#endif
     Resources start=resources();
     for(int i=0;i<96;i++){
         char expected;

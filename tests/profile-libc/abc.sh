@@ -1,13 +1,13 @@
 # No production targets or SDK archives are modified.
 for tag in ${NX_ABC_TAGS:-A B C D D0 pA pB pC pD pD0}; do
-    [[ $tag =~ ^p?([ABCE]|D0?)$ ]]
+    [[ $tag =~ ^p?([ABCEF]|D0?)$ ]]
     (
         export NX_TEST_VARIANT=$tag
         lab=build/abc-$tag
         [[ ! -L $lab ]]
         if [[ $tag == p* ]]; then
             source tests/profile-libc/build.sh
-            if [[ $tag == pE ]]; then cp build/abc-E/bin/fish-pool.exe "$lab/bin/"; fi
+            if [[ $tag == pE || $tag == pF ]]; then cp build/abc-${tag#p}/bin/fish-pool.exe "$lab/bin/"; fi
         else
             python.exe -B tests/profile-libc/prepare.py
             out=$lab
@@ -18,15 +18,16 @@ for tag in ${NX_ABC_TAGS:-A B C D D0 pA pB pC pD pD0}; do
             mkdir -p "$obj" "$sys"
             cp -r build/clang/sysroot/. "$sys/"
             runtime "$out/src"
-            if [[ $tag == E ]]; then
-                "${cc[@]}" "${sdk[@]}" /Fo"$obj/ea-watch.obj" tests/profile-libc/ea-watch.c
+            if [[ $tag == E || $tag == F ]]; then
+                "${cc[@]}" "${sdk[@]}" /DFLOW_$tag /Fo"$obj/ea-watch.obj" tests/profile-libc/ea-watch.c
                 NIXSPAN_TOOL_MODULES=1 link_native ea-watch "$obj/ea-watch.obj" "$obj/metrics-nt.obj"
                 sed "s@ src/@ $lab/src/@g" tools/utility-shells.sh > "$lab/shell.sh"
+                if [[ $tag == F ]]; then sed -i "s@build/fish/@build/fish/lazywork/@g" "$lab/shell.sh"; fi
                 source "$lab/shell.sh"
                 utility_shells
                 cp "$out/utility-shells/fish-pool.exe" "$native/"
             fi
-            if [[ $tag == D* || $tag == E ]]; then
+            if [[ $tag == D* || $tag == E || $tag == F ]]; then
                 "${cc[@]}" "${sdk[@]}" /Fo"$obj/ea-check.obj" tests/profile-libc/ea-check.c
                 NIXSPAN_TOOL_MODULES=1 link_native ea-check "$obj/ea-check.obj" "$obj/metrics-nt.obj"
                 for name in chmod ls; do

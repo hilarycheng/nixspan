@@ -65,21 +65,23 @@ link_tool(){
     check_native "$native/$name.exe"
 }
 runtime(){
+    local source_dir=${1:-src}
     cp include/*.h include/libc/*.h "$sys/include/"
     mkdir -p "$sys/include/sys"
     cp include/sys/*.h "$sys/include/sys/"
     local base=(runtime io tty nxproc heap mapping fs env args exec)
+    if [[ $source_dir != src ]]; then base+=(trace); fi
     local libc=(string convert calendar identity fnmatch regex stream format)
     local members=() unit
     local sources=()
-    for unit in "${base[@]}"; do sources+=("src/$unit.c"); done
+    for unit in "${base[@]}"; do sources+=("$source_dir/$unit.c"); done
     "${cc[@]}" "${platform[@]}" /Fo"$obj/" "${sources[@]}"
-    "${cc[@]}" "${platform[@]}" /Fo"$sys/lib/crt0.obj" src/startup.c
+    "${cc[@]}" "${platform[@]}" /Fo"$sys/lib/crt0.obj" "$source_dir/startup.c"
     "${cc[@]}" "${platform[@]}" /Fo"$obj/tool-stub.obj" src/tool-stub.c
     "${ld[@]}" /stack:8388608 /opt:ref /out:"$sys/lib/tool-stub.exe" "$obj/tool-stub.obj" ntdll.lib libcmt.lib libvcruntime.lib
     check_native "$sys/lib/tool-stub.exe"
     sources=()
-    for unit in "${libc[@]}"; do sources+=("src/$unit.c"); done
+    for unit in "${libc[@]}"; do sources+=("$source_dir/$unit.c"); done
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/" "${sources[@]}"
     for unit in "${base[@]}" "${libc[@]}"; do members+=("$obj/$unit.obj"); done
     "$tools/llvm-lib.exe" /out:"$sys/lib/libc.lib" "${members[@]}"
@@ -423,6 +425,7 @@ case ${1:-all} in
     worker-pool|pool-timing) source tests/lifecycle/worker-pool.sh ;;
     session-daemon) source tests/lifecycle/session-daemon.sh ;;
     shared-pool) source tools/shared-pool.sh ;;
+    profile-libc) source tests/profile-libc/build.sh ;;
     generic-warm) source tests/lifecycle/generic-warm.sh ;;
     creation) source tests/lifecycle/creation.sh ;;
     lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;

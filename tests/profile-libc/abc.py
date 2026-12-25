@@ -17,7 +17,7 @@ def load(path):
 timer=load('../profile-prompt/measure.py')
 fixture=timer.fixture
 
-def bench(tag):
+def bench(tag,repo=None):
     root=Path('build/abc-'+tag).resolve()
     msys=tag=='msys'
     env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
@@ -37,7 +37,7 @@ def bench(tag):
             server=subprocess.Popen([root/'bin/nxpool.exe','session','16'],cwd=root,env=env,creationflags=flags)
             time.sleep(1)
         p=timer.timed_run([exe,'-N','-P','-i','-C',setup,'-c',cmd],timeout=150,capture_output=True,check=True,
-                          cwd=root/'home/case-io/repo',env=env,stdin=subprocess.DEVNULL,creationflags=flags)
+                          cwd=repo or root/'home/case-io/repo',env=env,stdin=subprocess.DEVNULL,creationflags=flags)
     finally:
         if server and server.wait(timeout=20):
             raise RuntimeError('daemon failed')
@@ -56,7 +56,9 @@ if __name__=='__main__':
     with Path('build/abc-times.csv').open('w',newline='') as f:
         w=csv.writer(f)
         w.writerow(['variant','round','sample','prompt_ms'])
-        for i,order in enumerate([['A','B','C','msys'],['B','C','msys','A'],['C','msys','A','B']],1):
+        tags=['A','B','C','D0','D']
+        for i in range(1,6):
+            order=tags[i-1:]+tags[:i-1]
             for tag in order:
                 for j,t in enumerate(bench(tag),1):
                     w.writerow([tag,i,j,t])

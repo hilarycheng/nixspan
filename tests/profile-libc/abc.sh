@@ -1,5 +1,6 @@
 # No production targets or SDK archives are modified.
-for tag in A B C pA pB pC; do
+for tag in ${NX_ABC_TAGS:-A B C D D0 pA pB pC pD pD0}; do
+    [[ $tag =~ ^p?([ABC]|D0?)$ ]]
     (
         export NX_TEST_VARIANT=$tag
         lab=build/abc-$tag
@@ -16,6 +17,13 @@ for tag in A B C pA pB pC; do
             mkdir -p "$obj" "$sys"
             cp -r build/clang/sysroot/. "$sys/"
             runtime "$out/src"
+            if [[ $tag == D* ]]; then
+                "${cc[@]}" "${sdk[@]}" /Fo"$obj/ea-check.obj" tests/profile-libc/ea-check.c
+                NIXSPAN_TOOL_MODULES=1 link_native ea-check "$obj/ea-check.obj" "$obj/metrics-nt.obj"
+                for name in chmod ls; do
+                    NIXSPAN_TOOL_MODULES=1 link_native "$name" "build/clang/obj/utils/$name.o" build/clang/obj/utils/gnu.lib
+                done
+            fi
             export NIXSPAN_LIBDIR="$PWD/$sys/lib" NIXSPAN_CLANG=clang
             export PATH="$PWD/build/private/usr/bin:$PWD/$tools:$PATH"
             export NIXSPAN_RESOURCE_DIR=$(clang -print-resource-dir)

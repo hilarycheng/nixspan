@@ -10,8 +10,8 @@ spec.loader.exec_module(m)
 with Path('build/abc-profile.csv').open('w',newline='') as f:
     writer=csv.writer(f)
     writer.writerow(['variant','command','stat_lstat_ms','excluding_script_mode_ms','script_mode_ms',
-                     'header_ms','header_reads','NtCreateFile','NtClose','NtReadFile','all_Nt'])
-    for tag in 'ABC':
+                     'header_ms','header_reads','NtCreateFile','NtClose','NtReadFile','all_Nt','EA_reads','directory_queries','scans'])
+    for tag in ('A','B','C','D0','D'):
         lab=Path('build/abc-p'+tag).resolve()
         m.LAB=lab
         m.REPO=lab/"home/case-io/repo"
@@ -26,7 +26,7 @@ with Path('build/abc-profile.csv').open('w',newline='') as f:
             detection=get('script_mode')
             frames.append([total/1000,(total-detection)/1000,detection/1000,get('script_header')/1000,
                            get('script_header',3),get('NtCreateFile',0),get('NtClose',0),
-                           get('NtReadFile',0),get('[module]',3)])
+                           get('NtReadFile',0),get('[module]',3),get('NtQueryEaFile',0),get('NtQueryDirectoryFile',0),get('ea_scan',0)])
         for i,name in enumerate(m.COMMANDS+['[prompt]']):
             samples=frames[i::7] if i<7 else [[sum(c) for c in zip(*frames[j+1:j+7])] for j in range(0,len(frames),7)]
             row=[tag,name,*[round(median(c),4) for c in zip(*samples)]]

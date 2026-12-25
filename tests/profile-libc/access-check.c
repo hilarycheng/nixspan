@@ -6,7 +6,7 @@
 #include "metrics.h"
 
 #define CHECK(c) do { if(!(c)) return __LINE__; } while(0)
-enum { FILES=16, RUNS=35, KINDS=9 };
+enum { FILES=16, RUNS=35, KINDS=10 };
 static char files[FILES][24],aliases[FILES][24],missing[FILES][24];
 static unsigned long long times[RUNS][KINDS];
 
@@ -45,9 +45,37 @@ static int permissions(void)
     return 0;
 }
 
+/* Parent changes a private fixture between access and fopen. */
+static int changes(void)
+{
+    const char *path="changing";
+    struct stat st;
+    CHECK(!stat(path,&st) && !stat(path,&st));
+    FILE *warm=fopen(path,"r");
+    CHECK(warm && !fclose(warm));
+    Resources start=resources();
+    for(int i=0;i<32;i++){
+        char action;
+        CHECK(!access(path,R_OK) && !access(path,R_OK));
+        CHECK(write(1,"?",1)==1 && read(0,&action,1)==1);
+        int expected=action=='D'?EACCES:action=='S'?EBUSY:action=='U'?ENOENT:0;
+        FILE *f=fopen(path,"r");
+        if(expected){
+            CHECK(!f && errno==expected);
+            CHECK(access(path,R_OK)<0 && errno==expected);
+        }else{
+            CHECK(f && fgetc(f)=='B' && fgetc(f)==EOF && !fclose(f));
+            CHECK(!access(path,R_OK));
+        }
+        CHECK(resources_match(start));
+        CHECK(write(1,"!",1)==1 && read(0,&action,1)==1 && action=='A');
+    }
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
-    (void)argv;
+    if(argc==2 && argv[1][0]=='c') return changes();
     if(argc==1) return permissions();
     for(int i=0;i<FILES;i++){
         snprintf(files[i],sizeof files[i],"tool%d.exe",i);
@@ -56,6 +84,8 @@ int main(int argc,char **argv)
     }
     struct stat warm;
     CHECK(!stat("present",&warm));
+    FILE *warmfile=fopen("present","r");
+    CHECK(warmfile && !fclose(warmfile));
     CHECK(!access(files[0],R_OK) && !access(aliases[0],X_OK));
     Resources start=resources();
     for(int j=0;j<RUNS;j++){
@@ -73,6 +103,12 @@ int main(int argc,char **argv)
                 case 5: CHECK(access(missing[i],R_OK)<0 && errno==ENOENT); break;
                 case 7: CHECK(!access("present",R_OK)); break;
                 case 8: CHECK(!access("present",F_OK)); break;
+                case 9: {
+                    CHECK(!access("present",R_OK));
+                    FILE *f=fopen("present","r");
+                    CHECK(f && !fclose(f));
+                    break;
+                }
                 case 6: CHECK(access(missing[i],F_OK)<0 && errno==ENOENT); break;
                 }
             }

@@ -63,14 +63,19 @@ def prepare(root,repo,n):
                 raise
 
 
+direct='--direct' in sys.argv
+tags='KLM' if direct else 'JKL'
+prefix='direct' if direct else 'effective'
+
+
 def matrix():
-    with Path('build/effective-times.csv').open('w',newline='') as stream:
+    with Path(f'build/{prefix}-times.csv').open('w',newline='') as stream:
         out=csv.writer(stream)
         out.writerow('files config variant round sample prompt_ms'.split())
         for n in (32,1000,10000):
             with ExitStack() as stack:
                 cases={}
-                for tag in 'JKL':
+                for tag in tags:
                     root=Path('build/abc-'+tag).resolve()
                     base=root/'home/case-io/repo'
                     repo=Path(stack.enter_context(tempfile.TemporaryDirectory(dir=base.parent)))
@@ -82,7 +87,7 @@ def matrix():
                     prepare(root,repo,n)
                     cases[tag]=(root,repo)
                     print(tag,n,'ready',flush=True)
-                for i,order in enumerate(('JKL','KLJ','LJK'),1):
+                for i,order in enumerate((tags,tags[1:]+tags[0],tags[2:]+tags[:2]),1):
                     for present in ((False,True) if i%2 else (True,False)):
                         label='present' if present else 'missing'
                         print(n,label,i,flush=True)
@@ -97,10 +102,10 @@ def matrix():
 
 def trace():
     script=Path(__file__).with_name('paths.py')
-    with Path('build/effective-counts.csv').open('w',newline='') as f:
+    with Path(f'build/{prefix}-counts.csv').open('w',newline='') as f:
         out=csv.writer(f)
         out.writerow('variant config create open query successful_opens failed_opens access_read access_exists'.split())
-        for tag in 'JKL':
+        for tag in tags:
             root=Path('build/abc-t'+tag).resolve()
             for present in (False,True):
                 with configs(root,present):

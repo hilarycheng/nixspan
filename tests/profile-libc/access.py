@@ -10,8 +10,57 @@ from statistics import median
 import subprocess
 import tempfile
 import time
+import threading
 
-names=['exe_R','exe_F','exe_X','alias_X','alias_stat','missing_R','missing_F','present_R','present_F']
+names=['exe_R','exe_F','exe_X','alias_X','alias_stat','missing_R','missing_F','present_R','present_F','pair']
+
+
+def verify_changes(lab,repo,env,flags):
+    path=repo/'changing'
+    path.write_bytes(b'A')
+    kernel=ctypes.windll.kernel32
+    kernel.CreateFileW.restype=ctypes.c_void_p
+    args=[lab/'bin/fish-pool.exe','-N','-P','-c','access-check changes']
+    with subprocess.Popen(args,cwd=repo,env=env,creationflags=flags,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE) as child:
+        timer=threading.Timer(90,child.kill)
+        timer.start()
+        try:
+            def signal(reply):
+                child.stdin.write(reply)
+                child.stdin.flush()
+
+            for action in [b'D',b'S',b'U',b'B']*8:
+                # Wait for the child to finish both R_OK calls before mutating.
+                if child.stdout.read(1)!=b'?':
+                    raise RuntimeError((action,child.wait(timeout=5)))
+                with ExitStack() as cleanup:
+                    if action==b'D':
+                        acl=['icacls',str(path)]
+                        cleanup.callback(subprocess.run,[*acl,'/reset'],check=True,capture_output=True)
+                        subprocess.run([*acl,'/deny','*S-1-1-0:(RD)'],check=True,capture_output=True)
+                    elif action==b'S':
+                        handle=ctypes.c_void_p(kernel.CreateFileW(str(path),0x80000000,0,None,3,0,None))
+                        assert handle.value!=ctypes.c_void_p(-1).value
+                        cleanup.callback(kernel.CloseHandle,handle)
+                    elif action==b'U':
+                        path.unlink()
+                    else:
+                        other=repo/'replacement'
+                        other.write_bytes(b'B')
+                        other.replace(path)
+                    signal(action)
+                    if child.stdout.read(1)!=b'!':
+                        raise RuntimeError((action,child.wait(timeout=5)))
+                path.write_bytes(b'A')
+                signal(b'A')
+            assert child.wait(timeout=10)==0,child.returncode
+        finally:
+            timer.cancel()
+            timer.join()
+            if child.poll() is None:
+                child.kill()
+    print(lab.name,'32 access/fopen changes passed',flush=True)
 
 
 def run(tag,round_id):
@@ -35,6 +84,7 @@ def run(tag,round_id):
             try:
                 time.sleep(1)
                 if round_id==1:
+                    verify_changes(lab,repo,env,flags)
                     with ExitStack() as cleanup:
                         for name,bits in [('deny','RD,WD'),('nosync','S')]:
                             denied=repo/name
@@ -65,14 +115,16 @@ def run(tag,round_id):
 
 
 if __name__=='__main__':
-    prefix='effective' if '--effective' in sys.argv else 'access'
+    prefix='direct' if '--direct' in sys.argv else 'effective' if '--effective' in sys.argv else 'access'
     with Path(f'build/{prefix}-exe.csv').open('w',newline='') as f:
         out=csv.writer(f)
         out.writerow(['variant','round','sample',*[key+'_us' for key in names]])
         for i in range(1,7):
             order=('JK' if i%2 else 'KJ')
-            if prefix=='effective':
+            if prefix in ('effective','direct'):
                 order=('JKL','KLJ','LJK','LKJ','KJL','JLK')[i-1]
+                if prefix=='direct':
+                    order=order.translate(str.maketrans('JKL','KLM'))
             for tag in order:
                 for j,row in enumerate(run(tag,i),1):
                     out.writerow([tag,i,j,*row])

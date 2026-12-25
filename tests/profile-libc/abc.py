@@ -53,12 +53,13 @@ def bench(tag,repo=None):
     return times
 
 if __name__=='__main__':
-    with Path('build/abc-times.csv').open('w',newline='') as f:
+    with Path('build/compat-times.csv' if '--compat' in sys.argv else 'build/abc-times.csv').open('w',newline='') as f:
         w=csv.writer(f)
         w.writerow(['variant','round','sample','prompt_ms'])
-        tags=['A','B','C','D0','D']
-        for i in range(1,6):
-            order=tags[i-1:]+tags[:i-1]
+        tags=['D','E'] if '--compat' in sys.argv else ['A','B','C','D0','D']
+        for i in range(1,7 if len(tags)==2 else 6):
+            offset=(i-1)%len(tags)
+            order=tags[offset:]+tags[:offset]
             for tag in order:
                 for j,t in enumerate(bench(tag),1):
                     w.writerow([tag,i,j,t])

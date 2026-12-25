@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import time
 
-lab=Path('build/abc-D').resolve()
+import sys,runpy
+lab=Path('build/abc-E' if '--compat' in sys.argv else 'build/abc-D').resolve()
 home=lab/'home'
 env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
 env.update(HOME=str(home),PATH='/bin',LANG='C.UTF-8',TERM='xterm-256color',TEMP=str(lab/'tmp'),TMP=str(lab/'tmp'))
@@ -23,6 +24,8 @@ try:
             assert p.returncode==0 and not p.stderr,(cmd,p.returncode,p.stdout,p.stderr)
             return p.stdout
         check('ea-check')
+        if '--compat' in sys.argv:
+            runpy.run_path(str(Path(__file__).with_name('compat-check.py')))['verify'](repo,lab,check,env,flags)
         for count in [1,32]:
             files=' '.join('entry%d'%i for i in range(count))
             for sign in ['+','-']:

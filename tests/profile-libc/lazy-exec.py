@@ -6,7 +6,8 @@ import subprocess
 import tempfile
 import time
 
-lab=Path('build/abc-F').resolve()
+import sys
+lab=Path('build/abc-G' if '--shared' in sys.argv else 'build/abc-F').resolve()
 home=lab/'home'
 env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
 env.update(HOME=str(home),PATH='/bin',LANG='C.UTF-8',TERM='xterm-256color',TEMP=str(lab/'tmp'),TMP=str(lab/'tmp'))

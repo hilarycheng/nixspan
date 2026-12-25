@@ -74,3 +74,28 @@ int ns_script_kind(HANDLE file)
     return mode|((!(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) && host_ea(file)==1)?0100:0);''')
     host.write_text(s,encoding='utf8',newline='\n')
     return text
+
+def shared(text,src):
+    here=Path(__file__).parent
+    def patch(file,old,new):
+        path=src/file
+        s=path.read_text(encoding='utf8')
+        assert s.count(old)==1
+        path.write_text(s.replace(old,new),encoding='utf8',newline='\n')
+    marker='Launch *ns_prepare('
+    patch('win32-launch.c',marker,(here/'shared-host.inc').read_text()+marker)
+    marker='    BOOL bash=session.count'
+    patch('win32-launch.c',marker,'''    static INIT_ONCE init=INIT_ONCE_STATIC_INIT;
+    InitOnceExecuteOnce(&init,ea_start,NULL,NULL);
+'''+marker)
+    patch('runtime.c','    RtlExitUserProcess(rc&255);','''    extern void rt_ea_release(void);
+    rt_ea_release();
+    RtlExitUserProcess(rc&255);''')
+    marker='static int ea_write('
+    assert text.count(marker)==text.count('int x=ea_mode(h);')==1
+    text=text.replace(marker,(here/'shared.inc').read_text()+marker)
+    text=text.replace('int x=ea_mode(h);','int x=ea_cached(h,st->st_dev,&d);')
+    marker='    return s?error(s):0;'
+    a=text.index(marker,text.index('static int ea_write('))
+    return text[:a]+'''    if(!s && ea_attach()) __atomic_fetch_add(&ea_page->epoch,1,__ATOMIC_RELEASE);
+'''+text[a:]

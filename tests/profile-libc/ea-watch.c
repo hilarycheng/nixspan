@@ -11,7 +11,7 @@ int main(void)
     struct stat s;
     int fd=open(path,O_RDONLY);
     CHECK(fd>=0 && lseek(fd,2,SEEK_SET)==2);
-#ifdef FLOW_F
+#if defined(FLOW_F) || defined(FLOW_G)
     CHECK(!fstat(fd,&s) && !(s.st_mode&0100));
 #else
     CHECK(!fstat(fd,&s) && (s.st_mode&0100));

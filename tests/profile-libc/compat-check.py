@@ -1,5 +1,6 @@
 """Independent Windows EA writer and a long-lived Native reader."""
 import ctypes as c
+import mmap
 from pathlib import Path
 import subprocess
 import threading
@@ -28,7 +29,7 @@ def verify(repo,lab,check,env,flags):
             return data.raw[21] if data.raw[6] else None
         finally:
             assert kernel.CloseHandle(h)
-    lazy=lab.name=='abc-F'
+    lazy=lab.name in ('abc-F','abc-G')
     assert mode(script) is None
     assert check('ls -l legacy').startswith(b'-rw-' if lazy else b'-rwx')
     check('chmod -x legacy')
@@ -57,6 +58,28 @@ def verify(repo,lab,check,env,flags):
         value=b'' if bit is None else bytes([bit])
         ea=bytes(5)+bytes([12,len(value),0])+b'NIXSPAN.MODE\0'+value
         assert nt.NtSetEaFile(h,c.create_string_buffer(16),ea,len(ea))==0
+    if lab.name=='abc-G':
+        # Keep a view across independent shells and inspect publication and invalidation.
+        h=handle(script)
+        try:
+            setbit(h,None)
+        finally:
+            assert kernel.CloseHandle(h)
+        name=r'Local\nixspan-bench-ea-g1'
+        with mmap.mmap(-1,4096,tagname=name) as page:
+            assert not any(page[:])
+            check('ls -l legacy')
+            assert any(page[8:])
+            for i in range(8):
+                check('chmod '+('+' if i%2==0 else '-')+'x legacy')
+                assert int.from_bytes(page[:8],'little')==i+1
+                assert check('ls -l legacy').startswith(b'-rw-' if i%2 else b'-rwx')
+        kernel.OpenFileMappingW.restype=c.c_void_p
+        leaked=kernel.OpenFileMappingW(4,0,name)
+        if leaked:
+            kernel.CloseHandle(c.c_void_p(leaked))
+            raise AssertionError('mapping survived last client')
+        print('shared publication, 8 epoch changes and section teardown OK',flush=True)
     h=handle(script)
     try:
         setbit(h,None)
@@ -68,7 +91,7 @@ def verify(repo,lab,check,env,flags):
                 for i in range(96):
                     if p.stdout.read(1)!=b'?':
                         raise RuntimeError((i,p.wait(timeout=5)))
-                    bit=[0,1,None][i%3]
+                    bit=[1,0,1,None,0,None][i%6] if lab.name=='abc-G' else [0,1,None][i%3]
                     setbit(h,bit)
                     p.stdin.write(b'0' if bit==0 or (lazy and bit is None) else b'1')
                     p.stdin.flush()
@@ -83,3 +106,41 @@ def verify(repo,lab,check,env,flags):
     script.unlink()
     plain.unlink()
     print('96 cross-process changes OK',flush=True)
+
+
+def idle(lab,env,flags):
+    """Measure Fish after each prompt, with no external command running."""
+    import time
+    setup=('set -gx OMF_PATH /usr/share/omf; set -gx OMF_CONFIG /home/.config/omf; '
+           'set -g fish_function_path /home/.config/fish/functions /usr/share/fish/functions; '
+           'source $OMF_PATH/init.fish')
+    cmd=('for i in '+' '.join(map(str,range(35)))+
+         '; ls -la; fish_prompt; fish_right_prompt; echo READY; read -l ack; end')
+    args=[lab/'bin/fish-pool.exe','-N','-P','-i','-C',setup,'-c',cmd]
+    samples=[]
+    kernel=c.windll.kernel32
+    kernel.OpenFileMappingW.restype=c.c_void_p
+    name=r'Local\nixspan-bench-ea-g1'
+    with subprocess.Popen(args,cwd=lab/'home/case-io/repo',env=env,creationflags=flags,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as p:
+        timer=threading.Timer(90,p.kill)
+        timer.start()
+        try:
+            for line in p.stdout:
+                if b'READY' in line:
+                    time.sleep(.08)
+                    n=c.c_ulong()
+                    assert kernel.GetProcessHandleCount(c.c_void_p(int(p._handle)),c.byref(n))
+                    samples.append(n.value)
+                    view=kernel.OpenFileMappingW(4,0,name)
+                    assert view and kernel.CloseHandle(c.c_void_p(view))
+                    p.stdin.write(b'ok\n')
+                    p.stdin.flush()
+            assert not p.wait(timeout=10) and not p.stderr.read()
+        finally:
+            timer.cancel()
+            timer.join()
+            if p.poll() is None:
+                p.kill()
+    print('idle Fish handles',samples,flush=True)
+    assert len(samples)==35 and len(set(samples))==1

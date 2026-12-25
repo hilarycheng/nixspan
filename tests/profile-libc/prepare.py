@@ -9,7 +9,7 @@ root = Path.cwd()
 out = root/'build/trace7'
 tag = os.getenv('NX_TEST_VARIANT','')
 if tag:
-    if not re.fullmatch('p?(?:[ABCEF]|D0?)',tag):
+    if not re.fullmatch('p?(?:[ABCEFG]|D0?)',tag):
         raise ValueError(tag)
     out = root/'build'/('abc-'+tag)
 out.mkdir(exist_ok=True)
@@ -23,8 +23,10 @@ if tag:
     variant = runpy.run_path(str(Path(__file__).with_name("variants.py")))["variant"]
     fs = src/'fs.c'
     text = fs.read_text(encoding='utf8')
-    if tag.endswith(('E','F')):
-        text = runpy.run_path(str(Path(__file__).with_name('compat.py')))['compat'](text,src,tag.endswith('F'))
+    if tag.endswith(('E','F','G')):
+        text = runpy.run_path(str(Path(__file__).with_name('compat.py')))['compat'](text,src,tag.endswith(('F','G')))
+        if tag.endswith('G'):
+            text=runpy.run_path(str(Path(__file__).with_name('compat.py')))['shared'](text,src)
     else:
         text = variant(text,tag.lstrip('p'))
     fs.write_text(text,encoding='utf8',newline='\n')
@@ -45,7 +47,7 @@ native = re.compile(r'\b(Nt[A-Z]\w*)\(')
 
 def scope(m):
     prefix,name = m.groups()
-    if tag and name in ('script_header','script_mode','ea_mode','legacy_header','ea_scan','ea_absent','ACQUIRE_IMPL','METADATA_IMPL'):
+    if tag and name in ('script_header','script_mode','ea_mode','legacy_header','ea_scan','ea_empty','ea_cached','ea_absent','ACQUIRE_IMPL','METADATA_IMPL'):
         apis.setdefault(name,len(apis))
         return m[0]+' NX_SPAN('+str(apis[name])+'); '
     if 'static' in prefix or name.startswith(('rt_', '__','nx_')) or name in ('entry','_errno'):
@@ -85,7 +87,7 @@ log=out/'trace.bin'
 log.touch()
 (src/'ids.h').write_text(f'#define NX_FIRST_NT {len(apis)}\n#define NX_COUNT {len(names)}\n#define NX_OUTPUT L'+json.dumps('\\??\\'+str(log))+'\n')
 print(len(apis),len(nt))
-if tag=='pF':
+if tag in ('pF','pG'):
     # Reject any sample that reads ordinary file content under a stat family call.
     cond=' || '.join(f'p->id=={apis[key]}' for key in ('stat','lstat','fstatat','fstat'))
     trace=src/'trace.c'

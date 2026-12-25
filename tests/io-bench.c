@@ -37,6 +37,16 @@ static int cycles(void)
     for(int i=0;i<128;i++){
         CHECK(!opendir("absent") && errno==ENOENT);
         int fd=open(names[0],O_RDONLY);
+#ifdef NATIVE
+        struct stat actual,entry;
+        CHECK(fd>=0 && !fstat(fd,&actual));
+        CHECK(!lstat(names[0],&entry) && entry.st_ino==actual.st_ino &&
+              entry.st_dev==actual.st_dev && entry.st_size==3 && entry.st_mode==actual.st_mode);
+        CHECK(!fstatat(AT_FDCWD,names[0],&entry,AT_SYMLINK_NOFOLLOW) &&
+              entry.st_nlink==actual.st_nlink && entry.st_blocks==actual.st_blocks);
+        CHECK(lstat("absent",&entry)<0 && errno==ENOENT);
+        CHECK(!stat(".",&entry) && S_ISDIR(entry.st_mode));
+#endif
         CHECK(fd>=0 && !fdopendir(fd) && errno==ENOTDIR && !close(fd));
         fd=open(".",O_RDONLY|O_DIRECTORY);
         CHECK(fd>=0);

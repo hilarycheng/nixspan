@@ -116,3 +116,31 @@ MINI rebuilt from source using Clang in a new directory. Each uninstrumented rou
 End-to-end P50 fell 37.3%. The largest change came from ls -la, with round medians of 10.80, 11.05 and 11.02 ms.
 
 Thirty profiling runs showed 282 fwrite calls per listing. Buffering reduced write calls from 282 to one and direct NT calls from 1,300 to 176. The 35 listing lstat calls took 6.51 ms at P50. Five Git commands and date used 138 lstat calls totaling 16.98 ms. [libc-profile.md](libc-profile.md) [libc-profile-buffered.csv](libc-profile-buffered.csv)
+
+### Git prompt metadata queries
+
+The Windows baseline e548976 already includes stdout buffering.
+
+With a known local volume ID, libc can query metadata by name. Header-dependent checks can still require a second operation.
+
+Each build ran three rounds with five warmups and 30 observations. Times use milliseconds. Percentages use unrounded Windows P50 values.
+
+| workload | Linux P50 | before P50 | after P50 | P50 reduction | before P95 | after P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ls -la | 3.79 | 10.93 | 10.81 | 1.1% | 12.17 | 13.28 |
+| OMF left and right prompt | 13.64 | 66.34 | 60.94 | 8.1% | 72.68 | 64.80 |
+| end to end | 17.51 | 77.36 | 71.65 | 7.4% | 84.85 | 75.54 |
+
+Prompt P50 values were 60.97, 60.94 and 60.58 ms. The second P95 reached 78.19 ms. Listing P50 barely changed while P95 rose 1.11 ms. Direct listing calls increased from 176 to 179.
+
+Compare the separate libc profiles for buffered output and metadata lookups. [libc-profile-buffered.csv](libc-profile-buffered.csv) [libc-profile-stat.csv](libc-profile-stat.csv)
+
+| API | before | after |
+| --- | ---: | ---: |
+| NtCreateFile | 299 | 215 |
+| NtQueryInformationFile | 213 | 168 |
+| NtClose | 180 | 135 |
+| NtQueryInformationByName | 0 | 108 |
+| all Nt API | 1,080 | 1,014 |
+
+The 138 lstat calls used 345 nested NT calls instead of 391. Cumulative P50 fell from 16.98 to 12.98 ms.

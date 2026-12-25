@@ -1,0 +1,685 @@
+command,function,rounds,calls_total,inclusive_us_total,self_us_total,nt_calls_total,calls_p50,inclusive_us_p50,self_us_p50,nt_calls_p50
+ls --color=auto -la,NtClose,30,1110,67457.219,67457.219,1110,37.0,2203.513,2203.513,37.0
+ls --color=auto -la,NtCreateFile,30,1020,52580.311,52580.311,1020,34.0,1727.443,1727.443,34.0
+ls --color=auto -la,NtMapViewOfSection,30,60,179.541,179.541,60,2.0,5.929,5.929,2.0
+ls --color=auto -la,NtOpenFile,30,90,4402.558,4402.558,90,3.0,138.689,138.689,3.0
+ls --color=auto -la,NtOpenKey,30,30,168.377,168.377,30,1.0,5.323,5.323,1.0
+ls --color=auto -la,NtOpenSection,30,30,248.121,248.121,30,1.0,3.814,3.814,1.0
+ls --color=auto -la,NtQueryDirectoryFile,30,90,1713.696,1713.696,90,3.0,46.835,46.835,3.0
+ls --color=auto -la,NtQueryInformationByName,30,270,3691.821,3691.821,270,9.0,108.027,108.027,9.0
+ls --color=auto -la,NtQueryInformationFile,30,1020,8288.525,8288.525,1020,34.0,264.401,264.401,34.0
+ls --color=auto -la,NtQueryInformationProcess,30,240,1431.772,1431.772,240,8.0,35.935,35.935,8.0
+ls --color=auto -la,NtQueryObject,30,150,40.539,40.539,150,5.0,1.314,1.314,5.0
+ls --color=auto -la,NtQuerySystemTime,30,30,2.681,2.681,30,1.0,0.09,0.09,1.0
+ls --color=auto -la,NtQueryVolumeInformationFile,30,60,150.372,150.372,60,2.0,2.576,2.576,2.0
+ls --color=auto -la,NtReadFile,30,960,60289.275,60289.275,960,32.0,2031.676,2031.676,32.0
+ls --color=auto -la,NtReleaseMutant,30,60,38.911,38.911,60,2.0,1.074,1.074,2.0
+ls --color=auto -la,NtSetEvent,30,30,589.105,589.105,30,1.0,24.021,24.021,1.0
+ls --color=auto -la,NtUnmapViewOfSection,30,30,144.694,144.694,30,1.0,4.63,4.63,1.0
+ls --color=auto -la,NtWaitForSingleObject.groups,30,30,12.268,12.268,30,1.0,0.391,0.391,1.0
+ls --color=auto -la,NtWaitForSingleObject.guard,30,30,18.984,18.984,30,1.0,0.582,0.582,1.0
+ls --color=auto -la,NtWaitForSingleObject.reply,30,30,7389.685,7389.685,30,1.0,140.386,140.386,1.0
+ls --color=auto -la,[module],30,30,228522.3,0,5370,1.0,7411.9,0.0,179.0
+ls --color=auto -la,_exit,30,30,0.673,0.673,0,1.0,0.02,0.02,0.0
+ls --color=auto -la,atexit,30,30,3.775,3.775,0,1.0,0.11,0.11,0.0
+ls --color=auto -la,calloc,30,30,15.199,15.199,0,1.0,0.462,0.462,0.0
+ls --color=auto -la,clock_gettime,30,30,4.357,1.677,30,1.0,0.14,0.05,1.0
+ls --color=auto -la,close,30,150,10.95,10.95,0,5.0,0.346,0.346,0.0
+ls --color=auto -la,closedir,30,30,1983.152,3.655,30,1.0,56.009,0.12,1.0
+ls --color=auto -la,exit,30,30,8358.455,30.413,120,1.0,176.478,0.943,4.0
+ls --color=auto -la,fclose,30,60,8312.85,11.918,120,2.0,175.028,0.366,4.0
+ls --color=auto -la,ferror,30,60,1.977,1.977,0,2.0,0.04,0.04,0.0
+ls --color=auto -la,fflush,30,90,8146.558,23.384,120,3.0,169.318,0.788,4.0
+ls --color=auto -la,fputc,30,3150,458.297,115.299,0,105.0,10.658,3.842,0.0
+ls --color=auto -la,free,30,270,225.608,225.608,0,9.0,7.488,7.488,0.0
+ls --color=auto -la,fstatat,30,1050,192769.74,2317.9,4320,35.0,6462.665,67.872,144.0
+ls --color=auto -la,fwrite,30,8460,768.736,530.403,0,282.0,21.081,13.223,0.0
+ls --color=auto -la,getenv,30,3570,172.89,172.89,0,119.0,5.673,5.673,0.0
+ls --color=auto -la,getgid,30,1080,21.074,21.074,0,36.0,0.702,0.702,0.0
+ls --color=auto -la,getgrgid,30,30,2.028,1.436,0,1.0,0.07,0.05,0.0
+ls --color=auto -la,getpid,30,90,32.225,4.589,90,3.0,1.008,0.151,3.0
+ls --color=auto -la,getppid,30,90,242.448,71.583,90,3.0,7.928,2.368,3.0
+ls --color=auto -la,getpwuid,30,30,10.601,3.434,0,1.0,0.326,0.11,0.0
+ls --color=auto -la,gettimeofday,30,30,12.489,8.132,30,1.0,0.391,0.241,1.0
+ls --color=auto -la,getuid,30,1080,26.897,26.897,0,36.0,0.898,0.898,0.0
+ls --color=auto -la,gmtime_r,30,1050,67.085,67.085,0,35.0,2.218,2.218,0.0
+ls --color=auto -la,isatty,30,60,3.343,3.343,0,2.0,0.1,0.1,0.0
+ls --color=auto -la,localtime_r,30,1050,2075.539,1802.407,30,35.0,67.922,59.194,1.0
+ls --color=auto -la,lstat,30,1050,192883.538,113.797,4320,35.0,6466.313,3.652,144.0
+ls --color=auto -la,malloc,30,1380,1823.335,1823.335,0,46.0,59.048,59.048,0.0
+ls --color=auto -la,memcpy,30,19530,748.68,748.68,0,651.0,23.625,23.625,0.0
+ls --color=auto -la,memset,30,1230,310.149,310.149,0,41.0,5.419,5.419,0.0
+ls --color=auto -la,opendir,30,30,3429.118,473.79,90,1.0,106.328,15.086,3.0
+ls --color=auto -la,putchar,30,3150,574.16,115.864,0,105.0,14.503,3.862,0.0
+ls --color=auto -la,readdir,30,1080,1892.837,179.141,90,36.0,52.943,5.94,3.0
+ls --color=auto -la,realloc,30,30,25.431,2.5,0,1.0,0.828,0.08,0.0
+ls --color=auto -la,reallocarray,30,30,29.557,4.126,0,1.0,0.938,0.11,0.0
+ls --color=auto -la,setlocale,30,60,71.807,13.373,0,2.0,2.293,0.411,0.0
+ls --color=auto -la,snprintf,30,1050,237.757,41.846,0,35.0,7.867,1.395,0.0
+ls --color=auto -la,strcasecmp,30,30,8.814,4.567,0,1.0,0.261,0.13,0.0
+ls --color=auto -la,strchr,30,3210,65.369,65.369,0,107.0,2.152,2.152,0.0
+ls --color=auto -la,strcmp,30,2640,163.881,100.541,0,88.0,5.453,3.331,0.0
+ls --color=auto -la,strftime,30,1050,291.729,53.972,0,35.0,9.69,1.751,0.0
+ls --color=auto -la,strlen,30,24540,1505.673,981.257,0,818.0,48.356,30.96,0.0
+ls --color=auto -la,strncasecmp,30,30,4.246,4.246,0,1.0,0.12,0.12,0.0
+ls --color=auto -la,strncmp,30,4140,299.596,299.596,0,138.0,5.553,5.553,0.0
+ls --color=auto -la,strnlen,30,24600,526.504,526.504,0,820.0,17.504,17.504,0.0
+ls --color=auto -la,strrchr,30,30,1.255,1.255,0,1.0,0.04,0.04,0.0
+ls --color=auto -la,vsnprintf,30,2100,698.274,341.593,0,70.0,22.762,11.308,0.0
+ls --color=auto -la,write,30,30,8123.174,97.092,120,1.0,168.716,2.643,4.0
+[listing],NtClose,30,1110,67457.219,67457.219,1110,37.0,2203.513,2203.513,37.0
+[listing],NtCreateFile,30,1020,52580.311,52580.311,1020,34.0,1727.443,1727.443,34.0
+[listing],NtMapViewOfSection,30,60,179.541,179.541,60,2.0,5.929,5.929,2.0
+[listing],NtOpenFile,30,90,4402.558,4402.558,90,3.0,138.689,138.689,3.0
+[listing],NtOpenKey,30,30,168.377,168.377,30,1.0,5.323,5.323,1.0
+[listing],NtOpenSection,30,30,248.121,248.121,30,1.0,3.814,3.814,1.0
+[listing],NtQueryDirectoryFile,30,90,1713.696,1713.696,90,3.0,46.835,46.835,3.0
+[listing],NtQueryInformationByName,30,270,3691.821,3691.821,270,9.0,108.027,108.027,9.0
+[listing],NtQueryInformationFile,30,1020,8288.525,8288.525,1020,34.0,264.401,264.401,34.0
+[listing],NtQueryInformationProcess,30,240,1431.772,1431.772,240,8.0,35.935,35.935,8.0
+[listing],NtQueryObject,30,150,40.539,40.539,150,5.0,1.314,1.314,5.0
+[listing],NtQuerySystemTime,30,30,2.681,2.681,30,1.0,0.09,0.09,1.0
+[listing],NtQueryVolumeInformationFile,30,60,150.372,150.372,60,2.0,2.576,2.576,2.0
+[listing],NtReadFile,30,960,60289.275,60289.275,960,32.0,2031.676,2031.676,32.0
+[listing],NtReleaseMutant,30,60,38.911,38.911,60,2.0,1.074,1.074,2.0
+[listing],NtSetEvent,30,30,589.105,589.105,30,1.0,24.021,24.021,1.0
+[listing],NtUnmapViewOfSection,30,30,144.694,144.694,30,1.0,4.63,4.63,1.0
+[listing],NtWaitForSingleObject.groups,30,30,12.268,12.268,30,1.0,0.391,0.391,1.0
+[listing],NtWaitForSingleObject.guard,30,30,18.984,18.984,30,1.0,0.582,0.582,1.0
+[listing],NtWaitForSingleObject.reply,30,30,7389.685,7389.685,30,1.0,140.386,140.386,1.0
+[listing],[module],30,30,228522.3,0,5370,1.0,7411.9,0.0,179.0
+[listing],_exit,30,30,0.673,0.673,0,1.0,0.02,0.02,0.0
+[listing],atexit,30,30,3.775,3.775,0,1.0,0.11,0.11,0.0
+[listing],calloc,30,30,15.199,15.199,0,1.0,0.462,0.462,0.0
+[listing],clock_gettime,30,30,4.357,1.677,30,1.0,0.14,0.05,1.0
+[listing],close,30,150,10.95,10.95,0,5.0,0.346,0.346,0.0
+[listing],closedir,30,30,1983.152,3.655,30,1.0,56.009,0.12,1.0
+[listing],exit,30,30,8358.455,30.413,120,1.0,176.478,0.943,4.0
+[listing],fclose,30,60,8312.85,11.918,120,2.0,175.028,0.366,4.0
+[listing],ferror,30,60,1.977,1.977,0,2.0,0.04,0.04,0.0
+[listing],fflush,30,90,8146.558,23.384,120,3.0,169.318,0.788,4.0
+[listing],fputc,30,3150,458.297,115.299,0,105.0,10.658,3.842,0.0
+[listing],free,30,270,225.608,225.608,0,9.0,7.488,7.488,0.0
+[listing],fstatat,30,1050,192769.74,2317.9,4320,35.0,6462.665,67.872,144.0
+[listing],fwrite,30,8460,768.736,530.403,0,282.0,21.081,13.223,0.0
+[listing],getenv,30,3570,172.89,172.89,0,119.0,5.673,5.673,0.0
+[listing],getgid,30,1080,21.074,21.074,0,36.0,0.702,0.702,0.0
+[listing],getgrgid,30,30,2.028,1.436,0,1.0,0.07,0.05,0.0
+[listing],getpid,30,90,32.225,4.589,90,3.0,1.008,0.151,3.0
+[listing],getppid,30,90,242.448,71.583,90,3.0,7.928,2.368,3.0
+[listing],getpwuid,30,30,10.601,3.434,0,1.0,0.326,0.11,0.0
+[listing],gettimeofday,30,30,12.489,8.132,30,1.0,0.391,0.241,1.0
+[listing],getuid,30,1080,26.897,26.897,0,36.0,0.898,0.898,0.0
+[listing],gmtime_r,30,1050,67.085,67.085,0,35.0,2.218,2.218,0.0
+[listing],isatty,30,60,3.343,3.343,0,2.0,0.1,0.1,0.0
+[listing],localtime_r,30,1050,2075.539,1802.407,30,35.0,67.922,59.194,1.0
+[listing],lstat,30,1050,192883.538,113.797,4320,35.0,6466.313,3.652,144.0
+[listing],malloc,30,1380,1823.335,1823.335,0,46.0,59.048,59.048,0.0
+[listing],memcpy,30,19530,748.68,748.68,0,651.0,23.625,23.625,0.0
+[listing],memset,30,1230,310.149,310.149,0,41.0,5.419,5.419,0.0
+[listing],opendir,30,30,3429.118,473.79,90,1.0,106.328,15.086,3.0
+[listing],putchar,30,3150,574.16,115.864,0,105.0,14.503,3.862,0.0
+[listing],readdir,30,1080,1892.837,179.141,90,36.0,52.943,5.94,3.0
+[listing],realloc,30,30,25.431,2.5,0,1.0,0.828,0.08,0.0
+[listing],reallocarray,30,30,29.557,4.126,0,1.0,0.938,0.11,0.0
+[listing],setlocale,30,60,71.807,13.373,0,2.0,2.293,0.411,0.0
+[listing],snprintf,30,1050,237.757,41.846,0,35.0,7.867,1.395,0.0
+[listing],strcasecmp,30,30,8.814,4.567,0,1.0,0.261,0.13,0.0
+[listing],strchr,30,3210,65.369,65.369,0,107.0,2.152,2.152,0.0
+[listing],strcmp,30,2640,163.881,100.541,0,88.0,5.453,3.331,0.0
+[listing],strftime,30,1050,291.729,53.972,0,35.0,9.69,1.751,0.0
+[listing],strlen,30,24540,1505.673,981.257,0,818.0,48.356,30.96,0.0
+[listing],strncasecmp,30,30,4.246,4.246,0,1.0,0.12,0.12,0.0
+[listing],strncmp,30,4140,299.596,299.596,0,138.0,5.553,5.553,0.0
+[listing],strnlen,30,24600,526.504,526.504,0,820.0,17.504,17.504,0.0
+[listing],strrchr,30,30,1.255,1.255,0,1.0,0.04,0.04,0.0
+[listing],vsnprintf,30,2100,698.274,341.593,0,70.0,22.762,11.308,0.0
+[listing],write,30,30,8123.174,97.092,120,1.0,168.716,2.643,4.0
+git symbolic-ref --short HEAD,NtClose,30,540,29938.612,29938.612,540,18.0,963.629,963.629,18.0
+git symbolic-ref --short HEAD,NtCreateFile,30,960,43423.074,43423.074,960,32.0,1420.108,1420.108,32.0
+git symbolic-ref --short HEAD,NtMapViewOfSection,30,60,192.389,192.389,60,2.0,5.855,5.855,2.0
+git symbolic-ref --short HEAD,NtOpenFile,30,270,9377.468,9377.468,270,9.0,303.679,303.679,9.0
+git symbolic-ref --short HEAD,NtOpenSection,30,30,136.655,136.655,30,1.0,3.917,3.917,1.0
+git symbolic-ref --short HEAD,NtQueryInformationByName,30,420,4781.963,4781.963,420,14.0,137.401,137.401,14.0
+git symbolic-ref --short HEAD,NtQueryInformationFile,30,630,2945.062,2945.062,630,21.0,88.23,88.23,21.0
+git symbolic-ref --short HEAD,NtQueryInformationProcess,30,240,1107.927,1107.927,240,8.0,32.992,32.992,8.0
+git symbolic-ref --short HEAD,NtQueryObject,30,180,51.909,51.909,180,6.0,1.677,1.677,6.0
+git symbolic-ref --short HEAD,NtQuerySystemTime,30,30,2.752,2.752,30,1.0,0.09,0.09,1.0
+git symbolic-ref --short HEAD,NtQueryVolumeInformationFile,30,60,78.399,78.399,60,2.0,2.551,2.551,2.0
+git symbolic-ref --short HEAD,NtReadFile,30,450,20077.582,20077.582,450,15.0,652.176,652.176,15.0
+git symbolic-ref --short HEAD,NtReleaseMutant,30,30,10.494,10.494,30,1.0,0.346,0.346,1.0
+git symbolic-ref --short HEAD,NtUnmapViewOfSection,30,30,166.83,166.83,30,1.0,4.884,4.884,1.0
+git symbolic-ref --short HEAD,NtWaitForSingleObject.groups,30,30,12.543,12.543,30,1.0,0.407,0.407,1.0
+git symbolic-ref --short HEAD,NtWriteFile,30,30,63.848,63.848,30,1.0,2.094,2.094,1.0
+git symbolic-ref --short HEAD,[module],30,30,136993.5,0,3990,1.0,4504.45,0.0,133.0
+git symbolic-ref --short HEAD,_exit,30,30,0.914,0.914,0,1.0,0.03,0.03,0.0
+git symbolic-ref --short HEAD,access,30,390,29231.899,1133.13,810,13.0,953.686,36.977,27.0
+git symbolic-ref --short HEAD,calloc,30,660,151.607,151.607,0,22.0,4.936,4.936,0.0
+git symbolic-ref --short HEAD,clock_gettime,30,30,7.763,5.011,30,1.0,0.231,0.141,1.0
+git symbolic-ref --short HEAD,close,30,300,11522.475,26.371,180,10.0,356.604,0.873,6.0
+git symbolic-ref --short HEAD,exit,30,30,262.212,9.982,30,1.0,8.674,0.331,1.0
+git symbolic-ref --short HEAD,fclose,30,90,5854.755,21.61,90,3.0,182.126,0.678,3.0
+git symbolic-ref --short HEAD,fflush,30,120,89.887,23.076,30,4.0,2.877,0.668,1.0
+git symbolic-ref --short HEAD,fgetc,30,25470,7756.255,463.065,180,849.0,238.621,15.437,6.0
+git symbolic-ref --short HEAD,fileno,30,30,0.703,0.703,0,1.0,0.02,0.02,0.0
+git symbolic-ref --short HEAD,fopen,30,90,5431.107,24.172,180,3.0,167.454,0.788,6.0
+git symbolic-ref --short HEAD,fputc,30,30,5.322,1.295,0,1.0,0.181,0.04,0.0
+git symbolic-ref --short HEAD,fputs,30,30,119.137,2.541,0,1.0,3.577,0.09,0.0
+git symbolic-ref --short HEAD,fread,30,180,7293.191,79.354,180,6.0,223.166,2.582,6.0
+git symbolic-ref --short HEAD,free,30,3150,994.64,994.64,0,105.0,24.439,24.439,0.0
+git symbolic-ref --short HEAD,fstat,30,30,8.777,7.009,0,1.0,0.291,0.231,0.0
+git symbolic-ref --short HEAD,fstatat,30,540,33949.797,685.275,990,18.0,1096.224,22.51,33.0
+git symbolic-ref --short HEAD,fwrite,30,60,118.163,17.905,0,2.0,3.542,0.543,0.0
+git symbolic-ref --short HEAD,getc,30,25470,8886.826,1130.571,180,849.0,273.538,32.711,6.0
+git symbolic-ref --short HEAD,getcwd,30,90,105.805,105.805,0,3.0,3.465,3.465,0.0
+git symbolic-ref --short HEAD,getenv,30,1740,423.689,423.689,0,58.0,13.894,13.894,0.0
+git symbolic-ref --short HEAD,geteuid,30,60,1.526,1.526,0,2.0,0.05,0.05,0.0
+git symbolic-ref --short HEAD,getgid,30,450,8.435,8.435,0,15.0,0.281,0.281,0.0
+git symbolic-ref --short HEAD,getpid,30,90,34.826,4.991,90,3.0,1.025,0.156,3.0
+git symbolic-ref --short HEAD,getppid,30,90,173.317,77.053,90,3.0,5.189,2.3,3.0
+git symbolic-ref --short HEAD,gettimeofday,30,30,38.854,31.091,30,1.0,1.185,0.959,1.0
+git symbolic-ref --short HEAD,getuid,30,450,9.922,9.922,0,15.0,0.331,0.331,0.0
+git symbolic-ref --short HEAD,isatty,30,150,4.178,4.178,0,5.0,0.141,0.141,0.0
+git symbolic-ref --short HEAD,lstat,30,540,34011.816,62.019,990,18.0,1098.438,2.039,33.0
+git symbolic-ref --short HEAD,malloc,30,4710,2205.058,2205.058,0,157.0,66.534,66.534,0.0
+git symbolic-ref --short HEAD,memcmp,30,240,9.55,9.55,0,8.0,0.311,0.311,0.0
+git symbolic-ref --short HEAD,memcpy,30,7290,519.169,519.169,0,243.0,15.688,15.688,0.0
+git symbolic-ref --short HEAD,memmove,30,300,7.401,7.401,0,10.0,0.251,0.251,0.0
+git symbolic-ref --short HEAD,memset,30,330,23.358,23.358,0,11.0,0.728,0.728,0.0
+git symbolic-ref --short HEAD,open,30,270,13752.893,376.322,420,9.0,435.99,12.245,14.0
+git symbolic-ref --short HEAD,putchar,30,30,6.869,1.547,0,1.0,0.231,0.05,0.0
+git symbolic-ref --short HEAD,puts,30,30,128.426,2.42,0,1.0,3.904,0.08,0.0
+git symbolic-ref --short HEAD,read,30,360,13904.447,172.211,360,12.0,430.799,1.32,12.0
+git symbolic-ref --short HEAD,realloc,30,2100,697.581,136.543,0,70.0,23.171,4.49,0.0
+git symbolic-ref --short HEAD,setenv,30,90,76.731,58.434,0,3.0,2.229,1.622,0.0
+git symbolic-ref --short HEAD,setlocale,30,30,124.311,12.031,0,1.0,4.039,0.316,0.0
+git symbolic-ref --short HEAD,sigaction,30,30,3.907,3.907,0,1.0,0.121,0.121,0.0
+git symbolic-ref --short HEAD,sigaddset,30,30,0.723,0.723,0,1.0,0.02,0.02,0.0
+git symbolic-ref --short HEAD,sigemptyset,30,30,0.693,0.693,0,1.0,0.02,0.02,0.0
+git symbolic-ref --short HEAD,signal,30,30,5.604,1.697,0,1.0,0.176,0.06,0.0
+git symbolic-ref --short HEAD,sigprocmask,30,30,5.011,5.011,0,1.0,0.121,0.121,0.0
+git symbolic-ref --short HEAD,stat,30,150,9428.53,549.523,390,5.0,306.947,13.417,13.0
+git symbolic-ref --short HEAD,strcasecmp,30,450,65.837,21.872,0,15.0,2.164,0.693,0.0
+git symbolic-ref --short HEAD,strchr,30,180,6.748,6.748,0,6.0,0.221,0.221,0.0
+git symbolic-ref --short HEAD,strchrnul,30,120,3.595,3.595,0,4.0,0.121,0.121,0.0
+git symbolic-ref --short HEAD,strcmp,30,15360,3711.922,1800.945,0,512.0,78.864,19.347,0.0
+git symbolic-ref --short HEAD,strcspn,30,30,14.21,7.461,0,1.0,0.472,0.256,0.0
+git symbolic-ref --short HEAD,strdup,30,1140,388.633,58.214,0,38.0,12.884,1.868,0.0
+git symbolic-ref --short HEAD,strlen,30,2490,217.704,102.952,0,83.0,7.222,3.422,0.0
+git symbolic-ref --short HEAD,strncasecmp,30,450,43.965,43.965,0,15.0,1.436,1.436,0.0
+git symbolic-ref --short HEAD,strncmp,30,15420,1912.313,1912.313,0,514.0,59.294,59.294,0.0
+git symbolic-ref --short HEAD,strndup,30,1140,330.418,98.534,0,38.0,11.021,3.281,0.0
+git symbolic-ref --short HEAD,strnlen,30,3720,179.634,179.634,0,124.0,5.933,5.933,0.0
+git symbolic-ref --short HEAD,strrchr,30,360,13.688,13.688,0,12.0,0.452,0.452,0.0
+git symbolic-ref --short HEAD,strtoll,30,30,4.137,4.137,0,1.0,0.141,0.141,0.0
+git symbolic-ref --short HEAD,vsnprintf,30,720,378.941,240.54,0,24.0,12.558,7.995,0.0
+git symbolic-ref --short HEAD,write,30,30,66.81,2.962,30,1.0,2.194,0.1,1.0
+[prompt],NtClose,30,4050,232180.691,232180.691,4050,135.0,7719.817,7719.817,135.0
+[prompt],NtCreateFile,30,6450,307246.019,307246.019,6450,215.0,10114.089,10114.089,215.0
+[prompt],NtMapViewOfSection,30,360,1076.71,1076.71,360,12.0,35.461,35.461,12.0
+[prompt],NtOpenFile,30,3030,105297.94,105297.94,3030,101.0,3492.577,3492.577,101.0
+[prompt],NtOpenKey,30,30,205.698,205.698,30,1.0,6.465,6.465,1.0
+[prompt],NtOpenSection,30,180,732.962,732.962,180,6.0,23.619,23.619,6.0
+[prompt],NtQueryDirectoryFile,30,240,3346.668,3346.668,240,8.0,74.556,74.556,8.0
+[prompt],NtQueryInformationByName,30,3240,33954.229,33954.229,3240,108.0,1089.759,1089.759,108.0
+[prompt],NtQueryInformationFile,30,5040,28946.529,28946.529,5040,168.0,927.066,927.066,168.0
+[prompt],NtQueryInformationProcess,30,1440,6723.955,6723.955,1440,48.0,205.284,205.284,48.0
+[prompt],NtQueryObject,30,990,280.128,280.128,990,33.0,9.343,9.343,33.0
+[prompt],NtQuerySystemTime,30,210,19.416,19.416,210,7.0,0.624,0.624,7.0
+[prompt],NtQueryVolumeInformationFile,30,570,1340.861,1340.861,570,19.0,33.33,33.33,19.0
+[prompt],NtReadFile,30,3360,175138.862,175138.862,3360,112.0,5823.696,5823.696,112.0
+[prompt],NtReleaseMutant,30,210,86.744,86.744,210,7.0,2.864,2.864,7.0
+[prompt],NtSetEvent,30,30,303.12,303.12,30,1.0,0.395,0.395,1.0
+[prompt],NtSetInformationFile,30,480,326.844,326.844,480,16.0,8.955,8.955,16.0
+[prompt],NtUnmapViewOfSection,30,180,973.071,973.071,180,6.0,31.668,31.668,6.0
+[prompt],NtWaitForSingleObject.groups,30,180,79.709,79.709,180,6.0,2.428,2.428,6.0
+[prompt],NtWaitForSingleObject.guard,30,30,11.048,11.048,30,1.0,0.35,0.35,1.0
+[prompt],NtWaitForSingleObject.reply,30,30,16225.606,16225.606,30,1.0,218.118,218.118,1.0
+[prompt],NtWriteFile,30,90,190.826,190.826,90,3.0,6.337,6.337,3.0
+[prompt],[module],30,180,1074725.5,0,30420,6.0,35497.45,0.0,1014.0
+[prompt],_exit,30,180,4.298,4.298,0,6.0,0.141,0.141,0.0
+[prompt],access,30,1770,137612.372,5848.932,3780,59.0,4566.789,174.002,126.0
+[prompt],atexit,30,30,3.956,3.956,0,1.0,0.113,0.113,0.0
+[prompt],bsearch,30,300,54.831,40.216,0,10.0,1.816,1.349,0.0
+[prompt],calloc,30,5700,7705.131,7705.131,0,190.0,233.585,233.585,0.0
+[prompt],chdir,30,30,3807.485,37.196,90,1.0,106.904,1.204,3.0
+[prompt],clock_gettime,30,210,50.182,30.766,210,7.0,1.561,0.926,7.0
+[prompt],close,30,1860,71747.615,168.63,1110,62.0,2364.009,5.612,37.0
+[prompt],closedir,30,120,8293.263,16.812,120,4.0,259.281,0.562,4.0
+[prompt],exit,30,180,17398.897,121.326,210,6.0,259.549,3.924,7.0
+[prompt],fclose,30,450,42645.838,103.499,510,15.0,1125.692,3.397,17.0
+[prompt],ferror,30,60,4.38,4.38,0,2.0,0.134,0.134,0.0
+[prompt],fflush,30,690,16937.112,96.087,210,23.0,243.931,3.066,7.0
+[prompt],fgetc,30,110370,31316.531,2030.347,780,3679.0,1012.088,67.003,26.0
+[prompt],fileno,30,150,3.695,3.695,0,5.0,0.12,0.12,0.0
+[prompt],fopen,30,510,29364.331,112.259,900,17.0,950.376,3.709,30.0
+[prompt],fputc,30,150,84.603,9.802,0,5.0,2.697,0.318,0.0
+[prompt],fputs,30,30,119.137,2.541,0,1.0,3.577,0.09,0.0
+[prompt],fread,30,780,29286.183,307.752,780,26.0,945.336,10.108,26.0
+[prompt],free,30,27300,5600.237,5600.237,0,910.0,167.862,167.862,0.0
+[prompt],fstat,30,420,4499.759,191.018,810,14.0,131.108,6.336,27.0
+[prompt],fstatat,30,4140,390434.994,6113.29,10350,138.0,12964.085,190.094,345.0
+[prompt],fwrite,30,330,270.561,74.848,0,11.0,8.546,2.492,0.0
+[prompt],getc,30,110370,36028.511,4711.981,780,3679.0,1156.766,141.265,26.0
+[prompt],getcwd,30,630,611.183,611.183,0,21.0,17.641,17.641,0.0
+[prompt],getenv,30,8940,2029.705,2029.705,0,298.0,67.183,67.183,0.0
+[prompt],geteuid,30,300,7.73,7.73,0,10.0,0.261,0.261,0.0
+[prompt],getgid,30,3630,69.006,69.006,0,121.0,2.298,2.298,0.0
+[prompt],getpid,30,540,196.093,28.951,540,18.0,6.507,0.955,18.0
+[prompt],getppid,30,540,1213.869,551.453,540,18.0,30.44,13.375,18.0
+[prompt],gettimeofday,30,210,246.672,196.49,210,7.0,8.019,6.216,7.0
+[prompt],getuid,30,3630,84.59,84.59,0,121.0,2.826,2.826,0.0
+[prompt],gmtime_r,30,30,14.825,14.825,0,1.0,0.463,0.463,0.0
+[prompt],isatty,30,660,18.922,18.922,0,22.0,0.633,0.633,0.0
+[prompt],localtime_r,30,30,2041.343,1646.347,30,1.0,62.437,54.211,1.0
+[prompt],lseek,30,720,736.866,336.792,720,24.0,13.808,2.508,24.0
+[prompt],lstat,30,4140,390853.956,418.963,10350,138.0,12978.014,13.924,345.0
+[prompt],malloc,30,30420,15012.312,15012.312,0,1014.0,463.329,463.329,0.0
+[prompt],memchr,30,480,18.437,18.437,0,16.0,0.612,0.612,0.0
+[prompt],memcmp,30,6000,247.09,247.09,0,200.0,8.197,8.197,0.0
+[prompt],memcpy,30,53160,3831.486,3831.486,0,1772.0,117.775,117.775,0.0
+[prompt],memmove,30,1740,42.023,42.023,0,58.0,1.405,1.405,0.0
+[prompt],memset,30,6570,261.632,261.632,0,219.0,8.657,8.657,0.0
+[prompt],open,30,1860,104915.751,3133.694,2940,62.0,3350.732,90.878,98.0
+[prompt],opendir,30,120,8871.177,144.061,240,4.0,273.207,4.725,8.0
+[prompt],printf,30,60,131.857,11.581,0,2.0,4.268,0.286,0.0
+[prompt],putchar,30,60,11.866,2.832,0,2.0,0.394,0.091,0.0
+[prompt],puts,30,30,128.426,2.42,0,1.0,3.904,0.08,0.0
+[prompt],qsort,30,120,94.194,5.216,0,4.0,3.045,0.176,0.0
+[prompt],qsort_r,30,120,88.978,42.011,0,4.0,2.874,1.319,0.0
+[prompt],read,30,1950,81474.527,348.272,1950,65.0,2710.856,7.181,65.0
+[prompt],readdir,30,480,3397.416,50.748,240,16.0,76.231,1.65,8.0
+[prompt],realloc,30,12390,4222.397,824.241,0,413.0,131.172,27.376,0.0
+[prompt],setenv,30,450,371.949,278.576,0,15.0,11.595,8.483,0.0
+[prompt],setlocale,30,180,598.692,66.98,0,6.0,19.863,2.247,0.0
+[prompt],sigaction,30,150,18.973,18.973,0,5.0,0.592,0.592,0.0
+[prompt],sigaddset,30,150,3.735,3.735,0,5.0,0.121,0.121,0.0
+[prompt],sigemptyset,30,150,3.574,3.574,0,5.0,0.12,0.12,0.0
+[prompt],signal,30,150,27.487,8.513,0,5.0,0.883,0.291,0.0
+[prompt],sigprocmask,30,150,22.308,22.308,0,5.0,0.622,0.622,0.0
+[prompt],stat,30,1200,82261.697,3133.697,3300,40.0,2721.361,95.453,110.0
+[prompt],strcasecmp,30,2370,316.109,122.846,0,79.0,10.32,3.816,0.0
+[prompt],strchr,30,50250,1019.815,1019.815,0,1675.0,29.396,29.396,0.0
+[prompt],strchrnul,30,570,16.56,16.56,0,19.0,0.552,0.552,0.0
+[prompt],strcmp,30,101190,14992.724,5582.533,0,3373.0,425.461,126.691,0.0
+[prompt],strcspn,30,6330,2366.694,1352.046,0,211.0,73.473,44.324,0.0
+[prompt],strdup,30,6420,2373.155,306.48,0,214.0,74.02,10.084,0.0
+[prompt],strlen,30,26250,1989.562,1061.13,0,875.0,65.146,34.702,0.0
+[prompt],strncasecmp,30,2430,195.801,195.801,0,81.0,6.535,6.535,0.0
+[prompt],strncmp,30,112470,9626.344,9626.344,0,3749.0,296.284,296.284,0.0
+[prompt],strndup,30,6420,2066.676,558.029,0,214.0,63.796,18.584,0.0
+[prompt],strnlen,30,33570,1272.376,1272.376,0,1119.0,41.903,41.903,0.0
+[prompt],strrchr,30,5040,436.657,436.657,0,168.0,14.794,14.794,0.0
+[prompt],strstr,30,150,52.666,23.745,0,5.0,1.736,0.783,0.0
+[prompt],strtoll,30,150,21.193,21.193,0,5.0,0.673,0.673,0.0
+[prompt],strtoull,30,60,8.717,8.717,0,2.0,0.291,0.291,0.0
+[prompt],vfprintf,30,60,113.502,9.622,0,2.0,3.624,0.321,0.0
+[prompt],vprintf,30,60,120.277,6.775,0,2.0,3.902,0.201,0.0
+[prompt],vsnprintf,30,4890,2562.397,1705.222,0,163.0,84.413,56.28,0.0
+[prompt],write,30,120,16841.025,86.74,210,4.0,240.68,2.416,7.0
+git rev-parse --is-inside-git-dir,NtClose,30,360,18869.421,18869.421,360,12.0,594.106,594.106,12.0
+git rev-parse --is-inside-git-dir,NtCreateFile,30,570,25000.8,25000.8,570,19.0,804.96,804.96,19.0
+git rev-parse --is-inside-git-dir,NtMapViewOfSection,30,60,175.126,175.126,60,2.0,5.85,5.85,2.0
+git rev-parse --is-inside-git-dir,NtOpenFile,30,120,5394.195,5394.195,120,4.0,149.358,149.358,4.0
+git rev-parse --is-inside-git-dir,NtOpenSection,30,30,116.841,116.841,30,1.0,3.863,3.863,1.0
+git rev-parse --is-inside-git-dir,NtQueryInformationByName,30,330,3223.443,3223.443,330,11.0,96.287,96.287,11.0
+git rev-parse --is-inside-git-dir,NtQueryInformationFile,30,450,2579.447,2579.447,450,15.0,61.886,61.886,15.0
+git rev-parse --is-inside-git-dir,NtQueryInformationProcess,30,240,993.78,993.78,240,8.0,32.698,32.698,8.0
+git rev-parse --is-inside-git-dir,NtQueryObject,30,180,50.65,50.65,180,6.0,1.68,1.68,6.0
+git rev-parse --is-inside-git-dir,NtQuerySystemTime,30,30,2.867,2.867,30,1.0,0.091,0.091,1.0
+git rev-parse --is-inside-git-dir,NtQueryVolumeInformationFile,30,60,85.191,85.191,60,2.0,2.645,2.645,2.0
+git rev-parse --is-inside-git-dir,NtReadFile,30,210,8411.409,8411.409,210,7.0,280.63,280.63,7.0
+git rev-parse --is-inside-git-dir,NtReleaseMutant,30,30,10.502,10.502,30,1.0,0.342,0.342,1.0
+git rev-parse --is-inside-git-dir,NtUnmapViewOfSection,30,30,148.992,148.992,30,1.0,4.901,4.901,1.0
+git rev-parse --is-inside-git-dir,NtWaitForSingleObject.groups,30,30,12.454,12.454,30,1.0,0.402,0.402,1.0
+git rev-parse --is-inside-git-dir,NtWriteFile,30,30,56.364,56.364,30,1.0,1.806,1.806,1.0
+git rev-parse --is-inside-git-dir,[module],30,30,84315.7,0,2760,1.0,2743.1,0.0,92.0
+git rev-parse --is-inside-git-dir,_exit,30,30,0.684,0.684,0,1.0,0.02,0.02,0.0
+git rev-parse --is-inside-git-dir,access,30,270,21663.654,1199.556,600,9.0,706.843,30.384,20.0
+git rev-parse --is-inside-git-dir,calloc,30,570,104.781,104.781,0,19.0,3.461,3.461,0.0
+git rev-parse --is-inside-git-dir,clock_gettime,30,30,7.344,4.477,30,1.0,0.231,0.141,1.0
+git rev-parse --is-inside-git-dir,close,30,210,5882.39,18.339,90,7.0,174.236,0.563,3.0
+git rev-parse --is-inside-git-dir,exit,30,30,87.748,12.564,30,1.0,2.852,0.372,1.0
+git rev-parse --is-inside-git-dir,fclose,30,60,3983.418,15.703,60,2.0,117.558,0.488,2.0
+git rev-parse --is-inside-git-dir,fflush,30,90,70.618,11.277,30,3.0,2.274,0.342,1.0
+git rev-parse --is-inside-git-dir,fgetc,30,16980,4875.52,310.296,120,566.0,158.557,10.331,4.0
+git rev-parse --is-inside-git-dir,fileno,30,30,0.936,0.936,0,1.0,0.03,0.03,0.0
+git rev-parse --is-inside-git-dir,fopen,30,60,3871.621,15.452,120,2.0,112.326,0.493,4.0
+git rev-parse --is-inside-git-dir,fread,30,120,4565.224,45.197,120,4.0,148.306,1.483,4.0
+git rev-parse --is-inside-git-dir,free,30,3360,411.364,411.364,0,112.0,13.668,13.668,0.0
+git rev-parse --is-inside-git-dir,fstat,30,30,8.631,7.052,0,1.0,0.282,0.231,0.0
+git rev-parse --is-inside-git-dir,fstatat,30,390,17481.941,464.217,630,13.0,567.995,15.181,21.0
+git rev-parse --is-inside-git-dir,fwrite,30,30,25.219,15.12,0,1.0,0.754,0.422,0.0
+git rev-parse --is-inside-git-dir,getc,30,16980,5540.868,665.349,120,566.0,180.41,21.75,4.0
+git rev-parse --is-inside-git-dir,getcwd,30,150,123.03,123.03,0,5.0,3.662,3.662,0.0
+git rev-parse --is-inside-git-dir,getenv,30,1440,338.973,338.973,0,48.0,11.211,11.211,0.0
+git rev-parse --is-inside-git-dir,geteuid,30,60,1.529,1.529,0,2.0,0.05,0.05,0.0
+git rev-parse --is-inside-git-dir,getgid,30,420,7.867,7.867,0,14.0,0.262,0.262,0.0
+git rev-parse --is-inside-git-dir,getpid,30,90,31.386,4.738,90,3.0,1.036,0.161,3.0
+git rev-parse --is-inside-git-dir,getppid,30,90,149.925,68.825,90,3.0,4.837,2.138,3.0
+git rev-parse --is-inside-git-dir,gettimeofday,30,30,37.944,30.601,30,1.0,1.212,0.951,1.0
+git rev-parse --is-inside-git-dir,getuid,30,420,9.204,9.204,0,14.0,0.302,0.302,0.0
+git rev-parse --is-inside-git-dir,isatty,30,120,3.008,3.008,0,4.0,0.101,0.101,0.0
+git rev-parse --is-inside-git-dir,lstat,30,390,17530.066,48.125,630,13.0,569.504,1.56,21.0
+git rev-parse --is-inside-git-dir,malloc,30,4710,1725.749,1725.749,0,157.0,57.016,57.016,0.0
+git rev-parse --is-inside-git-dir,memcmp,30,30,1.348,1.348,0,1.0,0.04,0.04,0.0
+git rev-parse --is-inside-git-dir,memcpy,30,5700,470.595,470.595,0,190.0,15.108,15.108,0.0
+git rev-parse --is-inside-git-dir,memmove,30,360,8.681,8.681,0,12.0,0.291,0.291,0.0
+git rev-parse --is-inside-git-dir,memset,30,240,18.51,18.51,0,8.0,0.584,0.584,0.0
+git rev-parse --is-inside-git-dir,open,30,150,6990.362,319.631,210,5.0,219.593,6.21,7.0
+git rev-parse --is-inside-git-dir,printf,30,30,53.89,5.382,0,1.0,1.715,0.141,0.0
+git rev-parse --is-inside-git-dir,read,30,180,6588.392,18.962,180,6.0,216.425,0.624,6.0
+git rev-parse --is-inside-git-dir,realloc,30,1680,540.511,124.617,0,56.0,17.47,4.117,0.0
+git rev-parse --is-inside-git-dir,setenv,30,90,74.85,56.159,0,3.0,2.209,1.589,0.0
+git rev-parse --is-inside-git-dir,setlocale,30,30,101.51,10.16,0,1.0,3.335,0.302,0.0
+git rev-parse --is-inside-git-dir,sigaction,30,30,3.521,3.521,0,1.0,0.121,0.121,0.0
+git rev-parse --is-inside-git-dir,sigaddset,30,30,0.754,0.754,0,1.0,0.025,0.025,0.0
+git rev-parse --is-inside-git-dir,sigemptyset,30,30,0.744,0.744,0,1.0,0.02,0.02,0.0
+git rev-parse --is-inside-git-dir,signal,30,30,5.221,1.7,0,1.0,0.171,0.06,0.0
+git rev-parse --is-inside-git-dir,sigprocmask,30,30,4.567,4.567,0,1.0,0.121,0.121,0.0
+git rev-parse --is-inside-git-dir,stat,30,90,5130.453,279.792,210,3.0,138.252,8.758,7.0
+git rev-parse --is-inside-git-dir,strcasecmp,30,450,63.75,27.486,0,15.0,1.896,0.684,0.0
+git rev-parse --is-inside-git-dir,strchrnul,30,60,1.62,1.62,0,2.0,0.05,0.05,0.0
+git rev-parse --is-inside-git-dir,strcmp,30,14130,2214.622,542.201,0,471.0,68.465,17.667,0.0
+git rev-parse --is-inside-git-dir,strdup,30,1020,306.139,47.088,0,34.0,10.216,1.549,0.0
+git rev-parse --is-inside-git-dir,strlen,30,2430,199.862,97.447,0,81.0,6.585,3.247,0.0
+git rev-parse --is-inside-git-dir,strncasecmp,30,450,36.264,36.264,0,15.0,1.212,1.212,0.0
+git rev-parse --is-inside-git-dir,strncmp,30,14130,1672.422,1672.422,0,471.0,50.66,50.66,0.0
+git rev-parse --is-inside-git-dir,strndup,30,1020,259.051,86.894,0,34.0,8.569,2.878,0.0
+git rev-parse --is-inside-git-dir,strnlen,30,3450,157.028,157.028,0,115.0,5.155,5.155,0.0
+git rev-parse --is-inside-git-dir,strrchr,30,1050,78.563,78.563,0,35.0,2.651,2.651,0.0
+git rev-parse --is-inside-git-dir,strtoll,30,30,4.456,4.456,0,1.0,0.141,0.141,0.0
+git rev-parse --is-inside-git-dir,vfprintf,30,30,43.78,4.577,0,1.0,1.347,0.151,0.0
+git rev-parse --is-inside-git-dir,vprintf,30,30,48.508,4.728,0,1.0,1.549,0.136,0.0
+git rev-parse --is-inside-git-dir,vsnprintf,30,360,224.607,144.865,0,12.0,7.193,4.587,0.0
+git rev-parse --is-inside-git-dir,write,30,30,59.341,2.978,30,1.0,1.907,0.101,1.0
+git diff-index --cached --quiet HEAD --,NtClose,30,810,47458.307,47458.307,810,27.0,1497.008,1497.008,27.0
+git diff-index --cached --quiet HEAD --,NtCreateFile,30,1500,74593.056,74593.056,1500,50.0,2358.213,2358.213,50.0
+git diff-index --cached --quiet HEAD --,NtMapViewOfSection,30,60,178.22,178.22,60,2.0,5.909,5.909,2.0
+git diff-index --cached --quiet HEAD --,NtOpenFile,30,630,21990.89,21990.89,630,21.0,705.069,705.069,21.0
+git diff-index --cached --quiet HEAD --,NtOpenSection,30,30,116.773,116.773,30,1.0,3.833,3.833,1.0
+git diff-index --cached --quiet HEAD --,NtQueryDirectoryFile,30,120,2219.858,2219.858,120,4.0,36.912,36.912,4.0
+git diff-index --cached --quiet HEAD --,NtQueryInformationByName,30,570,5870.368,5870.368,570,19.0,184.031,184.031,19.0
+git diff-index --cached --quiet HEAD --,NtQueryInformationFile,30,1320,6419.282,6419.282,1320,44.0,200.773,200.773,44.0
+git diff-index --cached --quiet HEAD --,NtQueryInformationProcess,30,240,1254.608,1254.608,240,8.0,33.162,33.162,8.0
+git diff-index --cached --quiet HEAD --,NtQueryObject,30,150,42.746,42.746,150,5.0,1.325,1.325,5.0
+git diff-index --cached --quiet HEAD --,NtQuerySystemTime,30,30,3.08,3.08,30,1.0,0.09,0.09,1.0
+git diff-index --cached --quiet HEAD --,NtQueryVolumeInformationFile,30,240,796.433,796.433,240,8.0,15.942,15.942,8.0
+git diff-index --cached --quiet HEAD --,NtReadFile,30,630,31806.209,31806.209,630,21.0,1057.879,1057.879,21.0
+git diff-index --cached --quiet HEAD --,NtReleaseMutant,30,30,10.253,10.253,30,1.0,0.331,0.331,1.0
+git diff-index --cached --quiet HEAD --,NtSetInformationFile,30,300,173.877,173.877,300,10.0,5.584,5.584,10.0
+git diff-index --cached --quiet HEAD --,NtUnmapViewOfSection,30,30,150.502,150.502,30,1.0,4.832,4.832,1.0
+git diff-index --cached --quiet HEAD --,NtWaitForSingleObject.groups,30,30,12.57,12.57,30,1.0,0.391,0.391,1.0
+git diff-index --cached --quiet HEAD --,[module],30,30,235048.6,0,6720,1.0,7649.05,0.0,224.0
+git diff-index --cached --quiet HEAD --,_exit,30,30,0.632,0.632,0,1.0,0.02,0.02,0.0
+git diff-index --cached --quiet HEAD --,access,30,450,35492.371,1344.626,960,15.0,1196.596,38.596,32.0
+git diff-index --cached --quiet HEAD --,bsearch,30,150,27.167,19.874,0,5.0,0.908,0.672,0.0
+git diff-index --cached --quiet HEAD --,calloc,30,2400,3264.998,3264.998,0,80.0,104.051,104.051,0.0
+git diff-index --cached --quiet HEAD --,clock_gettime,30,30,7.815,4.735,30,1.0,0.231,0.14,1.0
+git diff-index --cached --quiet HEAD --,close,30,480,22685.677,46.89,360,16.0,721.004,1.534,12.0
+git diff-index --cached --quiet HEAD --,closedir,30,60,3920.454,8.327,60,2.0,124.956,0.281,2.0
+git diff-index --cached --quiet HEAD --,exit,30,30,18.419,11.387,0,1.0,0.557,0.346,0.0
+git diff-index --cached --quiet HEAD --,fclose,30,90,6128.357,19.341,90,3.0,180.726,0.592,3.0
+git diff-index --cached --quiet HEAD --,fflush,30,150,15.921,15.921,0,5.0,0.456,0.456,0.0
+git diff-index --cached --quiet HEAD --,fgetc,30,25470,6858.886,463.031,180,849.0,235.44,15.404,6.0
+git diff-index --cached --quiet HEAD --,fileno,30,30,0.632,0.632,0,1.0,0.02,0.02,0.0
+git diff-index --cached --quiet HEAD --,fopen,30,150,7960.818,28.25,240,5.0,249.522,0.923,8.0
+git diff-index --cached --quiet HEAD --,fread,30,180,6395.855,67.035,180,6.0,219.98,2.202,6.0
+git diff-index --cached --quiet HEAD --,free,30,7920,1333.258,1333.258,0,264.0,44.037,44.037,0.0
+git diff-index --cached --quiet HEAD --,fstat,30,210,3004.62,109.781,540,7.0,89.222,3.651,18.0
+git diff-index --cached --quiet HEAD --,fstatat,30,600,41573.291,764.043,1200,20.0,1327.148,25.443,40.0
+git diff-index --cached --quiet HEAD --,getc,30,25470,8110.86,1251.974,180,849.0,268.349,32.444,6.0
+git diff-index --cached --quiet HEAD --,getcwd,30,90,150.41,150.41,0,3.0,3.075,3.075,0.0
+git diff-index --cached --quiet HEAD --,getenv,30,2010,428.993,428.993,0,67.0,14.099,14.099,0.0
+git diff-index --cached --quiet HEAD --,geteuid,30,60,1.545,1.545,0,2.0,0.05,0.05,0.0
+git diff-index --cached --quiet HEAD --,getgid,30,630,11.958,11.958,0,21.0,0.401,0.401,0.0
+git diff-index --cached --quiet HEAD --,getpid,30,90,32.374,4.735,90,3.0,1.023,0.151,3.0
+git diff-index --cached --quiet HEAD --,getppid,30,90,160.434,64.717,90,3.0,4.795,2.027,3.0
+git diff-index --cached --quiet HEAD --,gettimeofday,30,30,43.877,36.062,30,1.0,1.294,0.943,1.0
+git diff-index --cached --quiet HEAD --,getuid,30,630,14.667,14.667,0,21.0,0.492,0.492,0.0
+git diff-index --cached --quiet HEAD --,isatty,30,120,3.431,3.431,0,4.0,0.11,0.11,0.0
+git diff-index --cached --quiet HEAD --,lseek,30,450,527.577,308.285,450,15.0,8.643,1.545,15.0
+git diff-index --cached --quiet HEAD --,lstat,30,600,41636.674,63.383,1200,20.0,1329.389,2.087,40.0
+git diff-index --cached --quiet HEAD --,malloc,30,7170,4071.853,4071.853,0,239.0,122.655,122.655,0.0
+git diff-index --cached --quiet HEAD --,memchr,30,210,8.457,8.457,0,7.0,0.281,0.281,0.0
+git diff-index --cached --quiet HEAD --,memcmp,30,4590,151.284,151.284,0,153.0,5.096,5.096,0.0
+git diff-index --cached --quiet HEAD --,memcpy,30,15660,800.896,800.896,0,522.0,25.541,25.541,0.0
+git diff-index --cached --quiet HEAD --,memmove,30,300,7.243,7.243,0,10.0,0.241,0.241,0.0
+git diff-index --cached --quiet HEAD --,memset,30,3300,106.119,106.119,0,110.0,3.497,3.497,0.0
+git diff-index --cached --quiet HEAD --,open,30,630,38341.293,1112.43,1020,21.0,1195.64,32.414,34.0
+git diff-index --cached --quiet HEAD --,opendir,30,60,4323.929,79.484,120,2.0,128.442,2.599,4.0
+git diff-index --cached --quiet HEAD --,qsort,30,60,46.73,2.588,0,2.0,1.515,0.09,0.0
+git diff-index --cached --quiet HEAD --,qsort_r,30,60,44.141,20.746,0,2.0,1.43,0.647,0.0
+git diff-index --cached --quiet HEAD --,read,30,540,25917.161,60.835,540,18.0,849.633,1.992,18.0
+git diff-index --cached --quiet HEAD --,readdir,30,240,2246.472,26.615,120,8.0,37.74,0.833,4.0
+git diff-index --cached --quiet HEAD --,realloc,30,2790,970.532,186.115,0,93.0,32.058,6.146,0.0
+git diff-index --cached --quiet HEAD --,setenv,30,90,69.723,50.983,0,3.0,2.172,1.545,0.0
+git diff-index --cached --quiet HEAD --,setlocale,30,30,99.177,10.233,0,1.0,3.286,0.311,0.0
+git diff-index --cached --quiet HEAD --,sigaction,30,30,3.361,3.361,0,1.0,0.12,0.12,0.0
+git diff-index --cached --quiet HEAD --,sigaddset,30,30,0.742,0.742,0,1.0,0.02,0.02,0.0
+git diff-index --cached --quiet HEAD --,sigemptyset,30,30,0.672,0.672,0,1.0,0.02,0.02,0.0
+git diff-index --cached --quiet HEAD --,signal,30,30,5.126,1.766,0,1.0,0.176,0.06,0.0
+git diff-index --cached --quiet HEAD --,sigprocmask,30,30,3.792,3.792,0,1.0,0.12,0.12,0.0
+git diff-index --cached --quiet HEAD --,stat,30,240,16126.492,580.469,660,8.0,524.246,18.954,22.0
+git diff-index --cached --quiet HEAD --,strcasecmp,30,480,58.688,22.673,0,16.0,1.941,0.742,0.0
+git diff-index --cached --quiet HEAD --,strchr,30,20040,490.779,490.779,0,668.0,11.74,11.74,0.0
+git diff-index --cached --quiet HEAD --,strchrnul,30,150,4.344,4.344,0,5.0,0.14,0.14,0.0
+git diff-index --cached --quiet HEAD --,strcmp,30,20550,2988.724,1035.955,0,685.0,85.469,25.834,0.0
+git diff-index --cached --quiet HEAD --,strcspn,30,2520,1075.428,587.277,0,84.0,30.855,19.122,0.0
+git diff-index --cached --quiet HEAD --,strdup,30,1350,433.475,64.857,0,45.0,14.421,2.107,0.0
+git diff-index --cached --quiet HEAD --,strlen,30,8280,606.835,329.715,0,276.0,19.661,10.748,0.0
+git diff-index --cached --quiet HEAD --,strncasecmp,30,480,36.015,36.015,0,16.0,1.199,1.199,0.0
+git diff-index --cached --quiet HEAD --,strncmp,30,26700,2072.743,2072.743,0,890.0,63.244,63.244,0.0
+git diff-index --cached --quiet HEAD --,strndup,30,1350,368.618,118.078,0,45.0,12.256,3.903,0.0
+git diff-index --cached --quiet HEAD --,strnlen,30,9810,346.371,346.371,0,327.0,11.226,11.226,0.0
+git diff-index --cached --quiet HEAD --,strrchr,30,1230,78.008,78.008,0,41.0,2.537,2.537,0.0
+git diff-index --cached --quiet HEAD --,strstr,30,120,34.23,14.908,0,4.0,1.124,0.497,0.0
+git diff-index --cached --quiet HEAD --,strtoll,30,30,4.534,4.534,0,1.0,0.14,0.14,0.0
+git diff-index --cached --quiet HEAD --,strtoull,30,30,4.344,4.344,0,1.0,0.14,0.14,0.0
+git diff-index --cached --quiet HEAD --,vsnprintf,30,1140,636.354,447.45,0,38.0,20.903,14.619,0.0
+git diff --no-ext-diff --quiet --exit-code,NtClose,30,1380,81438.063,81438.063,1380,46.0,2725.473,2725.473,46.0
+git diff --no-ext-diff --quiet --exit-code,NtCreateFile,30,1590,79434.658,79434.658,1590,53.0,2675.414,2675.414,53.0
+git diff --no-ext-diff --quiet --exit-code,NtMapViewOfSection,30,60,176.1,176.1,60,2.0,5.837,5.837,2.0
+git diff --no-ext-diff --quiet --exit-code,NtOpenFile,30,120,4925.649,4925.649,120,4.0,144.457,144.457,4.0
+git diff --no-ext-diff --quiet --exit-code,NtOpenSection,30,30,116.725,116.725,30,1.0,3.822,3.822,1.0
+git diff --no-ext-diff --quiet --exit-code,NtQueryInformationByName,30,540,5989.209,5989.209,540,18.0,191.252,191.252,18.0
+git diff --no-ext-diff --quiet --exit-code,NtQueryInformationFile,30,1470,11150.052,11150.052,1470,49.0,339.98,339.98,49.0
+git diff --no-ext-diff --quiet --exit-code,NtQueryInformationProcess,30,240,1238.651,1238.651,240,8.0,32.772,32.772,8.0
+git diff --no-ext-diff --quiet --exit-code,NtQueryObject,30,150,41.71,41.71,150,5.0,1.349,1.349,5.0
+git diff --no-ext-diff --quiet --exit-code,NtQuerySystemTime,30,60,5.086,5.086,60,2.0,0.171,0.171,2.0
+git diff --no-ext-diff --quiet --exit-code,NtQueryVolumeInformationFile,30,90,147.169,147.169,90,3.0,4.644,4.644,3.0
+git diff --no-ext-diff --quiet --exit-code,NtReadFile,30,1200,74127.131,74127.131,1200,40.0,2458.548,2458.548,40.0
+git diff --no-ext-diff --quiet --exit-code,NtReleaseMutant,30,30,10.483,10.483,30,1.0,0.331,0.331,1.0
+git diff --no-ext-diff --quiet --exit-code,NtSetInformationFile,30,60,85.672,85.672,60,2.0,1.133,1.133,2.0
+git diff --no-ext-diff --quiet --exit-code,NtUnmapViewOfSection,30,30,159.869,159.869,30,1.0,4.795,4.795,1.0
+git diff --no-ext-diff --quiet --exit-code,NtWaitForSingleObject.groups,30,30,11.777,11.777,30,1.0,0.381,0.381,1.0
+git diff --no-ext-diff --quiet --exit-code,[module],30,30,288303.2,0,7080,1.0,9638.55,0.0,236.0
+git diff --no-ext-diff --quiet --exit-code,_exit,30,30,0.712,0.712,0,1.0,0.02,0.02,0.0
+git diff --no-ext-diff --quiet --exit-code,access,30,270,21672.331,1089.716,600,9.0,695.4,30.072,20.0
+git diff --no-ext-diff --quiet --exit-code,calloc,30,780,185.518,185.518,0,26.0,6.083,6.083,0.0
+git diff --no-ext-diff --quiet --exit-code,chdir,30,30,3807.485,37.196,90,1.0,106.904,1.204,3.0
+git diff --no-ext-diff --quiet --exit-code,clock_gettime,30,60,11.235,6.149,60,2.0,0.371,0.201,2.0
+git diff --no-ext-diff --quiet --exit-code,close,30,240,7793.886,19.952,120,8.0,232.882,0.652,4.0
+git diff --no-ext-diff --quiet --exit-code,exit,30,30,17.214,10.723,0,1.0,0.552,0.341,0.0
+git diff --no-ext-diff --quiet --exit-code,fclose,30,60,3924.72,15.438,60,2.0,117.346,0.441,2.0
+git diff --no-ext-diff --quiet --exit-code,fflush,30,120,12.84,12.84,0,4.0,0.362,0.362,0.0
+git diff --no-ext-diff --quiet --exit-code,fgetc,30,16980,4746.992,325.582,120,566.0,158.043,10.347,4.0
+git diff --no-ext-diff --quiet --exit-code,fileno,30,30,0.692,0.692,0,1.0,0.02,0.02,0.0
+git diff --no-ext-diff --quiet --exit-code,fopen,30,60,3975.988,16.25,120,2.0,110.484,0.496,4.0
+git diff --no-ext-diff --quiet --exit-code,fread,30,120,4421.411,48.41,120,4.0,147.72,1.48,4.0
+git diff --no-ext-diff --quiet --exit-code,free,30,5070,1046.319,1046.319,0,169.0,29.645,29.645,0.0
+git diff --no-ext-diff --quiet --exit-code,fstat,30,60,582.741,25.038,90,2.0,13.03,0.833,3.0
+git diff --no-ext-diff --quiet --exit-code,fstatat,30,1350,203298.569,2254.035,4680,45.0,6808.198,69.714,156.0
+git diff --no-ext-diff --quiet --exit-code,getc,30,16980,5436.413,689.421,120,566.0,179.686,21.666,4.0
+git diff --no-ext-diff --quiet --exit-code,getcwd,30,120,113.657,113.657,0,4.0,3.389,3.389,0.0
+git diff --no-ext-diff --quiet --exit-code,getenv,30,1710,371.719,371.719,0,57.0,12.347,12.347,0.0
+git diff --no-ext-diff --quiet --exit-code,geteuid,30,60,1.555,1.555,0,2.0,0.05,0.05,0.0
+git diff --no-ext-diff --quiet --exit-code,getgid,30,1380,26.643,26.643,0,46.0,0.883,0.883,0.0
+git diff --no-ext-diff --quiet --exit-code,getpid,30,90,32.181,4.785,90,3.0,1.033,0.16,3.0
+git diff --no-ext-diff --quiet --exit-code,getppid,30,90,289.109,67.654,90,3.0,4.97,2.207,3.0
+git diff --no-ext-diff --quiet --exit-code,gettimeofday,30,60,46.514,35.279,60,2.0,1.54,1.118,2.0
+git diff --no-ext-diff --quiet --exit-code,getuid,30,1380,33.595,33.595,0,46.0,1.119,1.119,0.0
+git diff --no-ext-diff --quiet --exit-code,isatty,30,90,2.708,2.708,0,3.0,0.09,0.09,0.0
+git diff --no-ext-diff --quiet --exit-code,lseek,30,90,104.43,9.5,90,3.0,1.74,0.311,3.0
+git diff --no-ext-diff --quiet --exit-code,lstat,30,1350,203431.793,133.225,4680,45.0,6812.617,4.404,156.0
+git diff --no-ext-diff --quiet --exit-code,malloc,30,5640,3081.608,3081.608,0,188.0,84.818,84.818,0.0
+git diff --no-ext-diff --quiet --exit-code,memcmp,30,30,1.324,1.324,0,1.0,0.04,0.04,0.0
+git diff --no-ext-diff --quiet --exit-code,memcpy,30,9240,672.074,672.074,0,308.0,21.751,21.751,0.0
+git diff --no-ext-diff --quiet --exit-code,memmove,30,300,7.453,7.453,0,10.0,0.251,0.251,0.0
+git diff --no-ext-diff --quiet --exit-code,memset,30,1590,48.291,48.291,0,53.0,1.579,1.579,0.0
+git diff --no-ext-diff --quiet --exit-code,open,30,180,9662.906,365.891,270,6.0,285.49,7.643,9.0
+git diff --no-ext-diff --quiet --exit-code,read,30,210,8724.377,22.891,210,7.0,267.617,0.742,7.0
+git diff --no-ext-diff --quiet --exit-code,realloc,30,1920,668.761,120.174,0,64.0,17.487,3.972,0.0
+git diff --no-ext-diff --quiet --exit-code,setenv,30,90,74.454,55.595,0,3.0,2.172,1.545,0.0
+git diff --no-ext-diff --quiet --exit-code,setlocale,30,30,100.253,10.302,0,1.0,3.345,0.306,0.0
+git diff --no-ext-diff --quiet --exit-code,sigaction,30,30,4.705,4.705,0,1.0,0.12,0.12,0.0
+git diff --no-ext-diff --quiet --exit-code,sigaddset,30,30,0.782,0.782,0,1.0,0.03,0.03,0.0
+git diff --no-ext-diff --quiet --exit-code,sigemptyset,30,30,0.732,0.732,0,1.0,0.02,0.02,0.0
+git diff --no-ext-diff --quiet --exit-code,signal,30,30,6.37,1.665,0,1.0,0.18,0.055,0.0
+git diff --no-ext-diff --quiet --exit-code,sigprocmask,30,30,4.654,4.654,0,1.0,0.12,0.12,0.0
+git diff --no-ext-diff --quiet --exit-code,stat,30,90,4445.247,277.234,210,3.0,135.787,8.906,7.0
+git diff --no-ext-diff --quiet --exit-code,strcasecmp,30,480,61.08,23.162,0,16.0,1.955,0.728,0.0
+git diff --no-ext-diff --quiet --exit-code,strchr,30,29970,519.75,519.75,0,999.0,17.313,17.313,0.0
+git diff --no-ext-diff --quiet --exit-code,strchrnul,30,150,4.664,4.664,0,5.0,0.16,0.16,0.0
+git diff --no-ext-diff --quiet --exit-code,strcmp,30,28950,3080.936,1338.811,0,965.0,93.282,35.603,0.0
+git diff --no-ext-diff --quiet --exit-code,strcspn,30,3780,1277.057,757.307,0,126.0,42.251,24.99,0.0
+git diff --no-ext-diff --quiet --exit-code,strdup,30,1320,700.522,60.76,0,44.0,18.16,1.978,0.0
+git diff --no-ext-diff --quiet --exit-code,strlen,30,6900,458.389,262.398,0,230.0,15.216,8.741,0.0
+git diff --no-ext-diff --quiet --exit-code,strncasecmp,30,480,37.918,37.918,0,16.0,1.234,1.234,0.0
+git diff --no-ext-diff --quiet --exit-code,strncmp,30,33210,1816.376,1816.376,0,1107.0,60.025,60.025,0.0
+git diff --no-ext-diff --quiet --exit-code,strndup,30,1320,639.762,114.547,0,44.0,16.143,3.811,0.0
+git diff --no-ext-diff --quiet --exit-code,strnlen,30,8220,255.677,255.677,0,274.0,8.465,8.465,0.0
+git diff --no-ext-diff --quiet --exit-code,strrchr,30,1170,193.643,193.643,0,39.0,6.434,6.434,0.0
+git diff --no-ext-diff --quiet --exit-code,strtoll,30,30,4.093,4.093,0,1.0,0.12,0.12,0.0
+git diff --no-ext-diff --quiet --exit-code,vsnprintf,30,570,281.568,167.081,0,19.0,9.348,5.542,0.0
+git rev-list --count --left-right @{upstream}...HEAD,NtClose,30,900,54428.247,54428.247,900,30.0,1781.991,1781.991,30.0
+git rev-list --count --left-right @{upstream}...HEAD,NtCreateFile,30,1830,84794.431,84794.431,1830,61.0,2762.805,2762.805,61.0
+git rev-list --count --left-right @{upstream}...HEAD,NtMapViewOfSection,30,60,175.584,175.584,60,2.0,5.828,5.828,2.0
+git rev-list --count --left-right @{upstream}...HEAD,NtOpenFile,30,1860,62141.06,62141.06,1860,62.0,2069.283,2069.283,62.0
+git rev-list --count --left-right @{upstream}...HEAD,NtOpenSection,30,30,127.126,127.126,30,1.0,3.972,3.972,1.0
+git rev-list --count --left-right @{upstream}...HEAD,NtQueryDirectoryFile,30,120,1126.81,1126.81,120,4.0,34.906,34.906,4.0
+git rev-list --count --left-right @{upstream}...HEAD,NtQueryInformationByName,30,1380,14089.245,14089.245,1380,46.0,453.749,453.749,46.0
+git rev-list --count --left-right @{upstream}...HEAD,NtQueryInformationFile,30,1170,5852.686,5852.686,1170,39.0,179.036,179.036,39.0
+git rev-list --count --left-right @{upstream}...HEAD,NtQueryInformationProcess,30,240,992.662,992.662,240,8.0,32.607,32.607,8.0
+git rev-list --count --left-right @{upstream}...HEAD,NtQueryObject,30,180,50.955,50.955,180,6.0,1.67,1.67,6.0
+git rev-list --count --left-right @{upstream}...HEAD,NtQuerySystemTime,30,30,2.959,2.959,30,1.0,0.09,0.09,1.0
+git rev-list --count --left-right @{upstream}...HEAD,NtQueryVolumeInformationFile,30,120,233.669,233.669,120,4.0,6.771,6.771,4.0
+git rev-list --count --left-right @{upstream}...HEAD,NtReadFile,30,870,40716.531,40716.531,870,29.0,1349.721,1349.721,29.0
+git rev-list --count --left-right @{upstream}...HEAD,NtReleaseMutant,30,30,10.582,10.582,30,1.0,0.341,0.341,1.0
+git rev-list --count --left-right @{upstream}...HEAD,NtSetInformationFile,30,120,67.295,67.295,120,4.0,2.247,2.247,4.0
+git rev-list --count --left-right @{upstream}...HEAD,NtUnmapViewOfSection,30,30,151.21,151.21,30,1.0,4.86,4.86,1.0
+git rev-list --count --left-right @{upstream}...HEAD,NtWaitForSingleObject.groups,30,30,12.197,12.197,30,1.0,0.396,0.396,1.0
+git rev-list --count --left-right @{upstream}...HEAD,NtWriteFile,30,30,70.615,70.615,30,1.0,2.242,2.242,1.0
+git rev-list --count --left-right @{upstream}...HEAD,[module],30,30,304314.3,0,9030,1.0,10078.5,0.0,301.0
+git rev-list --count --left-right @{upstream}...HEAD,_exit,30,30,0.652,0.652,0,1.0,0.02,0.02,0.0
+git rev-list --count --left-right @{upstream}...HEAD,access,30,390,29552.117,1081.904,810,13.0,990.564,35.396,27.0
+git rev-list --count --left-right @{upstream}...HEAD,bsearch,30,150,27.664,20.342,0,5.0,0.923,0.677,0.0
+git rev-list --count --left-right @{upstream}...HEAD,calloc,30,1290,3998.227,3998.227,0,43.0,114.184,114.184,0.0
+git rev-list --count --left-right @{upstream}...HEAD,clock_gettime,30,30,7.473,4.514,30,1.0,0.231,0.14,1.0
+git rev-list --count --left-right @{upstream}...HEAD,close,30,480,23852.781,46.672,360,16.0,761.882,1.52,12.0
+git rev-list --count --left-right @{upstream}...HEAD,closedir,30,60,4372.808,8.486,60,2.0,133.874,0.281,2.0
+git rev-list --count --left-right @{upstream}...HEAD,exit,30,30,99.332,10.943,30,1.0,3.225,0.351,1.0
+git rev-list --count --left-right @{upstream}...HEAD,fclose,30,90,5920.609,20.151,90,3.0,178.526,0.612,3.0
+git rev-list --count --left-right @{upstream}...HEAD,fflush,30,120,86.363,12.789,30,4.0,2.744,0.381,1.0
+git rev-list --count --left-right @{upstream}...HEAD,fgetc,30,25470,7078.878,468.374,180,849.0,226.914,15.387,6.0
+git rev-list --count --left-right @{upstream}...HEAD,fileno,30,30,0.732,0.732,0,1.0,0.02,0.02,0.0
+git rev-list --count --left-right @{upstream}...HEAD,fopen,30,150,8124.798,28.136,240,5.0,240.31,0.923,8.0
+git rev-list --count --left-right @{upstream}...HEAD,fread,30,180,6610.503,67.756,180,6.0,211.481,2.222,6.0
+git rev-list --count --left-right @{upstream}...HEAD,free,30,7680,1625.931,1625.931,0,256.0,48.795,48.795,0.0
+git rev-list --count --left-right @{upstream}...HEAD,fstat,30,90,894.99,42.138,180,3.0,25.577,1.369,6.0
+git rev-list --count --left-right @{upstream}...HEAD,fstatat,30,1260,94131.396,1945.719,2850,42.0,3126.031,55.708,95.0
+git rev-list --count --left-right @{upstream}...HEAD,fwrite,30,30,48.377,13.331,0,1.0,1.439,0.431,0.0
+git rev-list --count --left-right @{upstream}...HEAD,getc,30,25470,8053.543,974.666,180,849.0,259.464,32.453,6.0
+git rev-list --count --left-right @{upstream}...HEAD,getcwd,30,180,118.28,118.28,0,6.0,3.571,3.571,0.0
+git rev-list --count --left-right @{upstream}...HEAD,getenv,30,1800,394.2,394.2,0,60.0,12.85,12.85,0.0
+git rev-list --count --left-right @{upstream}...HEAD,geteuid,30,60,1.575,1.575,0,2.0,0.05,0.05,0.0
+git rev-list --count --left-right @{upstream}...HEAD,getgid,30,750,14.103,14.103,0,25.0,0.471,0.471,0.0
+git rev-list --count --left-right @{upstream}...HEAD,getpid,30,90,31.476,4.664,90,3.0,1.023,0.16,3.0
+git rev-list --count --left-right @{upstream}...HEAD,getppid,30,90,152.245,69.642,90,3.0,4.84,2.111,3.0
+git rev-list --count --left-right @{upstream}...HEAD,gettimeofday,30,30,36.11,28.637,30,1.0,1.143,0.903,1.0
+git rev-list --count --left-right @{upstream}...HEAD,getuid,30,750,17.202,17.202,0,25.0,0.577,0.577,0.0
+git rev-list --count --left-right @{upstream}...HEAD,isatty,30,150,4.363,4.363,0,5.0,0.15,0.15,0.0
+git rev-list --count --left-right @{upstream}...HEAD,lseek,30,180,104.859,19.008,180,6.0,3.431,0.632,6.0
+git rev-list --count --left-right @{upstream}...HEAD,lstat,30,1260,94243.607,112.212,2850,42.0,3129.915,3.711,95.0
+git rev-list --count --left-right @{upstream}...HEAD,malloc,30,8100,3227.893,3227.893,0,270.0,100.541,100.541,0.0
+git rev-list --count --left-right @{upstream}...HEAD,memchr,30,270,9.98,9.98,0,9.0,0.331,0.331,0.0
+git rev-list --count --left-right @{upstream}...HEAD,memcmp,30,1110,83.584,83.584,0,37.0,2.708,2.708,0.0
+git rev-list --count --left-right @{upstream}...HEAD,memcpy,30,14970,734.707,734.707,0,499.0,23.841,23.841,0.0
+git rev-list --count --left-right @{upstream}...HEAD,memmove,30,480,11.244,11.244,0,16.0,0.371,0.371,0.0
+git rev-list --count --left-right @{upstream}...HEAD,memset,30,1020,53.202,53.202,0,34.0,1.73,1.73,0.0
+git rev-list --count --left-right @{upstream}...HEAD,open,30,630,36168.297,959.42,1020,21.0,1186.315,31.742,34.0
+git rev-list --count --left-right @{upstream}...HEAD,opendir,30,60,4547.248,64.576,120,2.0,133.692,2.122,4.0
+git rev-list --count --left-right @{upstream}...HEAD,printf,30,30,77.967,6.199,0,1.0,2.437,0.135,0.0
+git rev-list --count --left-right @{upstream}...HEAD,qsort,30,60,47.464,2.628,0,2.0,1.514,0.09,0.0
+git rev-list --count --left-right @{upstream}...HEAD,qsort_r,30,60,44.836,21.265,0,2.0,1.424,0.642,0.0
+git rev-list --count --left-right @{upstream}...HEAD,read,30,660,26340.15,73.373,660,22.0,864.71,2.447,22.0
+git rev-list --count --left-right @{upstream}...HEAD,readdir,30,240,1150.943,24.133,120,8.0,35.733,0.812,4.0
+git rev-list --count --left-right @{upstream}...HEAD,realloc,30,3900,1345.012,256.791,0,130.0,40.212,8.547,0.0
+git rev-list --count --left-right @{upstream}...HEAD,setenv,30,90,76.193,57.406,0,3.0,2.151,1.52,0.0
+git rev-list --count --left-right @{upstream}...HEAD,setlocale,30,30,99.774,10.331,0,1.0,3.285,0.311,0.0
+git rev-list --count --left-right @{upstream}...HEAD,sigaction,30,30,3.481,3.481,0,1.0,0.12,0.12,0.0
+git rev-list --count --left-right @{upstream}...HEAD,sigaddset,30,30,0.732,0.732,0,1.0,0.02,0.02,0.0
+git rev-list --count --left-right @{upstream}...HEAD,sigemptyset,30,30,0.732,0.732,0,1.0,0.02,0.02,0.0
+git rev-list --count --left-right @{upstream}...HEAD,signal,30,30,5.166,1.685,0,1.0,0.181,0.06,0.0
+git rev-list --count --left-right @{upstream}...HEAD,sigprocmask,30,30,4.283,4.283,0,1.0,0.12,0.12,0.0
+git rev-list --count --left-right @{upstream}...HEAD,stat,30,630,47130.974,1446.679,1830,21.0,1553.942,43.468,61.0
+git rev-list --count --left-right @{upstream}...HEAD,strcasecmp,30,480,60.614,22.849,0,16.0,1.996,0.742,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strchr,30,60,2.538,2.538,0,2.0,0.09,0.09,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strchrnul,30,90,2.337,2.337,0,3.0,0.08,0.08,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strcmp,30,22200,2996.52,864.622,0,740.0,89.094,28.172,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strdup,30,1590,544.386,75.56,0,53.0,18.114,2.497,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strlen,30,6150,506.773,268.618,0,205.0,16.175,8.511,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strncasecmp,30,540,40.302,40.302,0,18.0,1.324,1.324,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strncmp,30,23010,2152.491,2152.491,0,767.0,61.409,61.409,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strndup,30,1590,468.826,139.976,0,53.0,15.599,4.664,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strnlen,30,8370,333.665,333.665,0,279.0,10.872,10.872,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strrchr,30,1200,71.297,71.297,0,40.0,2.367,2.367,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strstr,30,30,18.436,8.837,0,1.0,0.612,0.291,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strtoll,30,30,3.972,3.972,0,1.0,0.12,0.12,0.0
+git rev-list --count --left-right @{upstream}...HEAD,strtoull,30,30,4.373,4.373,0,1.0,0.14,0.14,0.0
+git rev-list --count --left-right @{upstream}...HEAD,vfprintf,30,30,69.722,5.045,0,1.0,2.152,0.171,0.0
+git rev-list --count --left-right @{upstream}...HEAD,vprintf,30,30,71.769,2.046,0,1.0,2.237,0.07,0.0
+git rev-list --count --left-right @{upstream}...HEAD,vsnprintf,30,2100,1040.928,705.286,0,70.0,34.192,23.432,0.0
+git rev-list --count --left-right @{upstream}...HEAD,write,30,30,73.574,2.959,30,1.0,2.343,0.1,1.0
+date +%H:%M:%S,NtClose,30,60,48.041,48.041,60,2.0,1.342,1.342,2.0
+date +%H:%M:%S,NtMapViewOfSection,30,60,179.29,179.29,60,2.0,5.934,5.934,2.0
+date +%H:%M:%S,NtOpenFile,30,30,1468.679,1468.679,30,1.0,46.686,46.686,1.0
+date +%H:%M:%S,NtOpenKey,30,30,205.698,205.698,30,1.0,6.465,6.465,1.0
+date +%H:%M:%S,NtOpenSection,30,30,118.842,118.842,30,1.0,3.89,3.89,1.0
+date +%H:%M:%S,NtQueryInformationProcess,30,240,1136.327,1136.327,240,8.0,34.345,34.345,8.0
+date +%H:%M:%S,NtQueryObject,30,150,42.158,42.158,150,5.0,1.373,1.373,5.0
+date +%H:%M:%S,NtQuerySystemTime,30,30,2.673,2.673,30,1.0,0.092,0.092,1.0
+date +%H:%M:%S,NtReleaseMutant,30,60,34.43,34.43,60,2.0,1.134,1.134,2.0
+date +%H:%M:%S,NtSetEvent,30,30,303.12,303.12,30,1.0,0.395,0.395,1.0
+date +%H:%M:%S,NtUnmapViewOfSection,30,30,195.668,195.668,30,1.0,6.31,6.31,1.0
+date +%H:%M:%S,NtWaitForSingleObject.groups,30,30,18.169,18.169,30,1.0,0.391,0.391,1.0
+date +%H:%M:%S,NtWaitForSingleObject.guard,30,30,11.048,11.048,30,1.0,0.35,0.35,1.0
+date +%H:%M:%S,NtWaitForSingleObject.reply,30,30,16225.606,16225.606,30,1.0,218.118,218.118,1.0
+date +%H:%M:%S,[module],30,30,25750.2,0,840,1.0,568.7,0.0,28.0
+date +%H:%M:%S,_exit,30,30,0.704,0.704,0,1.0,0.021,0.021,0.0
+date +%H:%M:%S,atexit,30,30,3.956,3.956,0,1.0,0.113,0.113,0.0
+date +%H:%M:%S,clock_gettime,30,30,8.553,5.88,30,1.0,0.244,0.153,1.0
+date +%H:%M:%S,close,30,150,10.407,10.407,0,5.0,0.295,0.295,0.0
+date +%H:%M:%S,exit,30,30,16913.972,65.727,120,1.0,243.088,2.105,4.0
+date +%H:%M:%S,fclose,30,60,16833.979,11.255,120,2.0,240.081,0.342,4.0
+date +%H:%M:%S,ferror,30,60,4.38,4.38,0,2.0,0.134,0.134,0.0
+date +%H:%M:%S,fflush,30,90,16661.484,20.185,120,3.0,234.502,0.585,4.0
+date +%H:%M:%S,fputc,30,120,79.28,8.507,0,4.0,2.52,0.276,0.0
+date +%H:%M:%S,free,30,120,188.725,188.725,0,4.0,6.229,6.229,0.0
+date +%H:%M:%S,fwrite,30,210,78.801,28.492,0,7.0,2.492,0.891,0.0
+date +%H:%M:%S,getenv,30,240,72.132,72.132,0,8.0,2.378,2.378,0.0
+date +%H:%M:%S,getpid,30,90,33.851,5.038,90,3.0,1.065,0.163,3.0
+date +%H:%M:%S,getppid,30,90,288.839,203.563,90,3.0,4.896,2.137,3.0
+date +%H:%M:%S,gettimeofday,30,30,43.373,34.82,30,1.0,1.391,1.137,1.0
+date +%H:%M:%S,gmtime_r,30,30,14.825,14.825,0,1.0,0.463,0.463,0.0
+date +%H:%M:%S,isatty,30,30,1.234,1.234,0,1.0,0.04,0.04,0.0
+date +%H:%M:%S,localtime_r,30,30,2041.343,1646.347,30,1.0,62.437,54.211,1.0
+date +%H:%M:%S,malloc,30,90,700.15,700.15,0,3.0,23.902,23.902,0.0
+date +%H:%M:%S,memcpy,30,300,634.044,634.044,0,10.0,11.072,11.072,0.0
+date +%H:%M:%S,memset,30,90,12.152,12.152,0,3.0,0.356,0.356,0.0
+date +%H:%M:%S,putchar,30,30,4.998,1.285,0,1.0,0.164,0.041,0.0
+date +%H:%M:%S,setlocale,30,30,73.666,13.923,0,1.0,2.428,0.455,0.0
+date +%H:%M:%S,strcasecmp,30,30,6.14,4.804,0,1.0,0.184,0.142,0.0
+date +%H:%M:%S,strncasecmp,30,30,1.336,1.336,0,1.0,0.041,0.041,0.0
+date +%H:%M:%S,strrchr,30,30,1.459,1.459,0,1.0,0.051,0.051,0.0
+date +%H:%M:%S,write,30,30,16641.3,77.841,120,1.0,233.876,2.118,4.0

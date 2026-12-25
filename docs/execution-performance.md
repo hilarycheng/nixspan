@@ -60,3 +60,50 @@ P95 取排序後第 29 個樣本。兩項計時都唔包括 Fish 啟動同 promp
 呢四項嘅中位數高咗約 1.2% 至 2.6%。各輪有快有慢，未能確認有穩定改善。
 普通 fork 同 exec 唔經 warm worker 嘅環境變數驗證。
 下一步可以用現有 [分段計時](../tests/phases.c) 分開量 process 建立、resume 同 wait。
+
+## POSIX 目錄同 libc 讀取
+
+呢輪用 `7be3d0f` 做基準。兩版喺同一部 Windows VM 用 Clang 23.1.8 編譯。
+順序係原版、改動版、改動版、原版、原版、改動版。
+
+### Git 列出未追蹤檔案
+
+兩版用同一批 Git 2.56.1 object files，分別連結各自嘅 Nixspan libc。
+測試 repo 有 32 個 tracked files，另有 `scan/item0000` 至 `scan/item2047`。
+用 Nixspan Windows launcher 嘅 `prepare_native` 啟動 `git ls-files --others -- scan`。
+由準備 process 開始，計到等候結束同釋放 launch 資源。
+每次都核對 2,048 個檔名同次序。暖機後每次再核對 launcher 嘅 handle 數。
+每輪暖機 4 次，再量 31 次。每版合共 93 個樣本。
+
+| Git 列出 2,048 個檔案 | 原版 | 改動版 |
+| --- | ---: | ---: |
+| P50 | 20.81 ms | 12.75 ms |
+| P95 | 23.94 ms | 14.91 ms |
+
+### API 同 process 測試
+
+每輪暖機 5 次，再量 101 次。下表用三輪 P50 嘅中位數。
+頭兩項用 [io-bench](../tests/io-bench.c)，包埋檔名同重複項目檢查。
+第三項用獨立 Native 測試程式開一個 4 KiB 檔案，呼叫 `setbuf(f,NULL)`。
+每次先移到檔頭，單計 `fread(buf,1,4096,f)`，再核對全部內容。
+最後四項用 `--fd-bench` 同 `--process-bench`。
+
+| 工作 | 原版 | 改動版 |
+| --- | ---: | ---: |
+| 開目錄、掃 192 個檔案、關目錄 | 761.3 µs | 202.7 µs |
+| 有預讀資料嘅 stream 上查 256 次 ftell | 103.0 µs | 57.7 µs |
+| 關閉 buffering 後讀 4 KiB | 10,097.7 µs | 16.5 µs |
+| nsh 外部指令 | 11.51 ms | 11.61 ms |
+| nsh pipeline | 15.61 ms | 15.60 ms |
+| fork + execve + wait | 9.91 ms | 9.93 ms |
+| fork + execvp + wait | 9.80 ms | 9.89 ms |
+
+`readdir` 用 4 KiB buffer 一次讀多個項目，每個開啟中嘅 DIR 多用約 3.4 KiB。
+`rewinddir` 會清除未讀項目，`closedir` 會連同 DIR 釋放 buffer。
+`lseek(fd,0,SEEK_CUR)` 查完位置就返回，唔再寫返同一個位置。
+關閉 buffering 後，細過 BUFSIZ 嘅 `fread` 可以直接讀入 caller 嘅 buffer。
+預設有 buffering 嘅 stream 唔會有同樣嘅加速幅度。
+
+普通 process 測試嘅 P50 差距都喺 1% 以內，未見穩定加速。
+128 輪 I/O 資源檢查同兩組 process 測試都冇發現 handle 數、開啟中嘅 fd 集合或 heap allocation 數有淨增長。
+呢啲檢查只量度測試覆蓋嘅路徑，唔包括峰值記憶體用量。

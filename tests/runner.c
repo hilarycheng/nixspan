@@ -261,6 +261,7 @@ int wmain(int argc,WCHAR **argv)
     BOOL memory=(argc==2 || argc==3) &&
         (!wcscmp(argv[1],L"--memory") || !wcscmp(argv[1],L"--memory-csv"));
     BOOL libc=argc==2 && !wcscmp(argv[1],L"--libc-bench");
+    BOOL io=argc==2 && !wcscmp(argv[1],L"--io-bench");
     BOOL fd=argc==2 && !wcscmp(argv[1],L"--fd-bench");
     BOOL process=argc==2 && !wcscmp(argv[1],L"--process-bench");
     BOOL listing=argc==2 && !wcscmp(argv[1],L"--fish-ls");
@@ -274,10 +275,11 @@ int wmain(int argc,WCHAR **argv)
     if(handles) csv=!wcscmp(argv[1],L"--handles-csv");
     if(schedule) csv=!wcscmp(argv[1],L"--schedule-csv");
     if(functions) csv=TRUE;
-    if(argc!=1 && !libc && !fd && !process && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
+    if(argc!=1 && !libc && !io && !fd && !process && !fs && !alloc && !bench && !phases && !csv && !suspended && !memory && !handles && !schedule) return 2;
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) || !ordinary(GetCurrentProcess(),TRUE)) return 3;
     fprintf(csv?stderr:stdout,"Windows Native RID=%lu\n",identity.level);
     if(libc) return run(L"libc-test.exe",BENCH,5);
+    if(io) return run(L"io-bench.exe",BENCH,6);
     if(fd) return run(L"fd-test.exe",BENCH,4);
     if(process) return run(L"process-test.exe",BENCH,3);
     if(fs){

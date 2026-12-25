@@ -1232,20 +1232,24 @@ ssize_t readlink(const char *name,char *buf,size_t cap){return readlinkat(AT_FDC
 API NtQueryDirectoryFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,
                          FILE_INFORMATION_CLASS,BOOLEAN,PUNICODE_STRING,BOOLEAN);
 
+/* FILE_ID_BOTH_DIR_INFORMATION, followed by length bytes of UTF-16. */
+typedef struct {
+    ULONG next,index;
+    LONGLONG times[4],size,allocation;
+    ULONG attrs,length,ea;
+    BYTE shortlen,pad;
+    WCHAR shortname[12];
+    LONGLONG id;
+} DirectoryRecord;
+_Static_assert(sizeof(DirectoryRecord)==104,"directory record header");
+
 struct rt_dir {
     HANDLE handle;
     int descriptor;
     BOOLEAN started,commands;
     struct dirent entry;
-    struct {
-        ULONG next,index;
-        LONGLONG times[4],size,allocation;
-        ULONG attrs,length,ea;
-        BYTE shortlen,pad;
-        WCHAR shortname[12];
-        LONGLONG id;
-        WCHAR name[256];
-    } record;
+    ULONG offset,bytes;
+    _Alignas(8) BYTE batch[4096];
 };
 
 DIR *opendir(const char *name)
@@ -1275,39 +1279,63 @@ DIR *fdopendir(int fd)
     return d;
 }
 
-static struct dirent *read_entry(DIR *d)
+static struct dirent *read_entry(DIR *d,UNICODE_STRING *part)
 {
-    IO_STATUS_BLOCK io;
-    NTSTATUS s=NtQueryDirectoryFile(d->handle,NULL,NULL,NULL,&io,&d->record,sizeof d->record,
-        (FILE_INFORMATION_CLASS)37,TRUE,NULL,(BOOLEAN)!d->started);
-    if((ULONG)s==0x80000006 || (ULONG)s==0xc000000f) return NULL;
-    if(s<0){error(s);return NULL;}
-    d->started=TRUE;
-    ULONG bytes,len=d->record.length;
-    if(!len || len>sizeof d->record.name || len%2 || io.Information<104+len ||
-       RtlUnicodeToUTF8N(d->entry.d_name,sizeof d->entry.d_name-1,&bytes,d->record.name,len)!=0){
+    if(d->offset==d->bytes){
+        IO_STATUS_BLOCK io;
+        NTSTATUS s=NtQueryDirectoryFile(d->handle,NULL,NULL,NULL,&io,d->batch,sizeof d->batch,
+            (FILE_INFORMATION_CLASS)37,FALSE,NULL,(BOOLEAN)!d->started);
+        if((ULONG)s==0x80000006 || (ULONG)s==0xc000000f) return NULL;
+        if(s<0){error(s);return NULL;}
+        if(s || io.Information<sizeof(DirectoryRecord) || io.Information>sizeof d->batch){
+            fail(EIO);
+            return NULL;
+        }
+        d->started=TRUE;
+        d->offset=0;
+        d->bytes=(ULONG)io.Information;
+    }
+    DirectoryRecord *r=(DirectoryRecord *)(d->batch+d->offset);
+    ULONG remaining=d->bytes-d->offset;
+    /* A nonzero next offset must leave room for another aligned header. */
+    if(r->next && ((r->next&7) || r->next<sizeof *r || r->next>remaining-sizeof *r)){
+        d->offset=d->bytes;
+        fail(EIO);
+        return NULL;
+    }
+    ULONG span=r->next?r->next:remaining;
+    d->offset+=span;
+    WCHAR *name=(WCHAR *)(r+1);
+    ULONG bytes,len=r->length;
+    if(!len || len>span-sizeof *r || len%2 ||
+       RtlUnicodeToUTF8N(d->entry.d_name,sizeof d->entry.d_name-1,&bytes,name,len)!=0){
         fail(EILSEQ);
         return NULL;
     }
+    if(part){
+        part->Buffer=name;
+        part->MaximumLength=part->Length=(USHORT)len;
+    }
     d->entry.d_name[bytes]=0;
-    d->entry.d_ino=(unsigned long long)d->record.id;
+    d->entry.d_ino=(unsigned long long)r->id;
     /* Directory enumeration is a hint only. A reparse tag or an MSYS
        system file needs a separate no-follow lookup for its actual type. */
-    ULONG attr=d->record.attrs;
+    ULONG attr=r->attrs;
     d->entry.d_type=(attr&FILE_ATTRIBUTE_REPARSE_POINT)?DT_UNKNOWN:
         (attr&FILE_ATTRIBUTE_DIRECTORY)?DT_DIR:(attr&FILE_ATTRIBUTE_SYSTEM)?DT_UNKNOWN:DT_REG;
     return &d->entry;
 }
 
-static int listed_command(DIR *);
+static int listed_command(DIR *,UNICODE_STRING *);
 
 struct dirent *readdir(DIR *d)
 {
     if(!d){fail(EBADF);return NULL;}
-    if(!d->commands) return read_entry(d);
+    if(!d->commands) return read_entry(d,NULL);
     int saved=errno;
-    while(read_entry(d)){
-        int match=listed_command(d);
+    UNICODE_STRING part;
+    while(read_entry(d,&part)){
+        int match=listed_command(d,&part);
         if(match<0) return NULL;
         errno=saved;
         if(match) return &d->entry;
@@ -1317,8 +1345,9 @@ struct dirent *readdir(DIR *d)
 
 void rewinddir(DIR *d)
 {
-    if(d) d->started=FALSE;
-    else errno=EBADF;
+    if(!d){errno=EBADF;return;}
+    d->started=FALSE;
+    d->offset=d->bytes=0;
 }
 
 int closedir(DIR *d)
@@ -1674,6 +1703,7 @@ off_t lseek(int fd,off_t offset,int origin)
     if(origin==SEEK_CUR){
         s=NtQueryInformationFile(h,&io,&pos,sizeof pos,FilePositionInformation);
         if(s<0) return error(s);
+        if(!offset) return pos.QuadPart;
     }else if(origin==SEEK_END){
         FILE_STANDARD_INFORMATION data;
         if(info(h,&data)) return -1;
@@ -1885,21 +1915,18 @@ static int open_bin(HANDLE *out,ULONG access)
 
 /* Check candidates relative to the directory already opened for listing.
    Never use a hint or a cached result to authorize subsequent execution. */
-static int listed_command(DIR *d)
+static int listed_command(DIR *d,UNICODE_STRING *part)
 {
-    size_t n=d->record.length/sizeof(WCHAR);
+    size_t n=part->Length/sizeof(WCHAR);
     char *leaf=d->entry.d_name;
     if(d->entry.d_type!=DT_REG || n<=4 || n>68) return 0;
-    for(size_t i=0;i<n;i++) if(d->record.name[i]>127 || !d->record.name[i]) return 0;
-    if(!exe_suffix(leaf,n) || !command_chars(leaf,n-4) || reserved(d->record.name,n-4)) return 0;
-    UNICODE_STRING part;
-    part.Buffer=d->record.name;
-    part.MaximumLength=part.Length=(USHORT)d->record.length;
+    for(size_t i=0;i<n;i++) if(part->Buffer[i]>127 || !part->Buffer[i]) return 0;
+    if(!exe_suffix(leaf,n) || !command_chars(leaf,n-4) || reserved(part->Buffer,n-4)) return 0;
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     oa.RootDirectory=d->handle;
-    oa.ObjectName=&part;
+    oa.ObjectName=part;
     HANDLE h;
     IO_STATUS_BLOCK io;
     NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|FILE_EXECUTE|FILE_READ_DATA|SYNCHRONIZE,

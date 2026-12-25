@@ -215,6 +215,9 @@ int main(int argc,char **argv)
     CHECK(!run_jobs(chain,3));
     CHECK(nsh_line("echo x |",0)==NSH_SYNTAX && nsh_line("echo > ",0)==NSH_SYNTAX);
     CHECK(nsh_line("./bin/target.exe warn 2>err",0)==17 && !check_bytes("err","warning\n"));
+#ifdef NATIVE
+    Resources before=resources();
+#endif
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
             int which=(i+WARMUP+k)%CASES;
@@ -228,5 +231,8 @@ int main(int argc,char **argv)
             if(i>=0) samples.ns[which][i]=end-start;
         }
     }
+#ifdef NATIVE
+    CHECK(resources_match(before));
+#endif
     return publish(&samples);
 }

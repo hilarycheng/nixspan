@@ -101,6 +101,8 @@ memory(){
 filesystem(){
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/fs-test.obj" tests/fs-test.c
     link_native fs-test "$obj/fs-test.obj" "$obj/metrics-nt.obj"
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/io-bench.obj" tests/io-bench.c
+    link_native io-bench "$obj/io-bench.obj" "$obj/metrics-nt.obj"
 }
 process(){
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/process-test.obj" tests/process-test.c

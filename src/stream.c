@@ -281,7 +281,7 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
                 continue;
             }
             if(s->memory){s->eof=1;break;}
-            if(!s->writable && left<BUFSIZ && rt_is_regular(s->fd)){
+            if(!s->writable && !s->unbuffered && left<BUFSIZ && rt_is_regular(s->fd)){
                 if(refill(s)<=0) break;
                 continue;
             }

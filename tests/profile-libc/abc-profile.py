@@ -8,11 +8,13 @@ import importlib.util
 spec=importlib.util.spec_from_file_location("fixture",Path(__file__).with_name("measure.py"))
 m=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
-with Path('build/compat-profile.csv' if '--compat' in sys.argv else 'build/abc-profile.csv').open('w',newline='') as f:
+lazy='--lazy' in sys.argv
+compat=lazy or '--compat' in sys.argv
+with Path('build/lazy-profile.csv' if lazy else 'build/compat-profile.csv' if compat else 'build/abc-profile.csv').open('w',newline='') as f:
     writer=csv.writer(f)
-    writer.writerow(['variant','command','stat_lstat_fstat_ms' if '--compat' in sys.argv else 'stat_lstat_ms','excluding_script_mode_ms','script_mode_ms',
-                     'header_ms','header_nested_nt' if '--compat' in sys.argv else 'header_reads','NtCreateFile','NtClose','NtReadFile','all_Nt','EA_reads','directory_queries','scans'])
-    for tag in (('D','E') if '--compat' in sys.argv else ('A','B','C','D0','D')):
+    writer.writerow(['variant','command','stat_lstat_fstat_ms' if compat else 'stat_lstat_ms','excluding_script_mode_ms','script_mode_ms',
+                     'header_ms','header_nested_nt' if compat else 'header_reads','NtCreateFile','NtClose','NtReadFile','all_Nt','EA_reads','directory_queries','scans'])
+    for tag in (('D','E','F') if lazy else ('D','E') if compat else ('A','B','C','D0','D')):
         lab=Path('build/abc-p'+tag).resolve()
         m.LAB=lab
         m.REPO=lab/"home/case-io/repo"
@@ -24,7 +26,7 @@ with Path('build/compat-profile.csv' if '--compat' in sys.argv else 'build/abc-p
                 return frame.get(key,(0,0,0,0))[col]
             # lstat wraps fstatat. The fixed workload uses ordinary repo paths.
             total=get('stat')+get('lstat')
-            if '--compat' in sys.argv:
+            if compat:
                 total+=get('fstat')
             detection=get('script_mode')+get('legacy_header')
             frames.append([total/1000,(total-detection)/1000,detection/1000,(get('script_header')+get('legacy_header'))/1000,

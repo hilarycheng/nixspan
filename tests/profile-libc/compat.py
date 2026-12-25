@@ -1,10 +1,12 @@
 """Build E from the original libc, leaving the D baseline unchanged."""
 from pathlib import Path
 
-def compat(text,src):
+def compat(text,src,lazy=False):
     here=Path(__file__).parent
     common=(here/'compat.inc').read_text()
     native=(here/'compat-native.inc').read_text()
+    if lazy:
+        native=native[:native.index('/* Never move')]
     def swap(old,new):
         nonlocal text
         assert text.count(old)==1,old
@@ -39,6 +41,16 @@ def compat(text,src):
         if(prior!=bit && ea_write(h,bit)){NtClose(h);return -1;}
         NTSTATUS status=NtSetInformationFile(h,&io,&basic,sizeof basic,(FILE_INFORMATION_CLASS)4);
         if(status && prior!=bit) ea_write(h,prior);''')
+    if lazy:
+        swap('int x=compatible_mode(h,lookup && lookup->anchor>=0 && lookup->probe,d.size);','int x=ea_mode(h);')
+        swap('if(x) st->st_mode|=0100;', 'if(x==1) st->st_mode|=0100;')
+        swap('compatible_mode(h,0,3)!=1','ea_mode(h)!=1')
+        # An absent EA permits legacy exec. A chmod -x must leave a denial.
+        swap('int bit=(mode&0100)?1:(legacy_header(h,0)==0?EA_ABSENT:0);',
+             'int bit=(mode&0100)!=0;')
+        a=text.index('        /* A mounted stat may need')
+        b=text.index('        if(lookup) rights|=FILE_READ_EA;',a)
+        text=text[:a]+'        ULONG probe=0;\n'+text[b:]
     host=src/'win32-launch.c'
     s=host.read_text(encoding='utf8')
     common=common.split('API NtSetEaFile')[0].replace('API NtQuery','NTSYSAPI NTSTATUS NTAPI NtQuery')+'static int ea_mode'+common.split('static int ea_mode')[1]
@@ -52,6 +64,12 @@ static int host_ea(HANDLE file){
 }
 int ns_script_kind(HANDLE file)''')
     s=s.replace('return ns_shebang(head,n);','return host_ea(file)>0?ns_shebang(head,n):0;')
+    if lazy:
+        s=s.replace('int ns_script_kind(HANDLE file)\n{','''int ns_candidate(HANDLE file){return host_ea(file)>0;}
+int ns_script_kind(HANDLE file)
+{
+    if(!ns_candidate(file)) return 0;''')
+        s=s.replace('return host_ea(file)>0?ns_shebang(head,n):0;', 'return ns_shebang(head,n);')
     s=s.replace('return ns_file_mode(file,attrs,NULL);','''unsigned mode=ns_file_mode(file,attrs,NULL);
     return mode|((!(attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT)) && host_ea(file)==1)?0100:0);''')
     host.write_text(s,encoding='utf8',newline='\n')

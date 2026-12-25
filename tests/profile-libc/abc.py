@@ -53,11 +53,12 @@ def bench(tag,repo=None):
     return times
 
 if __name__=='__main__':
-    with Path('build/compat-times.csv' if '--compat' in sys.argv else 'build/abc-times.csv').open('w',newline='') as f:
+    lazy='--lazy' in sys.argv
+    with Path('build/lazy-times.csv' if lazy else 'build/compat-times.csv' if '--compat' in sys.argv else 'build/abc-times.csv').open('w',newline='') as f:
         w=csv.writer(f)
         w.writerow(['variant','round','sample','prompt_ms'])
-        tags=['D','E'] if '--compat' in sys.argv else ['A','B','C','D0','D']
-        for i in range(1,7 if len(tags)==2 else 6):
+        tags=['D','E','F'] if lazy else ['D','E'] if '--compat' in sys.argv else ['A','B','C','D0','D']
+        for i in range(1,7 if len(tags)<=3 else 6):
             offset=(i-1)%len(tags)
             order=tags[offset:]+tags[:offset]
             for tag in order:

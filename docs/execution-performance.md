@@ -148,3 +148,31 @@ OMF 同 default theme 由 project 指定嘅 archive 重新安裝。
 
 全程 P50 係 Linux 嘅 7.04 倍。相比上次 Windows 嘅 125.81 ms，今次低約 2.1%。
 兩次測試冇交替跑，未能確認呢個差距係由重新編譯帶嚟。
+
+### stdout buffering
+
+Nixspan libc 喺第一次做 I/O 時先揀預設模式。TTY 用 line buffering，其他 stdout 用 8 KiB full buffering。
+stderr 預設唔用 buffer。`setvbuf()` 可以改模式、指定容量或者用 caller 提供嘅 buffer。
+正常 `exit()` 跑完 `atexit()` callbacks 先 flush。`_exit()` 同 exec 唔會 flush。
+直接用 `write()` 嘅程式唔經 stdio buffer。
+
+喺 MINI Windows VM 用 Clang 喺新目錄由 source 重建上節嘅工具同依賴，再安裝 Fish 同 OMF default theme。
+舊版用上節嘅安裝。兩邊各有一個乾淨 Git repo，同樣有 32 個 tracked files，branch 係 nxbranch。
+以下量度用冇加 profiler 嘅版本。每輪用新 session，先暖機 5 次，再量 30 次。
+次序係舊、新、新、舊、舊、新。每欄取三輪相應 percentile 嘅中位數，單位係 ms。
+用 Fish 輸出嘅標記分開計時。全程由開始執行 `ls -la` 量到左右 prompt 完成，唔包括 shell 啟動。
+
+| 工作 | 舊版 P50 | 新版 P50 | 舊版 P95 | 新版 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| ls -la | 56.88 | 11.02 | 59.37 | 11.98 |
+| OMF 左右 prompt | 67.57 | 67.11 | 70.80 | 69.53 |
+| 全程 | 124.43 | 78.02 | 126.65 | 81.22 |
+
+全程 P50 減少 37.3%。主要改善來自 `ls -la`，三輪新版 P50 分別係 10.80、11.05、11.02 ms。
+測試用 pipe 收集 Fish 輸出，所以呢個結果適用於 full buffering。直接連 TTY 嘅 line buffering 會逐行 flush。
+
+另外用 [libc profiler](libc-profile.md) 跑 30 次。[新版 CSV](libc-profile-buffered.csv) 保留每個 API 嘅數據。
+每次 ls 仍然有 282 次 `fwrite()`，但 `write()` 由 282 次減到 1 次，直接呼叫 Nt API 由 1,300 次減到 176 次。
+ls 嘅 35 次 `lstat()` 合計 P50 係 6.51 ms。
+左右 prompt 嘅五條 Git 指令同 date 每輪合計有 138 次 `lstat()`，P50 係 16.98 ms。
+當中包括 `fstatat()` 嘅時間，兩者唔可以相加。呢組數據只涵蓋受測模組，唔包括 Fish 本身。

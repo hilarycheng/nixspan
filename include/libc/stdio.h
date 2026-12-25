@@ -23,6 +23,10 @@ void funlockfile(FILE *);
 int fileno(FILE *);
 int fclose(FILE *);
 int fflush(FILE *);
+#define _IOLBF 2
+#define _IONBF 4
+#define _IOFBF 1
+int setvbuf(FILE *,char *,int,size_t);
 void setbuf(FILE *,char *);
 int fpurge(FILE *);
 int feof(FILE *);

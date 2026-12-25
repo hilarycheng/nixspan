@@ -55,6 +55,12 @@ The [libc checks](libc-test.c) use a protected page for bounded string reads and
 They also check arithmetic limits for array operations and stream transfers.
 Raw C pointers still require valid caller-supplied lengths.
 
+The Native stdio tests check full, line and unbuffered output, including small caller-owned buffers.
+An injected writer interrupts a flush, accepts a prefix, then fails. Retrying must emit only the remaining bytes.
+Each of 128 pipe cycles checks descriptors, Windows handles and heap allocations after successful or failed output.
+Forked children check that normal exit flushes after callbacks and `_exit` skips pending output.
+Flush shared streams before forking when both processes will use them, or before switching to raw descriptor I/O.
+
 The [I/O checks](io-bench.c) measure a complete scan of 192 files and 256 buffered position queries.
 They check long UTF-8 names, duplicate entries, concurrent directory streams, partial rewinds and early closes.
 Each of 128 cycles checks the Windows handle count, open descriptor set and live Nixspan heap allocation count.

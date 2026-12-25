@@ -13,6 +13,8 @@
 #include <grp.h>
 #include <pwd.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
+#include <fcntl.h>
 #endif
 #include <unistd.h>
 #include <sys/mman.h>
@@ -293,6 +295,111 @@ static FILE *stream;
 static unsigned char payload[4096],received[4096];
 
 #ifdef NATIVE
+static void at_exit_output(void){fputs("done",stdout);}
+
+void rt_set_io(ssize_t (*)(void *,size_t),ssize_t (*)(int,const void *,size_t));
+static char captured[16];
+static size_t written;
+static int attempts;
+static ssize_t short_output(int fd,const void *data,size_t n)
+{
+    if(fd==1){
+        attempts++;
+        if(attempts==1){errno=EINTR;return -1;}
+        if(attempts==3){errno=EIO;return -1;}
+        if(n>2) n=2;
+    }
+    if(n>sizeof captured-written){errno=EIO;return -1;}
+    memcpy(captured+written,data,n);
+    written+=n;
+    return (ssize_t)n;
+}
+
+static int buffered_output(void)
+{
+    Resources before=resources();
+    rt_set_io(NULL,short_output);
+    CHECK(fputc('!',stderr)=='!' && written==1);
+    FILE *partial=fdopen(dup(1),"w");
+    CHECK(partial && !setvbuf(partial,NULL,_IOFBF,8));
+    CHECK(!fputs("abcde",partial) && written==1);
+    CHECK(fflush(partial)==EOF && errno==EIO && ferror(partial) && written==3);
+    clearerr(partial);
+    CHECK(!fflush(partial) && written==6 && !memcmp(captured,"!abcde",6));
+    CHECK(!fclose(partial) && resources_match(before));
+    rt_set_io(NULL,NULL);
+    char buf[16],user[6]={42,0,0,0,0,43};
+    FILE *f=fopen("out.dat","w+b");
+    CHECK(f && setvbuf(f,NULL,-1,0) && errno==EINVAL);
+    CHECK(!setvbuf(f,user+1,_IOFBF,4));
+    int fd=fileno(f);
+    CHECK(fputs("abc",f)==0 && !lseek(fd,0,SEEK_CUR) && ftell(f)==3);
+    CHECK(fputc('d',f)=='d' && lseek(fd,0,SEEK_CUR)==4);
+    CHECK(user[0]==42 && user[5]==43);
+    CHECK(!fputs("bad",f) && !fpurge(f) && ftell(f)==4);
+    CHECK(!fputs("e",f) && !fseek(f,-1,SEEK_CUR) && fgetc(f)=='e');
+    CHECK(!fclose(f) && resources_match(before));
+
+    f=fopen("out.dat","w+b");
+    CHECK(f && !setvbuf(f,NULL,_IOLBF,8));
+    fd=fileno(f);
+    CHECK(fwrite("a\nb\nc",1,5,f)==5 && lseek(fd,0,SEEK_CUR)==4 && ftell(f)==5);
+    CHECK(!fflush(NULL) && lseek(fd,0,SEEK_CUR)==5);
+    CHECK(!fputs("d",f) && freopen("next.dat","wb",f)==f);
+    setbuf(f,NULL);
+    CHECK(fputc('x',f)=='x' && lseek(fileno(f),0,SEEK_CUR)==1 && !fclose(f));
+    f=fopen("out.dat","rb");
+    CHECK(f && !setvbuf(f,user+1,_IOFBF,2));
+    CHECK(fread(buf,1,6,f)==6 && !memcmp(buf,"a\nb\ncd",6) && !fclose(f));
+    CHECK(resources_match(before));
+
+    /* An unbuffered input request drains pending lines, not full buffers. */
+    FILE *in=fopen("out.dat","rb"),*lines=fopen("lines.dat","wb");
+    f=fopen("next.dat","wb");
+    CHECK(in && lines && f && !setvbuf(lines,NULL,_IOLBF,0));
+    setbuf(in,NULL);
+    CHECK(!fputs("prompt",lines) && !fputs("wait",f));
+    CHECK(!lseek(fileno(lines),0,SEEK_CUR) && getc(in)=='a');
+    CHECK(lseek(fileno(lines),0,SEEK_CUR)==6 && !lseek(fileno(f),0,SEEK_CUR));
+    CHECK(!fflush(NULL) && lseek(fileno(f),0,SEEK_CUR)==4);
+    CHECK(!fclose(in) && !fclose(lines) && !fclose(f) && resources_match(before));
+
+    for(int i=0;i<128;i++){
+        int ends[2];
+        CHECK(!pipe(ends));
+        f=fdopen(ends[1],"w");
+        CHECK(f && !fputs("ok",f));
+        if(i%2){
+            CHECK(!close(ends[0]));
+            CHECK(fflush(NULL)==EOF && errno==EPIPE && ferror(f));
+            CHECK(fclose(f)==EOF && errno==EPIPE);
+        }else{
+            CHECK(!fclose(f) && read(ends[0],buf,sizeof buf)==2 && !memcmp(buf,"ok",2));
+            CHECK(!close(ends[0]));
+        }
+        CHECK(resources_match(before));
+    }
+
+    /* No flush on _exit. Normal exit drains after the registered handler. */
+    for(int normal=0;normal<2;normal++){
+        int ends[2],status;
+        CHECK(!pipe(ends));
+        pid_t child=fork();
+        CHECK(child>=0);
+        if(!child){
+            if(close(ends[0]) || dup2(ends[1],1)!=1 || close(ends[1]) ||
+               atexit(at_exit_output) || fputs("data",stdout)) _exit(111);
+            if(normal) exit(0);
+            _exit(0);
+        }
+        CHECK(!close(ends[1]) && waitpid(child,&status,0)==child && !status);
+        CHECK(read(ends[0],buf,sizeof buf)==(normal?8:0));
+        CHECK(!normal || !memcmp(buf,"datadone",8));
+        CHECK(!close(ends[0]) && resources_match(before));
+    }
+    return 0;
+}
+
 static int buffered_input(void)
 {
     size_t rt_heap_live(void);
@@ -533,6 +640,7 @@ int main(int argc,char **argv)
     if(!rc) rc=streams();
 #ifdef NATIVE
     if(!rc) rc=buffered_input();
+    if(!rc) rc=buffered_output();
 #endif
     if(!rc) rc=bulk(1);
     if(!rc) rc=bulk(0);

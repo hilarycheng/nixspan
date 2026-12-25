@@ -203,9 +203,11 @@ int atexit(void (*f)(void))
     return 0;
 }
 
+void rt_stdio_finish(void);
 _Noreturn void exit(int code)
 {
     while(callback_count) callbacks[--callback_count]();
+    rt_stdio_finish();
     _exit(code);
 }
 _Noreturn void abort(void){_exit(134);}

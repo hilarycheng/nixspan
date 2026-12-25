@@ -28,7 +28,8 @@ Fish 自己嘅 profiler 量到 `ls -la` 用 56.04 ms。
 測試版喺 Nixspan 一側用 8 KiB 暫存 stdout，退出前先經原本嘅 stream 送出。
 依次執行 `command ls --color=auto -la` 同測試版，每輪核對全部 1,909 bytes。
 原版 54.89 ms，測試版 10.81 ms，每對樣本嘅差額中位數係 43.71 ms。
-測試版只喺 VM 做實驗。延遲 write 會改變輸出時機同錯誤處理，正式版保留原有行為。
+以上係加入 stdout buffering 前嘅結果。當時只喺 VM 做實驗。
+之後嘅 [libc 實作同新舊版比較](execution-performance.md#stdout-buffering) 包括 flush 同寫入錯誤嘅處理。
 
 ## OMF prompt
 

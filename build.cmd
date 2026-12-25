@@ -38,6 +38,7 @@ dumpbin /dependents build\native\fd-test.exe build\native\process-test.exe
 goto runner
 )
 %NCC% /Fe:build\native\fs-test.exe tests\fs-test.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
+%LCC% /Fe:build\native\io-bench.exe tests\io-bench.c %LD% build\native\metrics-nt.obj build\renew.lib ntdll.lib /SUBSYSTEM:NATIVE /ENTRY:entry || exit /b 1
 %NCC% /Fe:build\native\alloc.exe tests\alloc.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /DALLOC_BENCH /Fe:build\native\alloc-bench.exe tests\bench.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1
 %NCC% /Fe:build\native\bench.exe tests\bench.c tests\metrics-nt.c %NTLD% build\renew.lib || exit /b 1

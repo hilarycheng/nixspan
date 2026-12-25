@@ -35,11 +35,13 @@ Both launchers still require medium integrity and a non-elevated token.
 
 ## Native runtime boundaries
 
-Run both suites after a full build. Repeat with `build\clang\runner.exe` after `llvm.cmd all`.
+Run these suites after a full build. Repeat with `build\clang\runner.exe` after `llvm.cmd all`.
 
 ```powershell
 .\build\runner.exe --process-bench
+.\build\runner.exe --fd-bench
 .\build\runner.exe --libc-bench
+.\build\runner.exe --io-bench
 ```
 
 The [process checks](process-test.c) test command and environment packing before timing any launches.
@@ -52,6 +54,12 @@ They use a missing image to distinguish successful packing from early rejection 
 The [libc checks](libc-test.c) use a protected page for bounded string reads and sentinel bytes around formatted output.
 They also check arithmetic limits for array operations and stream transfers.
 Raw C pointers still require valid caller-supplied lengths.
+
+The [I/O checks](io-bench.c) measure a complete scan of 192 files and 256 buffered position queries.
+They check long UTF-8 names, duplicate entries, concurrent directory streams, partial rewinds and early closes.
+Each of 128 cycles checks the Windows handle count, open descriptor set and live Nixspan heap allocation count.
+The process and shell benchmarks also compare these resources before and after their timed loops.
+Sampling takes place outside the timing intervals.
 
 The [LLVM build](../tools/llvm.sh) inspects each Native executable linked with the runtime.
 It checks the x64 Native subsystem, imports, ASLR, high-entropy VA, NX, CFG, CET compatibility and security cookie metadata.

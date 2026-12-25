@@ -136,6 +136,7 @@ int main(int argc,char **argv)
 #ifdef NATIVE
     CHECK(!launch(2,argv));
     CHECK(!unlink("target.exe"));
+    Resources before=resources();
 #endif
     for(int i=-WARMUP;i<SAMPLES;i++){
         for(int k=0;k<CASES;k++){
@@ -148,5 +149,8 @@ int main(int argc,char **argv)
             if(i>=0) samples.ns[which][i]=end-start;
         }
     }
+#ifdef NATIVE
+    CHECK(resources_match(before));
+#endif
     return publish(&samples);
 }

@@ -41,3 +41,34 @@ Use the runner descriptor and process benchmarks to measure independent launches
 | fork + execvp + wait | 11.45 ms | 11.58 ms |
 
 The four medians rose by about 1.2% to 2.6%. Individual rounds varied in both directions. [phases.c](../tests/phases.c)
+
+## POSIX directories and libc reads
+
+The baseline was 7be3d0f. Both variants used Clang 23.1.8 on the same Windows VM.
+
+### Listing untracked files with Git
+
+Link identical Git 2.56.1 objects with each Nixspan libc. Run four warmups and 31 measurements per round for 93 observations per build.
+
+| Git list 2,048 files | baseline | modified |
+| --- | ---: | ---: |
+| P50 | 20.81 ms | 12.75 ms |
+| P95 | 23.94 ms | 14.91 ms |
+
+### API and process benchmarks
+
+Each round uses five warmups and 101 measurements. The table reports median P50 values across three rounds. [io-bench.c](../tests/io-bench.c)
+
+| workload | baseline | modified |
+| --- | ---: | ---: |
+| open directory, scan 192 files and close | 761.3 µs | 202.7 µs |
+| 256 ftell calls with buffered input | 103.0 µs | 57.7 µs |
+| read 4 KiB without buffering | 10,097.7 µs | 16.5 µs |
+| nsh external command | 11.51 ms | 11.61 ms |
+| nsh pipeline | 15.61 ms | 15.60 ms |
+| fork + execve + wait | 9.91 ms | 9.93 ms |
+| fork + execvp + wait | 9.80 ms | 9.89 ms |
+
+readdir reads multiple entries into a 4 KiB buffer. Each open DIR costs about 3.4 KiB more.
+
+Ordinary process P50 values differed by less than 1%. The results show no consistent acceleration.

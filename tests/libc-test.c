@@ -327,6 +327,14 @@ static int buffered_input(void)
     int alias=dup(fileno(f));
     CHECK(alias>=0 && !fclose(f) && read(alias,dst,1)==1 && dst[0]==src[2]);
     CHECK(!close(alias) && rt_heap_live()==baseline);
+    f=fopen("read.dat","rb");
+    CHECK(f);
+    setbuf(f,NULL);
+    CHECK(fread(dst,1,BUFSIZ-1,f)==BUFSIZ-1 && !memcmp(dst,src,BUFSIZ-1));
+    CHECK(lseek(fileno(f),0,SEEK_CUR)==BUFSIZ-1 && rt_heap_live()==baseline);
+    CHECK(ungetc('Z',f)=='Z' && fread(dst,1,3,f)==3 && !memcmp(dst,"ZA\n",3));
+    CHECK(fread(dst,1,sizeof dst,f)==BUFSIZ+6 && !memcmp(dst,src+BUFSIZ+1,BUFSIZ+6));
+    CHECK(feof(f) && !ferror(f) && !fclose(f) && rt_heap_live()==baseline);
     unsigned char *page=mmap(NULL,131072,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
     CHECK(page!=MAP_FAILED && !mprotect(page+65536,65536,PROT_NONE));
     size_t mapped=rt_heap_live();

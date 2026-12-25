@@ -15,14 +15,14 @@ struct nx_stream {
     const unsigned char *memory;
     unsigned char *buffer;
     /* A single byte of pushback never writes into the caller's fmemopen buffer. */
-    unsigned char pending,byte,last_write,unbuffered,borrowed;
-    size_t pos,end;
+    unsigned char pending,byte,last_write,mode,borrowed;
+    size_t pos,end,capacity,out;
     unsigned locks;
 };
 static FILE streams[35]={
     {.fd=0,.active=1,.readable=1},
     {.fd=1,.active=1,.writable=1},
-    {.fd=2,.active=1,.writable=1}
+    {.fd=2,.active=1,.writable=1,.mode=_IONBF}
 };
 FILE *const stdin=&streams[0];
 FILE *const stdout=&streams[1];
@@ -116,6 +116,12 @@ FILE *freopen(const char *restrict name,const char *restrict mode,FILE *restrict
         errno=EINVAL;
         return NULL;
     }
+    if(s->out && fflush(s)){
+        int saved=errno;
+        fclose(s);
+        errno=saved;
+        return NULL;
+    }
     int replacement=open(name,flags,0666);
     if(replacement<0 || dup2(replacement,fd)<0){
         int saved=errno;
@@ -161,10 +167,55 @@ int fclose(FILE *s)
     return rc;
 }
 
+/* On error the prefix already written must never be replayed. Keep only
+   the unwritten bytes for an explicit retry, or discard them at close. */
+static int drain(FILE *s)
+{
+    size_t done=0;
+    while(done<s->out){
+        ssize_t n=write(s->fd,s->buffer+done,s->out-done);
+        if(n<=0){
+            if(n<0 && errno==EINTR) continue;
+            if(!n) errno=EIO;
+            s->error=1;
+            s->out-=done;
+            if(done) memmove(s->buffer,s->buffer+done,s->out);
+            return EOF;
+        }
+        done+=(size_t)n;
+    }
+    s->out=0;
+    return 0;
+}
+
+static int flush_outputs(int lines_only)
+{
+    int failed=0;
+    for(size_t i=0;i<sizeof streams/sizeof streams[0];i++){
+        FILE *s=&streams[i];
+        if(s->active && s->out && (!lines_only || s->mode==_IOLBF) && drain(s))
+            failed=errno;
+    }
+    if(failed){errno=failed;return EOF;}
+    return 0;
+}
+
+void rt_stdio_finish(void)
+{
+    /* Called after atexit handlers. _exit and exec never drain stdio. */
+    fflush(NULL);
+    for(size_t i=0;i<sizeof streams/sizeof streams[0];i++){
+        FILE *s=&streams[i];
+        if(s->active && !s->borrowed) free(s->buffer);
+        s->buffer=NULL;
+    }
+}
+
 int fflush(FILE *s)
 {
-    if(!s) return 0;
+    if(!s) return flush_outputs(0);
     if(!active(s)) return EOF;
+    if(s->out) return drain(s);
     if(s->memory){
         if(s->pending && s->pos){s->pos--;s->pending=0;}
     }else if((s->pending || s->pos<s->end) && rt_is_regular(s->fd)){
@@ -178,8 +229,7 @@ int fflush(FILE *s)
 int fpurge(FILE *s)
 {
     if(!active(s)) return EOF;
-    /* Writes go straight to the descriptor. Discard only private read-ahead
-       and pushback, without seeking or discarding the caller's memory. */
+    s->out=0;
     s->pending=0;
     if(!s->memory) s->pos=s->end=0;
     return 0;
@@ -191,6 +241,7 @@ void clearerr(FILE *s){s->eof=s->error=0;}
 int fseek(FILE *s,long offset,int origin)
 {
     if(!active(s)) return -1;
+    if(s->out && drain(s)) return -1;
     if(s->memory){
         if(origin!=SEEK_CUR && origin!=SEEK_END && origin!=SEEK_SET){errno=EINVAL;return -1;}
         size_t base=origin==SEEK_CUR?s->pos:origin==SEEK_END?s->end:0;
@@ -211,9 +262,14 @@ int fseek(FILE *s,long offset,int origin)
 off_t ftello(FILE *s)
 {
     if(!active(s)) return -1;
+    if(s->out && (fcntl(s->fd,F_GETFL)&O_APPEND) && drain(s)) return -1;
     off_t pos=s->memory?(off_t)s->pos:lseek(s->fd,0,SEEK_CUR);
     if(pos<0) return -1;
     if(!s->memory) pos-=(off_t)(s->end-s->pos);
+    if(s->out){
+        if(s->out>(size_t)(INT64_MAX-pos)){errno=EOVERFLOW;return -1;}
+        return pos+(off_t)s->out;
+    }
     if(pos<s->pending){errno=EINVAL;return -1;}
     return pos-s->pending;
 }
@@ -227,23 +283,62 @@ long ftell(FILE *s)
 
 void rewind(FILE *s){fseek(s,0,SEEK_SET);clearerr(s);}
 
+int setvbuf(FILE *s,char *buf,int mode,size_t size)
+{
+    if(!active(s)) return -1;
+    if(s->memory || (mode!=_IONBF && mode!=_IOLBF && mode!=_IOFBF) ||
+       (mode!=_IONBF && ((buf && !size) || size>PTRDIFF_MAX))){
+        errno=EINVAL;
+        return -1;
+    }
+    if(fflush(s)) return -1;
+    if(s->pending || s->pos<s->end){errno=EINVAL;return -1;}
+    if(!s->borrowed) free(s->buffer);
+    s->mode=(unsigned char)mode;
+    s->buffer=mode==_IONBF?NULL:(unsigned char *)buf;
+    s->borrowed=s->buffer!=NULL;
+    s->capacity=mode==_IONBF?1:(size?size:BUFSIZ);
+    s->pos=s->end=0;
+    return 0;
+}
+
 void setbuf(FILE *s,char *buffer)
 {
-    if(!s || !s->active || s->memory || s->buffer){errno=EINVAL;return;}
-    s->unbuffered=buffer==NULL;
-    s->borrowed=buffer!=NULL;
-    s->buffer=(unsigned char *)buffer;
+    setvbuf(s,buffer,buffer?_IOFBF:_IONBF,BUFSIZ);
+}
+
+static void configure(FILE *s)
+{
+    if(!s->mode){
+        int saved=errno;
+        s->mode=isatty(s->fd)?_IOLBF:_IOFBF;
+        errno=saved;
+    }
+    if(!s->capacity) s->capacity=s->mode==_IONBF?1:BUFSIZ;
+}
+
+static int reserve(FILE *s)
+{
+    if(!s->buffer) s->buffer=malloc(s->capacity);
+    if(s->buffer) return 0;
+    s->error=1;
+    return -1;
+}
+
+static ssize_t input(FILE *s,void *buf,size_t size)
+{
+    configure(s);
+    if(s->mode!=_IOFBF) flush_outputs(1);
+    return read(s->fd,buf,size);
 }
 
 static int refill(FILE *s)
 {
     if(!s->memory){
-        size_t capacity=(s->writable || s->unbuffered)?1:BUFSIZ;
-        if(!s->buffer){
-            s->buffer=malloc(capacity);
-            if(!s->buffer){s->error=1;return -1;}
-        }
-        ssize_t n=read(s->fd,s->buffer,capacity);
+        if(s->out && drain(s)) return -1;
+        configure(s);
+        if(reserve(s)) return -1;
+        ssize_t n=input(s,s->buffer,s->writable?1:s->capacity);
         if(n<0){s->error=1;return -1;}
         s->pos=0;
         s->end=(size_t)n;
@@ -261,6 +356,11 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
         errno=count>PTRDIFF_MAX/size?EOVERFLOW:!buf?EFAULT:EBADF;
         return 0;
     }
+    if(output){
+        if((s->pending || s->pos<s->end) && fflush(s)) return 0;
+        s->pos=s->end=s->pending=0;
+        configure(s);
+    }else if(s->out && drain(s)) return 0;
     s->last_write=(unsigned char)output;
     if(!output && s->eof) return 0;
     size_t total=size*count,done=0;
@@ -281,12 +381,27 @@ static size_t transfer(FILE *s,void *buf,size_t size,size_t count,int output)
                 continue;
             }
             if(s->memory){s->eof=1;break;}
-            if(!s->writable && !s->unbuffered && left<BUFSIZ && rt_is_regular(s->fd)){
+            if(!s->writable && s->mode!=_IONBF && left<(s->capacity?s->capacity:BUFSIZ) && rt_is_regular(s->fd)){
                 if(refill(s)<=0) break;
                 continue;
             }
         }
-        ssize_t n=output?write(s->fd,p,left):read(s->fd,p,left);
+        /* A large full-buffered transfer can use the caller's bytes directly. */
+        if(output && s->mode!=_IONBF &&
+           (s->out || s->mode==_IOLBF || left<s->capacity)){
+            if(s->out==s->capacity && drain(s)) break;
+            if(reserve(s)) break;
+            size_t n=s->capacity-s->out;
+            if(n>left) n=left;
+            const unsigned char *lf=s->mode==_IOLBF?memchr(p,'\n',n):NULL;
+            if(lf) n=(size_t)(lf-p)+1;
+            memcpy(s->buffer+s->out,p,n);
+            s->out+=n;
+            if((lf || s->out==s->capacity) && drain(s)) break;
+            done+=n;
+            continue;
+        }
+        ssize_t n=output?write(s->fd,p,left):input(s,p,left);
         if(n<=0){
             if(!n && !output) s->eof=1;
             else {s->error=1;if(!n) errno=EIO;}
@@ -303,6 +418,7 @@ int ungetc(int c,FILE *s)
 {
     if(c==EOF || !active(s) || s->pending) return EOF;
     if(!s->readable){errno=EBADF;return EOF;}
+    if(s->out && drain(s)) return EOF;
     s->pending=1;
     s->byte=(unsigned char)c;
     s->eof=0;
@@ -335,7 +451,7 @@ char *fgets(char *p,int cap,FILE *s)
         /* Read ahead on byte pipes like getline. Leave console, update and
            unbuffered streams on their existing single-byte path. */
         if(!s->pending && s->pos==s->end && !s->eof && s->readable &&
-           !s->writable && !s->unbuffered && !s->memory && rt_pipe_handle(s->fd)){
+           !s->writable && s->mode!=_IONBF && !s->memory && rt_pipe_handle(s->fd)){
             if(refill(s)<0) return NULL;
         }
         if(s->pending || s->pos==s->end){

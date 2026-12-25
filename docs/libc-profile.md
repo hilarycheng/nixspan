@@ -17,7 +17,7 @@ Fish measured 56.04 ms for ls -la. The instrumented module took 54.02 ms and iss
 
 The 282 reply waits totaled 39.96 ms. Guard waits took 0.11 ms and NtSetEvent took 6.11 ms. Redirection through Fish still cost 49.30 ms against 55.57 ms for ordinary output. [io.c](../src/io.c) [tty.c](../src/tty.c)
 
-An uninstrumented comparison reused the same ls objects. Buffering reduced 54.89 ms to 10.81 ms. The median paired difference was 43.71 ms.
+An uninstrumented comparison reused the same ls objects. Buffering reduced 54.89 ms to 10.81 ms. The median paired difference was 43.71 ms. [execution-performance.md#stdout-buffering](execution-performance.md#stdout-buffering)
 
 ## OMF prompt
 

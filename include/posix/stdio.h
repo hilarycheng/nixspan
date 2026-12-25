@@ -1,10 +1,6 @@
 #pragma once
 #include_next <stdio.h>
 off_t ftello(FILE *);
-#define _IOLBF 2
-#define _IONBF 4
-#define _IOFBF 1
-int setvbuf(FILE *,char *,int,size_t);
 int fscanf(FILE *restrict,const char *restrict,...);
 int sscanf(const char *restrict,const char *restrict,...);
 int vsscanf(const char *restrict,const char *restrict,va_list);

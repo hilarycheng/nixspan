@@ -100,3 +100,19 @@ Keep the Linux data and measurement method. Each Windows round uses five warmups
 | end to end | 17.51 | 122.66 | 123.23 | 124.19 | 123.23 | 127.71 |
 
 End-to-end P50 was 7.04 times the Linux value and about 2.1% below the earlier Windows result.
+
+### stdout buffering
+
+Nixspan libc selects default buffering on first I/O. Terminals use line buffering.
+
+MINI rebuilt from source using Clang in a new directory. Each uninstrumented round used a new session, five warmups and 30 measurements.
+
+| workload | before P50 | after P50 | before P95 | after P95 |
+| --- | ---: | ---: | ---: | ---: |
+| ls -la | 56.88 | 11.02 | 59.37 | 11.98 |
+| OMF left and right prompt | 67.57 | 67.11 | 70.80 | 69.53 |
+| end to end | 124.43 | 78.02 | 126.65 | 81.22 |
+
+End-to-end P50 fell 37.3%. The largest change came from ls -la, with round medians of 10.80, 11.05 and 11.02 ms.
+
+Thirty profiling runs showed 282 fwrite calls per listing. Buffering reduced write calls from 282 to one and direct NT calls from 1,300 to 176. The 35 listing lstat calls took 6.51 ms at P50. Five Git commands and date used 138 lstat calls totaling 16.98 ms. [libc-profile.md](libc-profile.md) [libc-profile-buffered.csv](libc-profile-buffered.csv)

@@ -9,7 +9,7 @@ root = Path.cwd()
 out = root/'build/trace7'
 tag = os.getenv('NX_TEST_VARIANT','')
 if tag:
-    if not re.fullmatch('p?[ABC]',tag):
+    if not re.fullmatch('p?(?:[ABC]|D0?)',tag):
         raise ValueError(tag)
     out = root/'build'/('abc-'+tag)
 out.mkdir(exist_ok=True)
@@ -22,8 +22,8 @@ if tag:
     import runpy
     variant = runpy.run_path(str(Path(__file__).with_name("variants.py")))["variant"]
     fs = src/'fs.c'
-    fs.write_text(variant(fs.read_text(encoding='utf8'),tag[-1]),encoding='utf8',newline='\n')
-    if len(tag)==1:
+    fs.write_text(variant(fs.read_text(encoding='utf8'),tag.lstrip('p')),encoding='utf8',newline='\n')
+    if not tag.startswith('p'):
         (src/'trace.c').write_text('typedef int NoTrace;\n')
         raise SystemExit(0)
 for name in ['trace.h','trace.c']:
@@ -40,7 +40,7 @@ native = re.compile(r'\b(Nt[A-Z]\w*)\(')
 
 def scope(m):
     prefix,name = m.groups()
-    if tag and name in ('script_header','script_mode','ACQUIRE_IMPL','METADATA_IMPL'):
+    if tag and name in ('script_header','script_mode','ea_mode','ea_scan','ea_absent','ACQUIRE_IMPL','METADATA_IMPL'):
         apis.setdefault(name,len(apis))
         return m[0]+' NX_SPAN('+str(apis[name])+'); '
     if 'static' in prefix or name.startswith(('rt_', '__','nx_')) or name in ('entry','_errno'):

@@ -9,13 +9,14 @@ spec=importlib.util.spec_from_file_location("fixture",Path(__file__).with_name("
 m=importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 lazy='--lazy' in sys.argv
-shared='--shared' in sys.argv
+lx='--lx' in sys.argv
+shared=lx or '--shared' in sys.argv
 compat=shared or lazy or '--compat' in sys.argv
-with Path('build/shared-profile.csv' if shared else 'build/lazy-profile.csv' if lazy else 'build/compat-profile.csv' if compat else 'build/abc-profile.csv').open('w',newline='') as f:
+with Path('build/lx-profile.csv' if lx else 'build/shared-profile.csv' if shared else 'build/lazy-profile.csv' if lazy else 'build/compat-profile.csv' if compat else 'build/abc-profile.csv').open('w',newline='') as f:
     writer=csv.writer(f)
     writer.writerow(['variant','command','stat_lstat_fstat_ms' if compat else 'stat_lstat_ms','excluding_script_mode_ms','script_mode_ms',
                      'header_ms','header_nested_nt' if compat else 'header_reads','NtCreateFile','NtClose','NtReadFile','all_Nt','EA_reads','directory_queries','scans']+(['cache_checks','stat_EA_lookups'] if shared else []))
-    for tag in (('D','E','F','G') if shared else ('D','E','F') if lazy else ('D','E') if compat else ('A','B','C','D0','D')):
+    for tag in (('D','F','G','H') if lx else ('D','E','F','G') if shared else ('D','E','F') if lazy else ('D','E') if compat else ('A','B','C','D0','D')):
         lab=Path('build/abc-p'+tag).resolve()
         m.LAB=lab
         m.REPO=lab/"home/case-io/repo"

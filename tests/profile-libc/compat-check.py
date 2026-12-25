@@ -6,6 +6,8 @@ import subprocess
 import threading
 
 def verify(repo,lab,check,env,flags):
+    lx=lab.name=='abc-H'
+    keyname=b'$LXMOD' if lx else b'NIXSPAN.MODE'
     nt=c.windll.ntdll
     kernel=c.windll.kernel32
     kernel.CreateFileW.restype=c.c_void_p
@@ -21,15 +23,18 @@ def verify(repo,lab,check,env,flags):
         h=handle(path)
         try:
             data=c.create_string_buffer(128)
-            key=bytes(4)+b'\x0cNIXSPAN.MODE\0'
+            key=bytes(4)+bytes([len(keyname)])+keyname+b'\0'
             status=nt.NtQueryEaFile(h,c.create_string_buffer(16),data,128,1,key,len(key),None,1)
             if status&0xffffffff in (0xc0000052,0x80000015):
                 return None
             assert status==0,status
+            if lx and data.raw[6]:
+                assert data.raw[6:8]==b'\x04\x00'
+                return int(bool(int.from_bytes(data.raw[15:19],'little')&0o100))
             return data.raw[21] if data.raw[6] else None
         finally:
             assert kernel.CloseHandle(h)
-    lazy=lab.name in ('abc-F','abc-G')
+    lazy=lx or lab.name in ('abc-F','abc-G')
     assert mode(script) is None
     assert check('ls -l legacy').startswith(b'-rw-' if lazy else b'-rwx')
     check('chmod -x legacy')
@@ -56,7 +61,9 @@ def verify(repo,lab,check,env,flags):
     print('explicit denials retained' if lazy else 'ordinary EA deleted, script override retained',flush=True)
     def setbit(h,bit):
         value=b'' if bit is None else bytes([bit])
-        ea=bytes(5)+bytes([12,len(value),0])+b'NIXSPAN.MODE\0'+value
+        if lx and bit is not None:
+            value=(0o100755 if bit else 0o100644).to_bytes(4,'little')
+        ea=bytes(5)+bytes([len(keyname),len(value),0])+keyname+b'\0'+value
         assert nt.NtSetEaFile(h,c.create_string_buffer(16),ea,len(ea))==0
     if lab.name=='abc-G':
         # Keep a view across independent shells and inspect publication and invalidation.
@@ -91,7 +98,7 @@ def verify(repo,lab,check,env,flags):
                 for i in range(96):
                     if p.stdout.read(1)!=b'?':
                         raise RuntimeError((i,p.wait(timeout=5)))
-                    bit=[1,0,1,None,0,None][i%6] if lab.name=='abc-G' else [0,1,None][i%3]
+                    bit=[1,0,1,None,0,None][i%6] if lx or lab.name=='abc-G' else [0,1,None][i%3]
                     setbit(h,bit)
                     p.stdin.write(b'0' if bit==0 or (lazy and bit is None) else b'1')
                     p.stdin.flush()
@@ -132,8 +139,9 @@ def idle(lab,env,flags):
                     n=c.c_ulong()
                     assert kernel.GetProcessHandleCount(c.c_void_p(int(p._handle)),c.byref(n))
                     samples.append(n.value)
-                    view=kernel.OpenFileMappingW(4,0,name)
-                    assert view and kernel.CloseHandle(c.c_void_p(view))
+                    if lab.name=='abc-G':
+                        view=kernel.OpenFileMappingW(4,0,name)
+                        assert view and kernel.CloseHandle(c.c_void_p(view))
                     p.stdin.write(b'ok\n')
                     p.stdin.flush()
             assert not p.wait(timeout=10) and not p.stderr.read()

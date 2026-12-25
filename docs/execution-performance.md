@@ -72,3 +72,17 @@ Each round uses five warmups and 101 measurements. The table reports median P50 
 readdir reads multiple entries into a 4 KiB buffer. Each open DIR costs about 3.4 KiB more.
 
 Ordinary process P50 values differed by less than 1%. The results show no consistent acceleration.
+
+## Fish 4.9.3 + Oh My Fish default theme
+
+Linux used isolated Fish 4.9.3, OMF, HOME and XDG directories with GNU ls 9.4 and Git 2.43.0. Nixspan used GNU ls 9.7 and Git 2.56.1.
+
+Each platform ran three rounds with five warmups and 30 measurements per round. Compare the median round P50.
+
+| workload | Linux | Nixspan |
+| --- | ---: | ---: |
+| ls -la | 3.79 ms | 56.66 ms |
+| OMF left and right prompt | 13.64 ms | 68.76 ms |
+| end to end | 17.51 ms | 125.81 ms |
+
+End-to-end P50 values were 17.51, 18.90 and 13.03 ms on Linux. Nixspan measured 125.37, 125.81 and 125.84 ms.

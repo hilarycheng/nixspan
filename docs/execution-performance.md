@@ -107,3 +107,23 @@ P95 取排序後第 29 個樣本。兩項計時都唔包括 Fish 啟動同 promp
 普通 process 測試嘅 P50 差距都喺 1% 以內，未見穩定加速。
 128 輪 I/O 資源檢查同兩組 process 測試都冇發現 handle 數、開啟中嘅 fd 集合或 heap allocation 數有淨增長。
 呢啲檢查只量度測試覆蓋嘅路徑，唔包括峰值記憶體用量。
+
+## Fish 4.9.3 + Oh My Fish default theme
+
+本機 Linux 用獨立嘅 Fish 4.9.3、OMF、HOME 同 XDG 目錄。
+MINI 嘅 Windows VM 用 `807b51a` 嘅 runtime 同 launcher，另行啟動 session daemon。
+Linux 用 GNU ls 9.4 同 Git 2.43.0。Nixspan 用 GNU ls 9.7 同 Git 2.56.1。
+兩邊都用乾淨嘅 nxbranch，目錄有 32 個 tracked files 同 .git。
+測試用 Fish 嘅 ls function，保留輸出，再呼叫 fish_prompt 同 fish_right_prompt。
+用 pipe 收取分段標記計時，唔包括開 shell、啟動 daemon、按鍵同 terminal 繪圖。
+
+每邊跑三輪，每輪先暖機 5 次，再量 30 次。下表係三輪 P50 嘅中位數。
+
+| 工作 | Linux | Nixspan |
+| --- | ---: | ---: |
+| ls -la | 3.79 ms | 56.66 ms |
+| OMF 左右 prompt | 13.64 ms | 68.76 ms |
+| 全程 | 17.51 ms | 125.81 ms |
+
+全程三輪 P50 分別係 Linux 17.51、18.90、13.03 ms，Nixspan 125.37、125.81、125.84 ms。
+兩邊硬件、虛擬化同工具版本都有差異，結果只代表呢兩套環境。

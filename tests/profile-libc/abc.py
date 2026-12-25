@@ -53,12 +53,13 @@ def bench(tag,repo=None):
     return times
 
 if __name__=='__main__':
-    shared='--shared' in sys.argv
+    lx='--lx' in sys.argv
+    shared=lx or '--shared' in sys.argv
     lazy='--lazy' in sys.argv
-    with Path('build/shared-times.csv' if shared else 'build/lazy-times.csv' if lazy else 'build/compat-times.csv' if '--compat' in sys.argv else 'build/abc-times.csv').open('w',newline='') as f:
+    with Path('build/lx-times.csv' if lx else 'build/shared-times.csv' if shared else 'build/lazy-times.csv' if lazy else 'build/compat-times.csv' if '--compat' in sys.argv else 'build/abc-times.csv').open('w',newline='') as f:
         w=csv.writer(f)
         w.writerow(['variant','round','sample','prompt_ms'])
-        tags=['D','E','F','G'] if shared else ['D','E','F'] if lazy else ['D','E'] if '--compat' in sys.argv else ['A','B','C','D0','D']
+        tags=['D','F','G','H'] if lx else ['D','E','F','G'] if shared else ['D','E','F'] if lazy else ['D','E'] if '--compat' in sys.argv else ['A','B','C','D0','D']
         for i in range(1,9 if shared else 7 if len(tags)<=3 else 6):
             offset=(i-1)%len(tags)
             order=tags[offset:]+tags[:offset]

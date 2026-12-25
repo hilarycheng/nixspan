@@ -9,7 +9,7 @@ root = Path.cwd()
 out = root/'build/trace7'
 tag = os.getenv('NX_TEST_VARIANT','')
 if tag:
-    if not re.fullmatch('p?(?:[ABCEFG]|D0?)',tag):
+    if not re.fullmatch('p?(?:[ABCEFGH]|D0?)',tag):
         raise ValueError(tag)
     out = root/'build'/('abc-'+tag)
 out.mkdir(exist_ok=True)
@@ -23,10 +23,12 @@ if tag:
     variant = runpy.run_path(str(Path(__file__).with_name("variants.py")))["variant"]
     fs = src/'fs.c'
     text = fs.read_text(encoding='utf8')
-    if tag.endswith(('E','F','G')):
-        text = runpy.run_path(str(Path(__file__).with_name('compat.py')))['compat'](text,src,tag.endswith(('F','G')))
+    if tag.endswith(('E','F','G','H')):
+        text = runpy.run_path(str(Path(__file__).with_name('compat.py')))['compat'](text,src,tag.endswith(('F','G','H')))
         if tag.endswith('G'):
             text=runpy.run_path(str(Path(__file__).with_name('compat.py')))['shared'](text,src)
+        if tag.endswith('H'):
+            text=runpy.run_path(str(Path(__file__).with_name('lx.py')))['lx'](text,src)
     else:
         text = variant(text,tag.lstrip('p'))
     fs.write_text(text,encoding='utf8',newline='\n')
@@ -87,7 +89,7 @@ log=out/'trace.bin'
 log.touch()
 (src/'ids.h').write_text(f'#define NX_FIRST_NT {len(apis)}\n#define NX_COUNT {len(names)}\n#define NX_OUTPUT L'+json.dumps('\\??\\'+str(log))+'\n')
 print(len(apis),len(nt))
-if tag in ('pF','pG'):
+if tag in ('pF','pG','pH'):
     # Reject any sample that reads ordinary file content under a stat family call.
     cond=' || '.join(f'p->id=={apis[key]}' for key in ('stat','lstat','fstatat','fstat'))
     trace=src/'trace.c'

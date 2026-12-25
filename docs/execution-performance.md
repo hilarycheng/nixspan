@@ -127,3 +127,24 @@ Linux 用 GNU ls 9.4 同 Git 2.43.0。Nixspan 用 GNU ls 9.7 同 Git 2.56.1。
 
 全程三輪 P50 分別係 Linux 17.51、18.90、13.03 ms，Nixspan 125.37、125.81、125.84 ms。
 兩邊硬件、虛擬化同工具版本都有差異，結果只代表呢兩套環境。
+
+### Windows 全新編譯同安裝
+
+用 `6772ddd` 嘅程式碼喺 MINI Windows VM 新目錄重建測試用嘅工具。
+包括 Nixspan SDK、runtime、daemon、worker、Fish 4.9.3、PCRE2、Git 2.56.1、Git HTTP helper 同 70 個 utilities。
+zlib 1.3.1、OpenSSL 3.6.3 同 libcurl 8.24.0 亦由 source 重建。
+Cargo 離線使用按 Cargo.lock 準備嘅 source。Windows 上用 Bash 執行 Fish 原裝版本檢查 script。
+OMF 同 default theme 由 project 指定嘅 archive 重新安裝。
+測試前已確認 Git 工作目錄乾淨，兩邊 prompt 都顯示 nxbranch。
+
+沿用上一節嘅 Linux 數據同計時方法。Windows 每輪暖機 5 次，再量 30 次。
+以下係三輪 P50 同 P95 各自嘅中位數，單位係 ms。
+
+| 工作 | Linux P50 | Windows 第 1 輪 P50 | 第 2 輪 | 第 3 輪 | Windows P50 | Windows P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ls -la | 3.79 | 55.13 | 56.44 | 56.84 | 56.44 | 58.81 |
+| OMF 左右 prompt | 13.64 | 67.13 | 68.01 | 67.51 | 67.51 | 70.69 |
+| 全程 | 17.51 | 122.66 | 123.23 | 124.19 | 123.23 | 127.71 |
+
+全程 P50 係 Linux 嘅 7.04 倍。相比上次 Windows 嘅 125.81 ms，今次低約 2.1%。
+兩次測試冇交替跑，未能確認呢個差距係由重新編譯帶嚟。

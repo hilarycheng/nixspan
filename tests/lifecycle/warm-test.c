@@ -11,6 +11,26 @@ static WCHAR home[MAX_PATH];
 static const WCHAR *empty[]={L"empty",NULL};
 static const WCHAR *none[]={NULL};
 
+static void environment_limits(void)
+{
+    static NsBinding b={.argc=1,.args=2,.text=L"x"};
+    static WCHAR names[NS_ITEMS+1][20];
+    static const WCHAR *env[NS_ITEMS+2];
+    for(int i=0;i<=NS_ITEMS;i++){
+        CHECK(swprintf_s(names[i],20,L"K%d=v=x",i)>0);
+        env[i]=names[i];
+    }
+    WCHAR *block=b.text+b.args;
+    env[NS_ITEMS]=NULL;
+    CHECK(ns_pack_vector(block,env,&b.env,NULL,TRUE) && ns_valid_vectors(&b));
+    env[NS_ITEMS-1]=L"K0=another";
+    CHECK(ns_pack_vector(block,env,&b.env,NULL,TRUE) && !ns_valid_vectors(&b));
+    env[NS_ITEMS-1]=L"k0=";
+    CHECK(ns_pack_vector(block,env,&b.env,NULL,TRUE) && ns_valid_vectors(&b));
+    env[NS_ITEMS]=names[NS_ITEMS];
+    CHECK(!ns_pack_vector(block,env,&b.env,NULL,TRUE));
+}
+
 static void reject(const WCHAR *const args[],const WCHAR *const env[],const WCHAR *dir,
                    const NsFd *fds,size_t count)
 {
@@ -59,6 +79,7 @@ static void exercise(Launch *p,int second)
 
 int main(void)
 {
+    environment_limits();
     CHECK(SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32));
     CHECK(ns_session()==1 && SetEnvironmentVariableW(L"UNRELATED",L"host"));
     DWORD n=GetModuleFileNameW(NULL,home,MAX_PATH);

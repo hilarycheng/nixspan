@@ -56,21 +56,26 @@ static inline int ns_valid_vectors(const NsBinding *b)
     for(ULONG i=0;i<b->args;i++) if(!b->text[i]) count++;
     if(count!=b->argc) return 0;
     const WCHAR *env=b->text+b->args;
+    /* Store each key's offset plus one. At most half the slots can fill.
+       Compare through '=' on collisions, without rescanning earlier values. */
+    enum { SLOTS=2*NS_ITEMS };
+    USHORT keys[SLOTS]={0};
     ULONG pos=0;
     count=0;
     while(pos<b->env-1){
         if(++count>NS_ITEMS || env[pos]=='=') return 0;
-        ULONG start=pos;
-        while(pos<b->env && env[pos] && env[pos]!='=') pos++;
+        ULONG start=pos,hash=2166136261u;
+        while(pos<b->env && env[pos] && env[pos]!='=')
+            hash=(hash^env[pos++])*16777619u;
         if(pos>=b->env || env[pos]!='=') return 0;
         ULONG len=pos-start+1;
-        for(ULONG prev=0;prev<start;){
-            ULONG j=0;
-            while(j<len && env[prev+j]==env[start+j]) j++;
-            if(j==len) return 0;
-            while(prev<start && env[prev]) prev++;
-            prev++;
+        ULONG slot=hash%SLOTS;
+        while(keys[slot]){
+            ULONG prev=keys[slot]-1;
+            if(!memcmp(env+prev,env+start,len*sizeof(WCHAR))) return 0;
+            slot=(slot+1)%SLOTS;
         }
+        keys[slot]=(USHORT)(start+1);
         while(pos<b->env && env[pos]) pos++;
         pos++;
     }

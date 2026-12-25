@@ -543,7 +543,7 @@ typedef struct {
 typedef struct {
     UNICODE_STRING name;
     FileStat data;
-    int anchor;
+    int anchor,probe;
 } Lookup;
 
 static int query_stat(HANDLE h,FileStat *data)
@@ -591,9 +591,22 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
     if(lookup && !follow && !(options&FILE_DIRECTORY_FILE)) options|=FILE_OPEN_REPARSE_POINT;
     IO_STATUS_BLOCK io;
     for(int depth=0;depth<=32;depth++){
-        NTSTATUS s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
+        /* A mounted stat may need the shebang. Try the same read and execute
+           rights as rt_script_kind, falling back to metadata-only access. */
+        ULONG probe=0;
+#ifndef NIXSPAN_HOSTED_FILES
+        if(lookup && rt_mounts.count && u.Length && !(options&FILE_DIRECTORY_FILE) &&
+           !ns_exe_suffix(u.Buffer,u.Length/2)) probe=FILE_READ_DATA|FILE_EXECUTE;
+#endif
+        NTSTATUS s=NtCreateFile(h,rights|probe|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
             FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
             options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+        if(probe && s<0 && (ULONG)s!=0xc0000034 && (ULONG)s!=0xc000003a){
+            probe=0;
+            s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
+                FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
+                options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+        }
         if(s<0){
             if(!follow && !lookup) return error(s);
             if(how==FILE_OPEN && (ULONG)s==0xc0000034) return error(s);
@@ -611,6 +624,7 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
         if(lookup){
             lookup->name=u;
             lookup->anchor=active;
+            lookup->probe=probe!=0;
             if(query_stat(*h,&lookup->data)){NtClose(*h);return -1;}
         }
         if(!follow || how==FILE_CREATE) return 0;
@@ -832,25 +846,31 @@ static int command_info(const char *,struct stat *);
 #ifndef NIXSPAN_HOSTED_FILES
 #include "core/shebang.h"
 
+static int script_header(HANDLE h)
+{
+    char head[256];
+    IO_STATUS_BLOCK io;
+    return NtReadFile(h,NULL,NULL,NULL,&io,head,sizeof head,NULL,NULL)==0
+        ?ns_shebang(head,io.Information):0;
+}
+
 int rt_script_kind(const char *name)
 {
     if(!rt_mounts.count || installed(name) || null_name(name)) return 0;
     HANDLE h;
     if(acquire(name,&h,FILE_READ_ATTRIBUTES|FILE_READ_DATA|FILE_EXECUTE,FILE_OPEN,FILE_NON_DIRECTORY_FILE))
         return 0;
-    char head[256];
-    IO_STATUS_BLOCK io;
-    int kind=NtReadFile(h,NULL,NULL,NULL,&io,head,sizeof head,NULL,NULL)==0
-        ?ns_shebang(head,io.Information):0;
+    int kind=script_header(h);
     NtClose(h);
     return kind;
 }
 
-static void script_mode(const char *name,struct stat *st)
+static void script_mode(const char *name,struct stat *st,HANDLE h,const Lookup *lookup)
 {
     if(!S_ISREG(st->st_mode) || (st->st_mode&0100) || st->st_size<3) return;
     int saved=errno;
-    if(rt_script_kind(name)) st->st_mode|=0100;
+    int direct=lookup->probe && !(lookup->data.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_REPARSE_POINT));
+    if(direct?script_header(h):rt_script_kind(name)) st->st_mode|=0100;
     errno=saved;
 }
 #endif
@@ -882,10 +902,10 @@ int stat(const char *name,struct stat *st)
         return -1;
     }
     int rc=metadata(h,st,&lookup);
-    NtClose(h);
 #ifndef NIXSPAN_HOSTED_FILES
-    if(!rc) script_mode(name,st);
+    if(!rc) script_mode(name,st,h,&lookup);
 #endif
+    NtClose(h);
     return rc;
 }
 
@@ -1169,8 +1189,8 @@ static int link_metadata(int fd,const char *name,struct stat *st)
         st->st_mode=S_IFLNK|(st->st_mode&0777);
         st->st_size=rc;
     }
+    if(!rc && fd==AT_FDCWD) script_mode(name,st,h,&lookup);
     NtClose(h);
-    if(!rc && fd==AT_FDCWD) script_mode(name,st);
     return rc;
 }
 

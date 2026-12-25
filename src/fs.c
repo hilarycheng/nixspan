@@ -16,6 +16,7 @@ API RtlUTF8ToUnicodeN(PWSTR,ULONG,PULONG,const char *,ULONG);
 API RtlUnicodeToUTF8N(char *,ULONG,PULONG,PCWSTR,ULONG);
 API NtFsControlFile(HANDLE,HANDLE,PIO_APC_ROUTINE,PVOID,PIO_STATUS_BLOCK,ULONG,PVOID,ULONG,PVOID,ULONG);
 API NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
+API NtQueryInformationByName(POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 
 enum { CAP=RT_PATH_UNITS };
@@ -546,6 +547,36 @@ typedef struct {
     int anchor,probe;
 } Lookup;
 
+static struct { int state; dev_t serial; } volumes[NS_ANCHORS];
+
+/* Only cached local volume IDs allow metadata() to run without a handle.
+   Keep the original open for links, short aliases and script detection. */
+static int by_name(OBJECT_ATTRIBUTES *oa,Lookup *lookup,ULONG probe)
+{
+    UNICODE_STRING *u=oa->ObjectName;
+    if(active<0 || volumes[active].state<=0 || !u->Length) return 0;
+    for(ULONG i=u->Length/2;i && u->Buffer[i-1]!='\\';i--)
+        if(u->Buffer[i-1]=='~') return 0;
+    /* Avoid an extra query per entry during runs of shebang probes. */
+    static unsigned skip;
+    if(probe && skip){skip--;return 0;}
+    IO_STATUS_BLOCK io;
+    FileStat *d=&lookup->data;
+    NTSTATUS s=NtQueryInformationByName(oa,&io,d,sizeof *d,(FILE_INFORMATION_CLASS)68);
+    if((ULONG)s==0xc0000034) return error(s);
+    if(s || (d->attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM))) return 0;
+    ULONG required=FILE_READ_ATTRIBUTES|SYNCHRONIZE;
+    if((d->access&required)!=required) return 0;
+    if(probe && !(d->attrs&FILE_ATTRIBUTE_DIRECTORY) && d->size>=3){
+        skip=4;
+        return 0;
+    }
+    lookup->name=*u;
+    lookup->anchor=active;
+    lookup->probe=0;
+    return 1;
+}
+
 static int query_stat(HANDLE h,FileStat *data)
 {
     IO_STATUS_BLOCK io;
@@ -598,6 +629,11 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
         if(lookup && rt_mounts.count && u.Length && !(options&FILE_DIRECTORY_FILE) &&
            !ns_exe_suffix(u.Buffer,u.Length/2)) probe=FILE_READ_DATA|FILE_EXECUTE;
 #endif
+        if(lookup && !(options&FILE_DIRECTORY_FILE)){
+            int fast=by_name(&oa,lookup,probe);
+            if(fast<0) return -1;
+            if(fast){*h=NULL;return 0;}
+        }
         NTSTATUS s=NtCreateFile(h,rights|probe|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
             FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
             options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
@@ -729,7 +765,6 @@ static struct timespec stamp(LONGLONG t)
    才共用磁碟區序號。其他來源（包括任意 fd）一律查詢實際檔案。 */
 static int volume_id(HANDLE h,int anchor,dev_t *out)
 {
-    static struct { int state; dev_t serial; } volumes[NS_ANCHORS];
     IO_STATUS_BLOCK io;
     if(anchor>=0){
         if(!volumes[anchor].state){
@@ -905,7 +940,7 @@ int stat(const char *name,struct stat *st)
 #ifndef NIXSPAN_HOSTED_FILES
     if(!rc) script_mode(name,st,h,&lookup);
 #endif
-    NtClose(h);
+    if(h) NtClose(h);
     return rc;
 }
 
@@ -1190,7 +1225,7 @@ static int link_metadata(int fd,const char *name,struct stat *st)
         st->st_size=rc;
     }
     if(!rc && fd==AT_FDCWD) script_mode(name,st,h,&lookup);
-    NtClose(h);
+    if(h) NtClose(h);
     return rc;
 }
 

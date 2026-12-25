@@ -176,3 +176,40 @@ stderr 預設唔用 buffer。`setvbuf()` 可以改模式、指定容量或者用
 ls 嘅 35 次 `lstat()` 合計 P50 係 6.51 ms。
 左右 prompt 嘅五條 Git 指令同 date 每輪合計有 138 次 `lstat()`，P50 係 16.98 ms。
 當中包括 `fstatat()` 嘅時間，兩者唔可以相加。呢組數據只涵蓋受測模組，唔包括 Fish 本身。
+
+### Git prompt 嘅 metadata 查詢
+
+今次用 `e548976` 做 Windows 舊版，已經有 stdout buffering。Linux 沿用之前獨立 Fish + OMF 嘅數據。
+Windows 兩版沿用上節測試方法。新版喺 VM 新目錄用 Clang 重建同安裝，測試 repo 由舊版複製。
+
+Nixspan libc 喺本機磁碟已知 volume ID 時，可以用 `NtQueryInformationByName` 直接查 FileStatInformation。
+每次都會重新查檔案，唔會 cache 檔案狀態。呢條路徑適用於 `stat()` 同經 `AT_FDCWD` 嘅 `fstatat()`，包括 `lstat()`。
+需要確認權限、檢查 link、處理短檔名或者讀 script header 時，會用返原有 handle 路徑。
+如果查完仍然要開檔讀 header，之後四次可能要讀 header 嘅查詢會直接開檔。
+指定 directory fd 嘅查詢繼續用原有路徑。
+
+每版三輪，每輪暖機 5 次再量 30 次。耗時單位係 ms。百分比用未四捨五入嘅 Windows P50 計。
+
+| 工作 | Linux P50 | 舊版 P50 | 新版 P50 | P50 減少 | 舊版 P95 | 新版 P95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ls -la | 3.79 | 10.93 | 10.81 | 1.1% | 12.17 | 13.28 |
+| OMF 左右 prompt | 13.64 | 66.34 | 60.94 | 8.1% | 72.68 | 64.80 |
+| 全程 | 17.51 | 77.36 | 71.65 | 7.4% | 84.85 | 75.54 |
+
+新版 prompt 三輪 P50 係 60.97、60.94、60.58 ms。第二輪 P95 升到 78.19 ms。
+ls 嘅 P50 差距細，P95 反而多咗 1.11 ms。查完 metadata 仲要讀 script header 會多一次查詢。
+ls 每輪直接 Nt 呼叫由 176 次增至 179 次。
+
+另外比較 [舊版 profile](libc-profile-buffered.csv) 同 [新版 profile](libc-profile-stat.csv)。
+以下係 prompt 五條 Git 指令加 date 每輪嘅直接 Nt 呼叫次數，唔包括 Fish 本身。
+
+| API | 舊版 | 新版 |
+| --- | ---: | ---: |
+| NtCreateFile | 299 | 215 |
+| NtQueryInformationFile | 213 | 168 |
+| NtClose | 180 | 135 |
+| NtQueryInformationByName | 0 | 108 |
+| 全部 Nt API | 1,080 | 1,014 |
+
+每輪仍然有 138 次 `lstat()`，內含嘅 Nt 呼叫由 391 次減至 345 次，累積 P50 由 16.98 ms 降至 12.98 ms。
+`fstatat()` 包含喺 `lstat()` 入面。兩組 profile 分開量，時間只供參考。

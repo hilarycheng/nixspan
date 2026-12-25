@@ -54,6 +54,7 @@ def bench(tag,repo=None):
 
 if __name__=='__main__':
     comparisons={
+        '--access': ('access',['J','K'],8),
         '--probe': ('probe',['H','I','J'],6),
         '--lookup': ('lookup',['H','I'],8),
         '--lx': ('lx',['D','F','G','H'],8),

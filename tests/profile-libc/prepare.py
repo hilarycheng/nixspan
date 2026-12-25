@@ -9,7 +9,7 @@ root = Path.cwd()
 out = root/'build/trace7'
 tag = os.getenv('NX_TEST_VARIANT','')
 if tag:
-    if not re.fullmatch('(?:p?(?:[ABCEFGHIJ]|D0?)|t[HIJ])',tag):
+    if not re.fullmatch('(?:p?(?:[ABCEFGHIJK]|D0?)|t[HIJK])',tag):
         raise ValueError(tag)
     out = root/'build'/('abc-'+tag)
 out.mkdir(exist_ok=True)
@@ -23,17 +23,19 @@ if tag:
     variant = runpy.run_path(str(Path(__file__).with_name("variants.py")))["variant"]
     fs = src/'fs.c'
     text = fs.read_text(encoding='utf8')
-    if tag.endswith(('E','F','G','H','I','J')):
-        text = runpy.run_path(str(Path(__file__).with_name('compat.py')))['compat'](text,src,tag.endswith(('F','G','H','I','J')))
+    if tag.endswith(('E','F','G','H','I','J','K')):
+        text = runpy.run_path(str(Path(__file__).with_name('compat.py')))['compat'](text,src,tag.endswith(('F','G','H','I','J','K')))
         if tag.endswith('G'):
             text=runpy.run_path(str(Path(__file__).with_name('compat.py')))['shared'](text,src)
-        if tag.endswith(('H','I','J')):
+        if tag.endswith(('H','I','J','K')):
             text=runpy.run_path(str(Path(__file__).with_name('lx.py')))['lx'](text,src)
-            if tag.endswith(('I','J')):
+            if tag.endswith(('I','J','K')):
                 changes=runpy.run_path(str(Path(__file__).with_name('lookup.py')))
                 text=changes['lookup'](text)
-                if tag.endswith('J'):
+                if tag.endswith(('J','K')):
                     text=changes['probe_missing'](text)
+                if tag.endswith('K'):
+                    text=changes['access_missing'](text,os.getenv('NX_PROBE_EXE')=='1')
     else:
         text = variant(text,tag.lstrip('p'))
     fs.write_text(text,encoding='utf8',newline='\n')
@@ -54,7 +56,7 @@ native = re.compile(r'\b(Nt[A-Z]\w*)\(')
 
 def scope(m):
     prefix,name = m.groups()
-    if (tag in ('pH','pI','pJ','tH','tI','tJ') and name=='follow_prefix') or tag and name in ('script_header','script_mode','ea_mode','legacy_header','ea_scan','ea_empty','ea_cached','ea_absent','ACQUIRE_IMPL','METADATA_IMPL'):
+    if (tag in ('pH','pI','pJ','pK','tH','tI','tJ','tK') and name=='follow_prefix') or tag and name in ('script_header','script_mode','ea_mode','legacy_header','ea_scan','ea_empty','ea_cached','ea_absent','ACQUIRE_IMPL','METADATA_IMPL'):
         apis.setdefault(name,len(apis))
         return m[0]+' NX_SPAN('+str(apis[name])+'); '
     if 'static' in prefix or name.startswith(('rt_', '__','nx_')) or name in ('entry','_errno'):
@@ -68,7 +70,7 @@ def syscall(m):
     key=m[1]
     if key=="NtWaitForSingleObject" and "port." in m.string[m.end():m.end()+6]:
         key+="."+m.string[m.end()+5:].split(",")[0]
-    if tag in ('pH','pI','pJ','tH','tI','tJ') and in_prefix and key=='NtOpenFile':
+    if tag in ('pH','pI','pJ','pK','tH','tI','tJ','tK') and in_prefix and key=='NtOpenFile':
         key+='.follow_prefix'
     nt.setdefault(key,len(nt))
     if tag.startswith('t') and m[1] in ('NtOpenFile','NtCreateFile','NtQueryInformationByName'):
@@ -103,7 +105,7 @@ log=out/'trace.bin'
 log.touch()
 (src/'ids.h').write_text(f'#define NX_FIRST_NT {len(apis)}\n#define NX_COUNT {len(names)}\n#define NX_OUTPUT L'+json.dumps('\\??\\'+str(log))+'\n')
 print(len(apis),len(nt))
-if tag in ('pF','pG','pH','pI','pJ','tH','tI','tJ'):
+if tag in ('pF','pG','pH','pI','pJ','pK','tH','tI','tJ','tK'):
     # Reject any sample that reads ordinary file content under a stat family call.
     cond=' || '.join(f'p->id=={apis[key]}' for key in ('stat','lstat','fstatat','fstat'))
     trace=src/'trace.c'

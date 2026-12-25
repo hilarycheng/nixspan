@@ -19,15 +19,15 @@ fixture.LOG = log
 fields = ('spawn_pack verify claim validate bind monitor wake worker load import env args '
           'main callbacks flush terminate collect reap').split()
 
-def read():
-    data = log.read_bytes()
+def read(path=log,detail=False):
+    data = path.read_bytes()
     hz, = struct.unpack_from('<q',data)
-    records = list(struct.iter_unpack('<21qII256s',data[8:]))
+    records = list(struct.iter_unpack('<21qII256s6q' if detail else '<21qII256s',data[8:]))
     assert len(records)>=245 and hz>0
     previous = 0
     for i,row in enumerate(records[-245:],1):
         t = list(row[:19])
-        wait,connected,pid,handles,raw = row[19:]
+        wait,connected,pid,handles,raw = row[19:24]
         line = raw.decode('utf-16le').split('\0')[0].replace('"','')
         name = fixture.COMMANDS[(i-1)%7]
         if not (line==name or line.startswith(name+' ')) or not pid or t[0]<previous:
@@ -38,7 +38,14 @@ def read():
         gap=(t[0]-previous)*1000/hz
         previous=t[-1]
         if i>35:
-            yield [handles,gap,(t[17]-wait)*1000/hz,(connected-t[2])*1000/hz,(t[-1]-t[0])*1000/hz,*[(b-a)*1000/hz for a,b in zip(t,t[1:])]]
+            extra=[]
+            if detail:
+                marks=[connected,*row[24:29],t[3]]
+                assert all(a<=b for a,b in zip(marks,marks[1:])),(name,marks)
+                assert t[8]<=row[29]<=t[9],name
+                extra=[(b-a)*1000/hz for a,b in zip(marks,marks[1:])]
+                extra.extend([(row[29]-t[8])*1000/hz,(t[9]-row[29])*1000/hz])
+            yield [handles,gap,(t[17]-wait)*1000/hz,(connected-t[2])*1000/hz,(t[-1]-t[0])*1000/hz,*[(b-a)*1000/hz for a,b in zip(t,t[1:])],*extra]
 
 def timed_run(args, *, timeout, capture_output, check, **kwargs):
     # Wait with the normal timeout while stdout is timestamped.

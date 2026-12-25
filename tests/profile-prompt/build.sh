@@ -1,4 +1,6 @@
 lab=build/flow
+archives=flowwork
+if [[ ${NX_FLOW_H:-} == 1 ]]; then lab=build/flow-h; archives=hflowwork; fi
 [[ ! -L $lab && -d build/newinstall/bin ]]
 python.exe -B tests/profile-prompt/prepare.py
 out=$lab
@@ -28,8 +30,8 @@ export NIXSPAN_TOOL_MODULES=1
 for name in ls date; do
     link_native "$name" "build/clang/obj/utils/$name.o" build/clang/obj/utils/gnu.lib
 done
-sed "s@/Isrc@/I$lab/src@g;s@ src/@ $lab/src/@g;s@build/fish/@build/fish/flowwork/@g" tools/utility-shells.sh > "$lab/shell.sh"
+sed "s@/Isrc@/I$lab/src@g;s@ src/@ $lab/src/@g;s@build/fish/@build/fish/$archives/@g" tools/utility-shells.sh > "$lab/shell.sh"
 source "$lab/shell.sh"
-[[ -f build/fish/flowwork/fish-shell.lib ]]
+[[ -f build/fish/$archives/fish-shell.lib ]]
 utility_shells
 cp "$out/utility-shells/fish-pool.exe" "$native/"

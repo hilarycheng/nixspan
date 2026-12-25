@@ -1,0 +1,177 @@
+command,api,calls_p50,inclusive_ms_p50,self_ms_p50
+ls,lstat,35.0,0.45248,0.00183
+ls,fstatat,35.0,0.45063,0.00322
+ls,NtWaitForSingleObject.reply,1.0,0.39576,0.39576
+ls,NtClose,5.0,0.17655,0.17655
+ls,NtQueryInformationByName,34.0,0.17654,0.17654
+ls,NtOpenFile,3.0,0.14589,0.14589
+ls,opendir,1.0,0.114,0.00209
+ls,NtCreateFile,2.0,0.08573,0.08573
+ls,readdir,36.0,0.04015,0.00196
+ls,NtQueryDirectoryFile,3.0,0.0382,0.0382
+ls,NtQueryInformationProcess,8.0,0.03622,0.03622
+ls,NtQueryInformationFile,2.0,0.01058,0.01058
+ls,NtMapViewOfSection,2.0,0.00593,0.00593
+ls,NtOpenKey,1.0,0.00492,0.00492
+ls,NtUnmapViewOfSection,1.0,0.00479,0.00479
+ls,NtOpenSection,1.0,0.00403,0.00403
+ls,NtQueryVolumeInformationFile,2.0,0.00249,0.00249
+ls,NtQueryObject,5.0,0.00131,0.00131
+ls,NtReleaseMutant,2.0,0.00115,0.00115
+ls,NtWaitForSingleObject.guard,1.0,0.00053,0.00053
+ls,NtSetEvent,1.0,0.00048,0.00048
+ls,NtWaitForSingleObject.groups,1.0,0.00037,0.00037
+ls,close,5.0,0.00027,0.00027
+ls,NtQuerySystemTime,1.0,9e-05,9e-05
+git symbolic-ref,access,13.0,1.03971,0.00409
+git symbolic-ref,NtCreateFile,22.0,1.01105,1.01105
+git symbolic-ref,NtClose,13.0,0.68039,0.68039
+git symbolic-ref,read,12.0,0.44616,0.00169
+git symbolic-ref,open,9.0,0.44556,0.00368
+git symbolic-ref,NtReadFile,12.0,0.44442,0.44442
+git symbolic-ref,close,10.0,0.37934,0.00091
+git symbolic-ref,stat,5.0,0.28099,0.00248
+git symbolic-ref,NtQueryInformationByName,22.0,0.22755,0.22755
+git symbolic-ref,lstat,18.0,0.22409,0.00131
+git symbolic-ref,fstatat,18.0,0.22275,0.00253
+git symbolic-ref,NtOpenFile,6.0,0.21711,0.21711
+git symbolic-ref,follow_prefix,3.0,0.0855,0.00062
+git symbolic-ref,NtOpenFile.follow_prefix,3.0,0.08489,0.08489
+git symbolic-ref,NtQueryInformationFile,16.0,0.05519,0.05519
+git symbolic-ref,NtQueryInformationProcess,8.0,0.03315,0.03315
+git symbolic-ref,NtMapViewOfSection,2.0,0.00591,0.00591
+git symbolic-ref,NtUnmapViewOfSection,1.0,0.00481,0.00481
+git symbolic-ref,NtOpenSection,1.0,0.00471,0.00471
+git symbolic-ref,NtQueryVolumeInformationFile,2.0,0.00253,0.00253
+git symbolic-ref,NtWriteFile,1.0,0.00211,0.00211
+git symbolic-ref,NtQueryObject,6.0,0.0017,0.0017
+git symbolic-ref,NtWaitForSingleObject.groups,1.0,0.00041,0.00041
+git symbolic-ref,NtReleaseMutant,1.0,0.00035,0.00035
+git symbolic-ref,fstat,1.0,0.00029,0.00023
+git symbolic-ref,NtQuerySystemTime,1.0,9e-05,9e-05
+git rev-parse,access,9.0,0.70039,0.00285
+git rev-parse,NtCreateFile,14.0,0.60315,0.60315
+git rev-parse,NtClose,9.0,0.41357,0.41357
+git rev-parse,open,5.0,0.23293,0.00229
+git rev-parse,read,6.0,0.218,0.0009
+git rev-parse,NtReadFile,6.0,0.2171,0.2171
+git rev-parse,close,7.0,0.17849,0.00057
+git rev-parse,stat,3.0,0.14025,0.00066
+git rev-parse,NtQueryInformationByName,15.0,0.1392,0.1392
+git rev-parse,lstat,13.0,0.13472,0.0009
+git rev-parse,fstatat,13.0,0.13379,0.00164
+git rev-parse,NtOpenFile,2.0,0.09322,0.09322
+git rev-parse,follow_prefix,2.0,0.05697,0.00041
+git rev-parse,NtOpenFile.follow_prefix,2.0,0.05648,0.05648
+git rev-parse,NtQueryInformationFile,12.0,0.05451,0.05451
+git rev-parse,NtQueryInformationProcess,8.0,0.03397,0.03397
+git rev-parse,NtMapViewOfSection,2.0,0.00592,0.00592
+git rev-parse,NtUnmapViewOfSection,1.0,0.00496,0.00496
+git rev-parse,NtOpenSection,1.0,0.00459,0.00459
+git rev-parse,NtQueryVolumeInformationFile,2.0,0.00253,0.00253
+git rev-parse,NtWriteFile,1.0,0.0018,0.0018
+git rev-parse,NtQueryObject,6.0,0.00169,0.00169
+git rev-parse,NtWaitForSingleObject.groups,1.0,0.00042,0.00042
+git rev-parse,fstat,1.0,0.00037,0.00031
+git rev-parse,NtReleaseMutant,1.0,0.00034,0.00034
+git rev-parse,NtQuerySystemTime,1.0,9e-05,9e-05
+git diff-index,NtCreateFile,40.0,1.98783,1.98783
+git diff-index,open,21.0,1.26158,0.00721
+git diff-index,access,15.0,1.23953,0.00418
+git diff-index,NtClose,22.0,1.23254,1.23254
+git diff-index,read,18.0,0.90672,0.00247
+git diff-index,NtReadFile,18.0,0.90026,0.90026
+git diff-index,close,16.0,0.7375,0.00158
+git diff-index,stat,8.0,0.52172,0.00558
+git diff-index,lstat,20.0,0.40673,0.00139
+git diff-index,NtOpenFile,12.0,0.40583,0.40583
+git diff-index,fstatat,20.0,0.40535,0.00262
+git diff-index,follow_prefix,8.0,0.30274,0.00157
+git diff-index,NtOpenFile.follow_prefix,9.0,0.3012,0.3012
+git diff-index,NtQueryInformationByName,27.0,0.29391,0.29391
+git diff-index,NtQueryInformationFile,39.0,0.16879,0.16879
+git diff-index,opendir,2.0,0.13923,0.00036
+git diff-index,fstat,7.0,0.09092,0.00134
+git diff-index,readdir,8.0,0.0382,0.00085
+git diff-index,NtQueryDirectoryFile,4.0,0.0373,0.0373
+git diff-index,NtQueryInformationProcess,8.0,0.03302,0.03302
+git diff-index,NtQueryVolumeInformationFile,8.0,0.01549,0.01549
+git diff-index,NtMapViewOfSection,2.0,0.00596,0.00596
+git diff-index,NtSetInformationFile,10.0,0.00556,0.00556
+git diff-index,NtUnmapViewOfSection,1.0,0.00478,0.00478
+git diff-index,NtOpenSection,1.0,0.00472,0.00472
+git diff-index,NtQueryObject,5.0,0.00131,0.00131
+git diff-index,NtWaitForSingleObject.groups,1.0,0.0004,0.0004
+git diff-index,NtReleaseMutant,1.0,0.00033,0.00033
+git diff-index,NtQuerySystemTime,1.0,9e-05,9e-05
+git diff,NtCreateFile,16.0,0.72819,0.72819
+git diff,access,9.0,0.7067,0.00281
+git diff,NtClose,11.0,0.54293,0.54293
+git diff,lstat,45.0,0.34147,0.00232
+git diff,fstatat,45.0,0.33912,0.00413
+git diff,NtQueryInformationByName,47.0,0.33332,0.33332
+git diff,open,6.0,0.28809,0.00261
+git diff,read,7.0,0.28436,0.00103
+git diff,NtReadFile,7.0,0.28335,0.28335
+git diff,close,8.0,0.24183,0.00068
+git diff,stat,3.0,0.13614,0.00066
+git diff,NtOpenFile,2.0,0.09597,0.09597
+git diff,NtQueryInformationFile,14.0,0.06143,0.06143
+git diff,follow_prefix,2.0,0.05702,0.0004
+git diff,NtOpenFile.follow_prefix,2.0,0.05649,0.05649
+git diff,NtQueryInformationProcess,8.0,0.03296,0.03296
+git diff,fstat,2.0,0.01333,0.00042
+git diff,NtMapViewOfSection,2.0,0.00596,0.00596
+git diff,NtUnmapViewOfSection,1.0,0.00474,0.00474
+git diff,NtOpenSection,1.0,0.00464,0.00464
+git diff,NtQueryVolumeInformationFile,3.0,0.00462,0.00462
+git diff,NtQueryObject,5.0,0.00127,0.00127
+git diff,NtSetInformationFile,2.0,0.00114,0.00114
+git diff,NtWaitForSingleObject.groups,1.0,0.0004,0.0004
+git diff,NtReleaseMutant,1.0,0.00033,0.00033
+git diff,NtQuerySystemTime,2.0,0.00017,0.00017
+git rev-list,NtCreateFile,45.0,2.02739,2.02739
+git rev-list,lstat,42.0,1.60831,0.00299
+git rev-list,fstatat,42.0,1.58395,0.00556
+git rev-list,stat,21.0,1.51597,0.01767
+git rev-list,NtOpenFile,38.0,1.26246,1.26246
+git rev-list,open,21.0,1.23223,0.00722
+git rev-list,NtClose,21.0,1.17431,1.17431
+git rev-list,read,22.0,0.94541,0.00302
+git rev-list,access,13.0,0.94251,0.00371
+git rev-list,NtReadFile,22.0,0.94244,0.94244
+git rev-list,follow_prefix,14.0,0.89944,0.00341
+git rev-list,NtOpenFile.follow_prefix,24.0,0.89596,0.89596
+git rev-list,close,16.0,0.73391,0.0016
+git rev-list,NtQueryInformationByName,62.0,0.66407,0.66407
+git rev-list,opendir,2.0,0.14133,0.00037
+git rev-list,NtQueryInformationFile,30.0,0.1129,0.1129
+git rev-list,readdir,8.0,0.03564,0.00083
+git rev-list,NtQueryDirectoryFile,4.0,0.03461,0.03461
+git rev-list,NtQueryInformationProcess,8.0,0.03326,0.03326
+git rev-list,fstat,3.0,0.02593,0.00059
+git rev-list,NtQueryVolumeInformationFile,4.0,0.00673,0.00673
+git rev-list,NtMapViewOfSection,2.0,0.00594,0.00594
+git rev-list,NtUnmapViewOfSection,1.0,0.00486,0.00486
+git rev-list,NtOpenSection,1.0,0.00455,0.00455
+git rev-list,NtWriteFile,1.0,0.00231,0.00231
+git rev-list,NtSetInformationFile,4.0,0.00224,0.00224
+git rev-list,NtQueryObject,6.0,0.00171,0.00171
+git rev-list,NtWaitForSingleObject.groups,1.0,0.00041,0.00041
+git rev-list,NtReleaseMutant,1.0,0.00034,0.00034
+git rev-list,NtQuerySystemTime,1.0,9e-05,9e-05
+date,NtWaitForSingleObject.reply,1.0,0.19687,0.19687
+date,NtOpenFile,1.0,0.04997,0.04997
+date,NtQueryInformationProcess,8.0,0.03556,0.03556
+date,NtOpenKey,1.0,0.00631,0.00631
+date,NtMapViewOfSection,2.0,0.00606,0.00606
+date,NtUnmapViewOfSection,1.0,0.00468,0.00468
+date,NtOpenSection,1.0,0.00401,0.00401
+date,NtSetEvent,1.0,0.00252,0.00252
+date,NtQueryObject,5.0,0.00134,0.00134
+date,NtClose,2.0,0.00134,0.00134
+date,NtReleaseMutant,2.0,0.00113,0.00113
+date,NtWaitForSingleObject.groups,1.0,0.0004,0.0004
+date,NtWaitForSingleObject.guard,1.0,0.00034,0.00034
+date,close,5.0,0.00028,0.00028
+date,NtQuerySystemTime,1.0,9e-05,9e-05

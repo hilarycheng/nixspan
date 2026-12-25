@@ -73,3 +73,42 @@ static ULONG absent_status(OBJECT_ATTRIBUTES *oa)
     assert text.count(marker)==1
     return text.replace(marker,'''    if(st && append && absent_status(&oa)) return 0;
 '''+marker)
+
+
+def access_missing(text,probe_exe=False):
+    """K: check for missing names only on read or existence probes."""
+    def swap(old,new,count=1):
+        nonlocal text
+        assert text.count(old)==count,old
+        text=text.replace(old,new)
+
+    # Pass the policy through the existing resolver. Don't resolve twice,
+    # cache a negative result, or weaken rights on a successful open.
+    swap('ULONG,ULONG,ULONG,int,Lookup *);','ULONG,ULONG,ULONG,int,Lookup *,int);')
+    swap('int follow,Lookup *lookup)\n{','int follow,Lookup *lookup,int test_missing)\n{',2)
+    swap('timed_acquire(name,h,rights,how,options,follow,lookup);',
+         'timed_acquire(name,h,rights,how,options,follow,lookup,test_missing);')
+    swap('acquire_path(name,h,rights,how,options,follow,NULL);',
+         'acquire_path(name,h,rights,how,options,follow,NULL,0);')
+    for follow in (0,1):
+        call=f'acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,{follow},&lookup'
+        swap(call+')',call+',0)')
+    swap('    if(acquire(name,&h,rights,FILE_OPEN,0)){',
+         '''    if(acquire_path(name,&h,rights,FILE_OPEN,0,1,NULL,mode==R_OK || mode==F_OK)){''')
+    marker='        NTSTATUS s=NtCreateFile(h,rights|probe|SYNCHRONIZE'
+    swap(marker,'''        if(test_missing && !(options&FILE_DIRECTORY_FILE)){
+            ULONG absent=absent_status(&oa);
+            if(absent==0xc0000034) return fail(ENOENT);
+            if(absent==0xc000003a){
+                int retry=follow_prefix(&u);
+                if(retry<0) return -1;
+                if(retry) continue;
+                return fail(ENOENT);
+            }
+        }
+'''+marker)
+    # Don't charge common PE hits for a second metadata query.
+    if not probe_exe:
+        swap('if(test_missing && !(options&FILE_DIRECTORY_FILE)){',
+             'if(test_missing && !(options&FILE_DIRECTORY_FILE) && !ns_exe_suffix(u.Buffer,u.Length/2)){')
+    return text

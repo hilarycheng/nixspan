@@ -43,7 +43,7 @@ def decode(lab,tag):
 
 if __name__=='__main__':
     tag=sys.argv[1]
-    assert tag in ('H','I','J')
+    assert tag in ('H','I','J','K')
     lab=Path('build/abc-t'+tag).resolve()
     m.LAB=lab
     m.REPO=lab/'home/case-io/repo'

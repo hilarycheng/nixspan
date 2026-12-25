@@ -7,7 +7,7 @@ import tempfile
 import time
 
 import sys,runpy
-variants={'--probe':'J','--lookup':'I','--lx':'H','--shared':'G','--lazy':'F','--compat':'E'}
+variants={'--access':'K','--probe':'J','--lookup':'I','--lx':'H','--shared':'G','--lazy':'F','--compat':'E'}
 tag=next((v for k,v in variants.items() if k in sys.argv),'D')
 lab=Path('build/abc-'+tag).resolve()
 home=lab/'home'
@@ -33,9 +33,9 @@ try:
         if tag!='D':
             checks=runpy.run_path(str(Path(__file__).with_name('compat-check.py')))
             checks['verify'](repo,lab,check,env,flags)
-            if tag in 'HIJ':
+            if tag in 'HIJK':
                 runpy.run_path(str(Path(__file__).with_name('lx-wsl.py')))['verify'](repo,check)
-            if tag in 'GHIJ':
+            if tag in 'GHIJK':
                 checks['idle'](lab,env,flags)
         for count in [1,32]:
             files=' '.join('entry%d'%i for i in range(count))

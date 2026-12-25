@@ -426,6 +426,7 @@ case ${1:-all} in
     session-daemon) source tests/lifecycle/session-daemon.sh ;;
     shared-pool) source tools/shared-pool.sh ;;
     profile-libc) source tests/profile-libc/build.sh ;;
+    profile-prompt) source tests/profile-prompt/build.sh ;;
     generic-warm) source tests/lifecycle/generic-warm.sh ;;
     creation) source tests/lifecycle/creation.sh ;;
     lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;

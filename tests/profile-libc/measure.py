@@ -15,7 +15,7 @@ WARM, N = 5, 30
 COMMANDS = ['ls', 'git symbolic-ref', 'git rev-parse', 'git diff-index', 'git diff', 'git rev-list', 'date']
 
 
-def run():
+def run(run_process=subprocess.run):
     env = {k:v for k,v in os.environ.items()
            if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
     env.update(PATH='/bin', TERM='xterm-256color', COLUMNS='140', LINES='30',
@@ -31,7 +31,7 @@ def run():
     server = subprocess.Popen([LAB/'bin/nxpool.exe','session','16'],cwd=LAB,env=env,creationflags=flags)
     try:
         time.sleep(1)
-        p = subprocess.run([LAB/'bin/fish-pool.exe','-N','-P','-i','-C',setup,'-c',cmd],
+        p = run_process([LAB/'bin/fish-pool.exe','-N','-P','-i','-C',setup,'-c',cmd],
                            cwd=REPO, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            creationflags=flags, check=True, timeout=120)
     finally:

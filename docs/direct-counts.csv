@@ -1,0 +1,7 @@
+variant,config,create,open,query,successful_opens,failed_opens,access_read,access_exists
+K,missing,86,11,287,77,20,9,0
+K,present,164,11,273,155,20,48,0
+L,missing,86,11,287,77,20,9,0
+L,present,164,11,273,155,20,48,0
+M,missing,86,11,284,77,20,9,0
+M,present,164,11,261,155,20,48,0

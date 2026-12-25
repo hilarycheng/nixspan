@@ -141,3 +141,26 @@ def effective(text):
                 absent=fast==LOOKUP_PREFIX?0xc000003a:0;
             }else absent=absent_status(&oa);''')
     return text
+
+
+def direct(text):
+    """M: predict whether a read check benefits from K's negative probe."""
+    def swap(old,new):
+        nonlocal text
+        assert text.count(old)==1,old
+        text=text.replace(old,new)
+
+    swap('        if(test_missing && !(options&FILE_DIRECTORY_FILE)', '''        /* Per-process hints only. A collision or stale hit selects J's
+           ordinary open. Never reuse a right, handle, name or file data. */
+        static unsigned char hits[256];
+        unsigned char *hint=NULL;
+        if(test_missing==1 && active>=0 && volumes[active].state>0 &&
+           u.Length && !(options&FILE_DIRECTORY_FILE) && !ns_exe_suffix(u.Buffer,u.Length/2)){
+            unsigned hash=(unsigned)active;
+            for(ULONG i=0;i<u.Length/2;i++) hash=hash*33u+u.Buffer[i];
+            hint=&hits[hash%ARRAYSIZE(hits)];
+        }
+        if(test_missing && !(hint && __atomic_load_n(hint,__ATOMIC_RELAXED)) && !(options&FILE_DIRECTORY_FILE)''')
+    swap('        if(probe && s<0 && (ULONG)s!=0xc0000034', '''        if(hint) __atomic_store_n(hint,s==0,__ATOMIC_RELAXED);
+        if(probe && s<0 && (ULONG)s!=0xc0000034''')
+    return text

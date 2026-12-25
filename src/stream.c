@@ -8,6 +8,7 @@
 #include <string.h>
 
 int rt_is_regular(int);
+void *rt_pipe_handle(int);
 
 struct nx_stream {
     int fd,active,readable,writable,eof,error;
@@ -328,15 +329,34 @@ int putchar(int c){return fputc(c,stdout);}
 char *fgets(char *p,int cap,FILE *s)
 {
     if(!p || cap<=0){errno=EINVAL;return NULL;}
-    int i=0;
-    while(i<cap-1){
-        int c=fgetc(s);
-        if(c==EOF){
-            if(!i || s->error) return NULL;
-            break;
+    if(!active(s)) return NULL;
+    size_t i=0,limit=(size_t)cap-1;
+    while(i<limit){
+        /* Read ahead on byte pipes like getline. Leave console, update and
+           unbuffered streams on their existing single-byte path. */
+        if(!s->pending && s->pos==s->end && !s->eof && s->readable &&
+           !s->writable && !s->unbuffered && !s->memory && rt_pipe_handle(s->fd)){
+            if(refill(s)<0) return NULL;
         }
-        p[i++]=(char)c;
-        if(c=='\n') break;
+        if(s->pending || s->pos==s->end){
+            int c=fgetc(s);
+            if(c==EOF){
+                if(!i || s->error) return NULL;
+                break;
+            }
+            p[i++]=(char)c;
+            if(c=='\n') break;
+            continue;
+        }
+        const unsigned char *src=(s->memory?s->memory:s->buffer)+s->pos;
+        size_t n=s->end-s->pos;
+        if(n>limit-i) n=limit-i;
+        const unsigned char *lf=memchr(src,'\n',n);
+        if(lf) n=(size_t)(lf-src)+1;
+        memcpy(p+i,src,n);
+        s->pos+=n;
+        i+=n;
+        if(lf) break;
     }
     p[i]=0;
     return p;

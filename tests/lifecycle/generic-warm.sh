@@ -4,6 +4,7 @@ echo "LAB=$lab"
 out=$lab
 obj=$lab/obj
 sys=$lab/sysroot
+sdk=(/I"$sys/include" /Itests)
 native=$lab/bin
 mkdir -p "$obj" "$sys"/{lib,include} "$native" "$lab"/{etc,home,tmp} "$lab/home/late dir"
 printf '[user]\nhome = /home\n[performance]\ngit_precreate = 2\ngit_prewarm = 1\n' > "$lab/etc/nixspan.conf"
@@ -22,6 +23,15 @@ host=("$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentrop
 "${host[@]}" /out:"$native/warm-compare.exe" "$obj/compare.obj" \
     advapi32.lib bcrypt.lib ntdll.lib kernel32.lib msvcrt.lib
 "$native/warm-test.exe"
+if [[ ${NIXSPAN_EXEC_BENCH:-0} == 1 ]]; then
+    "${cc[@]}" "${sdk[@]}" /Fo"$obj/execution.obj" tests/lifecycle/execution.c
+    link_native execution "$obj/execution.obj"
+    "${cc[@]}" /UNATIVE /MD /Isrc /Fo"$obj/measure.obj" tests/lifecycle/execution.c
+    "${host[@]}" /out:"$native/measure.exe" "$obj/measure.obj" "$obj/win32-launch.obj" \
+        advapi32.lib bcrypt.lib ntdll.lib kernel32.lib msvcrt.lib
+    printf 'ordinary text\n' > "$lab/home/sample"
+    (cd "$lab/home" && ../bin/measure.exe) > "$lab/execution.csv"
+fi
 if [[ -n "${NIXSPAN_WARM_GIT:-}" ]]; then
     image=$NIXSPAN_WARM_GIT
     [[ $image == build/*/bin/git.exe && $image != *..* && -f $image && ! -L $image ]]

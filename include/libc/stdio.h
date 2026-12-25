@@ -23,6 +23,7 @@ void funlockfile(FILE *);
 int fileno(FILE *);
 int fclose(FILE *);
 int fflush(FILE *);
+void setbuf(FILE *,char *);
 int fpurge(FILE *);
 int feof(FILE *);
 int ferror(FILE *);

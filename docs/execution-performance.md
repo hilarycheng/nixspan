@@ -1,0 +1,62 @@
+# Windows 執行效能測試
+
+測試喺 MINI 嘅 Windows x64 VM 跑，配置係 4 個 vCPU 同 4 GiB RAM。
+原版用 `98ce63e`，改動版用同一個 checkout 加今輪 runtime 修改。
+兩版用相同測試、Clang 23.1.8 同一批由 Git 2.56.1 source 編譯出嚟嘅 object files。
+每版分開連結自己嘅 runtime，亦各自編譯 daemon 同 worker。
+
+## Git 查詢
+
+每組用 `nxpool prompt --timing` 跑 [11 條指令](../src/core/git-queries.h)。
+兩份 repo 各有 32 個內容相同嘅 tracked files。
+計時前用新編譯嘅 Git 執行 `update-index --refresh`，並確認兩種 diff 都冇改動。
+每組開始前等齊 16 個 worker，完成後核對每條指令嘅 exit code、輸出同 worker 計數。
+所有輸出一致，冇 worker 等候或錯誤。
+
+每個時段先暖機 3 組，再量 15 組。順序係原版、改動版、改動版、原版，每版共 30 組。
+P95 取排序後第 29 個樣本。兩項計時都唔包括 Fish 啟動同 prompt 繪製。
+
+| 計時範圍 | 原版 P50 | 改動版 P50 | 原版 P95 | 改動版 P95 |
+| --- | ---: | ---: | ---: | ---: |
+| 連接 daemon 至收齊 11 個結果 | 94.55 ms | 88.66 ms | 98.28 ms | 93.03 ms |
+| 包括啟動 CLI 同等佢退出 | 124.81 ms | 119.37 ms | 131.34 ms | 128.23 ms |
+
+## Warm worker 同 POSIX API
+
+按 [測試步驟](../tests/README.md#warm-worker-timing) 生成兩版嘅 `measure.exe`。
+由各自嘅 `home` 目錄執行 `..\bin\measure.exe`。
+順序係原版、改動版、改動版、原版、原版、改動版，每版每個 workload 共 93 個樣本。
+以下數字係中位數。各行有重疊，唔可以直接相加。
+
+| 工作 | 原版 | 改動版 |
+| --- | ---: | ---: |
+| 8 個環境變數，worker 就緒至空指令退出 | 1.081 ms | 1.048 ms |
+| 128 個環境變數，單計 binding | 239.7 µs | 145.0 µs |
+| 128 個環境變數，worker 就緒至空指令退出 | 1.226 ms | 1.061 ms |
+| 128 個環境變數，worker 就緒至 I/O 指令退出 | 21.80 ms | 13.96 ms |
+| 同一個普通文字檔，每次 stat | 312.88 µs | 199.67 µs |
+| 同一個普通文字檔，每次 lstat | 310.92 µs | 195.53 µs |
+| 由 pipe 用 fgets 讀一行 1 KiB 文字 | 248.2 µs | 17.2 µs |
+
+環境變數驗證用 offset table 搵重複名稱。遇到 hash collision 會比較完整名稱。
+掛載目錄下嘅一般檔案會共用同一個 handle 查 metadata 同讀 shebang。
+如果開唔到讀取同執行權限，仍然可以單獨查 metadata。
+每次 stat 都會重新查檔案，所以改寫 script 之後會即時見到新狀態。
+唯讀 pipe 嘅 fgets 會預讀，剩低嘅資料留喺同一個 FILE stream。
+需要直接讀 descriptor 嘅程式可以喺首次讀取前用 `setbuf(stream, NULL)` 關閉預讀。
+
+## 獨立 process
+
+用 `runner.exe --fd-bench` 同 `runner.exe --process-bench` 交替測兩版。
+每版跑 3 次，每次暖機 5 次，再量 101 次。表內係三次 P50 嘅中位數。
+
+| 工作 | 原版 | 改動版 |
+| --- | ---: | ---: |
+| nsh 外部指令 | 13.04 ms | 13.38 ms |
+| nsh pipeline | 17.47 ms | 17.90 ms |
+| fork + execve + wait | 11.48 ms | 11.70 ms |
+| fork + execvp + wait | 11.45 ms | 11.58 ms |
+
+呢四項嘅中位數高咗約 1.2% 至 2.6%。各輪有快有慢，未能確認有穩定改善。
+普通 fork 同 exec 唔經 warm worker 嘅環境變數驗證。
+下一步可以用現有 [分段計時](../tests/phases.c) 分開量 process 建立、resume 同 wait。

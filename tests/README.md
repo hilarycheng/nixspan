@@ -57,6 +57,28 @@ The [LLVM build](../tools/llvm.sh) inspects each Native executable linked with t
 It checks the x64 Native subsystem, imports, ASLR, high-entropy VA, NX, CFG, CET compatibility and security cookie metadata.
 These checks run at build time. They cannot establish memory safety or confirm OS enforcement.
 
+### Warm worker timing
+
+Run the [execution benchmark](lifecycle/execution.c) in a non-elevated Windows PowerShell session.
+
+```powershell
+$env:NIXSPAN_EXEC_BENCH = '1'
+try { .\llvm.cmd generic-warm } finally { Remove-Item Env:NIXSPAN_EXEC_BENCH }
+```
+
+Open `execution.csv` in the directory printed as `READY`.
+Each workload gets five warmups and 31 measured runs in rotating order.
+Compare the median and P95 for each combination of `variables` and `work`.
+The host measures prewarming separately. The dispatch interval includes binding, resume and waiting for exit.
+Add `prewarm_us` and `dispatch_to_exit_us` within each row to include worker creation.
+
+The empty command checks the final variable in an environment of 8 or 128 entries.
+The I/O command uses 128 entries and times 32 calls each to `stat` and `lstat` on one mounted text file.
+Both columns report microseconds per call. The final column times one 1 KiB line from a pipe.
+The empty command leaves all three I/O columns at zero.
+These runs exclude shell startup, daemon requests and prompt rendering.
+See the [Windows measurements](../docs/execution-performance.md) for the Git and standalone process comparisons.
+
 ## Native cross compiler
 
 Use `llvm.cmd cross-sdk` on the Windows build host with its installed x64 Visual Studio and Windows kits.
@@ -1047,7 +1069,8 @@ Attempts to change the hostname or clock fail with `ENOTSUP`.
 
 `find` requires a starting path. Try `find . -type f -name '*.c' | sort` inside nsh.
 The [matcher](../src/fnmatch.c) consumes UTF-8 characters for `?` and bracket ranges.
-Named character classes use ASCII. Only flags zero are supported.
+Named character classes use ASCII. The matcher accepts `FNM_PATHNAME`, `FNM_PERIOD`, `FNM_NOESCAPE` and `FNM_CASEFOLD`.
+With `FNM_PATHNAME`, only a literal slash can match a path separator.
 Matching uses constant auxiliary space and an iterative retry at the latest star.
 The [find adapter](../ports/sbase/0.1/find-nt.c) limits recursion to 64 open directories.
 Traversal errors stop the search with a nonzero status. User and group predicates see the synthetic identity.

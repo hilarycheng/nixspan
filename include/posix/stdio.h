@@ -1,6 +1,5 @@
 #pragma once
 #include_next <stdio.h>
-void setbuf(FILE *,char *);
 off_t ftello(FILE *);
 #define _IOLBF 2
 #define _IONBF 4

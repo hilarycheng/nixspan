@@ -3,15 +3,29 @@ from pathlib import Path
 import json
 import re
 import shutil
+import os
 
 root = Path.cwd()
 out = root/'build/trace7'
+tag = os.getenv('NX_TEST_VARIANT','')
+if tag:
+    if not re.fullmatch('p?[ABC]',tag):
+        raise ValueError(tag)
+    out = root/'build'/('abc-'+tag)
 out.mkdir(exist_ok=True)
 for sub in ("bin","etc","usr","home","tmp"):
     if not (out/sub).exists():
         shutil.copytree(root/"build/newinstall"/sub,out/sub)
 src = out/'src'
 shutil.copytree('src', src, dirs_exist_ok=True)
+if tag:
+    import runpy
+    variant = runpy.run_path(str(Path(__file__).with_name("variants.py")))["variant"]
+    fs = src/'fs.c'
+    fs.write_text(variant(fs.read_text(encoding='utf8'),tag[-1]),encoding='utf8',newline='\n')
+    if len(tag)==1:
+        (src/'trace.c').write_text('typedef int NoTrace;\n')
+        raise SystemExit(0)
 for name in ['trace.h','trace.c']:
     shutil.copyfile(Path(__file__).with_name(name),src/name)
 units = ('startup runtime io tty nxproc heap mapping fs env args exec string convert calendar '
@@ -26,6 +40,9 @@ native = re.compile(r'\b(Nt[A-Z]\w*)\(')
 
 def scope(m):
     prefix,name = m.groups()
+    if tag and name in ('script_header','script_mode','ACQUIRE_IMPL','METADATA_IMPL'):
+        apis.setdefault(name,len(apis))
+        return m[0]+' NX_SPAN('+str(apis[name])+'); '
     if 'static' in prefix or name.startswith(('rt_', '__','nx_')) or name in ('entry','_errno'):
         return m[0]
     apis.setdefault(name,len(apis))

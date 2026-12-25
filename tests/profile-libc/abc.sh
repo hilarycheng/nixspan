@@ -1,0 +1,30 @@
+# No production targets or SDK archives are modified.
+for tag in A B C pA pB pC; do
+    (
+        export NX_TEST_VARIANT=$tag
+        lab=build/abc-$tag
+        [[ ! -L $lab ]]
+        if [[ $tag == p* ]]; then
+            source tests/profile-libc/build.sh
+        else
+            python.exe -B tests/profile-libc/prepare.py
+            out=$lab
+            obj=$out/obj
+            sys=$out/sysroot
+            native=$out/bin
+            sdk=(/I"$sys/include" /Itests)
+            mkdir -p "$obj" "$sys"
+            cp -r build/clang/sysroot/. "$sys/"
+            runtime "$out/src"
+            export NIXSPAN_LIBDIR="$PWD/$sys/lib" NIXSPAN_CLANG=clang
+            export PATH="$PWD/build/private/usr/bin:$PWD/$tools:$PATH"
+            export NIXSPAN_RESOURCE_DIR=$(clang -print-resource-dir)
+            compiler=$PWD/tools/cross/nixspan-cc
+            export MSYS2_ARG_CONV_EXCL='-Wl,;/subsystem:;/nologo;/dll;/noentry;/nodefaultlib;/guard:;/entry:;/out:;-D'
+            dest="$PWD/$native"
+            cd build/git/git-2.56.1
+            NIXSPAN_TOOL_MODULES=1 "$compiler" -o "$dest/git.exe" git.o builtin/*.o common-main.o libgit.a ../zlib.lib ../local.obj
+        fi
+    )
+    echo "$tag ready"
+done

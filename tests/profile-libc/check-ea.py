@@ -7,7 +7,9 @@ import tempfile
 import time
 
 import sys,runpy
-lab=Path('build/abc-H' if '--lx' in sys.argv else 'build/abc-G' if '--shared' in sys.argv else 'build/abc-F' if '--lazy' in sys.argv else 'build/abc-E' if '--compat' in sys.argv else 'build/abc-D').resolve()
+variants={'--probe':'J','--lookup':'I','--lx':'H','--shared':'G','--lazy':'F','--compat':'E'}
+tag=next((v for k,v in variants.items() if k in sys.argv),'D')
+lab=Path('build/abc-'+tag).resolve()
 home=lab/'home'
 env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
 env.update(HOME=str(home),PATH='/bin',LANG='C.UTF-8',TERM='xterm-256color',TEMP=str(lab/'tmp'),TMP=str(lab/'tmp'))
@@ -23,13 +25,17 @@ try:
                              creationflags=flags,capture_output=True,stdin=subprocess.DEVNULL,timeout=90)
             assert p.returncode==0 and not p.stderr,(cmd,p.returncode,p.stdout,p.stderr)
             return p.stdout
+        if '--paths' in sys.argv:
+            shutil.copyfile(lab/'bin/fish-pool.exe',repo/'tool.exe')
+            check('path-check')
+            print('128 path and resource checks OK',lab.name,flush=True)
         check('ea-check')
-        if '--lx' in sys.argv or '--shared' in sys.argv or '--compat' in sys.argv or '--lazy' in sys.argv:
+        if tag!='D':
             checks=runpy.run_path(str(Path(__file__).with_name('compat-check.py')))
             checks['verify'](repo,lab,check,env,flags)
-            if '--lx' in sys.argv:
+            if tag in 'HIJ':
                 runpy.run_path(str(Path(__file__).with_name('lx-wsl.py')))['verify'](repo,check)
-            if '--shared' in sys.argv or '--lx' in sys.argv:
+            if tag in 'GHIJ':
                 checks['idle'](lab,env,flags)
         for count in [1,32]:
             files=' '.join('entry%d'%i for i in range(count))

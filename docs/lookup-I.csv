@@ -1,0 +1,415 @@
+command,order,api,caller,outer_span,ntstatus,relative,path,access,disposition,options,samples,median_us
+ls,1,NtOpenFile,init_dir_from,-,00000000,False,/??/<lab>/home/case-io/repo,0x1000a0,1,0x21,30,47.6564
+ls,2,NtOpenFile,select_anchor,opendir,00000000,False,/??/<lab>,0x1000a0,1,0x21,30,43.9241
+ls,3,NtCreateFile,acquire_path,opendir,00000000,True,home/case-io/repo,0x100081,1,0x21,30,44.4903
+ls,4,NtCreateFile,acquire_path,lstat,00000000,True,home/case-io/repo,0x100088,1,0x200020,30,41.2135
+ls,5,NtOpenFile,check_parent,lstat,00000000,True,home/case-io/repo,0x20,1,0x1,30,45.0272
+ls,6,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,13.8527
+ls,7,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,4.4233
+ls,8,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry0,0x0,0,0x46,30,4.2879
+ls,9,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry1,0x0,0,0x46,30,4.1227
+ls,10,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry10,0x0,0,0x46,30,3.8881
+ls,11,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry11,0x0,0,0x46,30,3.8215
+ls,12,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry12,0x0,0,0x46,30,4.0386
+ls,13,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry13,0x0,0,0x46,30,3.9774
+ls,14,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry14,0x0,0,0x46,30,3.4612
+ls,15,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry15,0x0,0,0x46,30,3.931
+ls,16,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry16,0x0,0,0x46,30,3.6596
+ls,17,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry17,0x0,0,0x46,30,3.7567
+ls,18,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry18,0x0,0,0x46,30,3.9529
+ls,19,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry19,0x0,0,0x46,30,3.8753
+ls,20,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry2,0x0,0,0x46,30,4.2316
+ls,21,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry20,0x0,0,0x46,30,4.1761
+ls,22,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry21,0x0,0,0x46,30,3.9954
+ls,23,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry22,0x0,0,0x46,30,4.4051
+ls,24,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry23,0x0,0,0x46,30,4.1589
+ls,25,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry24,0x0,0,0x46,30,4.2426
+ls,26,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry25,0x0,0,0x46,30,4.0658
+ls,27,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry26,0x0,0,0x46,30,3.9691
+ls,28,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry27,0x0,0,0x46,30,3.5553
+ls,29,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry28,0x0,0,0x46,30,3.8509
+ls,30,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry29,0x0,0,0x46,30,3.9486
+ls,31,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry3,0x0,0,0x46,30,3.9508
+ls,32,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry30,0x0,0,0x46,30,4.087
+ls,33,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry31,0x0,0,0x46,30,3.9005
+ls,34,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry4,0x0,0,0x46,30,4.0722
+ls,35,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry5,0x0,0,0x46,30,3.7475
+ls,36,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry6,0x0,0,0x46,30,4.2649
+ls,37,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry7,0x0,0,0x46,30,3.6102
+ls,38,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry8,0x0,0,0x46,30,4.0677
+ls,39,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry9,0x0,0,0x46,30,4.7816
+git symbolic-ref,1,NtOpenFile,init_dir_from,-,00000000,False,/??/<lab>/home/case-io/repo,0x1000a0,1,0x21,30,47.8187
+git symbolic-ref,2,NtOpenFile,select_anchor,access,00000000,False,/??/<lab>,0x1000a0,1,0x21,30,44.8719
+git symbolic-ref,3,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,34.0207
+git symbolic-ref,4,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,34.1996
+git symbolic-ref,5,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.4793
+git symbolic-ref,6,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,30.5801
+git symbolic-ref,7,NtCreateFile,acquire_path,stat,00000000,True,home/case-io/repo,0x100088,1,0x20,30,42.7852
+git symbolic-ref,8,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,13.6618
+git symbolic-ref,9,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,5.1356
+git symbolic-ref,10,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,51.1801
+git symbolic-ref,11,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,16.3246
+git symbolic-ref,12,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/objects,0x1000a8,1,0x20,30,44.1547
+git symbolic-ref,13,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/refs,0x1000a8,1,0x20,30,45.1744
+git symbolic-ref,14,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,13.2026
+git symbolic-ref,15,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.7342
+git symbolic-ref,16,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.5973
+git symbolic-ref,17,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,53.139
+git symbolic-ref,18,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,13.8704
+git symbolic-ref,19,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,4.0014
+git symbolic-ref,20,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.4225
+git symbolic-ref,21,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.2003
+git symbolic-ref,22,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.5367
+git symbolic-ref,23,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/info/alternates,0x100089,1,0x60,30,46.4766
+git symbolic-ref,24,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,10.7438
+git symbolic-ref,25,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.6528
+git symbolic-ref,26,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.1553
+git symbolic-ref,27,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,29.2167
+git symbolic-ref,28,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.4535
+git symbolic-ref,29,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.3355
+git symbolic-ref,30,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.8717
+git symbolic-ref,31,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.6673
+git symbolic-ref,32,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.4428
+git symbolic-ref,33,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,32.17
+git symbolic-ref,34,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.4386
+git symbolic-ref,35,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.201
+git symbolic-ref,36,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.7347
+git symbolic-ref,37,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.4518
+git symbolic-ref,38,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.2484
+git symbolic-ref,39,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,14.7591
+git symbolic-ref,40,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,7.5982
+git symbolic-ref,41,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,51.0271
+git symbolic-ref,42,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x0,0,0x46,30,15.1775
+git symbolic-ref,43,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x100089,1,0x60,30,51.7164
+git symbolic-ref,44,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/nxbranch,0x0,0,0x46,30,14.5625
+git symbolic-ref,45,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/packed-refs,0x100089,1,0x60,30,30.027
+git symbolic-ref,46,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/nxbranch,0x0,0,0x46,30,8.7127
+git symbolic-ref,47,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.9073
+git symbolic-ref,48,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,29.6647
+git symbolic-ref,49,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/tags/nxbranch,0x0,0,0x46,30,20.8923
+git symbolic-ref,50,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,4.1867
+git symbolic-ref,51,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.9812
+git rev-parse,1,NtOpenFile,init_dir_from,-,00000000,False,/??/<lab>/home/case-io/repo,0x1000a0,1,0x21,30,47.4988
+git rev-parse,2,NtOpenFile,select_anchor,access,00000000,False,/??/<lab>,0x1000a0,1,0x21,30,44.2153
+git rev-parse,3,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,31.1449
+git rev-parse,4,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.6975
+git rev-parse,5,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.2587
+git rev-parse,6,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,30.1031
+git rev-parse,7,NtCreateFile,acquire_path,stat,00000000,True,home/case-io/repo,0x100088,1,0x20,30,42.8179
+git rev-parse,8,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,13.2748
+git rev-parse,9,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,4.2862
+git rev-parse,10,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,50.4663
+git rev-parse,11,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,14.7194
+git rev-parse,12,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/objects,0x1000a8,1,0x20,30,43.3862
+git rev-parse,13,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/refs,0x1000a8,1,0x20,30,44.5641
+git rev-parse,14,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,13.1154
+git rev-parse,15,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.7655
+git rev-parse,16,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.5439
+git rev-parse,17,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.0049
+git rev-parse,18,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,13.7146
+git rev-parse,19,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.8902
+git rev-parse,20,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.5012
+git rev-parse,21,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.2037
+git rev-parse,22,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.5156
+git rev-parse,23,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/info/alternates,0x100089,1,0x60,30,41.8332
+git rev-parse,24,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,10.7251
+git rev-parse,25,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.533
+git rev-parse,26,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.1526
+git rev-parse,27,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,28.9522
+git rev-parse,28,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.2667
+git rev-parse,29,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.3556
+git rev-parse,30,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.9275
+git rev-parse,31,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.7721
+git rev-parse,32,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.4527
+git rev-parse,33,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,14.0946
+git diff-index,1,NtOpenFile,init_dir_from,-,00000000,False,/??/<lab>/home/case-io/repo,0x1000a0,1,0x21,30,47.5645
+git diff-index,2,NtOpenFile,select_anchor,access,00000000,False,/??/<lab>,0x1000a0,1,0x21,30,43.9682
+git diff-index,3,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,30.9992
+git diff-index,4,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.8581
+git diff-index,5,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.1655
+git diff-index,6,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.9787
+git diff-index,7,NtCreateFile,acquire_path,stat,00000000,True,home/case-io/repo,0x100088,1,0x20,30,42.561
+git diff-index,8,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,13.2696
+git diff-index,9,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,4.2301
+git diff-index,10,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,50.2404
+git diff-index,11,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,14.8369
+git diff-index,12,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/objects,0x1000a8,1,0x20,30,43.1818
+git diff-index,13,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/refs,0x1000a8,1,0x20,30,44.1094
+git diff-index,14,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,13.0762
+git diff-index,15,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.7172
+git diff-index,16,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.4817
+git diff-index,17,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,50.9416
+git diff-index,18,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,13.5719
+git diff-index,19,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.8384
+git diff-index,20,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.4627
+git diff-index,21,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.2219
+git diff-index,22,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.5494
+git diff-index,23,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/info/alternates,0x100089,1,0x60,30,41.8402
+git diff-index,24,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,10.727
+git diff-index,25,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.5274
+git diff-index,26,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.1559
+git diff-index,27,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,28.9337
+git diff-index,28,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.141
+git diff-index,29,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.3047
+git diff-index,30,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.6471
+git diff-index,31,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.3182
+git diff-index,32,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.2106
+git diff-index,33,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,32.1757
+git diff-index,34,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.224
+git diff-index,35,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.088
+git diff-index,36,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.6294
+git diff-index,37,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.3956
+git diff-index,38,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.2638
+git diff-index,39,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,14.8473
+git diff-index,40,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,7.8277
+git diff-index,41,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,51.6857
+git diff-index,42,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x0,0,0x46,30,15.043
+git diff-index,43,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x100089,1,0x60,30,51.516
+git diff-index,44,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/HEAD,0x0,0,0x46,30,14.4479
+git diff-index,45,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/packed-refs,0x100089,1,0x60,30,29.9977
+git diff-index,46,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/tags/HEAD,0x0,0,0x46,30,19.036
+git diff-index,47,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,4.1651
+git diff-index,48,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,29.6033
+git diff-index,49,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/heads/HEAD,0x0,0,0x46,30,10.4062
+git diff-index,50,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.895
+git diff-index,51,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.5307
+git diff-index,52,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/HEAD,0x0,0,0x46,30,11.8502
+git diff-index,53,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,26.7857
+git diff-index,54,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.9111
+git diff-index,55,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.4196
+git diff-index,56,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/HEAD/HEAD,0x0,0,0x46,30,10.864
+git diff-index,57,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/HEAD,0x80,1,0x0,30,28.3623
+git diff-index,58,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,28.4265
+git diff-index,59,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.6789
+git diff-index,60,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.5136
+git diff-index,61,NtCreateFile,acquire_path,opendir,00000000,True,home/case-io/repo/.git/refs,0x100081,1,0x21,30,44.3781
+git diff-index,62,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,14.0755
+git diff-index,63,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,29.2769
+git diff-index,64,NtCreateFile,acquire_path,fopen,C0000034,True,home/case-io/repo/.git/info/grafts,0x100089,1,0x60,30,31.6562
+git diff-index,65,NtCreateFile,acquire_path,fopen,C0000034,True,home/case-io/repo/.git/shallow,0x100089,1,0x60,30,31.6491
+git diff-index,66,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/info/commit-graph,0x100089,1,0x60,30,39.5911
+git diff-index,67,NtCreateFile,acquire_path,open,C000003A,True,home/case-io/repo/.git/objects/info/commit-graphs/commit-graph-chain,0x100089,1,0x60,30,38.7433
+git diff-index,68,NtOpenFile,follow_prefix,open,C0000034,True,home/case-io/repo/.git/objects/info/commit-graphs,0x80,1,0x0,30,36.6066
+git diff-index,69,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/pack/multi-pack-index,0x100089,1,0x60,30,38.8886
+git diff-index,70,NtCreateFile,acquire_path,open,C000003A,True,home/case-io/repo/.git/objects/pack/multi-pack-index.d/multi-pack-index-chain,0x100089,1,0x60,30,38.5691
+git diff-index,71,NtOpenFile,follow_prefix,open,C0000034,True,home/case-io/repo/.git/objects/pack/multi-pack-index.d,0x80,1,0x0,30,36.5844
+git diff-index,72,NtCreateFile,acquire_path,opendir,00000000,True,home/case-io/repo/.git/objects/pack,0x100081,1,0x21,30,83.0311
+git diff-index,73,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/objects/df/9d5099582424b2d9e9407b67b35394f750057a,0x100089,1,0x60,30,57.2598
+git diff-index,74,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/objects/df/9d5099582424b2d9e9407b67b35394f750057a,0x100089,1,0x60,30,54.2503
+git diff-index,75,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/objects/df/9d5099582424b2d9e9407b67b35394f750057a,0x100089,1,0x60,30,53.7458
+git diff-index,76,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/index,0x100089,1,0x60,30,58.3957
+git diff-index,77,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/objects/61/65f823e2d8de308f5e30fd17e2dde6f71037fc,0x100089,1,0x60,30,57.9809
+git diff-index,78,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/ignore,0x100081,1,0x20,30,33.6645
+git diff-index,79,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.2541
+git diff-index,80,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/info/exclude,0x100081,1,0x20,30,54.5586
+git diff-index,81,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/info/exclude,0x100089,1,0x60,30,52.2392
+git diff,1,NtOpenFile,init_dir_from,-,00000000,False,/??/<lab>/home/case-io/repo,0x1000a0,1,0x21,30,47.7688
+git diff,2,NtOpenFile,select_anchor,access,00000000,False,/??/<lab>,0x1000a0,1,0x21,30,44.5198
+git diff,3,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,31.2383
+git diff,4,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.6209
+git diff,5,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.2362
+git diff,6,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.996
+git diff,7,NtCreateFile,acquire_path,stat,00000000,True,home/case-io/repo,0x100088,1,0x20,30,42.7687
+git diff,8,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,13.3213
+git diff,9,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,4.3431
+git diff,10,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,50.7295
+git diff,11,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,14.9203
+git diff,12,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/objects,0x1000a8,1,0x20,30,43.4026
+git diff,13,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/refs,0x1000a8,1,0x20,30,44.2636
+git diff,14,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,13.1294
+git diff,15,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.7299
+git diff,16,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.5675
+git diff,17,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.3272
+git diff,18,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,13.688
+git diff,19,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.9162
+git diff,20,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.4638
+git diff,21,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.1824
+git diff,22,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.6505
+git diff,23,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/info/alternates,0x100089,1,0x60,30,40.7771
+git diff,24,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,10.7444
+git diff,25,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.6359
+git diff,26,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.3128
+git diff,27,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,29.3423
+git diff,28,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.176
+git diff,29,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.4346
+git diff,30,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.9581
+git diff,31,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.587
+git diff,32,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.6805
+git diff,33,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,15.0047
+git diff,34,NtCreateFile,acquire_path,chdir,00000000,True,home/case-io/repo,0x1000a0,1,0x21,30,46.0902
+git diff,35,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/index,0x100089,1,0x60,30,53.7364
+git diff,36,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry0,0x0,0,0x46,30,14.9554
+git diff,37,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry1,0x0,0,0x46,30,4.5984
+git diff,38,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry10,0x0,0,0x46,30,3.859
+git diff,39,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry11,0x0,0,0x46,30,3.941
+git diff,40,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry12,0x0,0,0x46,30,4.0833
+git diff,41,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry13,0x0,0,0x46,30,4.1015
+git diff,42,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry14,0x0,0,0x46,30,3.9161
+git diff,43,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry15,0x0,0,0x46,30,3.962
+git diff,44,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry16,0x0,0,0x46,30,3.633
+git diff,45,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry17,0x0,0,0x46,30,3.9566
+git diff,46,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry18,0x0,0,0x46,30,3.9496
+git diff,47,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry19,0x0,0,0x46,30,4.0523
+git diff,48,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry2,0x0,0,0x46,30,4.1704
+git diff,49,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry20,0x0,0,0x46,30,4.1806
+git diff,50,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry21,0x0,0,0x46,30,3.718
+git diff,51,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry22,0x0,0,0x46,30,4.5016
+git diff,52,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry23,0x0,0,0x46,30,4.1172
+git diff,53,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry24,0x0,0,0x46,30,4.2447
+git diff,54,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry25,0x0,0,0x46,30,3.9274
+git diff,55,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry26,0x0,0,0x46,30,4.086
+git diff,56,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry27,0x0,0,0x46,30,3.8457
+git diff,57,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry28,0x0,0,0x46,30,3.9091
+git diff,58,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry29,0x0,0,0x46,30,4.2389
+git diff,59,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry3,0x0,0,0x46,30,4.2744
+git diff,60,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry30,0x0,0,0x46,30,4.0723
+git diff,61,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry31,0x0,0,0x46,30,3.7606
+git diff,62,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry4,0x0,0,0x46,30,3.8337
+git diff,63,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry5,0x0,0,0x46,30,3.7037
+git diff,64,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry6,0x0,0,0x46,30,4.0669
+git diff,65,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry7,0x0,0,0x46,30,3.8893
+git diff,66,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry8,0x0,0,0x46,30,4.0195
+git diff,67,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/entry9,0x0,0,0x46,30,4.1805
+git rev-list,1,NtOpenFile,init_dir_from,-,00000000,False,/??/<lab>/home/case-io/repo,0x1000a0,1,0x21,30,47.6102
+git rev-list,2,NtOpenFile,select_anchor,access,00000000,False,/??/<lab>,0x1000a0,1,0x21,30,44.2366
+git rev-list,3,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,30.9664
+git rev-list,4,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.7683
+git rev-list,5,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.1579
+git rev-list,6,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,30.0465
+git rev-list,7,NtCreateFile,acquire_path,stat,00000000,True,home/case-io/repo,0x100088,1,0x20,30,42.5589
+git rev-list,8,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,13.1762
+git rev-list,9,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,4.2535
+git rev-list,10,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,50.3132
+git rev-list,11,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,14.7959
+git rev-list,12,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/objects,0x1000a8,1,0x20,30,43.0847
+git rev-list,13,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/refs,0x1000a8,1,0x20,30,44.0602
+git rev-list,14,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,13.1748
+git rev-list,15,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.721
+git rev-list,16,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.5689
+git rev-list,17,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.0179
+git rev-list,18,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,13.6406
+git rev-list,19,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.8283
+git rev-list,20,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.4919
+git rev-list,21,NtQueryInformationByName,by_name,stat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.2558
+git rev-list,22,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,7.4474
+git rev-list,23,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/info/alternates,0x100089,1,0x60,30,40.4216
+git rev-list,24,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,10.6674
+git rev-list,25,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.5196
+git rev-list,26,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.3251
+git rev-list,27,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,28.8687
+git rev-list,28,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.1122
+git rev-list,29,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.2785
+git rev-list,30,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.8146
+git rev-list,31,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.4581
+git rev-list,32,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.2931
+git rev-list,33,NtCreateFile,acquire_path,access,C0000034,True,etc/gitconfig,0x100081,1,0x20,30,32.1205
+git rev-list,34,NtCreateFile,acquire_path,access,C000003A,True,home/.config/git/config,0x100081,1,0x20,30,31.2287
+git rev-list,35,NtOpenFile,follow_prefix,access,C0000034,True,home/.config/git,0x80,1,0x0,30,28.1712
+git rev-list,36,NtCreateFile,acquire_path,access,C0000034,True,home/.gitconfig,0x100081,1,0x20,30,29.7128
+git rev-list,37,NtCreateFile,acquire_path,access,00000000,True,home/case-io/repo/.git/config,0x100081,1,0x20,30,51.4509
+git rev-list,38,NtCreateFile,acquire_path,fopen,00000000,True,home/case-io/repo/.git/config,0x100089,1,0x60,30,51.4325
+git rev-list,39,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/commondir,0x0,0,0x46,30,14.759
+git rev-list,40,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,7.7213
+git rev-list,41,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,51.1086
+git rev-list,42,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x0,0,0x46,30,14.6536
+git rev-list,43,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x100089,1,0x60,30,50.8503
+git rev-list,44,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/refs/heads/base,0x0,0,0x46,30,15.095
+git rev-list,45,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/refs/heads/base,0x100089,1,0x60,30,51.665
+git rev-list,46,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/refs/heads/base,0x0,0,0x46,30,16.263
+git rev-list,47,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/refs/heads,0x80,1,0x0,30,29.6574
+git rev-list,48,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/refs,0x80,1,0x0,30,28.4697
+git rev-list,49,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/packed-refs,0x100089,1,0x60,30,31.0634
+git rev-list,50,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/tags/refs/heads/base,0x0,0,0x46,30,18.8935
+git rev-list,51,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/tags/refs/heads,0x80,1,0x0,30,34.9234
+git rev-list,52,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/tags/refs,0x80,1,0x0,30,36.5034
+git rev-list,53,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,9.4775
+git rev-list,54,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,29.2983
+git rev-list,55,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/heads/refs/heads/base,0x0,0,0x46,30,12.1822
+git rev-list,56,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/heads/refs/heads,0x80,1,0x0,30,28.6187
+git rev-list,57,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/heads/refs,0x80,1,0x0,30,28.2714
+git rev-list,58,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.9463
+git rev-list,59,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.5695
+git rev-list,60,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/refs/heads/base,0x0,0,0x46,30,11.7361
+git rev-list,61,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/refs/heads,0x80,1,0x0,30,28.1793
+git rev-list,62,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/refs,0x80,1,0x0,30,30.749
+git rev-list,63,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,28.2782
+git rev-list,64,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.8749
+git rev-list,65,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.3138
+git rev-list,66,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/refs/heads/base/HEAD,0x0,0,0x46,30,11.1692
+git rev-list,67,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/refs/heads/base,0x80,1,0x0,30,28.5889
+git rev-list,68,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/refs/heads,0x80,1,0x0,30,29.9763
+git rev-list,69,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/refs,0x80,1,0x0,30,30.0604
+git rev-list,70,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,28.2306
+git rev-list,71,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.7772
+git rev-list,72,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.6324
+git rev-list,73,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/base,0x0,0,0x46,30,9.3114
+git rev-list,74,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.8106
+git rev-list,75,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.6697
+git rev-list,76,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/base,0x0,0,0x46,30,8.7397
+git rev-list,77,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.8127
+git rev-list,78,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.4791
+git rev-list,79,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/tags/base,0x0,0,0x46,30,17.8952
+git rev-list,80,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,4.0177
+git rev-list,81,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.7992
+git rev-list,82,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/base,0x0,0,0x46,30,8.7074
+git rev-list,83,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.701
+git rev-list,84,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.3105
+git rev-list,85,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/base,0x0,0,0x46,30,8.3983
+git rev-list,86,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.773
+git rev-list,87,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.4805
+git rev-list,88,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/tags/base,0x0,0,0x46,30,17.1332
+git rev-list,89,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,4.0023
+git rev-list,90,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.4584
+git rev-list,91,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/refs/heads/base,0x0,0,0x46,30,11.9607
+git rev-list,92,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/refs/heads/base,0x100089,1,0x60,30,50.0582
+git rev-list,93,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/base,0x0,0,0x46,30,15.8481
+git rev-list,94,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,27.1364
+git rev-list,95,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.996
+git rev-list,96,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.782
+git rev-list,97,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/base/HEAD,0x0,0,0x46,30,11.142
+git rev-list,98,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/base,0x80,1,0x0,30,28.3132
+git rev-list,99,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,28.3276
+git rev-list,100,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.817
+git rev-list,101,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.4912
+git rev-list,102,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/HEAD,0x0,0,0x46,30,12.158
+git rev-list,103,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/HEAD,0x100089,1,0x60,30,49.99
+git rev-list,104,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x0,0,0x46,30,14.0168
+git rev-list,105,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/refs/heads/nxbranch,0x100089,1,0x60,30,50.2767
+git rev-list,106,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/HEAD,0x0,0,0x46,30,13.953
+git rev-list,107,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,4.851
+git rev-list,108,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,29.2546
+git rev-list,109,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/tags/HEAD,0x0,0,0x46,30,17.9366
+git rev-list,110,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.9828
+git rev-list,111,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.739
+git rev-list,112,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/.git/refs/heads/HEAD,0x0,0,0x46,30,9.1295
+git rev-list,113,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,3.5617
+git rev-list,114,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.2062
+git rev-list,115,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/HEAD,0x0,0,0x46,30,11.1017
+git rev-list,116,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,26.6278
+git rev-list,117,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.7238
+git rev-list,118,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.2615
+git rev-list,119,NtQueryInformationByName,by_name,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/HEAD/HEAD,0x0,0,0x46,30,10.8317
+git rev-list,120,NtOpenFile,follow_prefix,lstat,C000003A,True,home/case-io/repo/.git/refs/remotes/HEAD,0x80,1,0x0,30,28.307
+git rev-list,121,NtOpenFile,follow_prefix,lstat,C0000034,True,home/case-io/repo/.git/refs/remotes,0x80,1,0x0,30,28.221
+git rev-list,122,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,8.721
+git rev-list,123,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,28.2663
+git rev-list,124,NtQueryInformationByName,by_name,lstat,00000000,True,home,0x0,0,0x46,30,11.5587
+git rev-list,125,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io,0x0,0,0x46,30,3.6173
+git rev-list,126,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo,0x0,0,0x46,30,3.2371
+git rev-list,127,NtQueryInformationByName,by_name,lstat,00000000,True,home/case-io/repo/.git,0x0,0,0x46,30,3.1314
+git rev-list,128,NtQueryInformationByName,by_name,lstat,C0000034,True,home/case-io/repo/@{upstream}...HEAD,0x0,0,0x46,30,6.9717
+git rev-list,129,NtCreateFile,acquire_path,opendir,00000000,True,home/case-io/repo/.git/refs,0x100081,1,0x21,30,43.2262
+git rev-list,130,NtQueryInformationByName,by_name,stat,C0000034,True,home/case-io/repo/.git/packed-refs,0x0,0,0x46,30,14.1683
+git rev-list,131,NtOpenFile,rt_console_image,stat,C0000034,False,/??/<lab>/home/case-io/repo/.git/packed-refs.exe,0x1000a1,1,0x60,30,29.4062
+git rev-list,132,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/pack/multi-pack-index,0x100089,1,0x60,30,40.0166
+git rev-list,133,NtCreateFile,acquire_path,open,C000003A,True,home/case-io/repo/.git/objects/pack/multi-pack-index.d/multi-pack-index-chain,0x100089,1,0x60,30,38.5718
+git rev-list,134,NtOpenFile,follow_prefix,open,C0000034,True,home/case-io/repo/.git/objects/pack/multi-pack-index.d,0x80,1,0x0,30,36.4834
+git rev-list,135,NtCreateFile,acquire_path,opendir,00000000,True,home/case-io/repo/.git/objects/pack,0x100081,1,0x21,30,78.8142
+git rev-list,136,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/objects/df/9d5099582424b2d9e9407b67b35394f750057a,0x100089,1,0x60,30,56.0811
+git rev-list,137,NtCreateFile,acquire_path,open,00000000,True,home/case-io/repo/.git/objects/df/9d5099582424b2d9e9407b67b35394f750057a,0x100089,1,0x60,30,53.829
+git rev-list,138,NtCreateFile,acquire_path,fopen,C0000034,True,home/case-io/repo/.git/info/grafts,0x100089,1,0x60,30,33.2249
+git rev-list,139,NtCreateFile,acquire_path,fopen,C0000034,True,home/case-io/repo/.git/shallow,0x100089,1,0x60,30,31.3195
+git rev-list,140,NtCreateFile,acquire_path,open,C0000034,True,home/case-io/repo/.git/objects/info/commit-graph,0x100089,1,0x60,30,39.1595
+git rev-list,141,NtCreateFile,acquire_path,open,C000003A,True,home/case-io/repo/.git/objects/info/commit-graphs/commit-graph-chain,0x100089,1,0x60,30,38.1813
+git rev-list,142,NtOpenFile,follow_prefix,open,C0000034,True,home/case-io/repo/.git/objects/info/commit-graphs,0x80,1,0x0,30,36.3782
+date,1,NtOpenFile,init_dir_from,-,00000000,False,/??/<lab>/home/case-io/repo,0x1000a0,1,0x21,30,51.48

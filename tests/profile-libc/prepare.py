@@ -1,0 +1,65 @@
+"""Generate instrumented Nixspan sources inside a private Windows build tree."""
+from pathlib import Path
+import json
+import re
+import shutil
+
+root = Path.cwd()
+out = root/'build/trace7'
+out.mkdir(exist_ok=True)
+for sub in ("bin","etc","usr","home","tmp"):
+    if not (out/sub).exists():
+        shutil.copytree(root/"build/newinstall"/sub,out/sub)
+src = out/'src'
+shutil.copytree('src', src, dirs_exist_ok=True)
+for name in ['trace.h','trace.c']:
+    shutil.copyfile(Path(__file__).with_name(name),src/name)
+units = ('startup runtime io tty nxproc heap mapping fs env args exec string convert calendar '
+         'identity fnmatch regex stream format').split()
+files = [src/(name+'.c') for name in units] + list((src/'posix').glob('*.c'))
+files += list((src/'core').glob('*.h'))
+apis = {}
+nt = {}
+# Only definitions beginning at column zero. Do not rewrite prototypes.
+definition = re.compile(r'^((?:[\w]+[ \t]+)+\**)(\w+)\s*\([^;{}#]*?\)\s*\{',re.M)
+native = re.compile(r'\b(Nt[A-Z]\w*)\(')
+
+def scope(m):
+    prefix,name = m.groups()
+    if 'static' in prefix or name.startswith(('rt_', '__','nx_')) or name in ('entry','_errno'):
+        return m[0]
+    apis.setdefault(name,len(apis))
+    return m[0]+' NX_SPAN('+str(apis[name])+'); '
+
+def syscall(m):
+    if m[1]=='NtCurrentTeb':
+        return m[0]
+    key=m[1]
+    if key=="NtWaitForSingleObject" and "port." in m.string[m.end():m.end()+6]:
+        key+="."+m.string[m.end()+5:].split(",")[0]
+    nt.setdefault(key,len(nt))
+    return 'NX_NT(NX_FIRST_NT+'+str(nt[key])+','+m[1]+','
+
+for f in files:
+    text=f.read_text(encoding='utf8')
+    if f.suffix=='.c':
+        text=definition.sub(scope,text)
+    lines=[]
+    for line in text.splitlines(keepends=True):
+        if not re.search(r'\b(?:API|NTAPI|NTSYSAPI|__stdcall)\b',line):
+            line=native.sub(syscall,line)
+        lines.append(line)
+    text=''.join(lines)
+    if f.name=='startup.c':
+        text=text.replace('ENTRY_MARK(0);','nx_start(); ENTRY_MARK(0);').replace('exit(main(argc,argv));','nx_command(argc,argv); exit(main(argc,argv));')
+    if f.name=='runtime.c':
+        text=text.replace('RtlExitUserProcess(rc&255);','nx_dump(); RtlExitUserProcess(rc&255);')
+    if f.suffix=='.c':
+        text='#include "trace.h"\n#include "ids.h"\n'+text
+    f.write_text(text,encoding='utf8',newline='\n')
+names=list(apis)+list(nt)
+(out/'names.json').write_text(json.dumps(names))
+log=out/'trace.bin'
+log.touch()
+(src/'ids.h').write_text(f'#define NX_FIRST_NT {len(apis)}\n#define NX_COUNT {len(names)}\n#define NX_OUTPUT L'+json.dumps('\\??\\'+str(log))+'\n')
+print(len(apis),len(nt))

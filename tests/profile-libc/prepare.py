@@ -49,7 +49,7 @@ native = re.compile(r'\b(Nt[A-Z]\w*)\(')
 
 def scope(m):
     prefix,name = m.groups()
-    if tag and name in ('script_header','script_mode','ea_mode','legacy_header','ea_scan','ea_empty','ea_cached','ea_absent','ACQUIRE_IMPL','METADATA_IMPL'):
+    if (tag=='pH' and name=='follow_prefix') or tag and name in ('script_header','script_mode','ea_mode','legacy_header','ea_scan','ea_empty','ea_cached','ea_absent','ACQUIRE_IMPL','METADATA_IMPL'):
         apis.setdefault(name,len(apis))
         return m[0]+' NX_SPAN('+str(apis[name])+'); '
     if 'static' in prefix or name.startswith(('rt_', '__','nx_')) or name in ('entry','_errno'):
@@ -63,6 +63,8 @@ def syscall(m):
     key=m[1]
     if key=="NtWaitForSingleObject" and "port." in m.string[m.end():m.end()+6]:
         key+="."+m.string[m.end()+5:].split(",")[0]
+    if tag=='pH' and in_prefix and key=='NtOpenFile':
+        key+='.follow_prefix'
     nt.setdefault(key,len(nt))
     return 'NX_NT(NX_FIRST_NT+'+str(nt[key])+','+m[1]+','
 
@@ -71,7 +73,12 @@ for f in files:
     if f.suffix=='.c':
         text=definition.sub(scope,text)
     lines=[]
+    in_prefix=False
     for line in text.splitlines(keepends=True):
+        if line.startswith('static int follow_prefix('):
+            in_prefix=True
+        elif line.startswith('}'):
+            in_prefix=False
         if not re.search(r'\b(?:API|NTAPI|NTSYSAPI|__stdcall)\b',line):
             line=native.sub(syscall,line)
         lines.append(line)

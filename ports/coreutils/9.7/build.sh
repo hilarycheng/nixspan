@@ -54,7 +54,7 @@ gnu_prepare()(
         strnumcmp unicodeio unistr/u8-uctomb xstrtold
         areadlinkat-with-size backup-find backup-rename backupfile buffer-lcm hash-triple
         qset-acl renameatu same savedir set-acl targetdir unlinkdir utimecmp fsusage xasprintf xvasprintf)
-    local units=(src/format.c ports/procps-ng/4.0.4/term/float.c "$recipe/platform.c" "$recipe/runtime.c" "$recipe/traversal.c" src/posix/{checked,clock,locale,process,scan,select,signals,strcasestr,strings,termios,utf8,wide_io}.c
+    local units=(src/format.c ports/procps-ng/4.0.4/term/float.c "$recipe/platform.c" "$recipe/runtime.c" "$recipe/traversal.c" src/posix/{checked,clock,locale,process,scan,select,signals,strcasestr,strings,termios,utf8,wcstok,wide_io}.c
         "$src/src"/{chown-chown,chown-core,copy,cp-hash,force-link,find-mount-point,expand-common,group-list,iopoll,ls-ls,operand2sig,temp-stream,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
     for unit in "${lib[@]}"; do units+=("$src/lib/$unit.c"); done
     # Keep main objects out of the archive even when a gnulib file shares a name.

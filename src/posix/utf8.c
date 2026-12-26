@@ -176,21 +176,6 @@ wchar_t *wcsrchr(const wchar_t *s,wchar_t c)
     return (wchar_t *)last;
 }
 
-wchar_t *wcstok(wchar_t *restrict s,const wchar_t *restrict delim,wchar_t **restrict state)
-{
-    if(!s) s=*state;
-    if(!s) return NULL;
-    while(*s && wcschr(delim,*s)) s++;
-    if(!*s){*state=NULL;return NULL;}
-    wchar_t *start=s;
-    while(*s && !wcschr(delim,*s)) s++;
-    if(*s){
-        *s++=0;
-        *state=s;
-    }else *state=NULL;
-    return start;
-}
-
 static unsigned digit_value(wchar_t c)
 {
     if(c>='0' && c<='9') return c-'0';

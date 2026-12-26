@@ -37,7 +37,7 @@ static const struct { const char *command; const WCHAR *leaf; } client_names[]={
     {"/bin/nc",L"nc"},{"/bin/telnet",L"telnet"},{"/bin/curl",L"curl"},
     {"/bin/diff",L"diff"},{"/bin/patch",L"patch"},{"/bin/less",L"less"},
     {"/bin/rg",L"rg"},{"/bin/wget",L"wget"},
-    {"/bin/fd",L"fd"},{"/bin/fzf",L"fzf"},
+    {"/bin/fd",L"fd"},{"/bin/fzf",L"fzf"},{"/bin/vim",L"vim"},
     {"/bin/7z",L"7z"},{"/bin/dos2unix",L"dos2unix"},{"/bin/unix2dos",L"unix2dos"},
     {"/bin/ping",L"ping"},{"/bin/tar",L"tar"},{"/bin/zip",L"zip"},
     {"/bin/unzip",L"unzip"},{"/bin/xz",L"xz"},{"/bin/gzip",L"gzip"},

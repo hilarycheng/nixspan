@@ -55,9 +55,9 @@ def build(name, scratch):
     dest.mkdir(parents=True, exist_ok=True)
     for image in images:
         shutil.copyfile(image, dest / image.name)
-    if name == 'zstd':
-        for alias in ('unzstd', 'zstdcat'):
-            shutil.copyfile(exe, dest / (alias + '.exe'))
+    aliases = {'xz': ('unxz', 'xzcat'), 'zstd': ('unzstd', 'zstdcat')}
+    for alias in aliases.get(name, ()):
+        shutil.copyfile(exe, dest / (alias + '.exe'))
     shutil.copyfile(root / ('COPYING' if name == 'xz' else 'LICENSE'), dest / (name + '-LICENSE'))
     print('PASS', name, sorted(img.name for img in images))
 

@@ -11,7 +11,9 @@ import time
 root = Path(sys.argv[1]).resolve(strict=True)
 if not __debug__ or root.parent != Path.cwd()/'build' or not root.name.startswith('pooltest-'):
     raise SystemExit('Use an isolated pooltest- installation under build with assertions enabled')
-cwd = Path(tempfile.mkdtemp(dir=root/'tmp'))
+scratch = tempfile.TemporaryDirectory(dir=root/'tmp')
+atexit.register(scratch.cleanup)
+cwd = Path(scratch.name)
 env = {k: v for k, v in os.environ.items() if k.upper() in
        ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
 env.update(LANG='C.UTF-8', PATH='/bin', TERM='xterm-256color', TMP=str(cwd), TEMP=str(cwd))
@@ -31,7 +33,18 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
 # Keep the shared pool alive across separate shell invocations.
 owner = sp.Popen([*fish, 'echo ready > owner; read -l done'], stdin=sp.PIPE,
                  stdout=sp.DEVNULL, **options)
-atexit.register(owner.communicate, b'done\n', timeout=10)
+
+
+def shutdown():
+    try:
+        owner.communicate(b'done\n', timeout=10)
+    except sp.TimeoutExpired:
+        owner.kill()
+        owner.communicate()
+        raise
+
+
+atexit.register(shutdown)
 for _ in range(200):
     if (cwd/'owner').exists():
         break
@@ -220,3 +233,7 @@ assert block > 0 and total >= available > 0
 assert block * total == shutil.disk_usage(cwd).total
 check('command df -h .', b'Avail')
 check('command df missing', code=1)
+
+shutdown()
+atexit.unregister(shutdown)
+scratch.cleanup()

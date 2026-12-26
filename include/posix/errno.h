@@ -41,6 +41,7 @@ int *_errno(void);
 #define EADDRINUSE 100
 #define EADDRNOTAVAIL 101
 #define EAFNOSUPPORT 102
+#define EALREADY 103
 #define EBADMSG 104
 #define ECONNABORTED 106
 #define EINPROGRESS 112

@@ -30,9 +30,17 @@ def exercise(root, cwd, shell):
         assert encoded != data and run(decoder, encoded) == data
         assert run(compressor + ' | ' + decoder, data) == data
         run(decoder, encoded[:len(encoded)//2], True)
+        original = cwd / 'binary source'
+        original.write_bytes(data)
+        archive = cwd / 'encoded data'
+        archive.write_bytes(run(compressor + " 'binary source'"))
+        assert run(decoder + " 'encoded data'") == data
+        assert original.read_bytes() == data
         if compressor.startswith('xz'):
             assert lzma.decompress(encoded) == data
             assert run('xzdec', encoded) == data
+            assert run('unxz -c', encoded) == data
+            assert run("xzcat 'encoded data'") == data
             assert run('lzmadec', lzma.compress(data, format=lzma.FORMAT_ALONE)) == data
             assert b'XZ Utils' in run('lzmainfo --version')
         if compressor.startswith('zstd'):
@@ -58,3 +66,5 @@ if __name__ == '__main__':
                 if result.returncode == 125:
                     break
                 time.sleep(.1)
+            else:
+                raise AssertionError('Compression pool did not shut down')

@@ -42,7 +42,7 @@ static const struct { const char *command; const WCHAR *leaf; } client_names[]={
     {"/bin/gunzip",L"gunzip"},{"/bin/htop",L"htop"},{"/bin/awk",L"awk"},
     {"/bin/xzdec",L"xzdec"},{"/bin/lzmadec",L"lzmadec"},{"/bin/lzmainfo",L"lzmainfo"},
     {"/bin/brotli",L"brotli"},{"/bin/zstd",L"zstd"},{"/bin/unzstd",L"unzstd"},
-    {"/bin/zstdcat",L"zstdcat"}
+    {"/bin/zstdcat",L"zstdcat"},{"/bin/unxz",L"unxz"},{"/bin/xzcat",L"xzcat"}
 };
 
 static inline int client_command(const char *name)

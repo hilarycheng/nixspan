@@ -26,6 +26,7 @@ int pipe2(int ends[2],int);
 ssize_t read(int fd,void *buf,size_t count);
 ssize_t write(int fd,const void *buf,size_t count);
 int isatty(int);
+char *ttyname(int);
 #define F_OK 0
 #define X_OK 1
 #define W_OK 2

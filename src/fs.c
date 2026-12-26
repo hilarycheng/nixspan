@@ -867,7 +867,8 @@ static int random_name(const char *name)
 
 static int tty_name(const char *name)
 {
-    return name && !strcmp(name,"/dev/tty");
+    return name && (!strcmp(name,"/dev/tty") ||
+                    (!strncmp(name,"/dev/pts/",9) && rt_own_terminal(name)));
 }
 
 static int tty_stat(struct stat *st)

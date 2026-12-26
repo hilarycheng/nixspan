@@ -54,7 +54,12 @@ if grep -E '^CONFIG_(NC_SERVER|NC_EXTRA|NC_110_COMPAT|NETCAT|TELNETD|FEATURE_TEL
     echo 'Unexpected applet or server option' >&2
     exit 1
 fi
-make -s -j2
+bindings=()
+if [[ $group == clients ]]; then
+    install -m644 "$recipe/telnet-menu.h" "$work/sdk/nx-telnet-menu.h"
+    bindings+=('CFLAGS_telnet.o=-include nx-telnet-menu.h')
+fi
+make -s -j2 "${bindings[@]}"
 grep -Fxq "#define NUM_APPLETS ${#applets[@]}" include/applet_tables.h
 for name in "${applets[@]}"; do grep -Fxq "${name}_main," include/applet_tables.h; done
 llvm-nm busybox_unstripped.exe > "$work/symbols"

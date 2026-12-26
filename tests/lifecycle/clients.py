@@ -7,26 +7,74 @@ import sys
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from interrupt import K, Terminal
+
 
 def serve(listener, name, payload):
     with listener.accept()[0] as peer:
         peer.settimeout(8)
-        if name == 'telnet':
-            peer.sendall(b'\xff\xfb\x03\xff\xfb\x01PEER_READY\r\n')
         data = bytearray()
         while len(data) < 262144:
             buf = peer.recv(8192)
             if not buf:
                 break
             data += buf
-            if (name == 'telnet' and b'\xff\xfd\x03' in data
-                    and b'\xff\xfd\x01' in data and b'from-shell\r\n' in data):
-                peer.sendall(b'TELNET_OK\r\n')
-                return
         if name == 'telnet':
-            raise AssertionError(repr(data[:160]))
+            # EOF on the input pipe causes a TCP write half-close. Verify
+            # the client can still read a response after this point.
+            assert data == b'from-shell\r\n', data[:160]
+            peer.sendall(b'TELNET_OK\r\n')
+            return
         assert bytes(data) == payload, len(data)
         peer.sendall(data)
+
+
+def negotiate(root, directory, shell, listener, action):
+    # A closed TCP write side cannot negotiate with a late server.
+    # Keep terminal input live until the server gets both DO replies.
+    term = Terminal(root, Path(directory), shell)
+    with term.stack:
+        term.send(f'command telnet 127.0.0.1 {listener.getsockname()[1]}')
+        with listener.accept()[0] as peer:
+            peer.settimeout(8)
+            peer.sendall(b'\xff\xfb\x03\xff\xfb\x01PEER_READY\r\n')
+            term.until(rb'PEER_READY', 8)
+            term.send('from-shell')
+            data = bytearray()
+            while not all(item in data for item in (b'\xff\xfd\x03', b'\xff\xfd\x01', b'from-shell\r\n')):
+                chunk = peer.recv(4096)
+                assert chunk and len(data) < 8192, data[:160]
+                data += chunk
+            peer.sendall(b'TELNET_OK\r\n')
+            term.until(rb'TELNET_OK', 8)
+            if action != 'remote close':
+                # Only the local escape prompt handles quit. Ordinary data
+                # and Ctrl+C remain the peer's in character mode.
+                term.send('quit')
+                term.write(b'\x03')
+                wire = bytearray()
+                while len(wire) < 7:
+                    part = peer.recv(7-len(wire))
+                    assert part, wire
+                    wire += part
+                assert wire == b'quit\r\n\x03', wire
+                term.write(b'\x1d')
+                term.until(rb'telnet>', 6)
+                if action == 'quit':
+                    term.send('quix')
+                    term.until(rb'telnet>', 6)
+                    term.send('quit')
+                else:
+                    term.write(b'e')
+                assert peer.recv(4096) == b''
+        term.until(term.prompt, 6)
+        term.send('echo TELNET_RC_' + ('$status' if shell == 'fish' else '$?'))
+        term.until(rb'TELNET_RC_1' if action == 'e' else rb'TELNET_RC_0', 6)
+        term.until(term.prompt, 6)
+        term.send('exit 0')
+        assert K.WaitForSingleObject(term.process, 6000) == 0
+        print('PASS', shell, 'telnet negotiation, input and', action, flush=True)
 
 
 def check(root, shell, name):
@@ -42,10 +90,13 @@ def check(root, shell, name):
         listener.bind(('127.0.0.1', 0))
         listener.listen(1)
         listener.settimeout(8)
+        args = [root / 'bin' / (shell + '.exe'), *(['-N', '-P'] if shell == 'fish' else [])]
+        if name == 'telnet':
+            for action in ('remote close', 'quit', 'e'):
+                negotiate(root, directory, shell, listener, action)
         worker = pool.submit(serve, listener, name, payload)
         cmd = f'command cat data | command {name} 127.0.0.1 {listener.getsockname()[1]}'
-        result = subprocess.run([root / 'bin' / (shell + '.exe'),
-                                 *(['-N', '-P'] if shell == 'fish' else []), '-c', cmd],
+        result = subprocess.run([*args, '-c', cmd],
                                 cwd=directory, env=env, input=b'', capture_output=True, timeout=14)
         assert result.returncode == 0, (shell, name, result.returncode, result.stderr[:240])
         worker.result()

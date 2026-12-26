@@ -711,20 +711,20 @@ For `--light`, use the fish-git mode. The test toggles the branch display in a r
 
 ## Cross-build the network clients
 
-Use the [recipe](../ports/busybox-w32/FRP-6354-g5f09fb446/build.sh) on Linux with Make, Patch, a host C compiler and LLVM-MinGW.
-The tested [LLVM-MinGW release](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) uses Clang 23.1.8 and the Windows UCRT.
-Put its bin directory first on PATH. The example assumes a private extraction under `build/clients`.
+The Windows builder runs the [recipe](../ports/busybox-w32/FRP-6354-g5f09fb446/build.sh) with Clang64, Make, Patch and a host C compiler.
+Use the same private build environment as `llvm.cmd packages`.
 
 ```sh
-export PATH="$PWD/build/clients/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
-nice -n 10 taskset -c 0 bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh
+bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh clients
 manifest="$PWD/ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256"
 (cd build/clients/stage && sha256sum --strict -c "$manifest")
 ```
 
 The pinned [source archive](https://frippery.org/files/busybox/busybox-w32-FRP-6354-g5f09fb446.tgz) stays under `build/clients`.
 The recipe verifies its SHA-256 before extraction and patches a fresh copy.
-The [artifact hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) cover the tested toolchain and package.
+The [artifact hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) cover the Windows build.
+The [loopback test](lifecycle/clients.py) checks option negotiation, Ctrl+C delivery and an orderly disconnect.
+At the Telnet escape prompt, type `quit` and press Enter. The single-key `e` command also works.
 It overlays [client options](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.config) on the generated Windows minimal configuration.
 It checks the two applet names, PE protections, stack protector symbols and imports before staging.
 The two programs are independent copies of the same Windows console image. Each uses its executable name to select the client.
@@ -793,7 +793,7 @@ Wine returned 77 for broker admission. The nc, Telnet, curl and Ctrl+C checks re
 Use the current Native SDK to build [GNU Bash](#gnu-bash), including the target probe.
 An older interpreter cannot transfer the client session address.
 Copy the [client artifacts](#cross-build-the-network-clients) into the Windows checkout under `build\clients\stage`.
-Use the [pinned hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) for this LLVM-MinGW build.
+Use the [pinned hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) for the Windows build.
 Use the system curl installation. The launcher checks the system directory and file owner.
 
 ```powershell

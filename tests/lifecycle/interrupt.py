@@ -71,6 +71,7 @@ class Terminal:
                                       H(msvcrt.get_osfhandle(outgoing)), 0, c.byref(con))
             if hr:
                 raise OSError('CreatePseudoConsole', hr)
+            self.console = con
         # Keep draining during ClosePseudoConsole. Never issue a blocking read in the test thread.
         def drain():
             try:
@@ -118,13 +119,21 @@ class Terminal:
         self.stack.callback(K.CloseHandle, self.process)
         self.stack.callback(self.finish)
         if self.shell == 'bash':
-            self.until(rb'\$ ')
+            # ConPTY may draw the final space using cursor movement.
+            # After removing CSI sequences the prompt then ends at '$'.
+            self.until(rb'\$(?: |$)')
             self.send("PS1='NXRD$$>'")
         self.prompt = self.until(rb'NXRD[0-9]+>')[-1]
         print('ready', self.shell, self.prompt, flush=True)
 
     def send(self, command):
         self.write(command.encode()+b'\r')
+
+    def resize(self, columns, rows):
+        assert 0 < columns < 32768 and 0 < rows < 32768
+        hr = K.ResizePseudoConsole(self.console, columns | (rows << 16))
+        if hr:
+            raise OSError('ResizePseudoConsole', hr)
 
     def write(self, data):
         while data:

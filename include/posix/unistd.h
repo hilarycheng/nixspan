@@ -17,5 +17,6 @@ char *getlogin(void);
 ssize_t nx_read(int,void *,size_t);
 int execv(const char *,char *const []);
 int getpeereid(int,uid_t *,gid_t *);
+int fchownat(int,const char *,uid_t,gid_t,int);
 int seteuid(uid_t);
 int setegid(gid_t);

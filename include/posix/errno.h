@@ -52,5 +52,6 @@ int *_errno(void);
 #define ETIMEDOUT 138
 #define ETXTBSY 139
 #define ENOTSUP 129
+#define EOPNOTSUPP ENOTSUP
 #define EOVERFLOW 132
 #define EWOULDBLOCK EAGAIN

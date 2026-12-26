@@ -9,7 +9,8 @@
 #define PACKAGE_NAME "GNU coreutils"
 #define PACKAGE_BUGREPORT "bug-coreutils@gnu.org"
 #define HAVE_DECL_DIRFD 0
-#define O_NOCTTY 0
+#include <errno.h>
+#include <fcntl.h>
 #define PENDING_OUTPUT_N_BYTES 0
 int fchdir(int);
 #define HAVE_DECL_TTYNAME 1
@@ -85,7 +86,6 @@ int fchdir(int);
 #define PACKAGE_URL "https://www.gnu.org/software/coreutils/"
 #include <c++defs.h>
 #define unreachable() __builtin_unreachable()
-#define EOPNOTSUPP ENOTSUP
 #define FLEXIBLE_ARRAY_MEMBER
 #define S_IRWXU 0700
 #define S_IRWXG 0070
@@ -183,7 +183,6 @@ int getgroups(int,gid_t *);
 #define GNULIB_FOPEN_SAFER 1
 #define GNULIB_OPENAT_SAFER 1
 #define _GL_ATTRIBUTE_SPEC_PRINTF_STANDARD printf
-#define EAFNOSUPPORT 97
 #include <time.h>
 #include <sys/nxproc.h>
 #define clock nx_process_clock
@@ -237,7 +236,6 @@ char *strtok_r(char *,const char *,char **);
 #define RLIMIT_DATA 2
 #define RLIMIT_AS 9
 #define pthread_sigmask sigprocmask
-#define ETIMEDOUT 110
 int execlp(const char *,const char *,...);
 int execl(const char *,const char *,...);
 size_t strxfrm(char *,const char *,size_t);

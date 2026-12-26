@@ -62,7 +62,7 @@ static int strings(void)
     CHECK(!getpwuid(0) && !getgrgid(0) && !getpwnam("root") && !getgrnam("root"));
     CHECK(getpwuid(getuid()) && getpwuid(getuid())==getpwnam("nixspan"));
     CHECK(getgrgid(getgid()) && getgrgid(getgid())==getgrnam("nixspan"));
-    CHECK(umask(0)==(mode_t)-1 && errno==ENOTSUP);
+    CHECK(umask(0)==0077 && umask(01777)==0 && umask(0077)==0777);
     volatile size_t excessive=SIZE_MAX/2+1;
     char *held=malloc(1);
     CHECK(held);

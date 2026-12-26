@@ -1080,7 +1080,10 @@ The regular `llvm.cmd all` target skips sbase.
 The [identity stub](../src/identity.c) reports a single synthetic user and group named `nixspan` with ID 65534.
 The SDK uses this placeholder for both process identity and file metadata. It does not map Windows account ownership.
 Never authorize operations with these values. Windows checks access with the actual token and ACLs.
-The runtime reports `ENOTSUP` for `umask`. It does not implement Unix permission bits.
+The Native C runtime starts with a process-local `umask` of 0077. Fork copies the mask.
+Masking owner write makes newly created regular files read-only in `open` and `openat`.
+The mask never rewrites an existing file, directory permissions or Windows ACLs.
+Other bits support application mode calculations only. This mask cannot provide confidentiality.
 
 ### Prompt utilities
 
@@ -1203,8 +1206,15 @@ A reported skip means the host denied creating the symbolic link. It does not co
 Traversal through a Windows reparse point, including `stat`, `chdir` and intermediate components, stays blocked.
 Both STATUS_UNTRUSTED_MOUNT_POINT and STATUS_REPARSE_POINT_ENCOUNTERED map to EACCES.
 The runtime supports read-only directory opens with `openat` and `O_DIRECTORY`.
-For directory descriptors, `fstatat` requires `AT_SYMLINK_NOFOLLOW`.
-These descriptor-relative operations accept a single child name. Directory opens reject Windows reparse points.
+The SDK accepts `openat(dirfd, ".", O_DIRECTORY)` and `fstatat(dirfd, ".", ...)`.
+Directory opens keep an independent cursor. Child paths reject parent traversal and Windows reparse points.
+Descriptor-relative `renameat` keeps the original source and destination directory handles.
+The confined pacman process rejects relative directory handles for this operation.
+Nonblocking `F_SETLK` uses an open file handle. Unlock the exact byte range that was locked.
+Windows file locks can also affect reads and writes. The SDK does not emulate POSIX lock merging.
+The Native SDK delivers registered SIGUSR1 and SIGUSR2 handlers at poll and select checkpoints.
+Register the handlers before fork. Only a direct parent can notify its live child through these events.
+The SDK probe compares live handles, allocations and descriptors across repeated success and failure cases.
 The existing descriptor limit bounds recursive deletion depth.
 Run the filesystem and libc checks after a full LLVM build.
 

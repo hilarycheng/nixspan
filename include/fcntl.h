@@ -1,4 +1,5 @@
 #pragma once
+#include <sys/types.h>
 #define FD_CLOEXEC 1
 #define F_DUPFD 0
 #define F_GETFD 1
@@ -24,6 +25,11 @@ int fcntl(int,int,...);
 #define O_APPEND 1024
 #define O_NONBLOCK 2048
 #define F_SETFL 4
+#define F_SETLK 6
+#define F_RDLCK 0
+#define F_WRLCK 1
+#define F_UNLCK 2
+struct flock { short l_type,l_whence; off_t l_start,l_len; pid_t l_pid; };
 int open(const char *,int,...);
 int openat(int,const char *,int,...);
 int creat(const char *,unsigned);

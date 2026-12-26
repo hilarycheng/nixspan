@@ -5,6 +5,8 @@
 #include <fcntl.h>
 #include <langinfo.h>
 #include <limits.h>
+#include <netdb.h>
+#include <poll.h>
 #include <regex.h>
 #include <search.h>
 #include <setjmp.h>
@@ -29,11 +31,39 @@ static jmp_buf basic;
 static sigjmp_buf saved;
 static volatile sig_atomic_t hits;
 static void receive(int n){if(n==SIGUSR1) ++hits;}
+static volatile sig_atomic_t notice;
+static void record_user(int n){notice=n;}
+
+static int child_signals(void)
+{
+    CHECK(signal(SIGUSR1,record_user)==SIG_DFL && signal(SIGUSR2,record_user)==SIG_DFL);
+    pid_t children[2];
+    for(int i=0;i<2;i++){
+        children[i]=fork();
+        CHECK(children[i]>=0);
+        if(!children[i]){
+            if(kill(getppid(),SIGUSR1)!=-1 || errno!=ESRCH) _exit(81);
+            if(i && (kill(children[0],SIGUSR2)!=-1 || errno!=ESRCH)) _exit(82);
+            if(poll(NULL,0,3000)!=-1 || errno!=EINTR) _exit(83);
+            _exit(notice==(i?SIGUSR2:SIGUSR1)?0:84);
+        }
+    }
+    CHECK(!kill(children[1],SIGUSR2) && !kill(children[0],SIGUSR1));
+    for(int i=0;i<2;i++){
+        int status;
+        CHECK(waitpid(children[i],&status,0)==children[i] && WIFEXITED(status) && !WEXITSTATUS(status));
+        CHECK(kill(children[i],SIGUSR1)<0 && errno==ESRCH);
+    }
+    CHECK(!notice && signal(SIGUSR1,SIG_DFL)==record_user && signal(SIGUSR2,SIG_DFL)==record_user);
+    return 0;
+}
 __attribute__((noinline)) static void jump(int value){longjmp(basic,value);}
 __attribute__((noinline)) static void jump_back(void){siglongjmp(saved,19);}
 
 static int addresses(void)
 {
+    CHECK(!strcmp(gai_strerror(EAI_FAIL),"Permanent resolver failure"));
+    CHECK(!strcmp(gai_strerror(EAI_SYSTEM),"System error"));
     _Static_assert(sizeof(struct sockaddr_in)==16 && sizeof(struct sockaddr_in6)==28,"IP ABI");
     _Static_assert(sizeof(struct sockaddr_storage)==128,"socket address storage");
     CHECK(htons(0x1234)==0x3412 && ntohl(0x12345678)==0x78563412);
@@ -48,7 +78,141 @@ static int addresses(void)
     CHECK(inet_pton(AF_INET6,"2001:db8::1",&v6)==1 && v6.s6_addr[15]==1);
     CHECK(!inet_pton(AF_INET6,"::1%3",&v6));
     CHECK(inet_ntop(AF_INET6,&v6,text,sizeof text)==text && !strcmp(text,"2001:db8::1"));
+    CHECK(!IN6_IS_ADDR_V4MAPPED(&v6));
+    CHECK(inet_pton(AF_INET6,"::ffff:7f00:1",&v6)==1 && IN6_IS_ADDR_V4MAPPED(&v6));
+    v6.s6_addr[9]=1;
+    CHECK(!IN6_IS_ADDR_V4MAPPED(&v6));
     CHECK(inet_pton(AF_UNSPEC,"::",&v6)==-1 && errno==EAFNOSUPPORT);
+    int pair[2],kind=0;
+    socklen_t n=sizeof kind;
+    CHECK(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    CHECK(!getsockopt(pair[0],SOL_SOCKET,SO_TYPE,&kind,&n) && kind==SOCK_STREAM && n==sizeof kind);
+    CHECK(!close(pair[0]) && !close(pair[1]));
+    CHECK(!pipe(pair));
+    CHECK(getsockopt(pair[0],SOL_SOCKET,SO_TYPE,&kind,&n)<0 && errno==ENOTSOCK);
+    CHECK(!close(pair[0]) && !close(pair[1]));
+    return 0;
+}
+
+static int file_ranges(void)
+{
+    int dir=open(".",O_DIRECTORY|O_RDONLY|O_NOCTTY);
+    int a=open("range",O_RDWR|O_CREAT|O_EXCL,0600);
+    CHECK(dir>=0 && a>=0 && write(a,"1234",4)==4);
+    int self=openat(dir,".",O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
+    struct stat here,again;
+    CHECK(self>=0 && self!=dir && !fstat(dir,&here) && !fstat(self,&again));
+    CHECK(S_ISDIR(again.st_mode) && here.st_ino==again.st_ino);
+    CHECK(!fstatat(dir,".",&again,AT_SYMLINK_NOFOLLOW) && here.st_ino==again.st_ino);
+    CHECK(fstatat(a,".",&again,0)<0 && errno==ENOTDIR);
+    CHECK(openat(a,".",O_DIRECTORY)<0 && errno==ENOTDIR);
+    CHECK(openat(dir,"",O_DIRECTORY)<0 && errno==ENOENT);
+    CHECK(openat(dir,"..",O_DIRECTORY)<0 && openat(dir,"../range",O_RDONLY)<0);
+    CHECK(unlinkat(dir,".",AT_REMOVEDIR)<0);
+    DIR *listing=fdopendir(self);
+    CHECK(listing && readdir(listing) && !closedir(listing) && !fstat(dir,&again));
+    int b=open("range",O_RDWR);
+    CHECK(b>=0);
+    struct flock l={.l_type=F_WRLCK,.l_whence=SEEK_SET,.l_start=1,.l_len=2};
+    CHECK(!fcntl(a,F_SETLK,&l));
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        if(fcntl(b,F_SETLK,&l)>=0 || errno!=EAGAIN) _exit(71);
+        l.l_start=4;
+        if(fcntl(b,F_SETLK,&l)) _exit(72);
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+    l.l_type=F_UNLCK;
+    CHECK(!fcntl(a,F_SETLK,&l));
+    l.l_type=F_WRLCK;
+    l.l_whence=SEEK_END;
+    l.l_start=-1;
+    l.l_len=-2;
+    CHECK(!fcntl(b,F_SETLK,&l) && !close(b));
+    CHECK(!fcntl(a,F_SETLK,&l) && !close(a));
+    b=open("range",O_RDONLY);
+    CHECK(b>=0 && fcntl(b,F_SETLK,&l)<0 && errno==EBADF);
+    l.l_type=F_RDLCK;
+    l.l_len=0;
+    CHECK(!fcntl(b,F_SETLK,&l) && !close(b));
+    struct stat st;
+    CHECK(!fchmodat(dir,"range",0400,AT_SYMLINK_NOFOLLOW));
+    CHECK(!fstatat(dir,"range",&st,0) && !(st.st_mode&0200));
+    CHECK(!fchmodat(dir,"range",0600,0) && !stat("range",&st) && (st.st_mode&0200));
+    CHECK(fchmodat(dir,"range",0400,0x8000)<0 && errno==EINVAL);
+    CHECK(fchmodat(dir,"../range",0400,0)<0);
+    CHECK(!fchownat(dir,"range",getuid(),getgid(),0));
+    CHECK(!fchownat(dir,"range",1234,5678,AT_SYMLINK_NOFOLLOW));
+    CHECK(!stat("range",&st) && st.st_uid==getuid() && st.st_gid==getgid());
+    CHECK(fchownat(dir,"missing",1234,5678,0)<0 && errno==ENOENT);
+    CHECK(fchownat(dir,"../range",1234,5678,0)<0);
+    const struct timespec stamp[2]={{0,UTIME_OMIT},{1234567890,123456700}};
+    CHECK(!utimensat(dir,"range",stamp,AT_SYMLINK_NOFOLLOW));
+    CHECK(!stat("range",&st) && st.st_mtime==stamp[1].tv_sec && st.st_mtim.tv_nsec==stamp[1].tv_nsec);
+    CHECK(utimensat(dir,"../range",stamp,0)<0);
+    CHECK(!mkdirat(dir,"dest",0700));
+    int dest=openat(dir,"dest",O_DIRECTORY|O_NOFOLLOW);
+    CHECK(dest>=0 && renameat(dir,"range",dest,"../escape")<0);
+    CHECK(renameat(dest,"../range",dir,"escape")<0);
+    CHECK(!renameat(dir,"range",dest,"renamed") && fstatat(dir,"range",&st,0)<0 && errno==ENOENT);
+    CHECK(!fstatat(dest,"renamed",&st,0) && st.st_size==4 && st.st_mtime==stamp[1].tv_sec);
+    CHECK(!unlinkat(dest,"renamed",0) && !close(dest) && !unlinkat(dir,"dest",AT_REMOVEDIR));
+    CHECK(!close(dir));
+    return 0;
+}
+
+static int file_mask(void)
+{
+    int dir=open(".",O_DIRECTORY);
+    int fd=open("existing",O_WRONLY|O_CREAT|O_EXCL,0666);
+    CHECK(dir>=0 && fd>=0 && !close(fd));
+    CHECK(umask(0222)==0077);
+    struct stat st;
+    fd=open("existing",O_WRONLY|O_CREAT,0666);
+    CHECK(fd>=0 && !fstat(fd,&st) && (st.st_mode&S_IWUSR) && !close(fd));
+    CHECK(!unlink("existing"));
+    for(int i=0;i<2;i++){
+        int flags=O_CREAT|O_EXCL|O_WRONLY;
+        fd=i?openat(dir,"masked",flags,0666):open("masked",flags,0666);
+        CHECK(fd>=0 && write(fd,"a",1)==1 && !close(fd));
+        CHECK(!stat("masked",&st) && !(st.st_mode&0222));
+        CHECK(open("masked",O_WRONLY)<0 && errno==EACCES);
+        CHECK(!chmod("masked",0600) && !unlink("masked"));
+    }
+    CHECK(umask(0077)==0222 && !close(dir));
+    return 0;
+}
+
+/* Only the current process. The probe has no handle to another worker. */
+__declspec(dllimport) long __stdcall NtQueryInformationProcess(void *,int,void *,unsigned long,unsigned long *);
+size_t rt_heap_live(void);
+static int resource_counts(unsigned long *handles,unsigned long long *fds)
+{
+    CHECK(!NtQueryInformationProcess((void *)-1,20,handles,sizeof *handles,NULL));
+    long limit=sysconf(_SC_OPEN_MAX);
+    CHECK(limit>0 && limit<=64);
+    *fds=0;
+    for(int fd=0;fd<limit;fd++) if(fcntl(fd,F_GETFD)>=0) *fds|=1ULL<<fd;
+    return 0;
+}
+
+static int repeated_io(void)
+{
+    unsigned long before,after;
+    unsigned long long fds,remaining;
+    /* Establish the process's lazy cwd anchor before measuring ownership. */
+    char cwd[4096];
+    CHECK(getcwd(cwd,sizeof cwd)==cwd);
+    CHECK(!resource_counts(&before,&fds));
+    size_t live=rt_heap_live();
+    for(int i=0;i<4;i++){
+        CHECK(!file_ranges() && !file_mask() && !child_signals());
+        CHECK(!resource_counts(&after,&remaining));
+        CHECK(before==after && fds==remaining && live==rt_heap_live());
+    }
     return 0;
 }
 
@@ -341,10 +505,13 @@ int main(int argc,char **argv)
     CHECK(sigsuspend(&before)<0 && errno==EINTR && hits==3);
     CHECK(!sigprocmask(SIG_SETMASK,&before,NULL));
     CHECK(sigsuspend(&before)<0 && errno==ENOTSUP);
+    struct sigaction child_action={.sa_handler=SIG_DFL,.sa_flags=SA_NOCLDSTOP};
+    CHECK(!sigaction(SIGCHLD,&child_action,NULL));
     struct sigaction once={.sa_handler=receive,.sa_flags=SA_RESETHAND},after;
     CHECK(!sigaction(SIGUSR1,&once,NULL) && !raise(SIGUSR1) && hits==4);
     CHECK(!sigaction(SIGUSR1,NULL,&after) && after.sa_handler==SIG_DFL);
     CHECK(kill(-1,0)<0 && errno==ENOTSUP);
+    CHECK(!repeated_io());
     CHECK(random()==1804289383L && random()==846930886L);
     srandom(1);
     CHECK(random()==1804289383L);
@@ -397,6 +564,7 @@ int main(int argc,char **argv)
     CHECK(!fchmod(drop,0600) && !fstat(drop,&absolute_info) && (absolute_info.st_mode&0200));
     CHECK(!close(drop) && fchmod(drop,0600)<0 && errno==EBADF);
     int observe=open(removal,O_RDONLY);
+    CHECK(observe>=0 && !fchmod(observe,0600));
     CHECK(observe>=0 && fchmod(observe,0400)<0 && errno==EACCES);
     CHECK(!fstat(observe,&absolute_info) && (absolute_info.st_mode&0200));
     CHECK(!close(observe) && !unlinkat(-2,removal,0));

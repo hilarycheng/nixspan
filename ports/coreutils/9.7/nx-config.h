@@ -69,8 +69,8 @@ int fchdir(int);
 #define HAVE_DECL_STRTOULL 1
 #define HAVE_DECL_STRTOUMAX 1
 #define HAVE_DECL_STRTOIMAX 1
-/* savewd needs a real directory handle for fchdir. For FTS use the
-   upstream fallback to full paths: Nixspan rejects openat(fd, ".."). */
+/* savewd needs a real directory handle for fchdir. The FTS adapter selects
+   full paths independently of the result of open(".", O_RDONLY). */
 #ifdef NX_SAVEWD
 # define O_SEARCH O_DIRECTORY
 #else

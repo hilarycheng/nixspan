@@ -153,8 +153,9 @@ int kill(pid_t id,int n)
         if(result<0 && errno==ECHILD) errno=ESRCH;
         return result;
     }
-    if(id>0 && (n==SIGCONT || !n)){
-        int result=n?rt_job_continue(id):rt_stop_child(id,0);
+    if(id>0 && (n==SIGCONT || n==SIGKILL || !n)){
+        /* Only a recorded child can be killed. No PID lookup or job widening. */
+        int result=n==SIGCONT?rt_job_continue(id):rt_stop_child(id,n);
         if(result<0 && errno==ECHILD) errno=ESRCH;
         return result;
     }

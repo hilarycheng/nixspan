@@ -194,7 +194,8 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
     git=git || !wcscmp(name,L"git-remote-http") || !wcscmp(name,L"git-remote-https");
     BOOL tmux=!wcscmp(name,L"tmux");
     BOOL helpers=git || tmux || !wcscmp(name,L"ssh") || !wcscmp(name,L"sftp") || !wcscmp(name,L"scp") ||
-                 !wcscmp(name,L"make") || !wcscmp(name,L"rsync") || !wcscmp(name,L"zsh");
+                 !wcscmp(name,L"make") || !wcscmp(name,L"rsync") || !wcscmp(name,L"zsh") ||
+                 !wcscmp(name,L"python") || !wcscmp(name,L"python3");
     if(helpers){
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
         if(!QueryInformationJobObject(c->job,JobObjectExtendedLimitInformation,

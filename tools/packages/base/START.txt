@@ -8,6 +8,8 @@ Show the offline package catalogue
     pacman -Sl
 Install a few packages
     pacman -S coreutils procps-ng htop git openssh telnet
+Install the Python interpreter and the Neovim console editor
+    pacman -S python neovim
 Install the complete bundled tool set
     pacman -S nixspan-tools
 Inspect installed packages and ownership
@@ -24,6 +26,6 @@ Do not overwrite a running installation. Use a fresh directory for a new
 base. Keep your home directory, etc/fstab and etc/nixspan.conf separately.
 
 For SSH, request a terminal and launch fish.cmd from the new installation.
-Example for an installation extracted to %USERPROFILE%\NX074
-    ssh -t your-host 'cmd /d /c %USERPROFILE%\NX074\nixspan\fish.cmd'
+Example for an installation extracted to %USERPROFILE%\NixspanPortable
+    ssh -t your-host 'cmd /d /c %USERPROFILE%\NixspanPortable\nixspan\fish.cmd'
 Exit Fish to disconnect. No change to the SSH server is required.

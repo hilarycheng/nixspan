@@ -21,6 +21,7 @@ pacman -S zsh
 pacman -S tmux
 pacman -S nano
 pacman -S neovim
+pacman -S python
 pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
 pacman -Qo /bin/ls.exe
@@ -200,17 +201,42 @@ Closing its job terminates any remaining helpers. Child jobs and the embedded te
 The editor receives the configured home and installation-local temporary directory.
 The adapters leave the Windows token and file permissions unchanged.
 
+## CPython
+
+Install the python package from the matching base. It includes CPython 3.14.11 and its standard library.
+Both `python` and `python3` run Native executables built with the SDK.
+The bundled shell adapters recognize Python shebangs, including `#!/usr/bin/env python3`.
+
+```sh
+python3 --version
+python3 -c 'import sqlite3, ssl; print(sqlite3.sqlite_version, ssl.OPENSSL_VERSION)'
+python3 -m venv --copies --without-pip env
+env/bin/python -c 'import sys; print(sys.prefix)'
+```
+
+The interpreter supports statically linked modules. Windows PYD and Linux SO files cannot load.
+Use copies for virtual environments. The 32 MiB worker limit can prevent ensurepip and pip from importing their dependencies.
+Pip installation and Python threads remain unsupported. The session pool keeps its existing memory budget.
+A Python job can contain up to 16 processes.
+Subprocess cancellation uses handles retained for the original child. It does not reopen caller-supplied process IDs.
+The build uses the matching Windows host interpreter for generators and source-checked bytecode.
+It retains the target sources and uses portable filenames in tracebacks.
+
 ## Reuse packages from a previous builder release
 
 Use this only for a compatible SDK with unchanged dependency packages.
-Run the normal SDK, shell and editor recipes first. The builder needs the same private signing key.
+Build the SDK, runtime, shells, coreutils, Python and editor first.
+The builder needs the same private signing key and pinned certificate bundle.
 The signed database, archive proofs, SHA-256 digests, architecture, runtime dependency and Native pairs are checked again.
-No old shell executable or old neovim package is used.
+The runtime provides `nixspan-sdk-abi=1`. Packages requiring newer behavior also specify a minimum runtime version.
+When upgrading from runtime 1-4, the builder verifies the existing archives before migrating their dependency metadata.
+It increments each affected package release and signs the new archive. Other compatible archives retain their original signatures.
+Use a new prefix. Never merge the two repositories.
 
 ```cmd
-python -B tools/packages/release.py build/pooltest-base-075 --output build/releases-075 --reuse build/releases-074
-python -B tools/packages/preinstall.py build/releases-075
+python -B tools/packages/release.py build/pooltest-base-076 --output build/releases-076 --reuse build/releases-075
+python -B tools/packages/preinstall.py build/releases-076
 ```
 
-The preinstallation check installs, queries and removes Neovim before installing the complete catalogue.
-It repeats the editor checks in the relocated full installation.
+The preinstallation check installs, queries and removes Python and Neovim before installing the complete catalogue.
+It runs the interpreter and editor checks again in the relocated full installation.

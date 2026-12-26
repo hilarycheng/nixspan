@@ -103,10 +103,13 @@ remains separate.
 
 ## 6. CPython
 
-- [ ] Build upstream CPython against the Nixspan SDK. Evaluate a
-      `python.exe` and `python.nx.dll` pair with fresh interpreter state per run.
-- [ ] Test imports, shebangs, pathlib, os, subprocess, pipes, signals, sockets,
-      TLS, virtual environments and pip. Check `/home`, `/tmp` and `/c/Projects`.
+- [x] Build CPython 3.14.11 against the Nixspan SDK. Ship matched python
+      and python3 pairs with separate interpreter state for each invocation.
+- [x] Test imports, shebangs, pathlib, subprocess, binary pipes, child SIGKILL,
+      socket pairs, verified loopback TLS and isolated virtual environments.
+      Exercise `/home` and `/tmp` from Fish and Bash.
+- [ ] Test a mapped project directory. Resolve pip memory pressure within
+      the worker budget. Use `venv --copies --without-pip` for now.
 - [ ] Identify unsupported POSIX operations, including fork. Define extension
       ABI and wheel compatibility before distributing native extensions.
       Test a pure Python package and an extension built for Nixspan.

@@ -91,6 +91,8 @@ def verify(root):
     clients(root)
     run('coreutils')
     run('neovim')
+    run('cpython')
+    run('python_tls')
     for phase in range(1, 7):
         run('utils', str(phase))
     for name in ('clients', 'console_tools', 'compression', 'pngcrush', 'bzip2', 'pkgconf', 'make', 'bc',

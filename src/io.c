@@ -155,11 +155,16 @@ static int tcp_fd(int f)
 }
 
 /* socketpair uses a duplex pipe. A normal pipe only has one-way ends. */
+int rt_is_socketpair(int fd)
+{
+    return valid(fd) && !object_kind[fd] && !terminal[fd] && files[fd] &&
+           (access_flags[fd]&O_ACCMODE)==O_RDWR;
+}
+
 int rt_socket_kind(int fd)
 {
     if(!valid(fd)) return fail(EBADF);
-    if(tcp_fd(fd) || (!object_kind[fd] && !terminal[fd] && files[fd] &&
-        (access_flags[fd]&O_ACCMODE)==O_RDWR)) return 0;
+    if(tcp_fd(fd) || rt_is_socketpair(fd)) return 0;
     return fail(ENOTSOCK);
 }
 
@@ -928,14 +933,15 @@ int rt_import_fds(NsBinding **late_data)
     return import_map((FdMap *)p->data.Buffer,p->data.Length);
 }
 
-/* A local Git transport may enter through Bash with an ordinary descriptor
-   map. Permit nested /bin lookup only for the installed Git images. Never
-   infer the image from argv[0] or pass the console broker to these tools. */
-static void git_transport_lookup(void)
+/* Git transports and Python virtual environments can re-enter through a
+   shell with an ordinary descriptor map. Enable /bin lookup only for the
+   installed images. Never trust argv[0] or pass the console broker. */
+static void installed_tool_lookup(void)
 {
     static const WCHAR *const paths[]={
         L"\\bin\\git.exe",L"\\bin\\git-upload-pack.exe",
-        L"\\bin\\git-receive-pack.exe",L"\\bin\\git-upload-archive.exe"
+        L"\\bin\\git-receive-pack.exe",L"\\bin\\git-upload-archive.exe",
+        L"\\bin\\python.exe",L"\\bin\\python3.exe"
     };
     if(!rt_mounts.count || rt_mounts.entry[0].key[1] || remember_shell()) return;
     const WCHAR *base=rt_mounts.entry[0].base,*image=rt_shell_image->Buffer;
@@ -964,7 +970,7 @@ static int import_map(FdMap *map,ULONG length)
     rt_mounts=map->mounts;
     if(validate_mounts()) return -1;
     if(map->magic==FD_SHELL_MAP && remember_shell()) return -1;
-    if(map->magic==FD_MAP && !bridge) git_transport_lookup();
+    if(map->magic==FD_MAP && !bridge) installed_tool_lookup();
     rt_drop_fds();
     int console_input=0;
     for(int i=0;i<FDS;i++){
@@ -1021,6 +1027,7 @@ int rt_inherit_fds(BOOLEAN enable)
     if(has_tty) inherit_terminal(rt_tty_port(),rt_read_ready,enable);
     return 0;
 }
+enum { PIPE_QUOTA=4096 };
 static int pipe_pair(int f[2],int duplex,int flags)
 {
     static UNICODE_STRING path;
@@ -1041,7 +1048,8 @@ static int pipe_pair(int f[2],int duplex,int flags)
     /* The new, unnamed reader needs WRITE_ATTRIBUTES for F_SETFL on its
        own pipe mode. A one-way reader never receives FILE_WRITE_DATA. */
     s=NtCreateNamedPipeFile(&r,GENERIC_READ|(duplex?GENERIC_WRITE:FILE_WRITE_ATTRIBUTES)|SYNCHRONIZE,
-        &oa,&io,3,FILE_CREATE,FILE_SYNCHRONOUS_IO_NONALERT,0,0,!!(flags&O_NONBLOCK),1,4096,4096,&timeout);
+        &oa,&io,3,FILE_CREATE,FILE_SYNCHRONOUS_IO_NONALERT,0,0,!!(flags&O_NONBLOCK),1,
+        PIPE_QUOTA,PIPE_QUOTA,&timeout);
     NtClose(directory);
     if(s<0) return fail(EIO);
     oa.RootDirectory=r;
@@ -1206,6 +1214,17 @@ ssize_t read(int f,void *buf,size_t count)
     if(rt_is_null(f)) return 0;
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
     if(tty_input(terminal[f])) return input?input(buf,count):fail(EBADF);
+    /* NPFS charges a pending read against the writer's reported quota.
+       Reserving the entire quota makes an empty pipe indistinguishable
+       from a full pipe to poll(POLLOUT). Allow one byte of headroom.
+       A buffered read can still drain every available byte in one call. */
+    if(!object_kind[f] && count>=PIPE_QUOTA){
+        PipeInfo info;
+        if(!pipe_info(files[f],&info) && !info.available && info.state==3){
+            ULONG quota=info.end?info.quota:info.out_quota;
+            if(quota>1 && count>=quota) count=quota-1;
+        }
+    }
     NTSTATUS s=NtReadFile(files[f],NULL,NULL,NULL,&io,buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if((ULONG)s==0xc00000d9) return fail(EAGAIN); /* STATUS_PIPE_EMPTY */
     if(broken(s)||(ULONG)s==0xc0000011) return 0;

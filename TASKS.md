@@ -162,6 +162,8 @@ remains separate.
 
 ## Additional packages
 
+- [x] Package rsync. Test local copies, deletion, checksum updates, SSH
+      transfers, host key rejection and Ctrl+C in Fish and Bash.
 - [x] Ship fd and fzf. Test searches, hidden files, filters and pipelines.
 - [x] Package dos2unix and unix2dos. Check file and pipe conversions.
 - [x] Package 7-Zip. Test archives, binary output and rejection of truncated input.
@@ -182,7 +184,6 @@ adding a recipe.
 
 | Priority | Packages | Use |
 | --- | --- | --- |
-| High | rsync | Synchronize directories locally and over SSH |
 | Medium | bash-completion, man-db, groff | Complete commands and read local manuals |
 
 Move any required build dependency into the milestone that first needs it.

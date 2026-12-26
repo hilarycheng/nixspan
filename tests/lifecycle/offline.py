@@ -30,7 +30,7 @@ def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-1')
-    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-1'))
+    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-2'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-1')
     assert not (root / 'bin/ls.exe').exists()

@@ -19,7 +19,8 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-ABI = 'nixspan-runtime=1-1'
+RUNTIME_VERSION = '1-2'
+ABI = 'nixspan-runtime=' + RUNTIME_VERSION
 FISH = Path('ports/fish/4.9.3')
 
 
@@ -122,7 +123,7 @@ def bootstrap(prefix, work, packages):
             shutil.copyfile(source, destination)
         register(prefix, packages.records[name], files)
 
-    install('nixspan-runtime', '1-1', 'Nixspan x64 worker pool and runtime', 'MIT', {
+    install('nixspan-runtime', RUNTIME_VERSION, 'Nixspan x64 worker pool and runtime', 'MIT', {
         'bin/nxpool.exe': CLANG / 'pool/nxpool.exe', 'bin/nxworker.exe': CLANG / 'pool/nxworker.exe',
         'usr/share/licenses/nixspan/LICENSE': Path('LICENSE')})
     install('pacman', '7.1.0-1', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
@@ -259,6 +260,12 @@ def catalogue(repo, work, include_downloads):
     repo.add('openssh', '10.6p2-1', 'OpenSSH client suite', 'custom', {
         **pairs(ssh, 'ssh ssh-add ssh-agent ssh-keygen scp sftp'),
         'etc/ssh/ssh_config': ssh / 'ssh_config', 'usr/share/licenses/openssh/LICENCE': ssh / 'LICENCE'}, [ABI])
+    repo.add('rsync', '3.5.2-1', 'Local and SSH file synchronization', 'GPL-3.0-or-later', {
+        **pairs(BUILD / 'rsync', 'rsync'),
+        'usr/share/licenses/rsync/COPYING': BUILD / 'rsync/COPYING',
+        'usr/share/licenses/rsync/popt': BUILD / 'popt/COPYING',
+        'usr/share/licenses/rsync/zlib': BUILD / 'libarchive/zlib-README',
+        'usr/share/licenses/rsync/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'openssh'])
     repo.add('oh-my-fish', '1.043699af-1', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
@@ -270,7 +277,7 @@ def catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-1', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-2', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 

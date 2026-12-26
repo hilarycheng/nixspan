@@ -182,20 +182,21 @@ class Terminal:
         print('PASS', self.shell, 'Ctrl+C', command, result, flush=True)
 
 
+def in_use(path):
+    h = K.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)
+    if h == H(-1).value:
+        error = c.get_last_error()
+        if error == 32:  # sharing violation while another handle is open
+            return True
+        raise c.WinError(error)
+    check(K.CloseHandle(H(h)))
+    return False
+
+
 def interrupt_make(term):
     locks = [term.cwd / ('lock.' + name) for name in ('one', 'two')]
     (term.cwd / 'Makefile').write_bytes(
         b'all: one two\n\t@echo late > late\none two:\n\t@sleep 30 > lock.$@\n')
-
-    def in_use(path):
-        h = K.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)
-        if h == H(-1).value:
-            error = c.get_last_error()
-            if error == 32:  # sharing violation while sleep owns its stdout
-                return True
-            raise c.WinError(error)
-        check(K.CloseHandle(H(h)))
-        return False
 
     def both_running():
         for _ in range(150):
@@ -212,6 +213,26 @@ def interrupt_make(term):
     assert not (term.cwd / 'late').exists()
     print('PASS', term.shell, 'parallel recipes released stdout in',
           round((time.monotonic() - start) * 1000), 'ms', flush=True)
+
+
+def interrupt_rsync(term):
+    src, dst = term.cwd / 'payload', term.cwd / 'partial'
+    src.write_bytes(bytes(range(256)) * 8192)
+
+    def transferring():
+        for _ in range(180):
+            if dst.exists() and in_use(src) and in_use(dst):
+                return
+            time.sleep(.05)
+        raise AssertionError('rsync sender and receiver must both start before Ctrl+C')
+
+    term.interrupt('rsync --inplace --bwlimit=64 payload partial', b'130', transferring)
+    deadline = time.monotonic() + 2
+    while in_use(src) or in_use(dst):
+        assert time.monotonic() < deadline, 'rsync still owns a transfer file'
+        time.sleep(.01)
+    assert dst.stat().st_size < src.stat().st_size
+    print('PASS', term.shell, 'rsync released both transfer files', flush=True)
 
 
 def exercise(root, shell, tests):
@@ -234,8 +255,10 @@ def exercise(root, shell, tests):
             with term.stack:
                 if 'make' in tests or (not tests and (root / 'bin/make.exe').exists()):
                     interrupt_make(term)
+                if 'rsync' in tests or (not tests and (root / 'bin/rsync.exe').exists()):
+                    interrupt_rsync(term)
                 for name in tests or commands:
-                    if name in ("background", "make"):
+                    if name in ("background", "make", "rsync"):
                         continue
                     if name == 'cat':
                         def cat_ready():

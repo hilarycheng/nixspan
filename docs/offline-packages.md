@@ -15,6 +15,7 @@ pacman -Sl
 pacman -S coreutils procps-ng htop telnet
 pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
+pacman -S rsync
 pacman -S nano
 pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
@@ -52,6 +53,13 @@ GNU Make uses the bundled Bash for `/bin/sh`. Start with `make -j2`.
 The Windows job allows up to 16 processes including Make, shells and helpers.
 Recursive Make does not share parallel slots through a jobserver.
 Output synchronization is unavailable. The package does not include a compiler.
+
+Rsync 3.5.2 supports local synchronization and transfers through the bundled OpenSSH client.
+Each rsync job allows up to 16 processes including transport helpers.
+Use `rsync -rt --dry-run source/ destination/` to preview a copy.
+The build omits ACLs, extended attributes and character set conversion.
+Ownership and permissions follow the Nixspan single-user model.
+Rsync daemon mode and arbitrary remote server versions remain unverified.
 
 Use `gawk` for GNU extensions including CSV mode. The `awk` package provides One True AWK.
 GNU Awk runs as a single process without loadable extensions or shell pipelines.

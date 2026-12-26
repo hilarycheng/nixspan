@@ -163,6 +163,25 @@ int dup(int fd)
 
 API NtLockFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PLARGE_INTEGER,PLARGE_INTEGER,ULONG,BOOLEAN,BOOLEAN);
 API NtUnlockFile(HANDLE,PIO_STATUS_BLOCK,PLARGE_INTEGER,PLARGE_INTEGER,ULONG);
+API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
+
+/* Keep the completion mode on the actual byte pipe. Duplicates and fork
+   children then see the same open file description without a shadow table. */
+static int pipe_flags(int fd,int set,int flags)
+{
+    struct { ULONG read_mode,completion_mode; } info={0};
+    IO_STATUS_BLOCK io={0};
+    FILE_INFORMATION_CLASS type=(FILE_INFORMATION_CLASS)23; /* FilePipeInformation */
+    if(set){
+        info.completion_mode=!!(flags&O_NONBLOCK);
+        NTSTATUS s=NtSetInformationFile(files[fd],&io,&info,sizeof info,type);
+        if((ULONG)s==0xc0000022) return fail(EACCES);
+        return s?fail(EINVAL):0;
+    }
+    if(NtQueryInformationFile(files[fd],&io,&info,sizeof info,type) ||
+       io.Information!=sizeof info || info.read_mode || info.completion_mode>1) return fail(EIO);
+    return (access_flags[fd]&O_ACCMODE)|(info.completion_mode?O_NONBLOCK:0);
+}
 
 /* Byte locks use the open file handle. Windows requires an exact
    range when unlocking. Do not reopen a pathname or take extra ownership. */
@@ -209,7 +228,7 @@ int fcntl(int fd,int cmd,...)
 {
     if(!valid(fd)) return fail(EBADF);
     if(cmd==F_GETFD) return descriptor_flags[fd];
-    if(cmd==F_GETFL) return access_flags[fd];
+    if(cmd==F_GETFL) return rt_pipe_handle(fd)?pipe_flags(fd,0,0):access_flags[fd];
     if(cmd==F_SETLK || cmd==F_SETLKW){
         va_list args;
         va_start(args,cmd);
@@ -223,7 +242,9 @@ int fcntl(int fd,int cmd,...)
     int arg=va_arg(args,int);
     va_end(args);
     if(cmd==F_SETFL){
-        if(!tcp_fd(fd) || (arg&~(O_NONBLOCK|O_ACCMODE))) return fail(EINVAL);
+        if(arg&~(O_NONBLOCK|O_ACCMODE)) return fail(EINVAL);
+        if(rt_pipe_handle(fd)) return pipe_flags(fd,1,arg);
+        if(!tcp_fd(fd)) return fail(EINVAL);
         access_flags[fd]=O_RDWR|(arg&O_NONBLOCK);
         return 0;
     }
@@ -781,7 +802,7 @@ int rt_inherit_fds(BOOLEAN enable)
     if(has_tty) inherit_terminal(rt_tty_port(),rt_read_ready,enable);
     return 0;
 }
-static int pipe_pair(int f[2],int duplex)
+static int pipe_pair(int f[2],int duplex,int flags)
 {
     static UNICODE_STRING path;
     static OBJECT_ATTRIBUTES oa;
@@ -789,6 +810,7 @@ static int pipe_pair(int f[2],int duplex)
     static IO_STATUS_BLOCK io;
     static LARGE_INTEGER timeout={.QuadPart=-50000000};
     if(!f) return fail(EFAULT);
+    if(flags&~(O_CLOEXEC|O_NONBLOCK)) return fail(EINVAL);
     int a=vacant(0),b=vacant(a+1);
     if(b>=FDS) return fail(EMFILE);
     RtlInitUnicodeString(&path,L"\\Device\\NamedPipe\\");
@@ -797,8 +819,10 @@ static int pipe_pair(int f[2],int duplex)
     if(s<0) return fail(EIO);
     oa.RootDirectory=directory;
     RtlInitUnicodeString(&path,L"");
-    s=NtCreateNamedPipeFile(&r,GENERIC_READ|(duplex?GENERIC_WRITE:0)|SYNCHRONIZE,&oa,&io,3,FILE_CREATE,
-        FILE_SYNCHRONOUS_IO_NONALERT,0,0,0,1,4096,4096,&timeout);
+    /* The new, unnamed reader needs WRITE_ATTRIBUTES for F_SETFL on its
+       own pipe mode. A one-way reader never receives FILE_WRITE_DATA. */
+    s=NtCreateNamedPipeFile(&r,GENERIC_READ|(duplex?GENERIC_WRITE:FILE_WRITE_ATTRIBUTES)|SYNCHRONIZE,
+        &oa,&io,3,FILE_CREATE,FILE_SYNCHRONOUS_IO_NONALERT,0,0,!!(flags&O_NONBLOCK),1,4096,4096,&timeout);
     NtClose(directory);
     if(s<0) return fail(EIO);
     oa.RootDirectory=r;
@@ -806,11 +830,20 @@ static int pipe_pair(int f[2],int duplex)
     if(s<0) {NtClose(r);return fail(EIO);}
     access_flags[a]=duplex?O_RDWR:O_RDONLY;
     access_flags[b]=duplex?O_RDWR:O_WRONLY;
-    files[a]=r;files[b]=w;f[0]=a;f[1]=b;
+    files[a]=r;files[b]=w;
+    if((flags&O_NONBLOCK) && pipe_flags(b,1,flags)){
+        int saved=errno;
+        close(a);
+        close(b);
+        return fail(saved);
+    }
+    descriptor_flags[a]=descriptor_flags[b]=(flags&O_CLOEXEC)?FD_CLOEXEC:0;
+    f[0]=a;f[1]=b;
     return 0;
 }
-int pipe(int f[2]){return pipe_pair(f,0);}
-int rt_duplex(int f[2]){return pipe_pair(f,1);}
+int pipe(int f[2]){return pipe_pair(f,0,0);}
+int pipe2(int f[2],int flags){return pipe_pair(f,0,flags);}
+int rt_duplex(int f[2]){return pipe_pair(f,1,0);}
 static int broken(NTSTATUS s)
 {
     return (ULONG)s==0xc000014b || (ULONG)s==0xc00000b0 || (ULONG)s==0xc00000b1;
@@ -955,6 +988,7 @@ ssize_t read(int f,void *buf,size_t count)
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
     if(terminal[f]==1) return input?input(buf,count):fail(EBADF);
     NTSTATUS s=NtReadFile(files[f],NULL,NULL,NULL,&io,buf,(ULONG)min(count,MAXLONG),NULL,NULL);
+    if((ULONG)s==0xc00000d9) return fail(EAGAIN); /* STATUS_PIPE_EMPTY */
     if(broken(s)||(ULONG)s==0xc0000011) return 0;
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
     return (ssize_t)io.Information;
@@ -973,6 +1007,7 @@ ssize_t write(int f,const void *buf,size_t count)
     if(terminal[f]) return output?output(terminal[f]-1,buf,count):fail(EBADF);
     NTSTATUS s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if(broken(s)) return fail(EPIPE);
+    if((ULONG)s==0xc00000ae || (!s && !io.Information && !object_kind[f])) return fail(EAGAIN);
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
     return (ssize_t)io.Information;
 }

@@ -152,6 +152,42 @@ static int child_signals(void)
 __attribute__((noinline)) static void jump(int value){longjmp(basic,value);}
 __attribute__((noinline)) static void jump_back(void){siglongjmp(saved,19);}
 
+static int socket_flags(void)
+{
+    int pair[2];
+    CHECK(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
+    int copy=dup(pair[0]);
+    CHECK(copy>=0 && fcntl(copy,F_GETFL)==O_RDWR);
+    CHECK(!fcntl(copy,F_SETFL,O_NONBLOCK));
+    CHECK(fcntl(pair[0],F_GETFL)==(O_RDWR|O_NONBLOCK));
+    CHECK(fcntl(pair[1],F_GETFL)==O_RDWR);
+    char data[4096]={0};
+    CHECK(recv(pair[0],data,1,0)<0 && errno==EAGAIN);
+    CHECK(send(pair[1],"s",1,MSG_NOSIGNAL)==1);
+    CHECK(recv(copy,data,sizeof data,0)==1 && data[0]=='s');
+    CHECK(send(copy,data,sizeof data,0)==sizeof data);
+    CHECK(send(pair[0],"s",1,0)<0 && errno==EAGAIN);
+    CHECK(recv(pair[1],data,sizeof data,0)==sizeof data);
+    CHECK(!fcntl(pair[0],F_SETFL,O_RDWR) && fcntl(copy,F_GETFL)==O_RDWR);
+    CHECK(!close(pair[1]) && recv(copy,data,1,0)==0);
+    CHECK(!close(pair[0]) && !close(copy));
+    CHECK(!pipe(pair));
+    CHECK(send(pair[1],"s",1,0)<0 && errno==ENOTSOCK);
+    CHECK(recv(pair[0],data,1,0)<0 && errno==ENOTSOCK);
+    CHECK(!fcntl(pair[0],F_SETFL,O_NONBLOCK) && !fcntl(pair[1],F_SETFL,O_NONBLOCK));
+    CHECK(read(pair[0],data,1)<0 && errno==EAGAIN);
+    CHECK(write(pair[0],"!",1)<0 && errno==EBADF);
+    CHECK(!close(pair[0]) && !close(pair[1]));
+    CHECK(pipe2(pair,O_APPEND)<0 && errno==EINVAL);
+    CHECK(!pipe2(pair,O_CLOEXEC|O_NONBLOCK));
+    CHECK(fcntl(pair[0],F_GETFD)==FD_CLOEXEC && fcntl(pair[1],F_GETFD)==FD_CLOEXEC);
+    CHECK(fcntl(pair[0],F_GETFL)==O_NONBLOCK && fcntl(pair[1],F_GETFL)==(O_WRONLY|O_NONBLOCK));
+    CHECK(read(pair[0],data,1)<0 && errno==EAGAIN);
+    CHECK(write(pair[1],"!",1)==1 && read(pair[0],data,1)==1 && data[0]=='!');
+    CHECK(!close(pair[0]) && !close(pair[1]));
+    return 0;
+}
+
 static int addresses(void)
 {
     CHECK(!strcmp(gai_strerror(EAI_FAIL),"Permanent resolver failure"));
@@ -312,7 +348,7 @@ static int repeated_io(void)
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !child_signals() && !process_ticks());
-        CHECK(!child_notifications());
+        CHECK(!child_notifications() && !socket_flags());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }

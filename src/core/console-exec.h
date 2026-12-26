@@ -84,6 +84,28 @@ fail:
     return NULL;
 }
 
+/* The editor has a Win32 runtime. Give both shells the same portable
+   configuration and only the installed helpers and system commands. */
+static WCHAR *editor_environment(const WCHAR *ports)
+{
+    WCHAR system[MAX_PATH],windows[MAX_PATH];
+    UINT n=GetSystemDirectoryW(system,MAX_PATH),m=GetWindowsDirectoryW(windows,MAX_PATH);
+    if(!n || n>=MAX_PATH || !m || m>=MAX_PATH || !host_home[0] || wcschr(ports,';')) return NULL;
+    WCHAR *block=calloc(CLIENT_UNITS,sizeof(WCHAR));
+    if(!block) return NULL;
+    const WCHAR *root=session.entry[0].base;
+    int size=swprintf_s(block,CLIENT_UNITS-1,
+        L"COMSPEC=%ls\\cmd.exe%lcHOME=%ls%lcLANG=C.UTF-8%lcPATH=%ls;%ls%lc"
+        L"SystemRoot=%ls%lcTEMP=%ls\\tmp%lcTERM=xterm-256color%lcTMP=%ls\\tmp%lc"
+        L"USERPROFILE=%ls%lcXDG_CACHE_HOME=%ls\\.cache%lcXDG_CONFIG_HOME=%ls\\.config%lc"
+        L"XDG_DATA_HOME=%ls\\.local\\share%lcXDG_STATE_HOME=%ls\\.local\\state",
+        system,0,host_home,0,0,system,ports,0,windows,0,root,0,0,root,0,
+        host_home,0,host_home,0,host_home,0,host_home,0,host_home);
+    if(size>0) return block;
+    free(block);
+    return NULL;
+}
+
 /* Both SDK argument packers quote every word, including empty strings.
    Preserve escapes, URLs and literal option text. Java properties can carry
    paths after '='. The executable is supplied separately. */

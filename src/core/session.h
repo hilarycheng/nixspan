@@ -2,7 +2,7 @@
 #include "mount.h"
 
 static NsMounts session;
-static WCHAR home[1024];
+static WCHAR home[1024],host_home[MAX_PATH];
 
 static int append_mount(const WCHAR *key,const WCHAR *base)
 {
@@ -170,7 +170,7 @@ int ns_session(void)
     }else if(index<0 || swprintf_s(dir,MAX_PATH,L"%ls\\%ls",session.entry[index].base,
                           home+len+(home[len]=='/'))<0) return -1;
     for(WCHAR *p=dir;*p;p++) if(*p=='/') *p='\\';
-    if(!directory(dir)) return -1;
+    if(!directory(dir) || wcscpy_s(host_home,MAX_PATH,dir)) return -1;
     if(home[2]=='/' && !append_mount(home,dir)) return -1;
     if(!SetEnvironmentVariableW(L"HOME",home)) return -1;
 #ifdef NX_POOL_CLIENT

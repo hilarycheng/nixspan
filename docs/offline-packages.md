@@ -20,6 +20,7 @@ pacman -S bash-completion
 pacman -S zsh
 pacman -S tmux
 pacman -S nano
+pacman -S neovim
 pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
 pacman -Qo /bin/ls.exe
@@ -187,3 +188,29 @@ ssh -t your-host 'cmd /d /c %USERPROFILE%\NX074\nixspan\fish.cmd'
 ```
 
 Run `hostname -s` to check the short name. Use `exit` to close the SSH session.
+
+## Neovim
+
+The neovim package includes the SDK launcher, a Windows console build, LuaJIT, win32yank and seven Tree-sitter parsers.
+Use `nvim` from the matching Fish or Bash installation. Keep user configuration in `/home/.config/nvim/init.lua`.
+Run `nvim --headless -u NONE -i NONE -c 'lua print(jit.version)' -c 'qa!'` to check the Lua runtime.
+
+The console process uses a Windows job limited to 16 processes and 256 MiB.
+Closing its job terminates any remaining helpers. Child jobs and the embedded terminal use Windows commands.
+The editor receives the configured home and installation-local temporary directory.
+The adapters leave the Windows token and file permissions unchanged.
+
+## Reuse packages from a previous builder release
+
+Use this only for a compatible SDK with unchanged dependency packages.
+Run the normal SDK, shell and editor recipes first. The builder needs the same private signing key.
+The signed database, archive proofs, SHA-256 digests, architecture, runtime dependency and Native pairs are checked again.
+No old shell executable or old neovim package is used.
+
+```cmd
+python -B tools/packages/release.py build/pooltest-base-075 --output build/releases-075 --reuse build/releases-074
+python -B tools/packages/preinstall.py build/releases-075
+```
+
+The preinstallation check installs, queries and removes Neovim before installing the complete catalogue.
+It repeats the editor checks in the relocated full installation.

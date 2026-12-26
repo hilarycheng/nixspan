@@ -11,6 +11,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit import audit
+from reuse import reuse
 from store import ARCH, BASE_DIRS, EPOCH, Repository, safe_target
 
 BUILD = Path('build')
@@ -137,7 +138,7 @@ def defaults(prefix):
     shutil.copyfile(BASE / 'zshrc', prefix / 'home/.zshrc')
 
 
-def bootstrap(prefix, work, packages):
+def bootstrap(prefix, work, packages, previous=None):
     for name in (*BASE_DIRS, 'home/.config/fish/functions', 'home/.config/fish/completions',
                  'home/.config/omf', 'home/.cache/fish', 'home/.local/share/fish', 'var/lib/pacman/local',
                  'var/lib/pacman/sync', 'var/cache/pacman/pkg', 'var/log', 'tmp', 'repo'):
@@ -157,27 +158,35 @@ def bootstrap(prefix, work, packages):
             shutil.copyfile(source, destination)
         register(prefix, packages.records[name], files)
 
-    install('nixspan-runtime', RUNTIME_VERSION, 'Nixspan x64 worker pool and runtime', 'MIT', {
-        'bin/nxpool.exe': CLANG / 'pool/nxpool.exe', 'bin/nxworker.exe': CLANG / 'pool/nxworker.exe',
-        'usr/share/licenses/nixspan/LICENSE': Path('LICENSE')})
-    install('pacman', '7.1.0-1', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
-        **pairs(BUILD / 'pacman', 'pacman'), 'etc/pacman.conf': Path('ports/pacman/7.1.0/pacman.conf'),
-        'etc/pacman.d/repository.pub': KEY / 'repository.pub',
-        'usr/share/licenses/pacman/COPYING': BUILD / 'pacman/COPYING',
-        'usr/share/licenses/pacman/libarchive': BUILD / 'libarchive/COPYING',
-        'usr/share/licenses/pacman/zlib': BUILD / 'libarchive/zlib-README',
-        'usr/share/licenses/pacman/libcurl': BUILD / 'libcurl/COPYING',
-        'usr/share/licenses/pacman/openssl': BUILD / 'openssl/LICENSE.txt'}, [ABI])
+    if previous:
+        for name, files in reuse(previous, packages, work, {'bash', 'fish'}, prefix):
+            register(prefix, packages.records[name], files)
+        if set(packages.records) != {'nixspan-runtime', 'pacman'} or (
+                packages.records['nixspan-runtime']['VERSION'] != RUNTIME_VERSION or
+                (prefix / 'etc/pacman.d/repository.pub').read_bytes() != (KEY / 'repository.pub').read_bytes()):
+            raise ValueError('Incompatible bootstrap')
+    else:
+        install('nixspan-runtime', RUNTIME_VERSION, 'Nixspan x64 worker pool and runtime', 'MIT', {
+            'bin/nxpool.exe': CLANG / 'pool/nxpool.exe', 'bin/nxworker.exe': CLANG / 'pool/nxworker.exe',
+            'usr/share/licenses/nixspan/LICENSE': Path('LICENSE')})
+        install('pacman', '7.1.0-1', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
+            **pairs(BUILD / 'pacman', 'pacman'), 'etc/pacman.conf': Path('ports/pacman/7.1.0/pacman.conf'),
+            'etc/pacman.d/repository.pub': KEY / 'repository.pub',
+            'usr/share/licenses/pacman/COPYING': BUILD / 'pacman/COPYING',
+            'usr/share/licenses/pacman/libarchive': BUILD / 'libarchive/COPYING',
+            'usr/share/licenses/pacman/zlib': BUILD / 'libarchive/zlib-README',
+            'usr/share/licenses/pacman/libcurl': BUILD / 'libcurl/COPYING',
+            'usr/share/licenses/pacman/openssl': BUILD / 'openssl/LICENSE.txt'}, [ABI])
     extract(BUILD / 'bash/upstream/bash-5.3.tar.gz',
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
-    install('bash', '5.3.20-1', 'GNU Bash', 'GPL-3.0-or-later', {
+    install('bash', '5.3.20-2', 'GNU Bash', 'GPL-3.0-or-later', {
         'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    install('fish', '4.9.3-1', 'Fish shell', 'GPL-2.0-only', {
+    install('fish', '4.9.3-2', 'Fish shell', 'GPL-2.0-only', {
         'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
@@ -320,6 +329,22 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
     repo.add('oh-my-fish', '1.043699af-1', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
+    return complete(repo, work, include_downloads)
+
+
+def complete(repo, work, include_downloads):
+    nv = BUILD / 'neovim'
+    runtime = tree(nv / 'share/nvim', 'share/nvim')
+    if 'share/nvim/runtime/doc/tags' not in runtime or not (nv / 'lib/nvim/parser/lua.dll').is_file():
+        raise ValueError('Missing Neovim runtime or Lua parser')
+    repo.add('neovim', '0.12.7-1', 'Neovim editor with LuaJIT and Tree-sitter', 'Apache-2.0 AND Vim', {
+        **pairs(UTILS, 'nvim'),
+        'ports/nvim.exe': nv / 'bin/nvim.exe',
+        'ports/win32yank.exe': nv / 'bin/win32yank.exe',
+        **{path: file for path, file in runtime.items() if file.suffix.lower() not in ('.bat', '.cmd')},
+        **tree(nv / 'lib/nvim', 'lib/nvim'),
+        **tree(nv / 'licenses', 'usr/share/licenses/neovim')},
+        [ABI, 'fish>=4.9.3-2', 'bash>=5.3.20-2'], ['nvim'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
     actual = {key[4:-4] for key in repo.owners if key.startswith('bin/') and key.endswith('.exe')}
     if not include_downloads:
@@ -329,7 +354,7 @@ def catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-4', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-5', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -351,17 +376,26 @@ def bundle(root, archive, folder):
     print(archive, checksum(archive), flush=True)
 
 
-def assemble(prefix, trial, output):
+def assemble(prefix, trial, output, previous=None):
+    if previous and (previous.parent != BUILD or not previous.name.startswith('releases-')
+                     or previous.resolve() != previous.absolute() or trial):
+        raise ValueError('Use a trusted release directly under build')
     if prefix.parent != BUILD or prefix.exists() or not prefix.name.startswith('pooltest-'):
         raise ValueError('Use a new pooltest- subdirectory of build')
     prefix.mkdir()
     with TemporaryDirectory(dir=BUILD) as scratch:
         work = Path(scratch)
         base = Repository(work / 'bootstrap', KEY)
-        bootstrap(prefix, work, base)
+        bootstrap(prefix, work, base, previous)
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
-        db = catalogue(repo, work, not trial)
+        if previous:
+            for name, _ in reuse(previous, repo, work, {'nixspan-tools', 'neovim'}):
+                if ABI not in repo.records[name]['DEPENDS'].splitlines():
+                    raise ValueError('Incompatible runtime dependency for ' + name)
+            db = complete(repo, work, True)
+        else:
+            db = catalogue(repo, work, not trial)
         if set(repo.owners) & set(base.owners):
             raise ValueError('Package conflicts with the base')
         images = audit(base, repo)
@@ -388,5 +422,6 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, default=BUILD / 'releases')
     parser.add_argument('--trial', action='store_true',
                         help='Build a test tree without the optional wget and curl clients')
+    parser.add_argument('--reuse', type=Path, help='Reuse unchanged, signed packages from a previous release')
     args = parser.parse_args()
-    assemble(args.prefix, args.trial, args.output)
+    assemble(args.prefix, args.trial, args.output, args.reuse)

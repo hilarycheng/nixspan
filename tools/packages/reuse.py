@@ -1,0 +1,98 @@
+"""Reuse packages from a trusted release made by this builder, without re-signing them."""
+from hashlib import file_digest
+from pathlib import Path
+import shutil
+import tarfile
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+from sign import openssl
+from store import ARCH, safe_target
+from pair import verify
+
+
+def verified(path, key):
+    with path.open('rb') as file:
+        digest = file_digest(file, 'sha256')
+    proof = path.parent / 'proofs' / (digest.hexdigest() + '.sig')
+    with TemporaryDirectory(dir=key) as work:
+        message = Path(work) / 'message'
+        message.write_bytes(b'nixspan-v1\0' + path.name.encode('ascii') + b'\0' + digest.digest())
+        openssl('pkeyutl', '-verify', '-pubin', '-keyform', 'DER', '-inkey', key / 'repository.pub',
+                '-rawin', '-in', message, '-sigfile', proof)
+    return digest.hexdigest(), proof
+
+
+def records(path, key):
+    database = path / 'nixspan.db'
+    verified(database, key)
+    with tarfile.open(database) as tar:
+        for item in tar:
+            if item.isdir():
+                continue
+            if not item.isfile() or not item.name.endswith('/desc'):
+                raise ValueError(item.name)
+            record = {}
+            for field in tar.extractfile(item).read().decode().strip().split('\n\n'):
+                name, value = field.split('\n', 1)
+                name = name.strip('%')
+                record[name] = int(value) if name in ('CSIZE', 'ISIZE', 'BUILDDATE') else value
+            if record['ARCH'] != ARCH or record['FILENAME'] != (
+                    record['NAME'] + '-' + record['VERSION'] + '-' + ARCH + '.pkg.tar.gz'):
+                raise ValueError(item.name)
+            safe_target('usr/' + record['FILENAME'])
+            yield record
+
+
+def reuse(source, repo, work, replace, prefix=None):
+    """Import signed archives and audit their images alongside newly built ones."""
+    base = prefix is not None
+    archive, folder = (('nixspan-bootstrap-packages.zip', 'bootstrap') if base
+                       else ('nixspan-windows-x64.zip', 'nixspan/repo'))
+    cache = work / ('old-base' if base else 'old-repo')
+    with ZipFile(source / archive) as previous:
+        for item in previous.infolist():
+            if not item.filename.startswith(folder + '/') or item.is_dir():
+                continue
+            safe_target('usr/' + item.filename)
+            previous.extract(item, cache)
+    cache /= folder
+    signatures = repo.path / 'proofs'
+    signatures.mkdir(exist_ok=True)
+    for record in records(cache, repo.key):
+        name = record['NAME']
+        if name in replace:
+            continue
+        if name in repo.records:
+            raise ValueError(name)
+        pkg = cache / record['FILENAME']
+        sha, proof = verified(pkg, repo.key)
+        if sha != record['SHA256SUM'] or pkg.stat().st_size != record['CSIZE']:
+            raise ValueError(pkg)
+        files = {}
+        with tarfile.open(pkg) as tar:
+            for entry in tar:
+                if entry.isdir() or entry.name == '.PKGINFO':
+                    continue
+                target = safe_target(entry.name)
+                ident = target.lower()
+                if not entry.isfile() or ident in repo.owners:
+                    raise ValueError(entry.name)
+                repo.owners[ident] = name
+                image = ident.endswith(('.dll', '.exe'))
+                if not base and not image:
+                    continue
+                file = (prefix if base else work / 'audit') / target
+                file.parent.mkdir(exist_ok=True, parents=True)
+                with file.open('xb') as dest:
+                    shutil.copyfileobj(tar.extractfile(entry), dest)
+                files[target] = file
+                if image:
+                    repo.images[ident] = file
+        for target, file in files.items():
+            if target.endswith('.nx.dll'):
+                verify(files[target[:-7] + '.exe'], file)
+        pkg.rename(repo.path / pkg.name)
+        proof.rename(signatures / proof.name)
+        repo.records[name] = record
+        yield name, files

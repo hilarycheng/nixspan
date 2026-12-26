@@ -5,7 +5,7 @@ utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 date hostname whoami ps reset clear tty stty kill pgrep pkill top htop
                 which env printf xargs yes seq tee time timeout watch nohup
                 ln readlink realpath stat du df tree file mktemp chmod chown
-                diff patch less more column nl tac xxd od base64 rg fd fzf vim dos2unix unix2dos 7z
+                diff patch less more column nl tac xxd od base64 rg fd fzf vim nvim dos2unix unix2dos 7z
                 id groups uptime free nproc lsof curl wget ping nc telnet
                 tar gzip gunzip zip unzip xz unxz xzcat xzdec lzmadec lzmainfo brotli zstd unzstd zstdcat
                 awk md5sum sha256sum)
@@ -27,7 +27,7 @@ local_source(){
         tar|gzip|gunzip|zip|unzip|xz|unxz|xzcat|xzdec|lzmadec|lzmainfo|brotli|zstd|unzstd|zstdcat) echo console ;;
         awk) echo console ;;
         curl|wget|ping|nc|telnet|htop) echo console ;;
-        diff|patch|less|rg|fd|fzf|vim|dos2unix|unix2dos|7z) echo console ;;
+        diff|patch|less|rg|fd|fzf|vim|nvim|dos2unix|unix2dos|7z) echo console ;;
         xargs|time|timeout|watch) echo run ;;
         *) return 1 ;;
     esac
@@ -69,7 +69,14 @@ utils()(
     local native=$out/utils obj=$out/obj/utils name
     [[ ! -L $obj && ! -L $native && ! -L build/upstream ]]
     mkdir -p "$obj" "$native" build/upstream
-    gnu_prepare
+    # Console adapters link directly against the SDK and need no GNU objects.
+    local need_gnu=0
+    for name in ${NX_UTILS:-"${utility_programs[@]}"}; do
+        case $(local_source "$name") in
+            gnu|upstream|procps) need_gnu=1; break ;;
+        esac
+    done
+    if (( need_gnu )); then gnu_prepare; fi
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " =~ [[:space:]](ps|top|pgrep|pkill|free)[[:space:]] ]]; then
         procps_prepare
     fi

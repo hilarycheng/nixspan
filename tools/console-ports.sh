@@ -2,7 +2,7 @@
 mkdir -p "$out/ports"
 python.exe -B tools/console-ports.py
 MSYS2_ARG_CONV_EXCL="*" wsl.exe -e bash ports/downloads/build.sh
-MSYS2_ARG_CONV_EXCL="*" wsl.exe -e bash ports/htop/3.5.3/build.sh
+env -u MSYS2_ARG_CONV_EXCL bash ports/htop/3.5.3/build.sh
 "${cc[@]}" /UNATIVE /Fo"$obj/nc.obj" src/core/nc.c
 "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
     /guard:cf /cetcompat /subsystem:console /manifest:embed /manifestinput:tools/utf8.manifest \

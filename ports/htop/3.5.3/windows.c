@@ -18,9 +18,20 @@ static struct passwd account={username,NULL,1};
 struct passwd *getpwuid(unsigned id){return id==1?&account:NULL;}
 struct passwd *getpwnam(const char *name){return _stricmp(name,username)?NULL:&account;}
 
+static bool config_directory(char path[MAX_PATH],const char *child){
+    size_t used=strlen(path);
+    int n=snprintf(path+used,MAX_PATH-used,"\\%s",child);
+    if(n<1 || (size_t)n>=MAX_PATH-used) return false;
+    if(!CreateDirectoryA(path,NULL) && GetLastError()!=ERROR_ALREADY_EXISTS) return false;
+    DWORD attrs=GetFileAttributesA(path);
+    return attrs!=INVALID_FILE_ATTRIBUTES &&
+           (attrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))==FILE_ATTRIBUTE_DIRECTORY;
+}
+
 bool Platform_init(void){
     DWORD size=sizeof username;
-    GetUserNameA(username,&size);
+    if(!GetUserNameA(username,&size) || !username[0] || strpbrk(username,"/\\:") ||
+       !strcmp(username,".") || !strcmp(username,"..")) return false;
     account.pw_dir=getenv("HOME");
     /* Resolve the per-user config from the installation, not the shell's
        POSIX HOME or the directory being monitored. Keep user edits. */
@@ -30,11 +41,18 @@ bool Platform_init(void){
     char *leaf=strrchr(module,'\\');
     if(!leaf) return false;
     *leaf=0;
-    int n=snprintf(config,sizeof config,"%s\\..\\home\\%s\\.config\\htop",module,username);
-    if(n<0 || n+9>=(int)sizeof config) return false;
-    _mkdir(config);
+    leaf=strrchr(module,'\\');
+    if(!leaf) return false;
+    *leaf=0;
+    strcpy(config,module);
+    if(!config_directory(config,"home") || !config_directory(config,username) ||
+       !config_directory(config,".config") || !config_directory(config,"htop") ||
+       strlen(config)+sizeof "\\htoprc">sizeof config) return false;
     strcat(config,"\\htoprc");
-    if(GetFileAttributesA(config)==INVALID_FILE_ATTRIBUTES){
+    DWORD attrs=GetFileAttributesA(config);
+    if(attrs!=INVALID_FILE_ATTRIBUTES && (attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_DIRECTORY)))
+        return false;
+    if(attrs==INVALID_FILE_ATTRIBUTES){
         HANDLE file=CreateFileA(config,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
         if(file!=INVALID_HANDLE_VALUE){
             DWORD written;
@@ -45,11 +63,12 @@ bool Platform_init(void){
                   "column_meter_modes_1=1 2 2\n"
                   "screen:Main=PID USER PRIORITY NLWP M_RESIDENT PERCENT_CPU PERCENT_MEM TIME Command\n"
                   ".sort_key=PERCENT_CPU\n.sort_direction=-1\n";
-            WriteFile(file,defaults,sizeof defaults-1,&written,NULL);
+            bool ok=WriteFile(file,defaults,sizeof defaults-1,&written,NULL) && written==sizeof defaults-1;
             CloseHandle(file);
-        }
+            if(!ok) return false;
+        }else if(GetLastError()!=ERROR_FILE_EXISTS) return false;
     }
-    _putenv_s("HTOPRC",config);
+    if(_putenv_s("HTOPRC",config)) return false;
     Settings_enableReadonly();
     return true;
 }

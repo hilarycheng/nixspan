@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <regex.h>
+#include <search.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdio.h>
@@ -247,9 +248,55 @@ static int stopped_child(void)
     return 0;
 }
 
+static int walked,remaining,maxdepth,invalid_tree;
+static int compare_key(const void *a,const void *b)
+{
+    return *(const int *)a-*(const int *)b;
+}
+static void check_visit(const void *node,VISIT order,int depth)
+{
+    if(depth>maxdepth) maxdepth=depth;
+    if((order==leaf || order==postorder) && **(const int *const *)node!=walked++) invalid_tree=1;
+}
+static void count_key(void *key)
+{
+    if(*(int *)key%2) invalid_tree=1;
+    remaining++;
+    free(key);
+}
+static int search_tree(void)
+{
+    void *root=NULL;
+    for(int i=0;i<4096;i++){
+        int *key=malloc(sizeof *key);
+        CHECK(key);
+        *key=i;
+        int **node=tsearch(key,&root,compare_key);
+        CHECK(node && *node==key && tsearch(&i,&root,compare_key)==node);
+    }
+    twalk(root,check_visit);
+    CHECK(!invalid_tree && walked==4096 && maxdepth<=16);
+    for(int i=1;i<4096;i+=2){
+        int **node=tfind(&i,&root,compare_key);
+        CHECK(node && **node==i);
+        int *key=*node;
+        CHECK(tdelete(&i,&root,compare_key) && !tdelete(&i,&root,compare_key));
+        free(key);
+    }
+    for(int i=0;i<4096;i++) CHECK(!!tfind(&i,&root,compare_key)==!(i%2));
+    tdestroy(root,count_key);
+    CHECK(!invalid_tree && remaining==2048);
+    root=NULL;
+    int last=7;
+    CHECK(tsearch(&last,&root,compare_key) && tdelete(&last,&root,compare_key) && !root);
+    puts("PASS balanced search, removal and key ownership");
+    return 0;
+}
+
 int main(int argc,char **argv)
 {
     CHECK(argc>=1 && argv[0] && sizeof(long)==4 && sizeof(void *)==8);
+    CHECK(!search_tree());
     volatile int steps=0;
     switch(setjmp(basic)){
     case 0: ++steps; jump(0); return 1;

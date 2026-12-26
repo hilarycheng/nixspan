@@ -17,5 +17,5 @@ check_native "$sys/lib/probe.exe"
     cp "$sys/lib/probe.exe" "$probe/"
     result=$(cd "$probe"; ../nsh.exe -c './probe.exe')
     printf '%s\n' "$result"
-    [[ $(grep -c '^PASS ' <<< "$result") == 6 ]]
+    [[ $(grep -c '^PASS ' <<< "$result") == 7 ]]
 )

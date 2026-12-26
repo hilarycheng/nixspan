@@ -24,6 +24,7 @@ time_t timegm(struct tm *);
 time_t mktime(struct tm *);
 char *strptime(const char *,const char *,struct tm *);
 #define CLOCK_REALTIME 0
+#define CLOCK_MONOTONIC 1
 int clock_gettime(int,struct timespec *);
 int clock_settime(int,const struct timespec *);
 size_t strftime(char *restrict,size_t,const char *restrict,const struct tm *restrict);

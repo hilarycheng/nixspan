@@ -162,6 +162,8 @@ remains separate.
 
 ## Additional packages
 
+- [x] Package bash-completion. Verify real Tab completion for Make targets,
+      command options and files in an interactive Bash session.
 - [x] Package rsync. Test local copies, deletion, checksum updates, SSH
       transfers, host key rejection and Ctrl+C in Fish and Bash.
 - [x] Ship fd and fzf. Test searches, hidden files, filters and pipelines.
@@ -184,7 +186,7 @@ adding a recipe.
 
 | Priority | Packages | Use |
 | --- | --- | --- |
-| Medium | bash-completion, man-db, groff | Complete commands and read local manuals |
+| Medium | man-db, groff | Read local manuals |
 
 Move any required build dependency into the milestone that first needs it.
 

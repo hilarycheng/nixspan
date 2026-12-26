@@ -16,6 +16,7 @@ pacman -S coreutils procps-ng htop telnet
 pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
 pacman -S rsync
+pacman -S bash-completion
 pacman -S nano
 pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
@@ -38,6 +39,11 @@ This portable Fish profile explicitly loads `/home/.config/fish/config.fish`.
 It uses `-N`, so avoid relying on universal variables.
 Keep personal themes under `/home/.config/omf`.
 Back up `home`, `etc/fstab` and `etc/nixspan.conf` before moving to a fresh base.
+
+Restart Bash after installing `bash-completion`.
+The initial `/home/.bashrc` loads completions for interactive sessions.
+Pacman never replaces this personal file. Keep its initialization if you migrate a previous home.
+GNU Awk reads the completion helpers through Nixspan paths. Your usual `awk` command remains unchanged.
 
 ## Scope
 

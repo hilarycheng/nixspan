@@ -1,0 +1,8 @@
+# This belongs to the new portable home. Pacman leaves it alone.
+if [[ $- == *i* && -r /usr/share/bash-completion/bash_completion ]]; then
+    source /usr/share/bash-completion/bash_completion
+    # The SDK build resolves helper scripts under /usr/share.
+    if [[ -x /bin/gawk ]]; then
+        _comp_awk() { command gawk "$@"; }
+    fi
+fi

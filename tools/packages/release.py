@@ -72,6 +72,32 @@ def vim_files(work):
     return tree(work / 'vim/runtime', 'ports/vim91')
 
 
+def bash_completion(work):
+    folder = work / 'bash-completion'
+    extract(BUILD / 'win-tools-src/bash-completion_2.16.0.orig.tar.gz',
+            'c4d7edf0b035d8f6ed33294380326bde1fb8a4a8e24699566d545b4276141cc2', folder,
+            lambda name: name in ('COPYING', 'bash_completion')
+            or name.startswith(('completions/', 'helpers/')))
+    base = 'usr/share/bash-completion'
+    files = {name: src for name, src in tree(folder, base).items()
+             if src.name not in ('COPYING', 'Makefile.am', 'Makefile.in')}
+    files['usr/share/licenses/bash-completion/COPYING'] = folder / 'COPYING'
+    # Upstream installs aliases with setup-symlinks.sh. Ship the same bytes
+    # for each command on Windows without requiring a symlink privilege.
+    rules = (folder / 'completions/Makefile.am').read_text(encoding='utf-8')
+    for rule in rules.replace('\\\n', ' ').splitlines():
+        words = rule.split()
+        if words[:1] != ['$(ss)']:
+            continue
+        src = files[base + '/completions/' + words[1]]
+        for alias in words[2:]:
+            name = safe_target(base + '/completions/' + alias)
+            if name in files:
+                raise ValueError('Duplicate completion ' + name)
+            files[name] = src
+    return files
+
+
 def build_omf(work):
     omf = work / 'omf'
     extract(BUILD / 'interop/omf.tar.gz',
@@ -112,6 +138,7 @@ def bootstrap(prefix, work, packages):
         content = (BASE / name).read_text(encoding='utf-8')
         (prefix / name).write_bytes(content.replace('\n', '\r\n').encode())
     shutil.copyfile(BASE / 'nixspan.conf', prefix / 'etc/nixspan.conf')
+    shutil.copyfile(BASE / 'bashrc', prefix / 'home/.bashrc')
 
     def install(name, version, desc, license_id, files, deps=()):
         packages.add(name, version, desc, license_id, files, deps)
@@ -266,6 +293,8 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/rsync/popt': BUILD / 'popt/COPYING',
         'usr/share/licenses/rsync/zlib': BUILD / 'libarchive/zlib-README',
         'usr/share/licenses/rsync/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'openssh'])
+    repo.add('bash-completion', '2.16.0-1', 'Programmable completions for Bash', 'GPL-2.0-or-later',
+             bash_completion(work), [ABI, 'bash', 'coreutils', 'grep', 'sed', 'gawk'])
     repo.add('oh-my-fish', '1.043699af-1', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))

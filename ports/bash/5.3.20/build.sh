@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# GNU Bash 5.3.20. The Linux host builds the generators. Native runs the shell.
+# GNU Bash 5.3.20. The build host runs the generators. Native runs the shell.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
@@ -38,7 +38,11 @@ sha256sum shell.c execute_cmd.c parse.y jobs.c nojobs.c lib/readline/{readline,r
 unset CPP CXX LDFLAGS LIBS MAKEFLAGS MAKEFILES C_INCLUDE_PATH CPATH
 export CC=$root/tools/cross/nixspan-cc CC_FOR_BUILD=${CC_FOR_BUILD:-gcc}
 export AR=${AR:-llvm-ar} RANLIB=${RANLIB:-llvm-ranlib} NM=${NM:-llvm-nm} STRIP=${STRIP:-llvm-strip}
-export CFLAGS_FOR_BUILD=-O1 CFLAGS='-Os -fno-strict-aliasing'
+export CFLAGS_FOR_BUILD='-O1 -std=gnu17' CFLAGS='-Os -fno-strict-aliasing'
+if [[ $(uname -s) == MSYS_NT* ]]; then
+    # Bash runs POSIX generators, including a pipe size probe, on the host.
+    CC_FOR_BUILD=/usr/bin/gcc
+fi
 export CONFIG_SITE=/dev/null
 
 # Nixspan's startup code requires its own environment implementation.

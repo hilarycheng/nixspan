@@ -1,5 +1,6 @@
 /* Nixspan offline, single-user frontend policy for the upstream CLI. */
 #include <alpm.h>
+#include <archive.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <openssl/evp.h>
@@ -17,6 +18,46 @@
 
 int nx_pacman_main(int, char **);
 int needs_root(void);
+
+/* Archive warnings can mean a failed CreateFile or unlink on Windows.
+   Never count that entry as a successful installation. */
+int nx_extract(struct archive *a, struct archive_entry *entry, struct archive *writer)
+{
+    int result = archive_read_extract2(a, entry, writer);
+    return result == ARCHIVE_WARN ? ARCHIVE_FAILED : result;
+}
+
+static int check_installed(alpm_pkg_t *package)
+{
+    alpm_filelist_t *list = alpm_pkg_get_files(package);
+    if(!list) return -1;
+    for(size_t i = 0; i < list->count; ++i) {
+        const char *name = list->files[i].name;
+        size_t n = strlen(name);
+        char path[4096];
+        if(!n || n + 2 > sizeof path) return -1;
+        if(name[n-1] == '/') continue;
+        path[0] = '/';
+        memcpy(path + 1, name, n + 1);
+        if(nixspan_check_replace(path) && errno != ENOENT) {
+            fprintf(stderr, "error: cannot replace %s (%s)\n", path, strerror(errno));
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int nx_commit(alpm_handle_t *handle, alpm_list_t **data)
+{
+    alpm_db_t *local = alpm_get_localdb(handle);
+    for(alpm_list_t *p = alpm_trans_get_remove(handle); p; p = p->next)
+        if(check_installed(p->data)) return -1;
+    for(alpm_list_t *p = alpm_trans_get_add(handle); p; p = p->next) {
+        alpm_pkg_t *old = alpm_db_get_pkg(local, alpm_pkg_get_name(p->data));
+        if(old && check_installed(old)) return -1;
+    }
+    return alpm_trans_commit(handle, data);
+}
 
 static int config_fd = -1, database_fd = -1;
 static void release_inputs(void)

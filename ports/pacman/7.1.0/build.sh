@@ -38,14 +38,15 @@ done
     # The MSVC target drops unreferenced inline accessors. Export the
     # standalone list implementation as ordinary external C definitions.
     "$cc" "${flags[@]}" -Dinline= -c "$src/lib/libalpm/alpm_list.c"
-    "$cc" "${flags[@]}" -c "${units[@]}" "$src/src/common/"*.c
+    "$cc" "${flags[@]}" -Darchive_read_extract2=nx_extract -c "${units[@]}" "$src/src/common/"*.c
     llvm-ar rcs ../alpm.lib ./*.o
 ) &
 pid=$!
 (
     cd cli
     files=("$src/src/pacman/"{callback,check,conf,database,deptest,files,package,query,remove,sighandler,sync,upgrade,util}.c)
-    "$cc" "${flags[@]}" -c "${files[@]}" "$port/include.c" "$port/prefix.c"
+    "$cc" "${flags[@]}" -Dalpm_trans_commit=nx_commit -c "${files[@]}"
+    "$cc" "${flags[@]}" -c "$port/include.c" "$port/prefix.c"
     "$cc" "${flags[@]}" -Dmain=nx_pacman_main -Dneeds_root=nx_requires_privilege \
         -Dparseconfig=nx_parse_config -c "$src/src/pacman/pacman.c"
 ) || failed=1

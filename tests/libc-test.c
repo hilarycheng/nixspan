@@ -597,6 +597,13 @@ static int formatting(void)
     CHECK(!strcmp(buf,"xy   |0||%"));
     CHECK(format(buf,sizeof buf,"%c%c",0,'!')==2 && !buf[0] && buf[1]=='!' && !buf[2]);
 #ifdef NATIVE
+    CHECK(format(buf,sizeof buf,"%Lu",18446744073709551615ULL)==20 &&
+          !strcmp(buf,"18446744073709551615"));
+    CHECK(format(buf,sizeof buf,"%Ld/%LX",-4294967296LL,0x100000000ULL)==21 &&
+          !strcmp(buf,"-4294967296/100000000"));
+    CHECK(format(buf,sizeof buf,"%Ls","invalid")<0 && errno==EINVAL);
+#endif
+#ifdef NATIVE
     int unchanged=27;
     CHECK(format(buf,sizeof buf,"%n",&unchanged)<0 && unchanged==27 && errno==EINVAL);
     CHECK(format(buf,sizeof buf,"%2147483648d",1)<0 && errno==EOVERFLOW);

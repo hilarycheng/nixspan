@@ -114,6 +114,15 @@ def exercise(root, shell):
     check('pacman -Syu --noconfirm', b'unable to authenticate', True)
     assert live.read_bytes() == good and artifact.read_bytes() == b'1'
     db, _, package = publish('2')
+    # A reader that denies delete sharing must block the whole upgrade.
+    # In particular, the dependency must not be replaced first.
+    with (root / 'bin/rev.nx.dll').open('rb') as reader:
+        original = reader.read()
+        check('pacman -Syu --noconfirm', b'rev.nx.dll', True)
+        assert artifact.read_bytes() == b'1' and not lock.exists()
+        assert (root / 'bin/rev.nx.dll').read_bytes() == original
+        check('pacman -Q trial', b'trial 1.0-1')
+        check('echo abc | rev', b'cba')
     check('pacman -Syu --noconfirm', b'upgrading trial')
     assert artifact.read_bytes() == b'2'
     check('pacman -Q trial', b'trial 1.0-2')

@@ -299,6 +299,17 @@ int main(int argc,char **argv)
     CHECK(nixspan_open_pinned("file")<0 && errno==EACCES);
     char *cwd=getcwd(NULL,0);
     CHECK(cwd && cwd[0]=='/' && cwd[2]=='/');
+    int absolute=openat(-2,cwd,O_DIRECTORY|O_CLOEXEC);
+    struct stat absolute_info;
+    CHECK(absolute>=0 && !fstatat(-2,cwd,&absolute_info,AT_SYMLINK_NOFOLLOW));
+    CHECK(S_ISDIR(absolute_info.st_mode) && !close(absolute));
+    CHECK(openat(-2,".",O_DIRECTORY)<0 && errno==EBADF);
+    CHECK(fstatat(-2,".",&absolute_info,AT_SYMLINK_NOFOLLOW)<0 && errno==EBADF);
+    char removal[4096];
+    CHECK(snprintf(removal,sizeof removal,"%s/test-unlinkat",cwd)<sizeof removal);
+    int drop=openat(-2,removal,O_WRONLY|O_CREAT|O_EXCL,0600);
+    CHECK(drop>=0 && !close(drop) && !unlinkat(-2,removal,0));
+    CHECK(access(removal,F_OK)<0 && errno==ENOENT);
     char *exact=getcwd(NULL,strlen(cwd)+1);
     CHECK(exact && !strcmp(cwd,exact));
     CHECK(!getcwd(NULL,strlen(cwd)) && errno==ERANGE);

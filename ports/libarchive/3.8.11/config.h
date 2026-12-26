@@ -42,6 +42,11 @@
 #define HAVE_DECL_SSIZE_MAX 1
 #define HAVE_EILSEQ 1
 #define HAVE_FCNTL 1
+/* The symlink walk must restore its working directory and close its fd. */
+#define HAVE_FCHDIR 1
+#define HAVE_OPENAT 1
+#define HAVE_FSTATAT 1
+#define HAVE_UNLINKAT 1
 #define HAVE_FTRUNCATE 1
 #define HAVE_FCHOWN 1
 #define HAVE_LCHOWN 1

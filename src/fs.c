@@ -1078,6 +1078,9 @@ static int create_child(int fd,const char *name,HANDLE *file,ULONG rights,ULONG 
 int ftruncate(int,off_t);
 int openat(int fd,const char *name,int flags,...)
 {
+    /* An absolute POSIX path ignores dirfd. Use ordinary mount resolution
+       so the current prefix and native access checks still apply. */
+    if(name && name[0]=='/') fd=AT_FDCWD;
     if(fd==AT_FDCWD && null_name(name)){
         if(flags&O_DIRECTORY) return fail(ENOTDIR);
         return open(name,flags&~O_NOFOLLOW);
@@ -1252,6 +1255,7 @@ static int link_metadata(int fd,const char *name,struct stat *st)
 int fstatat(int fd,const char *name,struct stat *st,int flags)
 {
     if(!st) return fail(EFAULT);
+    if(name && name[0]=='/') fd=AT_FDCWD;
     if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && (installed(name) || null_name(name)))))
         return stat(name,st);
     if(!flags){
@@ -1565,6 +1569,7 @@ int mkdirat(int fd,const char *name,unsigned mode)
 int unlinkat(int fd,const char *name,int flags)
 {
     if(flags && flags!=AT_REMOVEDIR) return fail(EINVAL);
+    if(name && name[0]=='/') fd=AT_FDCWD;
     ULONG options=flags?FILE_DIRECTORY_FILE:FILE_NON_DIRECTORY_FILE;
     HANDLE h;
     if(fd==AT_FDCWD){
@@ -2087,9 +2092,8 @@ int nixspan_enter_user_prefix(void)
     return set_cwd();
 }
 
-/* Deny writers and renames for the lifetime of a verified input. Never
-   follow a reparse point, a simulated link or a multiply-linked file. */
-int nixspan_open_pinned(const char *name)
+/* Never follow a reparse point, simulated link or multiply-linked file. */
+static int prefix_file(const char *name,ULONG access,ULONG share,HANDLE *out)
 {
     if(!prefix_only || !name || name[0]!='/') return fail(EACCES);
     UNICODE_STRING u;
@@ -2098,15 +2102,36 @@ int nixspan_open_pinned(const char *name)
     InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,rt_root,NULL);
     IO_STATUS_BLOCK io;
     HANDLE h;
-    NTSTATUS s=NtOpenFile(&h,FILE_READ_DATA|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
-        FILE_SHARE_READ,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
+    NTSTATUS s=NtOpenFile(&h,access|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+        share,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
     if(s<0) return error(s);
     FileStat d;
-    if(query_stat(h,&d) || d.links!=1 || (d.attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM))){
+    ULONG reject=FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM;
+    if(access&DELETE) reject|=FILE_ATTRIBUTE_READONLY;
+    if(query_stat(h,&d) || d.links!=1 || (d.attrs&reject)){
         NtClose(h);
         return fail(EACCES);
     }
+    *out=h;
+    return 0;
+}
+
+/* Deny writers and renames for the lifetime of a verified input. */
+int nixspan_open_pinned(const char *name)
+{
+    HANDLE h;
+    if(prefix_file(name,FILE_READ_DATA,FILE_SHARE_READ,&h)) return -1;
     return rt_attach(h,O_RDONLY|O_CLOEXEC);
+}
+
+/* Check actual NT rights and active readers before beginning a batch.
+   FILE_OPEN does not alter data. A later replacement still checks access. */
+int nixspan_check_replace(const char *name)
+{
+    HANDLE h;
+    if(prefix_file(name,FILE_WRITE_DATA|DELETE,0,&h)) return -1;
+    NtClose(h);
+    return 0;
 }
 
 int fsync(int fd)

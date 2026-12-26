@@ -47,6 +47,7 @@ int nixspan_cwd_is_root(void);
 /* One-way path restriction for tools that manage their own installation. */
 int nixspan_enter_user_prefix(void);
 int nixspan_open_pinned(const char *);
+int nixspan_check_replace(const char *);
 int symlinkat(const char *,int,const char *);
 int linkat(int,const char *,int,const char *,int);
 int renameat(int,const char *,int,const char *);

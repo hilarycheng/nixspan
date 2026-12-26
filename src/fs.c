@@ -865,6 +865,18 @@ static int random_name(const char *name)
     return name && !strcmp(name,"/dev/urandom");
 }
 
+static int tty_name(const char *name)
+{
+    return name && !strcmp(name,"/dev/tty");
+}
+
+static int tty_stat(struct stat *st)
+{
+    *st=(struct stat){.st_mode=S_IFCHR|0600,.st_nlink=1,.st_ino=3,.st_rdev=3,
+                      .st_uid=getuid(),.st_gid=getgid(),.st_blksize=4096};
+    return 0;
+}
+
 static int random_stat(struct stat *st)
 {
     *st=(struct stat){.st_mode=S_IFCHR|0444,.st_nlink=1,.st_ino=2,.st_rdev=2,
@@ -956,6 +968,7 @@ int stat(const char *name,struct stat *st)
 #ifndef NIXSPAN_HOSTED_FILES
     if(random_name(name)) return random_stat(st);
     if(null_name(name)) return null_stat(st);
+    if(tty_name(name)) return tty_stat(st);
     if(installed(name)) return command_info(name,st);
 #endif
     Lookup lookup;
@@ -984,7 +997,7 @@ static int check_access(const char *name,int mode,int follow)
 {
     if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
     if(random_name(name)) return mode&(W_OK|X_OK)?fail(EACCES):0;
-    if(null_name(name)) return mode&X_OK?fail(EACCES):0;
+    if(null_name(name) || tty_name(name)) return mode&X_OK?fail(EACCES):0;
     if(bin_directory(name)){
         if(mode&W_OK) return fail(EACCES);
         HANDLE bin;
@@ -1122,7 +1135,7 @@ int openat(int fd,const char *name,int flags,...)
     /* An absolute POSIX path ignores dirfd. Use ordinary mount resolution
        so the current prefix and native access checks still apply. */
     if(name && name[0]=='/') fd=AT_FDCWD;
-    if(fd==AT_FDCWD && null_name(name)){
+    if(fd==AT_FDCWD && (null_name(name) || tty_name(name))){
         if(flags&O_DIRECTORY) return fail(ENOTDIR);
         return open(name,flags&~O_NOFOLLOW);
     }
@@ -1168,6 +1181,10 @@ int open(const char *name,int flags,...)
 {
     if(flags&(O_NOFOLLOW|O_DIRECTORY)) return openat(AT_FDCWD,name,flags);
     if(!rt_available()) return fail(EMFILE);
+    if(tty_name(name)){
+        if((flags&(O_CREAT|O_EXCL))==(O_CREAT|O_EXCL)) return fail(EEXIST);
+        return rt_open_tty(flags&~(O_CREAT|O_TRUNC|O_APPEND));
+    }
     if(random_name(name)){
         if(flags&~(O_CLOEXEC|O_NONBLOCK)) return fail(EACCES);
         return rt_attach_random();
@@ -1254,8 +1271,8 @@ int fstat(int fd,struct stat *st)
     if(h) return metadata(h,st,NULL);
     if(errno!=ESPIPE) return -1;
     /* A broker stream has no file metadata, but is a valid descriptor. */
-    unsigned type=isatty(fd)?S_IFCHR:S_IFIFO;
-    *st=(struct stat){.st_mode=type|0600,.st_nlink=1,.st_uid=getuid(),
+    if(isatty(fd)) return tty_stat(st);
+    *st=(struct stat){.st_mode=S_IFIFO|0600,.st_nlink=1,.st_uid=getuid(),
                       .st_gid=getgid(),.st_blksize=4096};
     return 0;
 }
@@ -1300,7 +1317,8 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
     }
     if(name && name[0]=='/') fd=AT_FDCWD;
     if(flags==AT_SYMLINK_NOFOLLOW && root_parent(name)) return stat("/",st);
-    if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && (installed(name) || null_name(name)))))
+    if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW &&
+       (installed(name) || null_name(name) || tty_name(name)))))
         return stat(name,st);
     if(!flags){
         int linked=link_metadata(fd,name,st);

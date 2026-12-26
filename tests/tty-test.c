@@ -66,8 +66,17 @@ static int after_exec(void)
     CHECK(isatty(0) && !isatty(1) && isatty(2) && isatty(9));
     CHECK(fcntl(10,F_GETFD)==-1 && errno==EBADF);
     CHECK(!tcgetattr(9,&mode) && !mode.c_lflag);
-    CHECK(read(0,bytes,2)==2 && !memcmp(bytes,"C\n",2));
+    CHECK((fcntl(9,F_GETFL)&O_ACCMODE)==O_RDWR);
+    CHECK(!close(0));
+    CHECK(read(9,bytes,2)==2 && !memcmp(bytes,"C\n",2));
     CHECK(write(9,"exec tty\n",9)==9);
+    CHECK(!close(9));
+    CHECK(open("/dev/tty",O_RDONLY)==-1 && errno==ENXIO);
+    CHECK(open("/dev/tty",O_RDWR)==-1 && errno==ENXIO);
+    int err=open("/dev/tty",O_WRONLY);
+    CHECK(err>=0 && isatty(err) && read(err,bytes,1)<0 && errno==EBADF);
+    CHECK(!close(err) && !close(2));
+    CHECK(open("/dev/tty",O_WRONLY)==-1 && errno==ENXIO);
     CHECK(write(1,"out",3)==3);
     return 37;
 }
@@ -85,7 +94,10 @@ static int handoff(void)
     if(!child){
         CHECK(!close(f[0]) && isatty(0) && isatty(1));
         CHECK(read(0,data,1)==1 && data[0]=='B');
-        CHECK(dup2(1,9)==9 && dup2(2,10)==10 && !fcntl(10,F_SETFD,FD_CLOEXEC));
+        int tty=openat(AT_FDCWD,"/dev/tty",O_RDWR|O_CLOEXEC);
+        CHECK(tty>=0 && isatty(tty) && fcntl(tty,F_GETFD)==FD_CLOEXEC);
+        CHECK(dup2(tty,9)==9 && !close(tty));
+        CHECK(dup2(2,10)==10 && !fcntl(10,F_SETFD,FD_CLOEXEC));
         CHECK(dup2(f[1],1)==1 && !close(f[1]));
         mode=saved;
         mode.c_lflag=mode.c_iflag=0;
@@ -197,6 +209,8 @@ static int groups(void)
         CHECK(getpgrp()==getpid() && tcgetpgrp(0)==root);
         CHECK(tcsetpgrp(0,getpid())==-1 && errno==EPERM);
         CHECK(read(0,&b,1)==-1 && errno==EIO);
+        int tty=open("/dev/tty",O_RDWR);
+        CHECK(tty>=0 && read(tty,&b,1)==-1 && errno==EIO && !close(tty));
         CHECK(write(ready[1],"R",1)==1 && read(next[0],&b,1)==1);
         CHECK(tcgetpgrp(0)==getpid());
         char *args[]={"tty-test","group-exec",NULL};

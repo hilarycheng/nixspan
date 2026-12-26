@@ -677,6 +677,10 @@ int main(int argc,char **argv)
     CHECK(stat("/dev/stdin",&st)<0);
     char buf[4];
     CHECK(!stat("/dev/null",&st) && S_ISCHR(st.st_mode));
+    CHECK(!stat("/dev/tty",&st) && S_ISCHR(st.st_mode) && st.st_rdev==3);
+    CHECK(open("/dev/tty",O_DIRECTORY)<0 && errno==ENOTDIR);
+    CHECK(access("/dev/tty",X_OK)<0 && errno==EACCES);
+    if(!isatty(0)) CHECK(open("/dev/tty",O_RDWR)<0 && errno==ENXIO);
     int rng=open("/dev/urandom",O_RDONLY|O_CLOEXEC);
     struct stat device;
     CHECK(rng>=0 && !fstat(rng,&device) && S_ISCHR(device.st_mode));

@@ -40,7 +40,7 @@ unsafe extern "C" {
 }
 struct Launch(NonNull<c_void>);
 // SAFETY: ns_prepare returns private process/job handles. Only the one monitor
-// runs ns_wait. Concurrent cancellation only references the immutable job handle.
+// runs ns_wait. Cancellation uses immutable handles and the live terminal mailbox.
 // Arc keeps the context live until all calls return.
 unsafe impl Send for Launch {}
 unsafe impl Sync for Launch {}

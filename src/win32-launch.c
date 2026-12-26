@@ -76,6 +76,7 @@ struct Launch {
     BOOL joined;
     BOOL utf8[2];
     BOOL shell,raw,leased;
+    HANDLE nested_cancel;
     DWORD cooked;
     HANDLE bin,interrupt,tool_exe,tool_dll;
 #ifdef NX_SHARED_HOST
@@ -294,6 +295,7 @@ void ns_release(Launch *child)
     if(child->late_dir) CloseHandle(child->late_dir);
     if(child->late_image) CloseHandle(child->late_image);
     if(child->interrupt) CloseHandle(child->interrupt);
+    if(child->nested_cancel) CloseHandle(child->nested_cancel);
     if(child->request) CloseHandle(child->request);
     if(child->reply) CloseHandle(child->reply);
     for(int i=0;i<3;i++) if(child->streams[i]) CloseHandle(child->streams[i]);
@@ -547,7 +549,12 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
             if(handled) return child;
         }
 #endif
-        return nx_dispatch(name,line,env,kind,handles,pid);
+        Launch *tool=nx_dispatch(name,line,env,kind,handles,pid);
+        if(tool && !wcscmp(name,L"zsh") && kind[0]==NS_INPUT){
+            tool->nested_cancel=CreateEventW(NULL,FALSE,FALSE,NULL);
+            if(!tool->nested_cancel){ns_release(tool);return NULL;}
+        }
+        return tool;
     }
 #endif
     return prepare_native(name,line,env,kind,handles,pid,bash,NULL,NS_LAUNCH);
@@ -583,6 +590,7 @@ static void signal_group(Launch *child,LONG group)
 {
     volatile TtyMessage *tty=&child->box->message;
     if(child->interrupt && group>0 && group!=(LONG)child->pi.dwProcessId){
+        InterlockedExchange(&tty->nested_interrupt,group);
         InterlockedExchange(&tty->interrupt_group,group);
         SetEvent(child->interrupt);
     }
@@ -830,6 +838,16 @@ int ns_terminate(const Launch *child,DWORD status){
 #if defined(NX_PROMPT_POOL) && defined(NX_POOL_CLIENT)
     if(child->result) return 1;
 #endif
+    /* A foreground interpreter can have its own foreground pipeline.
+       Forward SIGINT only. Explicit termination still closes its full job. */
+    if(child->nested_cancel && child->box && status==0x40000002u){
+        volatile TtyMessage *tty=&child->box->message;
+        LONG group=tty->foreground;
+        if(group>0 && group!=(LONG)child->pi.dwProcessId && group!=tty->leader){
+            InterlockedExchange(&tty->nested_interrupt,group);
+            if(SetEvent(child->nested_cancel)) return 1;
+        }
+    }
     return TerminateJobObject(child->job,status);
 }
 
@@ -1021,15 +1039,26 @@ static LONG copy_line(volatile TtyMessage *tty,WCHAR *wide,DWORD n)
 static LONG read_tool_line(Launch *child,HANDLE input)
 {
     ConsoleRead r={.input=input};
+    volatile TtyMessage *tty=&child->box->message;
+    LONG group=tty->foreground;
+    if(child->nested_cancel && group>0 && tty->nested_interrupt==group)
+        return TTY_INTERRUPTED;
     r.thread=CreateThread(NULL,128*1024,read_console_line,&r,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL);
     if(!r.thread) return -1;
-    HANDLE waits[]={child->pi.hProcess,r.thread};
-    DWORD status=WaitForMultipleObjects(ARRAYSIZE(waits),waits,FALSE,INFINITE);
+    HANDLE waits[]={child->pi.hProcess,r.thread,child->nested_cancel};
+    DWORD status;
+    /* Ctrl+C can arrive between two reads, before ReadConsoleW starts.
+       Ignore a stale notification for a previously completed pipeline. */
+    do{
+        status=WaitForMultipleObjects(child->nested_cancel?3:2,waits,FALSE,INFINITE);
+    }while(status==WAIT_OBJECT_0+2 && tty->nested_interrupt!=group);
     if(status!=WAIT_OBJECT_0+1){
         discard_read(&r);
-        return -1;
+        return status==WAIT_OBJECT_0+2?TTY_INTERRUPTED:-1;
     }
     CloseHandle(r.thread);
+    if(child->nested_cancel && group>0 && tty->nested_interrupt==group)
+        return TTY_INTERRUPTED;
     if((!r.ok || !r.units) && r.error==ERROR_OPERATION_ABORTED){
         /* The console can cancel this read before the Ctrl handler runs.
            Let it signal the job before a retry can consume shell input.

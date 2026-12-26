@@ -15,4 +15,5 @@ void nx_setlinebuf(FILE *);
 int asprintf(char **,const char *,...) __attribute__((format(printf,2,3)));
 int vasprintf(char **,const char *,va_list);
 FILE *popen(const char *,const char *);
+FILE *tmpfile(void);
 int pclose(FILE *);

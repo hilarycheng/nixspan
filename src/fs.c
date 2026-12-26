@@ -1835,7 +1835,9 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
             ++n;
         }
         if(exe_suffix(leaf,n)) n-=4;
-        if(rt_mounts.count && n==4 && leaf[0]=='b' && leaf[1]=='a' && leaf[2]=='s' && leaf[3]=='h'){
+        if(rt_mounts.count &&
+           ((n==4 && leaf[0]=='b' && leaf[1]=='a' && leaf[2]=='s' && leaf[3]=='h') ||
+            (n==2 && leaf[0]=='s' && leaf[1]=='h'))){
             leaf="bash-native";
             n=11;
         }
@@ -2301,4 +2303,37 @@ static int make_temp(char *pattern,int directory)
 }
 int mkstemp(char *pattern){return make_temp(pattern,0);}
 int rt_mkdtemp(char *pattern){return make_temp(pattern,1);}
+
+/* Keep cleanup attached to the Windows file object across dup and process
+   exit. No second pathname lookup, replacement race or shared data access. */
+int rt_tmpfd(void)
+{
+    char name[]="/tmp/.nx-XXXXXXXXXXXXXXXX";
+    /* Standalone SDK probes have a relative root and no absolute mounts. */
+    const char *target=rt_mounts.count?name:name+1;
+    static const char digits[]="0123456789abcdef";
+    if(!rt_available()) return fail(EMFILE);
+    for(int attempt=0;attempt<32;attempt++){
+        BYTE random[8];
+        if(getrandom(random,sizeof random,0)!=(ssize_t)sizeof random) return -1;
+        char *next=name+sizeof "/tmp/.nx-"-1;
+        for(size_t i=0;i<sizeof random;i++){
+            *next++=digits[random[i]>>4];
+            *next++=digits[random[i]&15];
+        }
+        UNICODE_STRING u;
+        if(resolve(target,&u)) return -1;
+        if(!u.Length) return fail(EACCES);
+        OBJECT_ATTRIBUTES oa;
+        InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,rt_root,NULL);
+        IO_STATUS_BLOCK io;
+        HANDLE h;
+        NTSTATUS status=NtCreateFile(&h,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE,&oa,&io,NULL,
+            FILE_ATTRIBUTE_TEMPORARY,0,FILE_CREATE,
+            FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT|FILE_DELETE_ON_CLOSE,NULL,0);
+        if(!status) return rt_attach(h,O_RDWR|O_CLOEXEC);
+        if(status!=(NTSTATUS)0xc0000035) return error(status);
+    }
+    return fail(EEXIST);
+}
 #endif

@@ -11,6 +11,29 @@
 static int user_done;
 void setpwent(void){user_done=0;}
 void endpwent(void){user_done=0;}
+char *getlogin(void)
+{
+    int saved=errno;
+    if(!isatty(0) && !isatty(1) && !isatty(2)){errno=ENXIO;return NULL;}
+    errno=saved;
+    struct passwd *user=getpwuid(getuid());
+    return user?user->pw_name:NULL;
+}
+
+int rt_tmpfd(void);
+FILE *tmpfile(void)
+{
+    int fd=rt_tmpfd();
+    if(fd<0) return NULL;
+    FILE *stream=fdopen(fd,"w+b");
+    if(!stream){
+        int saved=errno;
+        close(fd);
+        errno=saved;
+    }
+    return stream;
+}
+
 struct passwd *getpwent(void)
 {
     if(user_done) return NULL;

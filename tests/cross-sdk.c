@@ -446,6 +446,12 @@ static int checked_strings(void)
     wchar_t dst[3];
     CHECK(wcscpy(dst,L"xy")==dst && !wcsncmp(dst,L"xz",1) && wcscoll(dst,L"xz")<0);
     CHECK(wmemchr(dst,'y',3)==dst+1 && wctob(0x9999)==-1);
+    wchar_t word[6]={1,2,3,4,5,6};
+    CHECK(wcsncpy(word,L"xy",4)==word && !wmemcmp(word,L"xy\0",4) && word[4]==5);
+    CHECK(wcsncpy(word,L"abcdef",4)==word && word[4]==5 && word[5]==6);
+    CHECK(wmemmove(word+1,word,4)==word+1 && !wmemcmp(word,L"aabcd",5));
+    CHECK(wmemmove(word,word+1,4)==word && !wmemcmp(word,L"abcd",4));
+    CHECK(wmemcmp(L"\0\x100",L"\0\xff",2)>0 && wmemcmp(L"b",L"c",0)==0);
     for(int kind=0;kind<5;kind++){
         pid_t pid=fork();
         CHECK(pid>=0);

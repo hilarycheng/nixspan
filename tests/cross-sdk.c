@@ -345,6 +345,20 @@ int main(int argc,char **argv)
     CHECK(!sigaction(SIGUSR1,&once,NULL) && !raise(SIGUSR1) && hits==4);
     CHECK(!sigaction(SIGUSR1,NULL,&after) && after.sa_handler==SIG_DFL);
     CHECK(kill(-1,0)<0 && errno==ENOTSUP);
+    CHECK(random()==1804289383L && random()==846930886L);
+    srandom(1);
+    CHECK(random()==1804289383L);
+    srandom(UINT_MAX);
+    long sequence[64];
+    for(int i=0;i<64;i++){
+        sequence[i]=random();
+        CHECK(sequence[i]>=0 && sequence[i]<=2147483647L);
+    }
+    srandom(UINT_MAX);
+    for(int i=0;i<64;i++){
+        (void)rand();
+        CHECK(random()==sequence[i]);
+    }
     puts("PASS jump, signal mask, pending and invalid requests");
     struct stat st;
     CHECK(stat("/dev/fd/0",&st)<0 && stat("/proc/self/fd/0",&st)<0);

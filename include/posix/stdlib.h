@@ -14,6 +14,8 @@ char *nx_mktemp(char *);
 #define RAND_MAX 32767
 int rand(void);
 void srand(unsigned);
+long random(void);
+void srandom(unsigned);
 char *realpath(const char *,char *);
 char *mkdtemp(char *);
 int mkstemps(char *,int);

@@ -11,6 +11,7 @@ import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from audit import audit
+from build_byobu import build_byobu
 from reuse import reuse
 from store import ARCH, BASE_DIRS, EPOCH, Repository, safe_target
 
@@ -314,8 +315,14 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
         'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
+    repo.add('oh-my-fish', '1.043699af-2', 'Oh My Fish with default and bobthefish themes', 'MIT',
+             build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
+    return complete(repo, work, include_downloads)
+
+
+def complete(repo, work, include_downloads):
     tmux = BUILD / 'tmux'
-    repo.add('tmux', '3.8a-2', 'Terminal multiplexer', 'ISC', {
+    repo.add('tmux', '3.8a-3', 'Terminal multiplexer', 'ISC', {
         **pairs(tmux, 'tmux'),
         'usr/share/doc/tmux/example_tmux.conf': tmux / 'example_tmux.conf',
         'usr/share/man/man1/tmux.1': tmux / 'tmux.1',
@@ -323,12 +330,10 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
         'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
-    repo.add('oh-my-fish', '1.043699af-2', 'Oh My Fish with default and bobthefish themes', 'MIT',
-             build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
-    return complete(repo, work, include_downloads)
-
-
-def complete(repo, work, include_downloads):
+    repo.add('byobu', '7.25-1', 'Byobu with the tmux backend', 'GPL-3.0-only',
+             build_byobu(work, extract),
+             [ABI, 'nixspan-runtime>=1-8', 'bash>=5.3.20-6', 'fish>=4.9.3-5', 'tmux>=3.8a-3',
+              'coreutils>=9.7-4', 'python', 'awk', 'grep', 'sed', 'findutils', 'less'])
     core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
     repo.add('coreutils', '9.7-4', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
@@ -376,7 +381,7 @@ def complete(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-6', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-7', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -412,7 +417,7 @@ def assemble(prefix, trial, output, previous=None):
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
         if previous:
-            replaced = {'nixspan-tools', 'neovim', 'python', 'ca-certificates', 'coreutils'}
+            replaced = {'nixspan-tools', 'neovim', 'python', 'ca-certificates', 'coreutils', 'tmux', 'byobu'}
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):
                 if ABI not in repo.records[name]['DEPENDS'].splitlines():
                     raise ValueError('Incompatible runtime dependency for ' + name)

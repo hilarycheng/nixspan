@@ -49,7 +49,7 @@ typedef struct {
     struct termios saved;
     struct winsize size;
     struct event timer;
-    unsigned char pending[8];
+    unsigned char pending[128];
     size_t count;
     unsigned tick;
 } Relay;
@@ -114,19 +114,25 @@ static void forward(int unused,short events,void *arg)
     if(ready<0 || ((ready&POLLIN) && output(r)) || (ready&POLLHUP) ||
        set_raw(r,!!(ready&32))) goto done;
     if((ready&POLLOUT) && r->raw){
-        for(int i=0;i<32;i++){
-            if(!r->count){
+        /* The Windows raw reader returns one Unicode scalar per call.
+           Drain the ready burst before publishing it. Sending ESC, O and Q
+           separately can make tmux interpret F2 as Alt+O followed by Q.
+           Never wait for another byte or overwrite an unsent suffix. */
+        if(!r->count){
+            for(int i=0;i<32 && sizeof r->pending-r->count>=4;i++){
                 struct pollfd p={r->local,POLLIN,0};
                 if(poll(&p,1,0)<=0 || !(p.revents&POLLIN)) break;
-                ssize_t n=read(r->local,r->pending,sizeof r->pending);
+                ssize_t n=read(r->local,r->pending+r->count,sizeof r->pending-r->count);
                 if(n<=0) break;
-                r->count=(size_t)n;
+                r->count+=(size_t)n;
             }
+        }
+        if(r->count){
             ssize_t sent=write(r->fd,r->pending,r->count);
-            if(sent<0 && errno==EAGAIN) break;
-            if(sent<=0) goto done;
-            r->count-=(size_t)sent;
-            if(r->count) memmove(r->pending,r->pending+sent,r->count);
+            if(sent>0){
+                r->count-=(size_t)sent;
+                if(r->count) memmove(r->pending,r->pending+sent,r->count);
+            }else if(!sent || (errno!=EAGAIN && errno!=EINTR)) goto done;
         }
     }
     if(r->raw && !(++r->tick%12)){

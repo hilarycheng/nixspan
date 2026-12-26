@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include "core/timezone.h"
 __declspec(dllimport) long __stdcall NtQuerySystemTime(long long *);
+__declspec(dllimport) long __stdcall NtQueryPerformanceCounter(long long *,long long *);
 static Zone zone;
 static char cached[256];
 static int ready,system_zone;
@@ -165,8 +166,21 @@ unsigned sleep(unsigned seconds)
 
 int clock_gettime(int clock,struct timespec *out)
 {
-    if(clock!=CLOCK_REALTIME || !out){errno=EINVAL;return -1;}
+    if(!out){errno=EFAULT;return -1;}
     long long ticks;
+    if(clock==CLOCK_MONOTONIC){
+        long long freq;
+        if(NtQueryPerformanceCounter(&ticks,&freq)<0 || ticks<0 || freq<=0){
+            errno=EIO;return -1;
+        }
+        /* Split before scaling. Even years of uptime fit in seconds. */
+        long long rem=ticks%freq;
+        if(rem>LLONG_MAX/1000000000){errno=EOVERFLOW;return -1;}
+        out->tv_sec=ticks/freq;
+        out->tv_nsec=(long)(rem*1000000000/freq);
+        return 0;
+    }
+    if(clock!=CLOCK_REALTIME){errno=EINVAL;return -1;}
     if(NtQuerySystemTime(&ticks)<0){errno=EIO;return -1;}
     out->tv_sec=ticks/TICKS-EPOCH;
     out->tv_nsec=(long)(ticks%TICKS)*100;

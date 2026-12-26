@@ -39,6 +39,13 @@ static int strings(void)
     struct timespec now;
     CHECK(!clock_gettime(CLOCK_REALTIME,&now) && now.tv_sec>0 &&
           now.tv_nsec>=0 && now.tv_nsec<1000000000);
+    struct timespec first_tick,last_tick;
+    CHECK(!clock_gettime(CLOCK_MONOTONIC,&first_tick) && first_tick.tv_sec>=0 &&
+          first_tick.tv_nsec>=0 && first_tick.tv_nsec<1000000000);
+    CHECK(!clock_gettime(CLOCK_MONOTONIC,&last_tick) && last_tick.tv_nsec>=0 && last_tick.tv_nsec<1000000000);
+    CHECK(last_tick.tv_sec>first_tick.tv_sec || (last_tick.tv_sec==first_tick.tv_sec && last_tick.tv_nsec>=first_tick.tv_nsec));
+    CHECK(clock_gettime(CLOCK_MONOTONIC,NULL)<0 && errno==EFAULT);
+    CHECK(clock_settime(CLOCK_MONOTONIC,&last_tick)<0 && errno==EINVAL);
     CHECK(clock_gettime(-1,&now)<0 && errno==EINVAL);
     CHECK(clock_settime(CLOCK_REALTIME,&now)<0 && errno==ENOTSUP);
     now.tv_nsec=-1;

@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <glob.h>
 #include <langinfo.h>
 #include <limits.h>
 #include <netdb.h>
@@ -338,6 +339,51 @@ static int resource_counts(unsigned long *handles,unsigned long long *fds)
     return 0;
 }
 
+static int glob_errors;
+static int glob_error(const char *path,int error)
+{
+    if(!strcmp(path,"matches/missing") && error==ENOENT) glob_errors++;
+    return 1;
+}
+
+static int glob_paths(void)
+{
+    CHECK(!mkdir("matches",0700) && !mkdir("matches/sub",0700));
+    const char *names[]={"matches/sub/a one.cfg","matches/sub/b.cfg","matches/sub/港.cfg",
+                         "matches/sub/.hidden","matches/[example]"};
+    for(size_t i=0;i<sizeof names/sizeof names[0];i++){
+        int fd=open(names[i],O_CREAT|O_EXCL|O_WRONLY,0600);
+        CHECK(fd>=0 && !close(fd));
+    }
+    glob_t paths={.gl_offs=2};
+    CHECK(!glob("matches/*/*.cfg",GLOB_DOOFFS,NULL,&paths));
+    char **v=paths.gl_pathv;
+    CHECK(paths.gl_pathc==3 && !v[0] && !v[1] && !strcmp(v[2],names[0]) &&
+          !strcmp(v[3],names[1]) && !strcmp(v[4],names[2]) && !v[5]);
+    CHECK(!glob("matches/s?b/.*",GLOB_APPEND|GLOB_DOOFFS,NULL,&paths));
+    CHECK(paths.gl_pathc==4 && !strcmp(paths.gl_pathv[5],names[3]) && !paths.gl_pathv[6]);
+    glob_errors=0;
+    CHECK(glob("matches/missing/*",GLOB_APPEND|GLOB_DOOFFS,glob_error,&paths)==GLOB_ABORTED);
+    CHECK(glob_errors==1 && paths.gl_pathc==4 && !strcmp(paths.gl_pathv[2],names[0]));
+    globfree(&paths);
+    CHECK(!paths.gl_pathv && !paths.gl_pathc);
+    CHECK(!glob("matches/\\[example\\]",0,NULL,&paths) && paths.gl_pathc==1);
+    CHECK(!strcmp(paths.gl_pathv[0],names[4]));
+    globfree(&paths);
+    CHECK(!glob("matches/s*",GLOB_MARK,NULL,&paths) && !strcmp(paths.gl_pathv[0],"matches/sub/"));
+    globfree(&paths);
+    CHECK(glob("matches/sub/not*",0,NULL,&paths)==GLOB_NOMATCH && !paths.gl_pathv);
+    CHECK(!glob("matches/sub/not*",GLOB_NOCHECK,NULL,&paths) && paths.gl_pathc==1);
+    CHECK(!strcmp(paths.gl_pathv[0],"matches/sub/not*"));
+    globfree(&paths);
+    paths.gl_offs=SIZE_MAX;
+    CHECK(glob("matches/sub",GLOB_DOOFFS,NULL,&paths)==GLOB_NOSPACE && !paths.gl_pathv);
+    globfree(&paths);
+    for(size_t i=0;i<sizeof names/sizeof names[0];i++) CHECK(!unlink(names[i]));
+    CHECK(!rmdir("matches/sub") && !rmdir("matches"));
+    return 0;
+}
+
 static int repeated_io(void)
 {
     unsigned long before,after;
@@ -349,7 +395,7 @@ static int repeated_io(void)
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !child_signals() && !process_ticks());
-        CHECK(!child_notifications() && !socket_flags());
+        CHECK(!child_notifications() && !socket_flags() && !glob_paths());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }

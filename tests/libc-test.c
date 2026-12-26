@@ -121,6 +121,14 @@ static int strings(void)
     CHECK(!strftime(stamp,12,"%b %d %H:%M",start) && !stamp[0] && stamp[12]=='!');
     CHECK(strftime(stamp,20,"%F %T",start)==19 && !strcmp(stamp,"1970-01-01 00:00:00"));
     CHECK(strftime(stamp,20,"%a %e %s %z",start)==14 && !strcmp(stamp,"Thu  1 0 +0000"));
+    CHECK(strftime(stamp,20,"%A %B",start)==16 && !strcmp(stamp,"Thursday January"));
+    CHECK(strftime(stamp,20,"%h",start)==3 && !strcmp(stamp,"Jan"));
+    stamp[8]='!';
+    CHECK(!strftime(stamp,8,"%A",start) && !stamp[0] && stamp[8]=='!');
+    struct tm invalid=*start;
+    invalid.tm_wday=7;
+    invalid.tm_mon=-1;
+    CHECK(!strftime(stamp,20,"%A",&invalid) && !strftime(stamp,20,"%B",&invalid));
     CHECK(!strftime(stamp,10,"%F",start) && !stamp[0]);
     CHECK(!strftime(stamp,20,"%Q",start) && !stamp[0]);
 #endif

@@ -22,6 +22,8 @@ def run(work, check):
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
                         '-i', HERE / patch], cwd=fish, check=True)
     target, _, rust, env = cargo_target(work, fish)
+    rust.append("-Ctarget-feature=+crt-static")
+    env["RUSTFLAGS"] = " ".join(rust)
     if os.name == 'nt':
         # CreateProcess cannot run sh scripts directly. Delegate the original
         # version generator to the build host's Bash, only in this scratch tree.

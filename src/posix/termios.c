@@ -11,7 +11,7 @@
 
 int rt_set_console(int,int,const struct nx_console_mode *,int);
 int rt_tty_flush(int);
-static int input_signals;
+static int input_signals,raw_echo,raw_cr;
 
 int tcflush(int fd,int what)
 {
@@ -44,6 +44,10 @@ int nx_tcgetattr(int fd,struct termios *mode)
     mode->c_oflag=console.c_oflag;
     mode->c_cflag=CS8;
     mode->c_lflag=console.c_lflag|(input_signals?ISIG:0);
+    if(!(mode->c_lflag&ICANON)){
+        if(raw_echo) mode->c_lflag|=ECHO;
+        if(raw_cr) mode->c_iflag|=ICRNL;
+    }
     memcpy(mode->c_cc,defaults,sizeof defaults);
     memcpy(mode->c_cc,console.c_cc,sizeof console.c_cc);
     return 0;
@@ -65,6 +69,13 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
     console.c_lflag=mode->c_lflag&~ISIG;
     console.c_cflag=0;
     memcpy(console.c_cc,mode->c_cc,n);
+    /* Windows requires line mode for console echo. POSIX cbreak can
+       keep echo and CR mapping independently. Apply those at read time. */
+    int noncanonical=!(console.c_lflag&ICANON);
+    if(noncanonical){
+        console.c_lflag&=~ECHO;
+        console.c_iflag&=~ICRNL;
+    }
     if(action==TCSAFLUSH){
         if(tcflush(fd,TCIFLUSH)) return -1;
         if(!(mode->c_lflag&ICANON)) console.c_iflag&=~(BRKINT|ICRNL);
@@ -74,6 +85,8 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
         if(rt_set_console(fd,action,&console,1)) return -1;
     }else if(tcsetattr(fd,action,&console)) return -1;
     input_signals=!!(mode->c_lflag&ISIG);
+    raw_echo=noncanonical && (mode->c_lflag&ECHO);
+    raw_cr=noncanonical && (mode->c_iflag&ICRNL);
     return 0;
 }
 
@@ -86,12 +99,22 @@ int tcflow(int fd,int op)
 
 ssize_t nx_read(int fd,void *dst,size_t n)
 {
-    if(input_signals && n && isatty(fd)){
-        ssize_t got=read(fd,dst,1);
-        if(got==1 && *(unsigned char *)dst==defaults[VINTR]){
+    if((input_signals || raw_echo || raw_cr) && n && isatty(fd)){
+        ssize_t got=read(fd,dst,input_signals?1:n);
+        if(input_signals && got==1 && *(unsigned char *)dst==defaults[VINTR]){
             raise(SIGINT);
             errno=EINTR;
             return -1;
+        }
+        if(got>0 && raw_cr){
+            char *p=dst;
+            for(ssize_t i=0;i<got;i++) if(p[i]=='\r') p[i]='\n';
+        }
+        if(got>0 && raw_echo){
+            int saved=errno;
+            if(isatty(STDOUT_FILENO)) (void)write(STDOUT_FILENO,dst,(size_t)got);
+            else if(isatty(STDERR_FILENO)) (void)write(STDERR_FILENO,dst,(size_t)got);
+            errno=saved;
         }
         return got;
     }

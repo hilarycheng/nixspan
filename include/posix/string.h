@@ -2,6 +2,7 @@
 #include_next <string.h>
 #include <strings.h>
 int strcoll(const char *,const char *);
+char *strcasestr(const char *,const char *);
 void *mempcpy(void *restrict,const void *restrict,size_t);
 char *stpcpy(char *restrict,const char *restrict);
 char *strtok(char *restrict,const char *restrict);

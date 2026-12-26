@@ -37,7 +37,7 @@ int sigaction(int n,const struct sigaction *in,struct sigaction *out)
     struct sigaction old=action[n];
     if(in){
         if(n==SIGKILL || n==SIGSTOP || in->sa_handler==SIG_ERR) return invalid();
-        if(in->sa_flags & ~SA_RESTART){errno=ENOTSUP;return -1;}
+        if(in->sa_flags & ~(SA_RESTART|SA_RESETHAND)){errno=ENOTSUP;return -1;}
         action[n]=*in;
         if(in->sa_handler==SIG_IGN) pending&=~bit(n);
     }
@@ -63,6 +63,7 @@ static void deliver(void)
             _exit(128+n);
         }
         unsigned saved=blocked;
+        if(a.sa_flags&SA_RESETHAND) action[n]=(struct sigaction){.sa_handler=SIG_DFL};
         blocked|=maskable(a.sa_mask|bit(n));
         a.sa_handler(n);
         blocked=saved;

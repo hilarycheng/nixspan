@@ -2262,14 +2262,16 @@ int chmod(const char *name,mode_t mode)
     return rc;
 }
 
-static int make_temp(char *pattern,int directory)
+static int make_temp(char *pattern,int directory,int tail)
 {
     static const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
     if(!pattern) return fail(EINVAL);
     size_t n=0;
     while(pattern[n]) if(++n>=CAP) return fail(ENAMETOOLONG);
-    if(n<6) return fail(EINVAL);
-    char *suffix=pattern+n-6;
+    if(tail<0 || n<6 || (size_t)tail>n-6) return fail(EINVAL);
+    char *suffix=pattern+n-6-tail;
+    for(int i=0;i<tail;i++)
+        if(suffix[6+i]=='/' || suffix[6+i]=='\\') return fail(EINVAL);
     for(int i=0;i<6;i++) if(suffix[i]!='X') return fail(EINVAL);
     if(!rt_available()) return fail(EMFILE);
     union { TOKEN_USER u; BYTE b[256]; } user;
@@ -2301,8 +2303,9 @@ static int make_temp(char *pattern,int directory)
     }
     return fail(EEXIST);
 }
-int mkstemp(char *pattern){return make_temp(pattern,0);}
-int rt_mkdtemp(char *pattern){return make_temp(pattern,1);}
+int mkstemp(char *pattern){return make_temp(pattern,0,0);}
+int mkstemps(char *pattern,int tail){return make_temp(pattern,0,tail);}
+int rt_mkdtemp(char *pattern){return make_temp(pattern,1,0);}
 
 /* Keep cleanup attached to the Windows file object across dup and process
    exit. No second pathname lookup, replacement race or shared data access. */

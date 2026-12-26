@@ -16,4 +16,5 @@ int rand(void);
 void srand(unsigned);
 char *realpath(const char *,char *);
 char *mkdtemp(char *);
+int mkstemps(char *,int);
 int system(const char *);

@@ -41,14 +41,6 @@ void *memccpy(void *dest,const void *source,int stop,size_t size)
     return p?(char *)dest+size:NULL;
 }
 
-char *strcasestr(const char *s,const char *needle)
-{
-    size_t len=strlen(needle);
-    if(!len) return (char *)s;
-    for(;*s;s++) if(!strncasecmp(s,needle,len)) return (char *)s;
-    return NULL;
-}
-
 /* Unsupported Native operations must fail without spawning a host shell. */
 int setpriority(int which,unsigned who,int value)
 {

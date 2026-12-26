@@ -1,6 +1,7 @@
 #pragma once
 #include_next <stdio.h>
 #define L_ctermid 9
+#define P_tmpdir "/tmp"
 char *ctermid(char *);
 off_t ftello(FILE *);
 int fscanf(FILE *restrict,const char *restrict,...);

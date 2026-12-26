@@ -341,6 +341,9 @@ int main(int argc,char **argv)
     CHECK(sigsuspend(&before)<0 && errno==EINTR && hits==3);
     CHECK(!sigprocmask(SIG_SETMASK,&before,NULL));
     CHECK(sigsuspend(&before)<0 && errno==ENOTSUP);
+    struct sigaction once={.sa_handler=receive,.sa_flags=SA_RESETHAND},after;
+    CHECK(!sigaction(SIGUSR1,&once,NULL) && !raise(SIGUSR1) && hits==4);
+    CHECK(!sigaction(SIGUSR1,NULL,&after) && after.sa_handler==SIG_DFL);
     CHECK(kill(-1,0)<0 && errno==ENOTSUP);
     puts("PASS jump, signal mask, pending and invalid requests");
     struct stat st;
@@ -426,6 +429,16 @@ int main(int argc,char **argv)
     CHECK(fgetc(input)=='!' && !fclose(input));
     int made_tmp=!mkdir("tmp",0700);
     CHECK(made_tmp || errno==EEXIST);
+    char template[]="tmp/edit.XXXXXX.txt";
+    CHECK(mkstemps(template,-1)<0 && errno==EINVAL);
+    CHECK(mkstemps(template,INT_MAX)<0 && errno==EINVAL);
+    CHECK(mkstemps(template,3)<0 && errno==EINVAL);
+    char nested[]="tmp/XXXXXX/file";
+    CHECK(mkstemps(nested,5)<0 && errno==EINVAL);
+    int scratch=mkstemps(template,4);
+    CHECK(scratch>=0 && !strcmp(template+sizeof template-5,".txt"));
+    CHECK(!close(scratch) && !unlink(template));
+    CHECK(strcasestr(template,"EdIT.")==template+4 && !strcasestr(template,".exe"));
     for(int i=0;i<48;i++){
         FILE *temp=tmpfile();
         CHECK(temp && fcntl(fileno(temp),F_GETFD)==FD_CLOEXEC);

@@ -52,6 +52,7 @@ assert check('command cat', data=bytes(range(256))*64) == bytes(range(256))*64
 assert check('command wc -l a').split() == [b'2', b'a']
 assert check('command wc -wm',data='\u9999\u6e2f\u3000\u6e2c\u8a66'.encode()).split() == [b'2',b'5']
 check('command pwd', cwd.name.encode())
+check('command ls -la /', b'..')
 check('command basename /a/b', b'b\n')
 check('command dirname /a/b', b'/a\n')
 check('command printenv TERM', b'xterm-256color')

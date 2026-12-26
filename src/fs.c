@@ -916,10 +916,17 @@ static void script_mode(const char *name,struct stat *st,HANDLE h,const Lookup *
 }
 #endif
 
+static int root_parent(const char *name)
+{
+    return name && name[0]=='/' && name[1]=='.' && name[2]=='.' &&
+           (!name[3] || (name[3]=='/' && !name[4]));
+}
+
 int stat(const char *name,struct stat *st)
 {
     /* A virtual mount's root is its own parent for metadata queries.
        No traversal, open or mutation through ".." is authorized here. */
+    if(root_parent(name)) name="/";
     if(name && name[0]=='.' && name[1]=='.' && !name[2] &&
        !init_dir() && location && nixspan_cwd_is_root()==1) name=".";
     if(st && name && !rt_mounts.count && name[0]=='/' && !name[1]){
@@ -1256,6 +1263,7 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
 {
     if(!st) return fail(EFAULT);
     if(name && name[0]=='/') fd=AT_FDCWD;
+    if(flags==AT_SYMLINK_NOFOLLOW && root_parent(name)) return stat("/",st);
     if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && (installed(name) || null_name(name)))))
         return stat(name,st);
     if(!flags){

@@ -310,6 +310,11 @@ int main(int argc,char **argv)
     int drop=openat(-2,removal,O_WRONLY|O_CREAT|O_EXCL,0600);
     CHECK(drop>=0 && !close(drop) && !unlinkat(-2,removal,0));
     CHECK(access(removal,F_OK)<0 && errno==ENOENT);
+    struct stat anchor,parent;
+    CHECK(!stat("/",&anchor) && !lstat("/..",&parent));
+    CHECK(anchor.st_dev==parent.st_dev && anchor.st_ino==parent.st_ino);
+    CHECK(open("/..",O_RDONLY|O_DIRECTORY)<0 && errno==EACCES);
+    CHECK(stat("/../outside",&parent)<0 && errno==EACCES);
     char *exact=getcwd(NULL,strlen(cwd)+1);
     CHECK(exact && !strcmp(cwd,exact));
     CHECK(!getcwd(NULL,strlen(cwd)) && errno==ERANGE);

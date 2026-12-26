@@ -24,13 +24,17 @@ static int tcp_request(int fd,int op,int option,void *data,size_t size)
     }
     HANDLE pipe=files[fd];
     int result;
+    int payload=op==3 || op==11 || op==13 || op==14 || op==17 || op==19 || op==20 ||
+        op==23 || op==25 || op==26 || op==28;
     if(!rt_exchange(pipe,req,sizeof req,1) ||
-       ((op==3 || op==11 || op==13 || op==14) && !rt_exchange(pipe,data,n,1)) ||
+       (payload && !rt_exchange(pipe,data,n,1)) ||
        !rt_exchange(pipe,&result,sizeof result,0)) return fail(EIO);
     if(result<0) return fail(result>=-255?-result:EIO);
-    if((op==2 || op==3) && (ULONG)result>n) return fail(EIO);
+    if((op==2 || op==3 || op==17 || op==18) && (ULONG)result>n) return fail(EIO);
     if((op==7 || op==8) && (result!=19 || size!=19)) return fail(EIO);
-    if((op==2 || op==7 || op==8) && result && !rt_exchange(pipe,data,(ULONG)result,0)) return fail(EIO);
+    if(op==24 && (result!=8 || size!=8)) return fail(EIO);
+    if((op==2 || op==7 || op==8 || op==18 || op==24) &&
+       result && !rt_exchange(pipe,data,(ULONG)result,0)) return fail(EIO);
     return result;
 }
 
@@ -38,7 +42,8 @@ int rt_tcp_control(int fd,int op,int option,void *data,size_t size)
 {
     if(!op) return tcp_fd(fd)?0:fail(valid(fd)?128:EBADF);
     if(op>=11){
-        if(!valid(fd) || object_kind[fd]!=RT_LOCAL || size>124) return fail(EINVAL);
+        if(!valid(fd) || object_kind[fd]!=RT_LOCAL ||
+           size>((op==17 || op==18 || op==26)?4096u:124u)) return fail(EINVAL);
     }else if(size>30) return fail(EINVAL);
     return tcp_request(fd,op,option,data,size);
 }

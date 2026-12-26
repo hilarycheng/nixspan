@@ -58,6 +58,19 @@ static int variable(const WCHAR *s)
     return 1;
 }
 
+/* Preserve the pane identity used to select a tmux session. Never
+   forward the entire Windows environment into the Native shell. */
+static int pane_settings(void)
+{
+    WCHAR server[272]=L"TMUX=",pane[45]=L"TMUX_PANE=";
+    DWORD n=GetEnvironmentVariableW(L"TMUX",server+5,ARRAYSIZE(server)-5);
+    if(!n || n>=ARRAYSIZE(server)-5 || server[5]!='/' || wcspbrk(server+5,L"\r\n")) return 1;
+    n=GetEnvironmentVariableW(L"TMUX_PANE",pane+10,ARRAYSIZE(pane)-10);
+    if(n<2 || n>=ARRAYSIZE(pane)-10 || pane[10]!='%') return 1;
+    for(DWORD i=1;i<n;i++) if(pane[10+i]<'0' || pane[10+i]>'9') return 1;
+    return variable(server) && variable(pane);
+}
+
 static int settings(int interactive)
 {
     WCHAR value[4096]=L"HOME=";
@@ -71,7 +84,7 @@ static int settings(int interactive)
     if(*ns_home() && wcscpy_s(value+5,ARRAYSIZE(value)-5,ns_home())) return 0;
     if(!variable(value) || !variable(L"PATH=/bin") || !variable(L"LANG=C.UTF-8") ||
        !variable(L"HISTFILE=") || !variable(L"INPUTRC=/dev/null") ||
-       !variable(L"SHELL=/bin/bash")) return 0;
+       !variable(L"SHELL=/bin/bash") || !pane_settings()) return 0;
     WCHAR term[32];
     DWORD size=GetEnvironmentVariableW(L"TERM",term,ARRAYSIZE(term));
     int dumb=size==4 && !wcscmp(term,L"dumb");

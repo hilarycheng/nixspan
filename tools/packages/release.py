@@ -19,7 +19,7 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-3'
+RUNTIME_VERSION = '1-4'
 ABI = 'nixspan-runtime=' + RUNTIME_VERSION
 FISH = Path('ports/fish/4.9.3')
 
@@ -303,6 +303,15 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
         'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
+    tmux = BUILD / 'tmux'
+    repo.add('tmux', '3.8a-1', 'Terminal multiplexer', 'ISC', {
+        **pairs(tmux, 'tmux'),
+        'usr/share/doc/tmux/example_tmux.conf': tmux / 'example_tmux.conf',
+        'usr/share/man/man1/tmux.1': tmux / 'tmux.1',
+        'usr/share/licenses/tmux/COPYING': tmux / 'COPYING',
+        'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
+        'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
     repo.add('oh-my-fish', '1.043699af-1', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
@@ -314,7 +323,7 @@ def catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-3', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-4', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 

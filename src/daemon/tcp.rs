@@ -22,11 +22,16 @@ pub fn serve(mut pipe: Pipe) {
     }
     let mut stream = None;
     let mut local = crate::local::Socket::default();
+    let mut pane = crate::pane::Channel::default();
     let mut data = [0; 4096];
     let mut req = [0; 32];
     while pipe.read(&mut req, u32::MAX) {
         let n = u16::from_le_bytes([req[2], req[3]]) as usize;
-        let reply = if stream.is_none() && (local.active() || matches!(req[0], 11..=14)) {
+        let reply = if stream.is_none() && !local.active() && (pane.active() || matches!(req[0], 25 | 26)) {
+            if n > data.len() { break; }
+            let Some(result) = pane.request(&mut pipe, req[0], req[1], &mut data[..n]) else { break; };
+            result
+        } else if stream.is_none() && (local.active() || matches!(req[0], 11..=14 | 19 | 20)) {
             if n > data.len() { break; }
             let Some(result) = local.request(&mut pipe, req[0], req[1], &mut data[..n]) else { break; };
             result
@@ -100,13 +105,13 @@ pub fn serve(mut pipe: Pipe) {
         } else {
             -126
         };
-        if local.active() && req[0] == 3 { data.fill(0); }
+        if matches!(req[0], 3 | 11 | 13 | 14 | 17 | 19 | 20 | 25 | 26) { data.fill(0); }
         if !pipe.send(&mut reply.to_le_bytes()) {
             break;
         }
-        if matches!(req[0], 2 | 7 | 8) && reply > 0 && !pipe.send(&mut data[..reply as usize]) {
+        if matches!(req[0], 2 | 7 | 8 | 18 | 24) && reply > 0 && !pipe.send(&mut data[..reply as usize]) {
             break;
         }
-        if local.active() && req[0] == 2 { data.fill(0); }
+        if (local.active() || pane.active()) && matches!(req[0], 2 | 18) { data.fill(0); }
     }
 }

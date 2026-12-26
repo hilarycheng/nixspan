@@ -18,6 +18,7 @@ pacman -S make pkgconf gawk
 pacman -S rsync
 pacman -S bash-completion
 pacman -S zsh
+pacman -S tmux
 pacman -S nano
 pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
@@ -53,6 +54,13 @@ Removing Zsh keeps your profile and history. The default shell remains unchanged
 In Telnet character mode, Ctrl+C goes to the remote host.
 Press Ctrl+] to open the local `telnet>` prompt. Type `quit` and press Enter to disconnect.
 The single-key `e` command still works.
+
+Run `tmux new -s work` to start a session. Press Ctrl+B, then D to detach.
+After closing the original terminal, open Fish or Bash from the same installation.
+Use `tmux attach -t work` to reconnect. Exit the last pane to stop the server.
+Each server uses a local worker job with a 16-process limit and a 256 MiB budget.
+Panes use Windows pseudoconsoles. Bash and Fish can start a pane directly.
+Other commands run through Bash. Use `tmux kill-session -t work` to close all panes in that session.
 
 ## Scope
 

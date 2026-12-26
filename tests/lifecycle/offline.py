@@ -30,7 +30,7 @@ def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-1')
-    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-3'))
+    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-4'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-1')
     assert not (root / 'bin/ls.exe').exists()
@@ -44,6 +44,11 @@ def smoke(root):
     run(root, 'zsh --version', b'zsh 5.9.2', shell='bash')
     run(root, 'pacman -Qo /bin/zsh.nx.dll', b'owned by zsh')
     run(root, 'pacman -R --noconfirm zsh', b'removing zsh')
+    run(root, 'pacman -S --noconfirm tmux', b'installing tmux')
+    run(root, 'tmux -V', b'tmux 3.8a', shell='bash')
+    run(root, 'pacman -Qo /bin/tmux.nx.dll', b'owned by tmux')
+    run(root, 'pacman -R --noconfirm tmux', b'removing tmux')
+    assert not (root / 'bin/tmux.exe').exists() and not (root / 'bin/tmux.nx.dll').exists()
     assert not (root / 'bin/zsh.exe').exists() and not (root / 'bin/zsh.nx.dll').exists()
     assert profile.read_bytes() == saved
     run(root, 'pacman -S --noconfirm nixspan-tools', b'installing nixspan-tools', timeout=360)

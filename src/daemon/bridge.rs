@@ -17,6 +17,12 @@ unsafe extern "C" {
     fn pool_start(depth: u32) -> i32;
     fn pool_end();
     fn pool_outstanding() -> u32;
+    fn pool_detach(pipe: Raw) -> i32;
+    fn pool_is_server(pipe: Raw) -> i32;
+    fn pool_pane_open(pipe: Raw, size: *const u8) -> Raw;
+    fn pool_pane_start(pane: Raw, pipe: Raw, data: *mut u8, len: u32) -> i32;
+    fn pool_pane_request(pane: Raw, op: u32, flags: u32, data: *mut u8, len: u32) -> i32;
+    fn pool_pane_close(pane: Raw);
     fn pool_hello(key: *mut u8) -> i32;
     fn pool_lease(child: Raw, pipe: Raw, name: *const u16) -> i32;
     fn pool_usage(child: Raw, usage: *mut u64) -> i32;
@@ -59,6 +65,27 @@ impl Drop for Host {
 }
 
 pub struct Pipe(NonNull<c_void>);
+pub struct Pane(NonNull<c_void>);
+// The session mutex serializes all operations including the final close.
+unsafe impl Send for Pane {}
+impl Pane {
+    pub fn open(pipe: &Pipe, size: &[u8; 8]) -> Option<Self> {
+        NonNull::new(unsafe { pool_pane_open(pipe.0.as_ptr(), size.as_ptr()) }).map(Self)
+    }
+    pub fn start(&mut self, pipe: &Pipe, data: &mut [u8]) -> i32 {
+        let Ok(n) = u32::try_from(data.len()) else { return -22 };
+        unsafe { pool_pane_start(self.0.as_ptr(), pipe.0.as_ptr(), data.as_mut_ptr(), n) }
+    }
+    pub fn request(&mut self, op: u8, flags: u8, data: &mut [u8]) -> i32 {
+        let Ok(n) = u32::try_from(data.len()) else { return -22 };
+        unsafe { pool_pane_request(self.0.as_ptr(), op.into(), flags.into(), data.as_mut_ptr(), n) }
+    }
+}
+impl Drop for Pane {
+    fn drop(&mut self) {
+        unsafe { pool_pane_close(self.0.as_ptr()) }
+    }
+}
 unsafe impl Send for Pipe {}
 impl Pipe {
     pub fn listen(first: bool) -> Option<Self> {
@@ -82,6 +109,18 @@ impl Pipe {
     pub fn prove_session(&mut self) -> bool {
         let mut key = [0; 16];
         unsafe { pool_hello(key.as_mut_ptr()) != 0 && self.send(&mut key) }
+    }
+    pub fn is_server(&self) -> bool {
+        unsafe { pool_is_server(self.0.as_ptr()) != 0 }
+    }
+    pub fn detach(&mut self) {
+        let mut ack = [0; 1];
+        if self.prove_session() && self.read(&mut ack, 1000) && ack == [1] {
+            let ok = unsafe { pool_detach(self.0.as_ptr()) } != 0;
+            if self.send(&mut [u8::from(ok)]) {
+                self.read(&mut [0; 1], 1000);
+            }
+        }
     }
     pub fn hello(&mut self) {
         let mut key = [0; 16];

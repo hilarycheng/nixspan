@@ -1015,13 +1015,36 @@ static LONG copy_line(volatile TtyMessage *tty,WCHAR *wide,DWORD n)
     return bytes;
 }
 
+/* An interrupt can terminate a foreground tool before the console host
+   completes its line read. The monitor must be able to reap either first.
+   Keep the buffer private until the reader has exited on every path. */
+static LONG read_tool_line(Launch *child,HANDLE input)
+{
+    ConsoleRead r={.input=input};
+    r.thread=CreateThread(NULL,128*1024,read_console_line,&r,STACK_SIZE_PARAM_IS_A_RESERVATION,NULL);
+    if(!r.thread) return -1;
+    HANDLE waits[]={child->pi.hProcess,r.thread};
+    DWORD status=WaitForMultipleObjects(ARRAYSIZE(waits),waits,FALSE,INFINITE);
+    if(status!=WAIT_OBJECT_0+1){
+        discard_read(&r);
+        return -1;
+    }
+    CloseHandle(r.thread);
+    if((!r.ok || !r.units) && r.error==ERROR_OPERATION_ABORTED){
+        /* The console can cancel this read before the Ctrl handler runs.
+           Let it signal the job before a retry can consume shell input.
+           Keep the wait bounded for unrelated I/O cancellation. */
+        WaitForSingleObject(child->pi.hProcess,100);
+        return TTY_INTERRUPTED;
+    }
+    return r.ok?copy_line(&child->box->message,r.line,r.units):-1;
+}
+
 static LONG serve(Launch *child)
 {
     volatile TtyMessage *tty=&child->box->message;
     ULONG op=tty->op,count=tty->count;
-    WCHAR wide[TTY_CAP];
     char text[TTY_CAP];
-    DWORD n;
     if(count>TTY_CAP) return -1;
     if(op>=TTY_STREAM_READ && op<=TTY_STREAM_POLL) return serve_stream(child,op,count,text);
     if((op==TTY_OUT || op==TTY_ERR) && count) return write_terminal(child,op,count);
@@ -1077,13 +1100,7 @@ static LONG serve(Launch *child)
         if(i==20 || WaitForSingleObject(child->pi.hProcess,5)!=WAIT_TIMEOUT) return -1;
     }
     if(child->reader) return start_read(child,input);
-    /* A processed Ctrl+C can return success and zero characters before
-       the handler signals this group. Preserve Ctrl+D and Ctrl+Z as EOF. */
-    SetLastError(ERROR_SUCCESS);
-    BOOL ok=ReadConsoleW(input,wide,TTY_CAP/3,&n,NULL);
-    if((!ok || !n) && GetLastError()==ERROR_OPERATION_ABORTED) return TTY_INTERRUPTED;
-    if(!ok) return -1;
-    return copy_line(tty,wide,n);
+    return read_tool_line(child,input);
 }
 
 #ifdef NX_LIFE_PARENT

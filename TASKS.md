@@ -162,6 +162,8 @@ remains separate.
 
 ## Additional packages
 
+- [x] Package GNU Make. Check incremental builds, parallel recipes,
+      recursive invocations, failure handling and foreground cancellation.
 - [x] Ship jq, pkgconf, pkg-config and the bzip2 command suite.
       Run the upstream jq tests in both Fish and Bash.
 - [x] Ship curl, wget, ripgrep, telnet and nc. Verify client transfers on
@@ -175,7 +177,6 @@ adding a recipe.
 | Priority | Packages | Use |
 | --- | --- | --- |
 | High | gawk | Process text, logs and JSON in scripts |
-| High | GNU Make | Build packages and locate dependencies |
 | High | rsync | Synchronize directories locally and over SSH |
 | Medium | fzf, fd | Search files and select commands interactively |
 | Medium | bash-completion, man-db, groff | Complete commands and read local manuals |

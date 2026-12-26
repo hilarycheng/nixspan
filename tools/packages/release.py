@@ -195,6 +195,9 @@ def catalogue(repo, work, include_downloads):
     repo.add('pkgconf', '2.5.1-1', 'Package compiler and linker flags', 'ISC', {
         **pairs(BUILD / 'pkgconf', 'pkgconf pkg-config'),
         'usr/share/licenses/pkgconf/COPYING': BUILD / 'pkgconf/COPYING'}, [ABI], ['pkg-config'])
+    repo.add('make', '4.4.1-1', 'GNU Make', 'GPL-3.0-or-later', {
+        **pairs(BUILD / 'make', 'make'),
+        'usr/share/licenses/make/COPYING': BUILD / 'make/COPYING'}, [ABI, 'bash', 'coreutils'])
     repo.add('jq', '1.8.2-1', 'JSON command-line processor', 'MIT', {
         **pairs(BUILD / 'jq', 'jq'),
         'usr/share/licenses/jq/COPYING': BUILD / 'jq/COPYING',

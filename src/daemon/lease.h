@@ -109,13 +109,14 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
     memcpy(ticket.key,session_key,sizeof ticket.key);
     BOOL ok=FALSE;
     if(!ticket.caller || !pin_tool(name,&exe,&lib)) goto done;
-    /* Git and SSH tools fork for hooks, maintenance and transport helpers. Keep the
+    /* Git, SSH and Make fork for hooks, transport helpers and build recipes. Keep the
        entire tree in the original kill-on-close job. Prompt probes and
        other tools retain their one-process limit. */
     BOOL git=!wcscmp(name,L"git") || !wcscmp(name,L"git-upload-pack") ||
              !wcscmp(name,L"git-receive-pack") || !wcscmp(name,L"git-upload-archive");
     git=git || !wcscmp(name,L"git-remote-http") || !wcscmp(name,L"git-remote-https");
-    BOOL helpers=git || !wcscmp(name,L"ssh") || !wcscmp(name,L"sftp") || !wcscmp(name,L"scp");
+    BOOL helpers=git || !wcscmp(name,L"ssh") || !wcscmp(name,L"sftp") || !wcscmp(name,L"scp") ||
+                 !wcscmp(name,L"make");
     if(helpers){
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits;
         if(!QueryInformationJobObject(c->job,JobObjectExtendedLimitInformation,

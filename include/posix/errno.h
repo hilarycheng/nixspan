@@ -41,12 +41,15 @@ int *_errno(void);
 #define EADDRINUSE 100
 #define EADDRNOTAVAIL 101
 #define EAFNOSUPPORT 102
+#define EBADMSG 104
 #define ECONNABORTED 106
 #define EINPROGRESS 112
 #define ECONNREFUSED 107
 #define ECONNRESET 108
 #define EISCONN 113
 #define ELOOP 114
+#define EMSGSIZE 115
+#define ENOBUFS 119
 #define ENOTCONN 126
 #define ENOTSOCK 128
 #define ETIMEDOUT 138

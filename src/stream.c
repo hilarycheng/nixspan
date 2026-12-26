@@ -238,26 +238,33 @@ int feof(FILE *s){return s->eof;}
 int ferror(FILE *s){return s->error;}
 void clearerr(FILE *s){s->eof=s->error=0;}
 
-int fseek(FILE *s,long offset,int origin)
+int fseeko(FILE *s,off_t offset,int origin)
 {
     if(!active(s)) return -1;
     if(s->out && drain(s)) return -1;
+    /* In SEEK_CUR the descriptor has already read past any buffered bytes.
+       Check before subtracting, including an ungetc at INT64_MIN. */
+    if(origin==SEEK_CUR){
+        off_t unread=s->pending;
+        if(!s->memory) unread+=(off_t)(s->end-s->pos);
+        if(offset<INT64_MIN+unread){errno=EOVERFLOW;return -1;}
+        offset-=unread;
+    }
     if(s->memory){
         if(origin!=SEEK_CUR && origin!=SEEK_END && origin!=SEEK_SET){errno=EINVAL;return -1;}
         size_t base=origin==SEEK_CUR?s->pos:origin==SEEK_END?s->end:0;
-        off_t delta=(off_t)offset-(origin==SEEK_CUR?s->pending:0);
-        if(delta< -(off_t)base || delta>(off_t)(s->end-base)){errno=EINVAL;return -1;}
-        s->pos=(size_t)((off_t)base+delta);
+        if(offset< -(off_t)base || offset>(off_t)(s->end-base)){errno=EINVAL;return -1;}
+        s->pos=(size_t)((off_t)base+offset);
     }else{
-        off_t delta=offset;
-        if(origin==SEEK_CUR) delta-=(off_t)(s->end-s->pos)+s->pending;
-        if(lseek(s->fd,delta,origin)<0) return -1;
+        if(lseek(s->fd,offset,origin)<0) return -1;
         s->pos=s->end=0;
     }
     s->pending=0;
     s->eof=0;
     return 0;
 }
+
+int fseek(FILE *s,long offset,int origin){return fseeko(s,offset,origin);}
 
 off_t ftello(FILE *s)
 {

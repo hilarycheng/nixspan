@@ -4,6 +4,13 @@
 #include <sys/time.h>
 typedef long long blkcnt_t;
 typedef unsigned int id_t;
+typedef unsigned int useconds_t;
+typedef long suseconds_t;
+typedef unsigned char u_char;
+typedef unsigned short u_short;
+typedef unsigned int u_int;
+typedef unsigned long u_long;
+typedef char *caddr_t;
 typedef unsigned long long fsblkcnt_t;
 /* Keep the bitmap in sync with the runtime descriptor table. */
 #define FD_SETSIZE 32

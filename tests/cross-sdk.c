@@ -11,6 +11,7 @@
 #include <search.h>
 #include <setjmp.h>
 #include <signal.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -746,6 +747,18 @@ int main(int argc,char **argv)
     CHECK(dirfd(d)>=0 && !closedir(d));
     struct timeval tv;
     CHECK(!gettimeofday(&tv,NULL) && tv.tv_sec>0 && tv.tv_usec>=0 && tv.tv_usec<1000000);
+    struct timeval first={5,999999},second={2,1};
+    timeradd(&first,&second,&first);
+    CHECK(first.tv_sec==8 && !first.tv_usec && timercmp(&first,&second,>));
+    timersub(&first,&second,&second);
+    CHECK(second.tv_sec==5 && second.tv_usec==999999 && timerisset(&second));
+    timerclear(&second);
+    CHECK(!timerisset(&second));
+    char when[27];
+    when[26]='!';
+    CHECK(ctime_r(&tv.tv_sec,when)==when && when[26]=='!' && strlen(when)==25);
+    CHECK(!strcmp(when,ctime(&tv.tv_sec)));
+    CHECK(getpagesize()==sysconf(_SC_PAGESIZE) && getpagesize()>0 && !usleep(10));
     int obsolete[2]={17,23};
     CHECK(!gettimeofday(&tv,obsolete) && tv.tv_sec>0 && obsolete[0]==17 && obsolete[1]==23);
     CHECK(labs(-12345L)==12345L);
@@ -759,7 +772,9 @@ int main(int argc,char **argv)
     CHECK(sscanf("","%u",&port)==EOF && !sscanf("bad","%u",&port));
     FILE *input=fmemopen("34 local!",9,"r");
     CHECK(input && fscanf(input,"%u %5s",&port,label)==2 && port==34 && !strcmp(label,"local"));
-    CHECK(fgetc(input)=='!' && !fclose(input));
+    CHECK(fgetc(input)=='!' && ungetc('?',input)=='?');
+    CHECK(fseeko(input,INT64_MIN,SEEK_CUR)<0 && errno==EOVERFLOW);
+    CHECK(fgetc(input)=='?' && !fseeko(input,-1,SEEK_END) && fgetc(input)=='!' && !fclose(input));
     int made_tmp=!mkdir("tmp",0700);
     CHECK(made_tmp || errno==EEXIST);
     char template[]="tmp/edit.XXXXXX.txt";
@@ -772,6 +787,14 @@ int main(int argc,char **argv)
     CHECK(scratch>=0 && !strcmp(template+sizeof template-5,".txt"));
     CHECK(!close(scratch) && !unlink(template));
     CHECK(strcasestr(template,"EdIT.")==template+4 && !strcasestr(template,".exe"));
+    FILE *large=tmpfile();
+    off_t beyond=INT64_C(4294967321);
+    CHECK(large && !fseeko(large,beyond,SEEK_SET) && ftello(large)==beyond);
+    CHECK(ftell(large)==-1 && errno==EOVERFLOW);
+    CHECK(!fseeko(large,-beyond,SEEK_CUR) && !ftello(large));
+    CHECK(fwrite("read",1,4,large)==4 && !fseeko(large,0,SEEK_SET));
+    CHECK(fgetc(large)=='r' && !fseeko(large,1,SEEK_CUR) && fgetc(large)=='a');
+    CHECK(!fclose(large));
     for(int i=0;i<48;i++){
         FILE *temp=tmpfile();
         CHECK(temp && fcntl(fileno(temp),F_GETFD)==FD_CLOEXEC);

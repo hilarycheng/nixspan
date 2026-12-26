@@ -3,6 +3,7 @@
 #define L_ctermid 9
 #define P_tmpdir "/tmp"
 char *ctermid(char *);
+int fseeko(FILE *,off_t,int);
 off_t ftello(FILE *);
 int fscanf(FILE *restrict,const char *restrict,...);
 int sscanf(const char *restrict,const char *restrict,...);

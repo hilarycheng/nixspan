@@ -42,6 +42,22 @@ def dos2unix(run, here):
     run("dos2unix 'no input'", reject=True)
 
 
+def sevenzip(run, here):
+    assert b'26.06' in run('7z i')
+    path = here / 'binary data'
+    block = bytes(range(256)) * 113
+    path.write_bytes(block)
+    run("7z a -t7z 'test archive.7z' 'binary data'")
+    run("7z t 'test archive.7z'")
+    assert run("7z x -so 'test archive.7z'") == block
+    path.unlink()
+    run("7z x 'test archive.7z'")
+    assert path.read_bytes() == block
+    archive = here / 'test archive.7z'
+    archive.write_bytes(archive.read_bytes()[:32])
+    run("7z t 'test archive.7z'", reject=True)
+
+
 def exercise(root, shell, tool):
     with tempfile.TemporaryDirectory(dir=root / 'tmp', prefix='tools ') as folder:
         env = {k: v for k, v in os.environ.items()
@@ -63,7 +79,7 @@ def exercise(root, shell, tool):
 
 
 if __name__ == '__main__':
-    tools = {'fd': fd, 'fzf': fzf, 'dos2unix': dos2unix}
+    tools = {'fd': fd, 'fzf': fzf, 'dos2unix': dos2unix, '7z': sevenzip}
     root = Path(sys.argv[1]).resolve(strict=True)
     if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
         sys.exit('Use a private test installation')

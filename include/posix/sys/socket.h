@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include <sys/types.h>
+#include <sys/uio.h>
 
 typedef uint16_t sa_family_t;
 typedef unsigned int socklen_t;
@@ -30,6 +31,15 @@ struct sockaddr_storage {
     unsigned char __pad[118];
     uint64_t __align;
 };
+struct msghdr {
+    void *msg_name;
+    socklen_t msg_namelen;
+    struct iovec *msg_iov;
+    size_t msg_iovlen;
+    void *msg_control;
+    size_t msg_controllen;
+    int msg_flags;
+};
 
 int socket(int,int,int);
 int socketpair(int,int,int,int [2]);
@@ -44,3 +54,5 @@ int getsockopt(int,int,int,void *,socklen_t *);
 int setsockopt(int,int,int,const void *,socklen_t);
 ssize_t send(int,const void *,size_t,int);
 ssize_t recv(int,void *,size_t,int);
+ssize_t sendmsg(int,const struct msghdr *,int);
+ssize_t recvmsg(int,struct msghdr *,int);

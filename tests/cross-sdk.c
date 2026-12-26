@@ -102,6 +102,12 @@ static int child_notifications(void)
 
 static int process_ticks(void)
 {
+    struct timespec res;
+    CHECK(clock_getres(-1,NULL)==-1 && errno==EINVAL);
+    CHECK(!clock_getres(CLOCK_REALTIME,NULL) && !clock_getres(CLOCK_REALTIME,&res));
+    CHECK(res.tv_sec==0 && res.tv_nsec>0 && res.tv_nsec<1000000000 && !(res.tv_nsec%100));
+    CHECK(!clock_getres(CLOCK_MONOTONIC,&res) && !res.tv_sec && res.tv_nsec>0 && res.tv_nsec<1000000000);
+    CHECK(CLOCKS_PER_SEC==1000000 && clock()>=0);
     struct tms before,after;
     clock_t start=times(&before);
     long rate=sysconf(_SC_CLK_TCK);
@@ -117,6 +123,7 @@ static int process_ticks(void)
             now=times(&cpu);
             if(now<start || now-start>rate*5) _exit(62);
         }
+        if(clock()<(cpu.tms_utime+cpu.tms_stime)*(CLOCKS_PER_SEC/rate)) _exit(63);
         _exit(0);
     }
     int status;

@@ -162,6 +162,8 @@ remains separate.
 
 ## Additional packages
 
+- [x] Package GNU Awk as gawk alongside One True AWK. Exercise CSV input,
+      UTF-8 text, arrays, regular expressions and upstream regression cases.
 - [x] Package GNU Make. Check incremental builds, parallel recipes,
       recursive invocations, failure handling and foreground cancellation.
 - [x] Ship jq, pkgconf, pkg-config and the bzip2 command suite.
@@ -176,7 +178,6 @@ adding a recipe.
 
 | Priority | Packages | Use |
 | --- | --- | --- |
-| High | gawk | Process text, logs and JSON in scripts |
 | High | rsync | Synchronize directories locally and over SSH |
 | Medium | fzf, fd | Search files and select commands interactively |
 | Medium | bash-completion, man-db, groff | Complete commands and read local manuals |

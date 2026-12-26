@@ -1,5 +1,10 @@
 #pragma once
 #include_next <stdlib.h>
+typedef struct { long long quot,rem; } lldiv_t;
+static inline lldiv_t lldiv(long long n,long long d)
+{
+    return (lldiv_t){n/d,n%d};
+}
 long labs(long);
 #include <wchar.h>
 #define mktemp nx_mktemp

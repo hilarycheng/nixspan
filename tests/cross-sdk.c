@@ -271,6 +271,8 @@ int main(int argc,char **argv)
     CHECK(!nanosleep(&tiny,NULL));
     tiny.tv_nsec=-1;
     CHECK(nanosleep(&tiny,NULL)==-1 && errno==EINVAL);
+    lldiv_t before_epoch=lldiv(-42949672961LL,10000000LL);
+    CHECK(before_epoch.quot==-4294 && before_epoch.rem==-9672961);
     CHECK(sizeof(wchar_t)==4 && !addresses() && !wide() && !checked_strings());
     CHECK(!access(".",F_OK) && !eaccess(".",R_OK|X_OK));
     CHECK(access(".",8)<0 && errno==EINVAL);

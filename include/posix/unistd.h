@@ -5,6 +5,8 @@
 #undef environ
 extern char **environ;
 int getpagesize(void);
+int getdtablesize(void);
+void closefrom(int);
 int usleep(useconds_t);
 int execl(const char *,const char *,...);
 int execlp(const char *,const char *,...);

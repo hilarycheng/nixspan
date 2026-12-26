@@ -263,6 +263,7 @@ wchar_t *wmemchr(const wchar_t *s,wchar_t c,size_t n)
     for(size_t i=0;i<n;i++) if(s[i]==c) return (wchar_t *)(s+i);
     return NULL;
 }
+wint_t btowc(int byte){return (unsigned)byte<128?(wint_t)byte:WEOF;}
 int wctob(wint_t c){return c<128?(int)c:-1;}
 wchar_t *nx_wcscpy(wchar_t *out,size_t bytes,const wchar_t *src)
 {

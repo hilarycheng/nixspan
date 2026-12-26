@@ -212,21 +212,17 @@ char *strsignal(int);
 char *strtok(char *,const char *);
 typedef off_t off64_t;
 #define c32iscntrl iswcntrl
-struct lconv {char *decimal_point,*thousands_sep,*grouping;};
-struct lconv *localeconv(void);
+#include <locale.h>
 #define IFTODT(x) (((x)>>12)&15)
 typedef long long blksize_t;
 #define vzprintf(f,a) vfprintf(stdout,f,a)
 #define vfzprintf vfprintf
 #define vaszprintf vasprintf
-#define btowc(c) ((unsigned)(c)<128?(unsigned)(c):(unsigned)-1)
 int nanosleep(const struct timespec *,struct timespec *);
 #define _GL_DT_NOTDIR 32
 #define HAVE_LOCALE_H 1
 #define HAVE_NANOSLEEP 1
 #include <wchar.h>
-wint_t fgetwc(FILE *);
-wint_t fputwc(wchar_t,FILE *);
 #define secure_getenv getenv
 
 #include <strings.h>

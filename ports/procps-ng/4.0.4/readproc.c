@@ -224,7 +224,6 @@ struct meminfo_result *procps_meminfo_get(struct meminfo_info *info,enum meminfo
     return &info->value;
 }
 
-char *nl_langinfo(int item){return item==1?"UTF-8":"";}
 char *nx_ctime(const time_t *value)
 {
     static char text[32];

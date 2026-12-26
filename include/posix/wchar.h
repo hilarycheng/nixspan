@@ -26,6 +26,15 @@ int wcsncmp(const wchar_t *,const wchar_t *,size_t);
 wchar_t *wmemchr(const wchar_t *,wchar_t,size_t);
 wchar_t *wmemset(wchar_t *,wchar_t,size_t);
 wchar_t *wmemcpy(wchar_t *restrict,const wchar_t *restrict,size_t);
+wint_t btowc(int);
 int wctob(wint_t);
 wchar_t *nx_wcscpy(wchar_t *,size_t,const wchar_t *);
 #define wcscpy(d,s) nx_wcscpy((d),__builtin_object_size((d),1),(s))
+
+struct nx_stream;
+wint_t fgetwc(struct nx_stream *);
+wint_t fputwc(wchar_t,struct nx_stream *);
+wint_t getwc(struct nx_stream *);
+wint_t putwc(wchar_t,struct nx_stream *);
+wint_t getwchar(void);
+wint_t putwchar(wchar_t);

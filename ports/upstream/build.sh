@@ -40,11 +40,14 @@ prepare_external(){
         sed-4.9/{COPYING,basicdefs.h,sed,lib}
     upstream_source findutils 4.11.0 bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd \
         findutils-4.11.0/{COPYING,find,lib,gl/lib}
-    local program units=() target
+    local program units=() target private=()
     for program in grep sed find; do
         support=()
+        private=()
         if [[ $program == grep ]]; then
             dir=$work/grep-3.12
+            # grep's own search.h must precede the POSIX search tree API.
+            private=(-I"$dir/src")
             units=(src/grep src/{dfasearch,kwsearch,kwset,searchutils} lib/{colorize-posix,dfa,localeinfo})
         elif [[ $program == sed ]]; then
             dir=$work/sed-4.9
@@ -62,7 +65,7 @@ prepare_external(){
             else
                 support+=("$target")
             fi
-            "${compiler[0]}" -I"ports/upstream/$program" "${compiler[@]:1}" \
+            "${compiler[0]}" -I"ports/upstream/$program" "${private[@]}" "${compiler[@]:1}" \
                 -I"$dir" -I"$dir/lib" -I"$dir/src" -I"$dir/sed" -I"$dir/find" -I"$dir/gl/lib" "$dir/$name.c" -o "$target"
         done
         "$tools/llvm-lib.exe" /out:"$obj/$program.lib" "${support[@]}"

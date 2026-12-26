@@ -180,6 +180,13 @@ int sigsuspend(const sigset_t *mask)
     return -1;
 }
 
+int pause(void)
+{
+    /* Wait for a supported signal without changing the calling mask. */
+    sigset_t mask=blocked;
+    return sigsuspend(&mask);
+}
+
 _Noreturn void siglongjmp(sigjmp_buf state,int value)
 {
     if(state->saved) blocked=maskable(state->mask);

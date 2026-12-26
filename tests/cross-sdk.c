@@ -129,8 +129,8 @@ static int process_ticks(void)
 static int child_signals(void)
 {
     CHECK(signal(SIGUSR1,record_user)==SIG_DFL && signal(SIGUSR2,record_user)==SIG_DFL);
-    pid_t children[2];
-    for(int i=0;i<2;i++){
+    pid_t children[3];
+    for(int i=0;i<3;i++){
         children[i]=fork();
         CHECK(children[i]>=0);
         if(!children[i]){
@@ -138,13 +138,16 @@ static int child_signals(void)
             if(i && (kill(children[0],SIGUSR2)!=-1 || errno!=ESRCH)) _exit(82);
             sigset_t empty;
             sigemptyset(&empty);
-            int rc=i?sigsuspend(&empty):poll(NULL,0,3000);
+            sigset_t mask=empty;
+            if(i==2 && (sigaddset(&mask,SIGUSR1) || sigprocmask(SIG_SETMASK,&mask,NULL))) _exit(85);
+            int rc=i==2?pause():i?sigsuspend(&empty):poll(NULL,0,3000);
             if(rc!=-1 || errno!=EINTR) _exit(83);
+            if(i==2 && (sigprocmask(SIG_SETMASK,NULL,&empty) || empty!=mask)) _exit(86);
             _exit(notice==(i?SIGUSR2:SIGUSR1)?0:84);
         }
     }
-    CHECK(!kill(children[1],SIGUSR2) && !kill(children[0],SIGUSR1));
-    for(int i=0;i<2;i++){
+    CHECK(!kill(children[2],SIGUSR2) && !kill(children[1],SIGUSR2) && !kill(children[0],SIGUSR1));
+    for(int i=0;i<3;i++){
         int status;
         CHECK(waitpid(children[i],&status,0)==children[i] && WIFEXITED(status) && !WEXITSTATUS(status));
         CHECK(kill(children[i],SIGUSR1)<0 && errno==ESRCH);
@@ -861,6 +864,9 @@ int main(int argc,char **argv)
     when[26]='!';
     CHECK(ctime_r(&tv.tv_sec,when)==when && when[26]=='!' && strlen(when)==25);
     CHECK(!strcmp(when,ctime(&tv.tv_sec)));
+    clockid_t id=CLOCK_MONOTONIC;
+    struct timespec stamp;
+    CHECK(!clock_gettime(id,&stamp) && stamp.tv_nsec>=0 && stamp.tv_nsec<1000000000);
     CHECK(getpagesize()==sysconf(_SC_PAGESIZE) && getpagesize()>0 && !usleep(10));
     int obsolete[2]={17,23};
     CHECK(!gettimeofday(&tv,obsolete) && tv.tv_sec>0 && obsolete[0]==17 && obsolete[1]==23);

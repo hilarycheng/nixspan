@@ -8,6 +8,7 @@ int getpagesize(void);
 int getdtablesize(void);
 void closefrom(int);
 int usleep(useconds_t);
+int pause(void);
 int execl(const char *,const char *,...);
 int execlp(const char *,const char *,...);
 int setuid(uid_t);

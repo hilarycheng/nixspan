@@ -1,0 +1,50 @@
+"""Exercise installed console tools through the same command paths as a user."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def fd(run, here):
+    assert b'fd 10.5.2' in run('fd --version')
+    folder = here / 'test files'
+    folder.mkdir()
+    (folder / '香港.txt').write_bytes(b'yes')
+    (folder / '.hidden.txt').write_bytes(b'hidden')
+    (folder / 'skip.log').write_bytes(b'skip')
+    found = run("fd --color never -t f -e txt . 'test files'").decode().splitlines()
+    assert len(found) == 1 and Path(found[0]).name == '香港.txt', found
+    found = run("fd --hidden --color never -e txt . 'test files'").decode().splitlines()
+    assert sorted(Path(f).name for f in found) == ['.hidden.txt', '香港.txt'], found
+    run("fd '['", reject=True)
+
+
+def exercise(root, shell, tool):
+    with tempfile.TemporaryDirectory(dir=root / 'tmp', prefix='tools ') as folder:
+        env = {k: v for k, v in os.environ.items()
+               if k.upper() in ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
+        env.update(PATH='/bin', TERM='xterm-256color', LANG='C.UTF-8', TEMP=folder, TMP=folder)
+        args = [root / 'bin' / (shell + '.exe')]
+        if shell == 'fish':
+            args.extend(['-N', '-P'])
+
+        def run(command, payload=b'', reject=False):
+            p = subprocess.run([*args, '-c', command], cwd=folder, env=env, input=payload,
+                               timeout=25, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            ok = 0 < p.returncode < 125 if reject else p.returncode == 0
+            assert ok, (shell, command, p.returncode, p.stdout[:250], p.stderr[:320])
+            print('PASS', shell, ascii(command), flush=True)
+            return p.stdout
+
+        tool(run, Path(folder))
+
+
+if __name__ == '__main__':
+    tools = {'fd': fd}
+    root = Path(sys.argv[1]).resolve(strict=True)
+    if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
+        sys.exit('Use a private test installation')
+    for shell in ('fish', 'bash'):
+        for name in sys.argv[2:] or tools:
+            exercise(root, shell, tools[name])

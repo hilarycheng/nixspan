@@ -5,7 +5,7 @@ utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 date hostname whoami ps reset clear tty stty kill pgrep pkill top htop
                 which env printf xargs yes seq tee time timeout watch nohup
                 ln readlink realpath stat du df tree file mktemp chmod chown
-                diff patch less more column nl tac xxd od base64 rg
+                diff patch less more column nl tac xxd od base64 rg fd
                 id groups uptime free nproc lsof curl wget ping nc telnet
                 tar gzip gunzip zip unzip xz unxz xzcat xzdec lzmadec lzmainfo brotli zstd unzstd zstdcat
                 awk md5sum sha256sum)
@@ -27,7 +27,7 @@ local_source(){
         tar|gzip|gunzip|zip|unzip|xz|unxz|xzcat|xzdec|lzmadec|lzmainfo|brotli|zstd|unzstd|zstdcat) echo console ;;
         awk) echo console ;;
         curl|wget|ping|nc|telnet|htop) echo console ;;
-        diff|patch|less|rg) echo console ;;
+        diff|patch|less|rg|fd) echo console ;;
         xargs|time|timeout|watch) echo run ;;
         *) return 1 ;;
     esac

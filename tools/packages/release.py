@@ -161,6 +161,8 @@ def catalogue(repo, work, include_downloads):
             ['procps', 'LIB.procps'], provides=['procps', 'top'])
     utility('htop', '3.5.3', 'htop', 'Interactive Windows process viewer',
             console='htop.exe htop-LICENSE', license_id='GPL-2.0-or-later')
+    utility('fd', '10.5.2', 'fd', 'Find files by name or type', console='fd.exe fd-LICENSE',
+            license_id='MIT')
     utility('nixspan-utils', '1', 'clear reset lsof time timeout watch xargs tar ping',
             'Nixspan tools and bindings for Windows tar and ping', license_id='MIT')
     for pkg, version, command, source in [

@@ -5,7 +5,7 @@ import re
 import subprocess
 
 SYSTEM = frozenset("""
-    advapi32 bcrypt bcryptprimitives comdlg32 crypt32 dbghelp gdi32 iphlpapi kernel32
+    advapi32 bcrypt bcryptprimitives combase comdlg32 crypt32 dbghelp gdi32 iphlpapi kernel32
     msvcrt ncrypt normaliz ntdll ole32 oleaut32 psapi rpcrt4 secur32 shell32 shlwapi
     user32 userenv ucrtbase version winmm wldap32 ws2_32
 """.split())

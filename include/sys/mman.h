@@ -12,7 +12,10 @@
 #define PROT_READ 1
 #define PROT_WRITE 2
 #define PROT_EXEC 4
+#define MS_ASYNC 1
+#define MS_SYNC 4
 
 void *mmap(void *,size_t,int,int,int,off_t);
 int munmap(void *,size_t);
 int mprotect(void *,size_t,int);
+int msync(void *,size_t,int);

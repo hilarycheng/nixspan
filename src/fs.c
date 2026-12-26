@@ -871,7 +871,9 @@ static const char *bin_alias(const char *name)
 static int installed(const char *name)
 {
     name=bin_alias(name);
-    return rt_shell_image && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
+    /* A package manager must see actual /bin files, including an unmatched
+       module or a conflicting non-image file. Shell lookup hides both. */
+    return !prefix_only && rt_shell_image && name && name[0]=='/' && name[1]=='b' && name[2]=='i' &&
            name[3]=='n' && (!name[4] || name[4]=='/');
 }
 static int bin_directory(const char *name)
@@ -1886,7 +1888,7 @@ static int image_file(HANDLE h){return check_image(h,IMAGE_SUBSYSTEM_NATIVE);}
 /* Only the mounted SDK has a supervising Windows console host. */
 int rt_console_image(const char *name,WCHAR *out,struct stat *st)
 {
-    if(!rt_mounts.count || !rt_shell_image || !name || installed(name) || null_name(name)) return 0;
+    if(prefix_only || !rt_mounts.count || !rt_shell_image || !name || installed(name) || null_name(name)) return 0;
     size_t n=strlen(name);
     if(!n || n>=MAX_PATH || init_dir()) return 0;
     WCHAR target[MAX_PATH+4];

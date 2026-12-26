@@ -1,0 +1,33 @@
+#pragma once
+#define _GNU_SOURCE 1
+#define PACKAGE "pacman"
+#define PACKAGE_VERSION "7.1.0"
+#define LIB_VERSION "16.0.0"
+#define LOCALEDIR "/usr/share/locale"
+#define SCRIPTLET_SHELL "/bin/bash"
+#define LDCONFIG "/sbin/ldconfig"
+#define SYSHOOKDIR "/usr/share/libalpm/hooks/"
+#define CONFFILE "/etc/pacman.conf"
+#define DBPATH "/var/lib/pacman/"
+#define GPGDIR "/etc/pacman.d/gnupg/"
+#define LOGFILE "/var/log/pacman.log"
+#define CACHEDIR "/var/cache/pacman/pkg/"
+#define HOOKDIR "/etc/pacman.d/hooks/"
+#define ROOTDIR "/"
+#define HAVE_LIBCURL 1
+#define HAVE_LIBSSL 1
+#define HAVE_SYS_PARAM_H 1
+#define HAVE_SYS_STATVFS_H 1
+#define HAVE_GETMNTINFO 1
+#define HAVE_GETMNTINFO_STATVFS 1
+#define HAVE_SYS_TYPES_H 1
+#define HAVE_TERMIOS_H 1
+#define HAVE_STRNDUP 1
+#define HAVE_STRNLEN 1
+#define HAVE_STRSEP 1
+#define HAVE_STRUCT_STAT_ST_BLKSIZE 1
+#define HAVE_STRUCT_STATVFS_F_FLAG 1
+#define FSSTATSTYPE struct statvfs
+#define LIBARCHIVE_STATIC 1
+#define CURL_STATICLIB 1
+#define _GL_CONFIG_H_INCLUDED 1

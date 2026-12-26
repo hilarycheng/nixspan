@@ -1,0 +1,7 @@
+#!/bin/sh
+# venv copies this text launcher. The installed interpreter stays in /bin.
+case "$0" in
+    /*) launcher=$0 ;;
+    *)  launcher=$PWD/$0 ;;
+esac
+__PYVENV_LAUNCHER__="$launcher" exec /bin/python "$@"

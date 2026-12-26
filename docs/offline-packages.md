@@ -16,7 +16,7 @@ pacman -S coreutils procps-ng htop telnet
 pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
 pacman -S nano
-pacman -S fd
+pacman -S fd fzf
 pacman -Q
 pacman -Qo /bin/ls.exe
 ```

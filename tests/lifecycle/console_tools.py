@@ -20,6 +20,14 @@ def fd(run, here):
     run("fd '['", reject=True)
 
 
+def fzf(run, here):
+    assert b'0.74.5' in run('fzf --version')
+    text = 'item1\nnew file\n香港\n'.encode()
+    assert run('fzf -f 港', text).splitlines() == ['香港'.encode()]
+    assert run("printf 'one\\ntwo\\nthree\\n' | fzf --filter=tw").splitlines() == [b'two']
+    run('fzf --filter=absent', text, reject=True)
+
+
 def exercise(root, shell, tool):
     with tempfile.TemporaryDirectory(dir=root / 'tmp', prefix='tools ') as folder:
         env = {k: v for k, v in os.environ.items()
@@ -41,7 +49,7 @@ def exercise(root, shell, tool):
 
 
 if __name__ == '__main__':
-    tools = {'fd': fd}
+    tools = {'fd': fd, 'fzf': fzf}
     root = Path(sys.argv[1]).resolve(strict=True)
     if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
         sys.exit('Use a private test installation')

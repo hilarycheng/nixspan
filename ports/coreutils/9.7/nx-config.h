@@ -64,6 +64,8 @@ int fchdir(int);
 #define HAVE_ISWCNTRL 1
 #define HAVE_FCNTL_H 1
 #define HAVE_FSTAT 1
+#define HAVE_FCHMOD 1
+#define HAVE_FCHOWN 1
 #define HAVE_STRUCT_TIMESPEC 1
 #define HAVE_STRERROR 1
 #define HAVE_DECL_STRERROR 1
@@ -155,6 +157,7 @@ const char *getprogname(void);
 int getpagesize(void);
 ssize_t copy_file_range(int,off_t *,int,off_t *,size_t,int);
 #define GNULIB_CHOWNAT 1
+#define GNULIB_CHMODAT 1
 #define PROMOTED_MODE_T unsigned int
 #define GNULIB_FD_SAFER_FLAG 1
 int fchownat(int,const char *,uid_t,gid_t,int);
@@ -246,7 +249,6 @@ void explicit_bzero(void *,size_t);
 #define LINK_FOLLOWS_SYMLINKS 0
 #define GNULIB_AREADLINKAT_WITH_SIZE 1
 char *canonicalize_file_name(const char *);
-int lchmodat(int,const char *,mode_t);
 int mknodat(int,const char *,mode_t,dev_t);
 int mkfifoat(int,const char *,mode_t);
 

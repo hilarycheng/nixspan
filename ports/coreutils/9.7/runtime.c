@@ -46,8 +46,7 @@ size_t strxfrm(char *dst,const char *src,size_t n)
 
 void explicit_bzero(void *s,size_t n)
 {
-    volatile unsigned char *p=s;
-    while(n--) *p++=0;
+    memset_explicit(s,0,n);
 }
 
 static int exec_args(const char *file,const char *arg,va_list rest,int search)
@@ -81,8 +80,5 @@ int execlp(const char *file,const char *arg,...)
 
 #include <fcntl.h>
 #include <sys/stat.h>
-int lchmodat(int fd,const char *name,mode_t mode){
-    return fchmodat(fd,name,mode,AT_SYMLINK_NOFOLLOW);
-}
 int mkfifoat(int fd,const char *name,mode_t mode){errno=ENOTSUP;return -1;}
 int mknodat(int fd,const char *name,mode_t mode,dev_t dev){errno=ENOTSUP;return -1;}

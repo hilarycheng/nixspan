@@ -68,6 +68,13 @@ void *memmove(void *dest,const void *src,size_t n)
     return dest;
 }
 
+void *memset_explicit(void *dest,int c,size_t n)
+{
+    volatile unsigned char *p=dest;
+    for(size_t i=0;i<n;i++) p[i]=(unsigned char)c;
+    return dest;
+}
+
 void *memset(void *dest,int c,size_t n)
 {
 #ifdef __clang__

@@ -2220,6 +2220,9 @@ int fsync(int fd)
     return s<0?error(s):0;
 }
 
+/* Flush the existing descriptor. Windows also commits its metadata. */
+int fdatasync(int fd){return fsync(fd);}
+
 int ftruncate(int fd,off_t length)
 {
     if(length<0) return fail(EINVAL);

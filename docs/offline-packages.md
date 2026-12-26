@@ -74,6 +74,14 @@ See the [coreutils recipe](../ports/coreutils/9.7/build.sh) for the exact list.
 The process view and signal targets reflect the current Nixspan session.
 Windows still checks the account token and file permissions.
 
+Coreutils 9.7-3 includes 88 GNU programs. Install it with `pacman -S coreutils`.
+Use `/bin/test` to select the GNU utility explicitly. Shell builtins can take precedence.
+The `logname` command requires a terminal. The displayed account is the Nixspan session identity.
+Use `dd conv=fdatasync` for a file flush. Direct and synchronous open flags are unavailable.
+GNU `install` copies files and creates directories. Unix modes do not replace Windows ACLs.
+The ordinary worker limit still applies, and this package supplies no external `strip` command.
+GNU `expr` requires a `size_t` that fits in an unsigned long. Windows x64 uses different widths.
+
 GNU Make uses the bundled Bash for `/bin/sh`. Start with `make -j2`.
 The Windows job allows up to 16 processes including Make, shells and helpers.
 Recursive Make does not share parallel slots through a jobserver.

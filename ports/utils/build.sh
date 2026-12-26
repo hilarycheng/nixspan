@@ -8,7 +8,9 @@ utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 diff patch less more column nl tac xxd od base64 rg fd fzf vim nvim dos2unix unix2dos 7z
                 id groups uptime free nproc lsof curl wget ping nc telnet
                 tar gzip gunzip zip unzip xz unxz xzcat xzdec lzmadec lzmainfo brotli zstd unzstd zstdcat
-                awk md5sum sha256sum)
+                awk md5sum sha256sum
+                arch b2sum base32 basenc cksum csplit dd dir dircolors fmt install logname numfmt pr
+                sha1sum sha224sum sha384sum sha512sum shuf sum test truncate vdir)
 
 utility_licenses=(COPYING.coreutils COPYING.diffutils COPYING.find COPYING.grep COPYING.sed COPYING.rev COPYING.binutils COPYING.column COPYING.file COPYING.more COPYING.xxd COPYING.tree COPYING.which COPYING.procps COPYING.LIB.procps)
 
@@ -61,7 +63,12 @@ port_libs(){
                 sed|find|tree|which|column|file) libs+=("$obj/$1.lib") ;;
             esac
             libs+=("$obj/gnu.lib") ;;
-        gnu) libs=("$obj/gnu.lib") ;;
+        gnu)
+            case $1 in
+                arch) libs+=("$obj/uname.o") ;;
+                dir|vdir) libs+=("$obj/ls.o") ;;
+            esac
+            libs+=("$obj/gnu.lib") ;;
     esac
 }
 

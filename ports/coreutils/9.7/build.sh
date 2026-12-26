@@ -1,5 +1,6 @@
 gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
-    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du sort split printf seq cp mv ln df stat)
+    pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du sort split printf seq cp mv ln df stat
+    arch b2sum base32 basenc cksum csplit dd dir dircolors fmt install logname numfmt pr sha1sum sha224sum sha384sum sha512sum shuf sum test truncate vdir)
 external_programs=(cmp rev grep sed find strings xxd tree which column file more)
 
 # Use the Native linker and PE checks shared by the other utilities.
@@ -53,8 +54,11 @@ gnu_prepare()(
         c-strtold cl-strtold heap mkostemp pthread-cond pthread-mutex pthread-thread rand-isaac randread
         strnumcmp unicodeio unistr/u8-uctomb xstrtold
         areadlinkat-with-size backup-find backup-rename backupfile buffer-lcm hash-triple
-        qset-acl renameatu same savedir set-acl targetdir unlinkdir utimecmp fsusage xasprintf xvasprintf)
-    local units=(src/format.c ports/procps-ng/4.0.4/term/float.c "$recipe/platform.c" "$recipe/runtime.c" "$recipe/traversal.c" src/posix/{checked,clock,locale,process,scan,select,signals,strcasestr,strings,termios,utf8,wcstok,wide_io}.c
+        qset-acl renameatu same savedir set-acl targetdir unlinkdir utimecmp fsusage xasprintf xvasprintf
+        base32 chmodat crc gethrxtime randint randperm read-file sha1 sha1-stream sha512 sha512-stream
+        skipchars sm3 sm3-stream strintcmp)
+    local units=(src/format.c ports/procps-ng/4.0.4/term/float.c "$recipe/platform.c" "$recipe/runtime.c" "$recipe/traversal.c" src/posix/{checked,clock,locale,process,scan,select,session,signals,strcasestr,strings,termios,utf8,wcstok,wide_io}.c
+        "$src/src"/{blake2/blake2b-ref,blake2/b2sum,cksum,crctab,sum}.c
         "$src/src"/{chown-chown,chown-core,copy,cp-hash,force-link,find-mount-point,expand-common,group-list,iopoll,ls-ls,operand2sig,temp-stream,prog-fprintf,relpath,remove,show-date,set-fields,uname-uname}.c)
     for unit in "${lib[@]}"; do units+=("$src/lib/$unit.c"); done
     # Keep main objects out of the archive even when a gnulib file shares a name.
@@ -66,15 +70,29 @@ gnu_prepare()(
             if [[ $unit == */fts.c ]]; then flags=(-Dfts_open=nx_gnulib_fts_open); fi
             if [[ $unit == */savewd.c ]]; then flags=(-DNX_SAVEWD); fi
             if [[ $unit == */exclude.c ]]; then flags=(-DGNULIB_MCEL_PREFER=1); fi
+            if [[ $unit == */blake2/*.c ]]; then flags=(-DHAVE_CONFIG_H); fi
             dest="$work/${unit##*/}.obj"
             members+=("$dest")
         else
             dest="$obj/$unit.o"
             case $unit in
                 kill) flags=(-Dkill=nx_utility_kill); unit="$src/src/kill.c" ;;
-                base64) flags=(-DBASE_TYPE=64); unit="$src/src/basenc.c" ;;
-                md5sum) flags=(-DHASH_ALGO_MD5=1); unit="$src/src/digest.c" ;;
-                sha256sum) flags=(-DHASH_ALGO_SHA256=1); unit="$src/src/digest.c" ;;
+                arch) unit="$src/src/uname-arch.c" ;;
+                dir|vdir) unit="$src/src/ls-$unit.c" ;;
+                base32|base64) flags=(-DBASE_TYPE="${unit#base}"); unit="$src/src/basenc.c" ;;
+                basenc) flags=(-DBASE_TYPE=42); unit="$src/src/basenc.c" ;;
+                md5sum|sha*sum|sum|cksum|b2sum)
+                    local hash=${unit%sum}
+                    case $unit in
+                        b2sum) hash=blake2 ;;
+                        sum|cksum) hash=$unit ;;
+                    esac
+                    flags=(-DHASH_ALGO_${hash^^}=1 -DHAVE_CONFIG_H)
+                    unit="$src/src/digest.c" ;;
+                dd)
+                    # GNU dd rejects unsupported open flags when their value is zero.
+                    flags=(-DO_DIRECT=0 -DO_DSYNC=0 -DO_NOATIME=0 -DO_NOLINKS=0 -DO_RSYNC=0 -DO_SYNC=0 -DO_TEXT=0)
+                    unit="$src/src/dd.c" ;;
                 *) unit="$src/src/$unit.c" ;;
             esac
         fi

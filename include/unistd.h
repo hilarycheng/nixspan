@@ -59,6 +59,7 @@ ssize_t readlink(const char *,char *,size_t);
 int rmdir(const char *);
 int link(const char *,const char *);
 int fsync(int);
+int fdatasync(int);
 int ftruncate(int,off_t);
 int unlink(const char *);
 int unlinkat(int,const char *,int);

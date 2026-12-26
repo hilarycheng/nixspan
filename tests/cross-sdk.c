@@ -38,6 +38,12 @@ static jmp_buf basic;
 static sigjmp_buf saved;
 static volatile sig_atomic_t hits;
 static void receive(int n){if(n==SIGUSR1) ++hits;}
+static int handler_mask;
+static void read_mask(int n)
+{
+    sigset_t mask;
+    handler_mask=sigprocmask(SIG_SETMASK,NULL,&mask)?-1:sigismember(&mask,n);
+}
 static volatile sig_atomic_t notice;
 static void record_user(int n){notice=n;}
 
@@ -404,7 +410,8 @@ static int file_mask(void)
 {
     int dir=open(".",O_DIRECTORY);
     int fd=open("existing",O_WRONLY|O_CREAT|O_EXCL,0666);
-    CHECK(dir>=0 && fd>=0 && !close(fd));
+    CHECK(dir>=0 && fd>=0 && write(fd,"x",1)==1 && !fdatasync(fd) && !close(fd));
+    CHECK(fdatasync(fd)<0 && errno==EBADF);
     CHECK(umask(0222)==0077);
     struct stat st;
     fd=open("existing",O_WRONLY|O_CREAT,0666);
@@ -1015,6 +1022,16 @@ int main(int argc,char **argv)
     struct sigaction once={.sa_handler=receive,.sa_flags=SA_RESETHAND},after;
     CHECK(!sigaction(SIGUSR1,&once,NULL) && !raise(SIGUSR1) && hits==4);
     CHECK(!sigaction(SIGUSR1,NULL,&after) && after.sa_handler==SIG_DFL);
+    struct sigaction mask_action={.sa_handler=read_mask};
+    CHECK(!sigaction(SIGUSR1,&mask_action,NULL) && !raise(SIGUSR1) && handler_mask==1);
+    mask_action.sa_flags=SA_NODEFER;
+    CHECK(!sigaction(SIGUSR1,&mask_action,NULL) && !raise(SIGUSR1) && handler_mask==0);
+    mask_action.sa_mask=mask;
+    CHECK(!sigaction(SIGUSR1,&mask_action,NULL) && !raise(SIGUSR1) && handler_mask==1);
+    CHECK(!sigaction(SIGUSR1,&after,NULL));
+    unsigned char clear[5]={1,2,3,4,5};
+    CHECK(memset_explicit(clear+1,0x1aa,3)==clear+1);
+    CHECK(clear[0]==1 && clear[1]==0xaa && clear[2]==0xaa && clear[3]==0xaa && clear[4]==5);
     CHECK(kill(-1,0)<0 && errno==ENOTSUP);
     CHECK(!repeated_io());
     CHECK(random()==1804289383L && random()==846930886L);

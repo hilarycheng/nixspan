@@ -282,6 +282,8 @@ def exercise(root, shell, tests):
         'pipe': ('command sleep 30 | command cat', b'130 130'),
         'cat': ('command cat', b'130'),
     }
+    if (root / 'bin/dd.exe').exists():
+        commands['dd'] = ('command dd bs=512 status=none', b'130')
     with tempfile.TemporaryDirectory(dir=root / 'tmp') as d:
         # A launcher can set the inheritable ignore flag before creating
         # a new console owner. Restore this test process immediately.
@@ -292,6 +294,9 @@ def exercise(root, shell, tests):
             check(K.SetConsoleCtrlHandler(None, False))
         try:
             with term.stack:
+                if 'logname' in tests or (not tests and (root / 'bin/logname.exe').exists()):
+                    assert b'\nnixspan\n' in term.run('command logname')
+                    print('PASS', shell, 'interactive logname', flush=True)
                 if 'owners' in tests:
                     owner_cleanup(term)
                 if 'make' in tests or (not tests and (root / 'bin/make.exe').exists()):
@@ -299,17 +304,17 @@ def exercise(root, shell, tests):
                 if 'rsync' in tests or (not tests and (root / 'bin/rsync.exe').exists()):
                     interrupt_rsync(term)
                 for name in tests or commands:
-                    if name in ("background", "make", "rsync", "owners"):
+                    if name in ("background", "make", "rsync", "owners", "logname"):
                         continue
-                    if name == 'cat':
-                        def cat_ready():
+                    if name in ('cat', 'dd'):
+                        def echo_ready():
                             # Fish flushes shell typeahead on the foreground handoff.
                             time.sleep(.4)
                             term.send('NX_INPUT_PROBE')
-                            # Wait for both line discipline echo and cat's write.
+                            # Wait for line discipline echo and the program's write.
                             term.until(rb'NX_INPUT_PROBE\n')
                             term.until(rb'NX_INPUT_PROBE\n')
-                        term.interrupt(*commands[name], ready=cat_ready)
+                        term.interrupt(*commands[name], ready=echo_ready)
                     else:
                         term.interrupt(*commands[name])
                 if not tests or 'background' in tests:

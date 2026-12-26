@@ -330,7 +330,7 @@ def catalogue(repo, work, include_downloads):
 
 def complete(repo, work, include_downloads):
     core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
-    repo.add('coreutils', '9.7-2', 'GNU core utilities', 'GPL-3.0-or-later', {
+    repo.add('coreutils', '9.7-3', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
         'usr/share/licenses/coreutils/COPYING.coreutils': UTILS / 'COPYING.coreutils'}, [ABI])
     cert = BUILD / 'upstream/cacert-2026-12-03.pem'

@@ -5,6 +5,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import zipfile
 from tempfile import TemporaryDirectory
 
 SOURCES = {
@@ -41,7 +42,7 @@ def build(name, scratch):
         '-DCMAKE_EXE_LINKER_FLAGS=-mguard=cf -static',
         '-DCMAKE_SHARED_LINKER_FLAGS=-mguard=cf -static-libgcc',
         '-DBUILD_TESTING=OFF', '-DCMAKE_INSTALL_PREFIX=' + stage.as_posix(), *flags)
-    run('cmake', '--build', target, '-j', '2')
+    run('cmake', '--build', target, '-j', os.environ.get('NUMBER_OF_PROCESSORS', '2'))
     run('cmake', '--install', target)
     images = [f for f in stage.rglob('*') if f.suffix in ('.exe', '.dll')]
     exe = next(x for x in images if x.name == name + '.exe')
@@ -65,9 +66,19 @@ def build(name, scratch):
 if __name__ == '__main__':
     base = Path('build').resolve()
     llvm = Path(os.environ['NIXSPAN_LLVM_HOST']).resolve() / 'clang64/bin'
-    tools = base / 'win-tools'
-    os.environ['PATH'] = os.pathsep.join(map(str, [llvm, tools / 'cmake-4.5.2-windows-x86_64/bin',
-                                                    tools, os.environ['PATH']]))
-    for program in sys.argv[1:] or SOURCES:
-        with TemporaryDirectory(dir=base) as work:
-            build(program, work)
+    with TemporaryDirectory(dir=base) as temp:
+        tools = Path(temp)
+        for name, expected in (
+                ('cmake-4.5.2-windows-x86_64', '146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d'),
+                ('ninja-win', '07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65')):
+            archive = base / 'win-tools-src' / (name + '.zip')
+            with archive.open('rb') as source:
+                if hashlib.file_digest(source, 'sha256').hexdigest() != expected:
+                    raise ValueError(archive)
+            with zipfile.ZipFile(archive) as source:
+                source.extractall(tools)
+        os.environ['PATH'] = os.pathsep.join(map(str, [llvm, tools / 'cmake-4.5.2-windows-x86_64/bin',
+                                                        tools, os.environ['PATH']]))
+        for program in sys.argv[1:] or SOURCES:
+            with TemporaryDirectory(dir=base) as work:
+                build(program, work)

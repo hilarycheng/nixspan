@@ -95,11 +95,33 @@ Install a new base into an empty directory.
 
 ## Assemble and verify
 
-Build the SDK, runtime, shells and clients on the Windows build host.
-Use the same signing key for pacman and the repository.
-Keep `build/signing/repository.pem` on the builder.
-The release uses Python 3.12 and the build host's OpenSSL CLI.
-From the project root, use new output directories for each run.
+Build the SDK, runtime, shells and clients on Windows x64.
+Use a short checkout path without spaces. Run the build from its root as an ordinary user.
+Prepare the [Windows build tools](../tests/README.md#upstream-sbase-checks), Python 3.12, OpenSSL CLI and Rust for Windows.
+Use the Visual Studio x64 build environment and the Clang toolchain selected by `llvm.cmd`.
+The build uses MSYS2 for host tools. The release checks installed images for unexpected runtime imports.
+
+Populate the source caches in `build/upstream` and `build/win-tools-src` from the pinned inputs in the recipes.
+Include the host archives listed in [packages.sh](../tools/host/packages.sh) and [make-patch.sh](../tools/host/make-patch.sh).
+Supply the matching vendored Cargo sources for Fish in `build/fish/offline/config.toml`.
+Use `NIXSPAN_FISH_VENDOR` to select another vendor configuration.
+The package build runs Cargo offline. It does not fetch missing crates.
+
+```cmd
+set NIXSPAN_RELEASE_TAG=local01
+llvm.cmd packages
+```
+
+This command builds the packages, assembles the ZIP and tests an extracted installation.
+The tag selects the new directories `build/pooltest-base-local01` and `build/releases-local01`.
+Choose a fresh tag each time or omit it for a UTC timestamp.
+Recipes use the Windows processor count for supported parallel builds.
+
+The first run creates the repository signing key before compiling pacman.
+Keep `build/signing/repository.pem` on the builder and back it up privately.
+Reuse the original key when publishing packages for an existing base.
+
+To assemble and retest existing build outputs, use fresh output directories.
 
 ```cmd
 python -B tools/packages/release.py build/pooltest-package --output build/releases

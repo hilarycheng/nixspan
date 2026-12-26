@@ -1,4 +1,4 @@
-"""Generate the upstream Awk parser and dispatch table on a Linux build host."""
+"""Generate the upstream Awk parser and dispatch table with host Bison and Make."""
 from argparse import ArgumentParser
 import hashlib
 from pathlib import Path

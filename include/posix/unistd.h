@@ -1,5 +1,6 @@
 #pragma once
 #include_next <unistd.h>
+#define _POSIX_VDISABLE 0xff
 /* The Native runtime exports the variable itself. The CRT accessor macro
    also expands unrelated tags such as "struct environ". */
 #undef environ

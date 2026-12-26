@@ -44,6 +44,8 @@ def build_byobu(work, extract):
             file = target
         if name == 'COPYING':
             name = 'usr/share/licenses/byobu/COPYING'
+        elif name == 'usr/lib/byobu/include/config.py':
+            name = 'usr/libexec/byobu/config.py'
         elif name == 'usr/bin/byobu':
             name = 'usr/libexec/byobu/byobu'
         elif name.startswith('usr/bin/'):
@@ -53,7 +55,8 @@ def build_byobu(work, extract):
         files[name] = file
     files['bin/byobu'] = files['bin/byobu-tmux'] = PORT / 'byobu'
     files['usr/share/byobu/profiles/nixspan'] = PORT / 'nixspan.tmux'
-    for key in ('usr/libexec/byobu/byobu', 'usr/lib/byobu/include/common',
+    files['usr/lib/byobu/include/config.py'] = PORT / 'config.py'
+    for key in ('usr/libexec/byobu/byobu', 'usr/libexec/byobu/config.py', 'usr/lib/byobu/include/common',
                 'usr/share/byobu/profiles/tmuxrc', 'usr/share/licenses/byobu/COPYING',
                 *('bin/' + name for name in COMMANDS)):
         if key not in files:

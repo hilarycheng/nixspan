@@ -9,7 +9,8 @@ from offline import run
 
 def transaction(root):
     run(root, 'pacman -S --noconfirm python', b'installing python', timeout=180)
-    files = ('bin/python', 'bin/python3.exe', 'bin/python.nx.dll', 'usr/lib/python3.14/os.py')
+    files = ('bin/python', 'bin/python3.exe', 'bin/python.nx.dll', 'usr/lib/python3.14/os.py',
+             'usr/lib/python3.14/snack.py', 'usr/share/licenses/python/newt', 'usr/share/licenses/python/slang')
     for file in files:
         run(root, 'pacman -Qo /' + file, b'owned by python')
     run(root, 'pacman -Qo /etc/ssl/cert.pem', b'owned by ca-certificates')
@@ -35,6 +36,9 @@ assert Path.home() == Path('/home'), Path.home()
 assert Path.cwd() == Path('/home'), Path.cwd()
 assert not hasattr(sys, 'nx_previous')
 sys.nx_previous = True
+import snack, _snack
+assert '_snack' in sys.builtin_module_names and snack.SnackScreen
+assert snack.__file__ == '/usr/lib/python3.14/snack.py', snack.__file__
 with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
     p = Path(tmp) / '香港 file.txt'
     p.write_text('hello 香港', encoding='utf-8')

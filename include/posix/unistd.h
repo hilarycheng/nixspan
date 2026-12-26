@@ -1,5 +1,11 @@
 #pragma once
 #include_next <unistd.h>
+/* The Native runtime exports the variable itself. The CRT accessor macro
+   also expands unrelated tags such as "struct environ". */
+#undef environ
+extern char **environ;
+int getpagesize(void);
+int usleep(useconds_t);
 int execl(const char *,const char *,...);
 int execlp(const char *,const char *,...);
 int setuid(uid_t);

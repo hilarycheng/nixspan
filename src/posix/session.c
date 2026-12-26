@@ -68,11 +68,19 @@ char *realpath(const char *name,char *buffer)
     return NULL;
 }
 
+int getpagesize(void){return (int)sysconf(_SC_PAGESIZE);}
+
+char *ctime_r(const time_t *clock,char *buf)
+{
+    struct tm tm;
+    if(!clock || !buf){errno=EINVAL;return NULL;}
+    if(!localtime_r(clock,&tm)) return NULL;
+    if(strftime(buf,26,"%a %b %e %H:%M:%S %Y\n",&tm)!=25){errno=EOVERFLOW;return NULL;}
+    return buf;
+}
+
 char *ctime(const time_t *clock)
 {
     static char buf[26];
-    struct tm tm;
-    if(!clock || !localtime_r(clock,&tm)) return NULL;
-    if(strftime(buf,sizeof buf,"%a %b %e %H:%M:%S %Y\n",&tm)!=25) return NULL;
-    return buf;
+    return ctime_r(clock,buf);
 }

@@ -173,7 +173,6 @@ void *mempcpy(void *,const void *,size_t);
 typedef struct tm_zone *timezone_t;
 #include <stdio.h>
 int setvbuf(FILE *,char *,int,size_t);
-#define fseeko fseek
 #define IOPOLL_USES_POLL 1
 int getgroups(int,gid_t *);
 #define GNULIB_XGETGROUPS 1

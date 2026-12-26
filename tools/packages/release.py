@@ -167,6 +167,8 @@ def catalogue(repo, work, include_downloads):
     utility('dos2unix', '7.5.7', 'dos2unix unix2dos', 'Convert text file line endings',
             console='dos2unix.exe unix2dos.exe dos2unix-LICENSE', license_id='BSD-2-Clause',
             provides=['unix2dos'])
+    utility('7zip', '26.06', '7z', '7-Zip console archiver without RAR support',
+            console='7z.exe 7zip-LICENSE 7zip-COPYING', provides=['7z'])
     utility('nixspan-utils', '1', 'clear reset lsof time timeout watch xargs tar ping',
             'Nixspan tools and bindings for Windows tar and ping', license_id='MIT')
     for pkg, version, command, source in [

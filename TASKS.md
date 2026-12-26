@@ -164,6 +164,7 @@ remains separate.
 
 - [x] Ship fd and fzf. Test searches, hidden files, filters and pipelines.
 - [x] Package dos2unix and unix2dos. Check file and pipe conversions.
+- [x] Package 7-Zip. Test archives, binary output and rejection of truncated input.
 - [x] Ship GNU bc and dc. Check arbitrary precision, the math library, scripts and pipelines.
 - [x] Package GNU Awk as gawk alongside One True AWK. Exercise CSV input,
       UTF-8 text, arrays, regular expressions and upstream regression cases.
@@ -183,7 +184,6 @@ adding a recipe.
 | --- | --- | --- |
 | High | rsync | Synchronize directories locally and over SSH |
 | Medium | bash-completion, man-db, groff | Complete commands and read local manuals |
-| Medium | 7-Zip | Handle additional archive formats |
 
 Move any required build dependency into the milestone that first needs it.
 

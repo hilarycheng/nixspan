@@ -199,6 +199,10 @@ size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const str
     static const char *const months[]={"Jan","Feb","Mar","Apr","May","Jun",
         "Jul","Aug","Sep","Oct","Nov","Dec"};
     static const char *const weekdays[]={"Sun","Mon","Tue","Wed","Thu","Fri","Sat"};
+    static const char *const full_months[]={"January","February","March","April","May","June",
+        "July","August","September","October","November","December"};
+    static const char *const full_weekdays[]={"Sunday","Monday","Tuesday","Wednesday",
+        "Thursday","Friday","Saturday"};
     if(!cap || !dst || !fmt || !t) return 0;
     size_t used=0;
     while(*fmt){
@@ -209,13 +213,13 @@ size_t strftime(char *restrict dst,size_t cap,const char *restrict fmt,const str
         int field=0,width=2;
         switch(*++fmt){
         case '%': word="%";break;
-        case 'a':
+        case 'a': case 'A':
             if((unsigned)t->tm_wday>=7) goto fail;
-            word=weekdays[t->tm_wday];
+            word=(*fmt=='A'?full_weekdays:weekdays)[t->tm_wday];
             break;
-        case 'b':
+        case 'b': case 'h': case 'B':
             if((unsigned)t->tm_mon>=12) goto fail;
-            word=months[t->tm_mon];
+            word=(*fmt=='B'?full_months:months)[t->tm_mon];
             break;
         case 'Y':
             if(t->tm_year>INT_MAX-1900) goto fail;

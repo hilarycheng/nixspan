@@ -6,6 +6,44 @@
 
 extern int rt_resolve_host(const char *,unsigned char *);
 
+int h_errno;
+
+/* Legacy IPv4 callers borrow the answer until the next lookup in this
+   process. Keep no socket, resolver reply or heap allocation between calls. */
+struct hostent *gethostbyname(const char *name)
+{
+    static struct hostent answer;
+    static char host[256],*aliases[1],*list[65];
+    static struct in_addr addresses[64];
+    if(!name || !*name || strlen(name)>=sizeof host){
+        h_errno=HOST_NOT_FOUND;
+        return NULL;
+    }
+    memmove(host,name,strlen(name)+1);
+    unsigned n=0;
+    if(inet_aton(host,addresses)) n=1;
+    else{
+        struct addrinfo *ai,hints={.ai_family=AF_INET};
+        int rc=getaddrinfo(host,NULL,&hints,&ai);
+        if(rc){
+            h_errno=rc==EAI_AGAIN?TRY_AGAIN:rc==EAI_NONAME?HOST_NOT_FOUND:NO_RECOVERY;
+            return NULL;
+        }
+        for(struct addrinfo *p=ai;p && n<64;p=p->ai_next){
+            if(p->ai_family==AF_INET && p->ai_addrlen>=sizeof(struct sockaddr_in))
+                addresses[n++]=((struct sockaddr_in *)p->ai_addr)->sin_addr;
+        }
+        freeaddrinfo(ai);
+        if(!n){h_errno=NO_DATA;return NULL;}
+    }
+    for(unsigned i=0;i<n;i++) list[i]=(char *)&addresses[i];
+    list[n]=NULL;
+    aliases[0]=NULL;
+    answer=(struct hostent){host,aliases,AF_INET,sizeof addresses[0],list};
+    h_errno=0;
+    return &answer;
+}
+
 const char *gai_strerror(int code)
 {
     static const char *const errors[]={"Success","Temporary resolver failure","Invalid flags",

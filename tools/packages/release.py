@@ -58,6 +58,19 @@ def extract(archive, digest, destination, select):
                 shutil.copyfileobj(data, file)
 
 
+def vim_files(work):
+    def console_runtime(path):
+        parts = path.split('/')
+        return (parts[0] == 'runtime' and len(parts) > 1
+                and not {'testdir', 'test', 'images'}.intersection(parts)
+                and parts[1] not in ('lang', 'bitmaps', 'icons', 'tools')
+                and not path.lower().endswith(('.bat', '.cmd')))
+    extract(BUILD / 'win-tools-src/vim_9.1.1230.orig.tar.xz',
+            '203640cca8fa97603868ef42f34eeb723803ab15fd141b68b1cba54b7993b2bf',
+            work / 'vim', console_runtime)
+    return tree(work / 'vim/runtime', 'ports/vim91')
+
+
 def build_omf(work):
     omf = work / 'omf'
     extract(BUILD / 'interop/omf.tar.gz',
@@ -169,6 +182,8 @@ def catalogue(repo, work, include_downloads):
             provides=['unix2dos'])
     utility('7zip', '26.06', '7z', '7-Zip console archiver without RAR support',
             console='7z.exe 7zip-LICENSE 7zip-COPYING', provides=['7z'])
+    utility('vim', '9.1.1230', 'vim', 'Vim console editor and runtime',
+            console='vim.exe vim-LICENSE', extras=vim_files(work), license_id='Vim')
     utility('nixspan-utils', '1', 'clear reset lsof time timeout watch xargs tar ping',
             'Nixspan tools and bindings for Windows tar and ping', license_id='MIT')
     for pkg, version, command, source in [

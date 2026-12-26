@@ -16,7 +16,7 @@ pacman -S coreutils procps-ng htop telnet
 pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
 pacman -S nano
-pacman -S fd fzf dos2unix 7zip
+pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
 pacman -Qo /bin/ls.exe
 ```
@@ -60,8 +60,10 @@ GNU nano uses the SDK build of wide-character ncurses with built-in terminal des
 Use Ctrl+F to search, Ctrl+S to save and Ctrl+X to exit.
 The package omits nanorc configuration, syntax highlighting and translated messages.
 
-Use relative paths or Windows paths with these Windows console clients.
+The `fd`, `fzf`, `dos2unix`, `7zip` and `vim` packages use Windows console clients.
+Use relative paths or Windows paths with these tools.
 The `7z` command can create and extract 7z archives. This build omits the RAR decoder.
+Vim locates its console runtime under `ports/vim91` after relocation.
 
 Pacman 7.1.0 and libalpm 16 run on the Nixspan SDK.
 The port confines changes to the current user's prefix.

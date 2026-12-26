@@ -130,8 +130,8 @@ remains separate.
 
 - [x] Package GNU nano first. Verify UTF-8 editing, search, save and terminal
       restoration after exit.
-- [ ] Package Vim with its runtime files. Test syntax highlighting, undo,
-      swap recovery and use as a Git commit editor.
+- [x] Package Vim with its console runtime. Verify syntax highlighting, undo and UTF-8 saves.
+- [ ] Check Vim swap recovery and use as a Git commit editor.
 - [ ] Package Neovim with its runtime and dependencies. Test Lua configuration,
       embedded terminals, external jobs and headless execution.
 - [ ] Run each editor directly and inside tmux. Check resizing, keyboard input,

@@ -123,7 +123,11 @@ static int render(Output *out,const char *p,va_list ap)
             continue;
         }
 #endif
-        if(len==FLOAT_LEN) return reject(EINVAL);
+        /* GNU printf accepts L as an alias for ll on integer conversions. */
+        if(len==FLOAT_LEN){
+            if(!strchr("diouxX",spec)) return reject(EINVAL);
+            len=WIDE_LEN;
+        }
         char buffer[32],prefix[2];
         const char *text;
         size_t size,head=0,zeros=0;

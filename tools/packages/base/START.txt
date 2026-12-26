@@ -1,0 +1,24 @@
+Nixspan for Windows x64
+
+Extract the whole directory to a new, local NTFS folder owned by your
+ordinary Windows account. Keep the folder path short. Start fish.cmd or
+bash.cmd without elevation. No compiler or MSYS2 installation is needed.
+
+Show the offline package catalogue
+    pacman -Sl
+Install a few packages
+    pacman -S coreutils procps-ng htop git openssh telnet
+Install the complete bundled tool set
+    pacman -S nixspan-tools
+Inspect installed packages and ownership
+    pacman -Q
+    pacman -Qo /bin/ls.exe
+Refresh from the bundled signed repo and apply upgrades
+    pacman -Syu
+
+Restart Fish after installing Oh My Fish. Keep personal themes under
+/home/.config/omf. The default and bobthefish themes ship with oh-my-fish.
+The package repository is local. Custom mirrors, arbitrary package files,
+hooks and install scripts are disabled. Keep repo/proofs with its archives.
+Do not overwrite a running installation. Use a fresh directory for a new
+base. Keep your home directory, etc/fstab and etc/nixspan.conf separately.

@@ -49,7 +49,8 @@ def safe_target(target):
     if parts[0] not in ('bin', 'ports', 'usr', 'etc', 'share', 'lib', 'opt'):
         raise ValueError(target)
     for part in parts:
-        if not re.fullmatch(r'[A-Za-z0-9_.+@-]+', part) or part.endswith('.'):
+        if (not re.fullmatch(r'[A-Za-z0-9_.+@!\[\]{}-]+', part) or part.endswith('.')
+                or re.fullmatch(r'CON|AUX|PRN|NUL|COM[1-9]|LPT[1-9]', part.split('.')[0], re.I)):
             raise ValueError(target)
     return target
 
@@ -61,8 +62,9 @@ class Repository:
         self.path.mkdir(parents=True, exist_ok=True)
         self.records = {}
         self.owners = {}
+        self.images = {}
 
-    def add(self, name, version, description, license_id, files, depends=()):
+    def add(self, name, version, description, license_id, files, depends=(), provides=()):
         if not re.fullmatch('[a-z0-9][-a-z0-9+.]*', name) or name in self.records:
             raise ValueError(name)
         if not re.fullmatch(r'[a-zA-Z0-9_.+]+-[0-9]+', version):
@@ -78,6 +80,8 @@ class Repository:
             self.owners[target.lower()] = name
             if not source.is_file() or source.is_symlink() or source.stat().st_nlink != 1:
                 raise ValueError(source)
+            if target.lower().endswith(('.exe', '.dll')):
+                self.images[target.lower()] = source
             if target.endswith('.nx.dll'):
                 stub = target[:-7] + '.exe'
                 verify(files[stub], source)
@@ -89,6 +93,7 @@ class Repository:
                  f'pkgdesc = {description}', f'builddate = {EPOCH}', 'packager = Nixspan',
                  f'size = {size}', f'arch = {ARCH}', f'license = {license_id}']
         lines.extend(f'depend = {dep}' for dep in depends)
+        lines.extend(f'provides = {alias}' for alias in provides)
         with archive(package) as tar:
             put(tar, '.PKGINFO', ('\n'.join(lines) + '\n').encode())
             for directory in sorted(dirs - BASE_DIRS):
@@ -103,6 +108,8 @@ class Repository:
                       LICENSE=license_id, ARCH=ARCH, BUILDDATE=EPOCH, PACKAGER='Nixspan')
         if depends:
             fields['DEPENDS'] = '\n'.join(depends)
+        if provides:
+            fields['PROVIDES'] = '\n'.join(provides)
         self.records[name] = fields
         return package
 

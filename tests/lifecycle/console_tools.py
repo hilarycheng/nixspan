@@ -28,6 +28,20 @@ def fzf(run, here):
     run('fzf --filter=absent', text, reject=True)
 
 
+def dos2unix(run, here):
+    lf = 'a\n香港\nb\n'.encode()
+    crlf = lf.replace(b'\n', b'\r\n')
+    assert run('dos2unix', crlf) == lf
+    assert run('unix2dos', lf) == crlf
+    path = here / 'dos text'
+    path.write_bytes(crlf)
+    run("dos2unix 'dos text'")
+    assert path.read_bytes() == lf
+    run("unix2dos 'dos text'")
+    assert path.read_bytes() == crlf
+    run("dos2unix 'no input'", reject=True)
+
+
 def exercise(root, shell, tool):
     with tempfile.TemporaryDirectory(dir=root / 'tmp', prefix='tools ') as folder:
         env = {k: v for k, v in os.environ.items()
@@ -49,7 +63,7 @@ def exercise(root, shell, tool):
 
 
 if __name__ == '__main__':
-    tools = {'fd': fd, 'fzf': fzf}
+    tools = {'fd': fd, 'fzf': fzf, 'dos2unix': dos2unix}
     root = Path(sys.argv[1]).resolve(strict=True)
     if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
         sys.exit('Use a private test installation')

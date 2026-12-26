@@ -20,13 +20,13 @@ awk_port()(
     "$work/usr/bin/make.exe" -j1 -s -C "$source" -f "$port/nixspan.mk" \
         -o proctab.c -o awkgram.tab.c -o awkgram.tab.h NX_PORT="$port" \
         NX_SRC="$(cygpath -am src)" NX_SDK="$(cygpath -am include)" nixspan-objs
-    "${cc[@]}" /UNATIVE /MD /Gy /DNIXSPAN_HOSTED_FILES /Isrc /Iinclude /Fo"$work/" src/fs.c src/hosted-fs.c
-    "${cc[@]}" /UNATIVE /MD /Gy /DNIXSPAN_HOSTED_FILES /Isrc /Iinclude /Iinclude/libc /Fo"$work/identity.obj" src/identity.c
-    "${cc[@]}" /UNATIVE /MD /Gy /Fo"$work/hosted.obj" src/hosted.c
+    "${cc[@]}" /UNATIVE /Gy /DNIXSPAN_HOSTED_FILES /Isrc /Iinclude /Fo"$work/" src/fs.c src/hosted-fs.c
+    "${cc[@]}" /UNATIVE /Gy /DNIXSPAN_HOSTED_FILES /Isrc /Iinclude /Iinclude/libc /Fo"$work/identity.obj" src/identity.c
+    "${cc[@]}" /UNATIVE /Gy /Fo"$work/hosted.obj" src/hosted.c
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /stack:8388608 /include:main /opt:ref /threads:1 \
         /manifest:embed /manifestinput:tools/utf8.manifest /out:"$out/ports/awk.exe" \
-        /map:"$obj/awk.map" "$source"/*.o "$work"/{hosted,hosted-fs,identity,fs}.obj kernel32.lib ntdll.lib msvcrt.lib
+        /map:"$obj/awk.map" "$source"/*.o "$work"/{hosted,hosted-fs,identity,fs}.obj kernel32.lib ntdll.lib libcmt.lib
     cp "$source/LICENSE" "$out/ports/awk-LICENSE"
     "$tools/llvm-readobj.exe" --coff-imports --file-headers --coff-load-config "$out/ports/awk.exe" |
         awk '$1=="Name:" { print $2; count++; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }

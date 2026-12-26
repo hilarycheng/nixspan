@@ -132,7 +132,7 @@ remains separate.
       restoration after exit.
 - [x] Package Vim with its console runtime. Verify syntax highlighting, undo and UTF-8 saves.
 - [ ] Check Vim swap recovery and use as a Git commit editor.
-- [ ] Package Neovim with its runtime and dependencies. Test Lua configuration,
+- [x] Package Neovim with its runtime and dependencies. Test Lua configuration,
       embedded terminals, external jobs and headless execution.
 - [ ] Run each editor directly and inside tmux. Check resizing, keyboard input,
       paths containing spaces and editing files on mapped Windows drives.

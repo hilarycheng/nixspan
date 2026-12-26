@@ -90,6 +90,7 @@ def verify(root):
     run('offline')
     clients(root)
     run('coreutils')
+    run('neovim')
     for phase in range(1, 7):
         run('utils', str(phase))
     for name in ('clients', 'console_tools', 'compression', 'pngcrush', 'bzip2', 'pkgconf', 'make', 'bc',
@@ -97,7 +98,7 @@ def verify(root):
         run(name)
     report = json.loads((root / 'manifest.json').read_bytes())
     actual = {item.relative_to(root).as_posix().lower()
-              for part in ('bin', 'ports') for item in (root / part).iterdir()
+              for item in root.rglob('*')
               if item.suffix.lower() in ('.exe', '.dll')}
     assert actual == set(report['executables']), actual ^ set(report['executables'])
     print('PASS', len(actual), 'installed Windows images', flush=True)

@@ -42,6 +42,7 @@ package_console()(
     python.exe -B ports/fd/10.5.2/build.py
     python.exe -B ports/fzf/0.74.5/build.py
     python.exe -B ports/compression/build.py
+    python.exe -B ports/neovim/0.12.7/build.py
     unset MSYS2_ARG_CONV_EXCL
     local recipe
     for recipe in htop/3.5.3 downloads 7zip/26.06 dos2unix/7.5.7 vim/9.1.1230; do

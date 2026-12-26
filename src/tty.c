@@ -36,6 +36,10 @@ static pid_t detached_group;
 /* Private record of the controller's last successful tcsetpgrp. Never
    select an interrupt target solely from writable shared memory. */
 static pid_t confirmed_foreground;
+/* Local evidence for a nested interactive shell. A foreground exec can
+   form its own group, then take the tty back from a job it launched. */
+static pid_t exec_foreground,delegated_foreground;
+int rt_nested_controller;
 HANDLE rt_interrupt_event;
 HANDLE rt_read_ready;
 
@@ -82,6 +86,13 @@ static int group_exists(pid_t group)
     return 0;
 }
 
+/* Used only by the controller while holding the group lock. */
+pid_t rt_stage_group(pid_t child)
+{
+    volatile TtyMember *slot=member(child);
+    return slot?slot->group:0;
+}
+
 static int register_member(pid_t parent,pid_t id,int exec)
 {
     if(groups_lock()) return -1;
@@ -102,6 +113,7 @@ static int register_member(pid_t parent,pid_t id,int exec)
     slot->executed=0;
     slot->group=group;
     slot->pid=id;
+    if(exec && id==getpid() && group==message->foreground) exec_foreground=group;
     return groups_done(0);
 }
 
@@ -111,6 +123,9 @@ void rt_tty_fork(pid_t parent,pid_t child)
         if(!detached_group) detached_group=parent;
         return;
     }
+    /* The parent may have registered the child before it returns from fork. */
+    if((exec_foreground || delegated_foreground) && child==getpid())
+        exec_foreground=delegated_foreground=0;
     if(register_member(parent,child,0)) _exit(118);
 }
 
@@ -118,6 +133,8 @@ void rt_tty_reap(pid_t child)
 {
     if(!message || groups_lock()) return;
     volatile TtyMember *slot=member(child);
+    if(slot && slot->group==child && message->foreground==child && rt_fork_child(child))
+        delegated_foreground=child;
     if(slot) slot->pid=0;
     groups_done(0);
 }
@@ -157,6 +174,11 @@ int setpgid(pid_t pid,pid_t group)
         return groups_done(fail(EPERM));
     slot->group=group;
     if(pid!=self) rt_job_set_group(pid,group);
+    else if(group!=pid && group==message->foreground){
+        int saved=errno;
+        (void)rt_job_claim();
+        errno=saved;
+    }
     return groups_done(0);
 }
 
@@ -177,14 +199,26 @@ int rt_job_tcsetpgrp(int fd,pid_t group,int blocked)
     /* A direct job-aware child with SIGTTOU blocked or ignored can claim
        only its own group, and never displace a different foreground job. */
     if(self->pid!=message->leader){
-        if(blocked && self->group==group && group!=message->leader &&
-           getppid()==message->leader &&
-           (message->foreground==message->leader || message->foreground==group)){
+        pid_t current=message->foreground;
+        if(blocked && !rt_interrupt_event && exec_foreground==current &&
+           group==self->pid && group==self->group)
+            rt_nested_controller=1;
+        if(group==current && self->group==current) return groups_done(0);
+        if(blocked && current>0 && group==self->pid && group==self->group &&
+           (current==exec_foreground || current==delegated_foreground || rt_fork_child(current))){
+            exec_foreground=delegated_foreground=0;
+        }else if(blocked && self->group==group && group!=message->leader &&
+           current==getppid() && (current==message->leader || group==self->pid)){
             if(rt_job_claim()) return groups_done(-1);
-        }else if(self->group!=message->foreground) return groups_done(fail(EPERM));
+        }else if(self->group!=current) return groups_done(fail(EPERM));
+        if(self->group==current && group!=current){
+            delegated_foreground=rt_fork_child(group)?group:0;
+            exec_foreground=0;
+        }
     }
+    if(group!=message->foreground) InterlockedExchange(&message->nested_interrupt,0);
     message->foreground=group;
-    if(rt_interrupt_event){
+    if(rt_interrupt_event || rt_nested_controller){
         confirmed_foreground=group;
         if(group==getpid()) rt_job_reclaim();
     }
@@ -223,15 +257,19 @@ static int acquire(void){return acquire_with_timeout(NULL);}
    never abandon a tty transaction or poison the group registry. */
 int rt_tty_interrupt(void)
 {
-    if(!message || !rt_interrupt_event) return fail(ENOTTY);
+    if(!message || (!rt_interrupt_event && !rt_nested_controller)) return fail(ENOTTY);
+    if(rt_nested_controller && !message->nested_interrupt) return 0;
     if(acquire()) return -1;
     if(groups_lock()) return finish(-1);
-    pid_t group=InterlockedExchange(&message->interrupt_group,0);
+    pid_t group=rt_nested_controller?message->nested_interrupt:
+        InterlockedExchange(&message->interrupt_group,0);
     int result=0;
     if(group>0 && group==message->foreground &&
-       message->leader==getpid() && group!=getpid()){
+       (message->leader==getpid() || rt_nested_controller) && group!=getpid()){
         result=rt_interrupt_jobs(group,confirmed_foreground==group);
         if(result>0){
+            if(rt_nested_controller) delegated_foreground=group;
+            InterlockedCompareExchange(&message->nested_interrupt,0,group);
             /* Exec wrappers cannot reap their own entries after termination. */
             for(int i=0;i<TTY_MEMBERS;i++)
                 if(message->members[i].group==group && message->members[i].pid!=message->leader)
@@ -315,6 +353,15 @@ static ssize_t tty_read(void *buf,size_t count)
             if(acquire()) return -1;
             if(foreground()) return finish(-1);
             n=transact(TTY_COLLECT,TTY_CAP);
+        }
+        if(n<0 && errno==EINTR && !rt_read_ready && message->nested_interrupt){
+            /* The interpreter needs the guard to cancel its foreground
+               stages. Hand it back before any retry or diagnostic write.
+               An unrelated console cancellation still returns EINTR. */
+            finish(0);
+            LARGE_INTEGER grace={.QuadPart=-2500000};
+            NtWaitForSingleObject((HANDLE)(LONG_PTR)-1,FALSE,&grace);
+            return fail(EINTR);
         }
         if(n<=0) return finish(n);
         pos=0;

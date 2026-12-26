@@ -11,7 +11,8 @@
 
 int rt_set_console(int,int,const struct nx_console_mode *,int);
 int rt_tty_flush(int);
-static int input_signals,raw_echo,raw_cr;
+static int input_signals,raw_echo;
+static tcflag_t raw_translations;
 
 int tcflush(int fd,int what)
 {
@@ -46,7 +47,7 @@ int nx_tcgetattr(int fd,struct termios *mode)
     mode->c_lflag=console.c_lflag|(input_signals?ISIG:0);
     if(!(mode->c_lflag&ICANON)){
         if(raw_echo) mode->c_lflag|=ECHO;
-        if(raw_cr) mode->c_iflag|=ICRNL;
+        mode->c_iflag|=raw_translations;
     }
     memcpy(mode->c_cc,defaults,sizeof defaults);
     memcpy(mode->c_cc,console.c_cc,sizeof console.c_cc);
@@ -74,7 +75,7 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
     int noncanonical=!(console.c_lflag&ICANON);
     if(noncanonical){
         console.c_lflag&=~ECHO;
-        console.c_iflag&=~ICRNL;
+        console.c_iflag&=~(ICRNL|INLCR);
     }
     if(action==TCSAFLUSH){
         if(tcflush(fd,TCIFLUSH)) return -1;
@@ -86,7 +87,7 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
     }else if(tcsetattr(fd,action,&console)) return -1;
     input_signals=!!(mode->c_lflag&ISIG);
     raw_echo=noncanonical && (mode->c_lflag&ECHO);
-    raw_cr=noncanonical && (mode->c_iflag&ICRNL);
+    raw_translations=noncanonical?mode->c_iflag&(ICRNL|INLCR):0;
     return 0;
 }
 
@@ -99,16 +100,19 @@ int tcflow(int fd,int op)
 
 ssize_t nx_read(int fd,void *dst,size_t n)
 {
-    if((input_signals || raw_echo || raw_cr) && n && isatty(fd)){
+    if((input_signals || raw_echo || raw_translations) && n && isatty(fd)){
         ssize_t got=read(fd,dst,input_signals?1:n);
         if(input_signals && got==1 && *(unsigned char *)dst==defaults[VINTR]){
             raise(SIGINT);
             errno=EINTR;
             return -1;
         }
-        if(got>0 && raw_cr){
+        if(got>0 && raw_translations){
             char *p=dst;
-            for(ssize_t i=0;i<got;i++) if(p[i]=='\r') p[i]='\n';
+            for(ssize_t i=0;i<got;i++){
+                if(p[i]=='\r' && (raw_translations&ICRNL)) p[i]='\n';
+                else if(p[i]=='\n' && (raw_translations&INLCR)) p[i]='\r';
+            }
         }
         if(got>0 && raw_echo){
             int saved=errno;

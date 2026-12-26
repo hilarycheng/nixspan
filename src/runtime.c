@@ -101,6 +101,20 @@ static int create_notices(Control *control,HANDLE receivers[2])
     return 0;
 }
 
+/* The outer shell owns its interrupt event. Only a nested job controller
+   needs a bounded wait to observe Ctrl+C through the terminal mailbox.
+   Poll and WNOHANG never sleep. Noninteractive waits have no extra wakeups. */
+static NTSTATUS wait_children(HANDLE *handles,int n,int block)
+{
+    LARGE_INTEGER interval={.QuadPart=block?-320000:0};
+    PLARGE_INTEGER timeout=block && !rt_nested_controller?NULL:&interval;
+    for(;;){
+        NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,handles,1,FALSE,timeout);
+        if(r!=0x102 || !block || !rt_nested_controller) return r;
+        if(rt_tty_interrupt()<0) return -1;
+    }
+}
+
 /* Observe a child without reaping it. The handler may call waitpid and
    change this table, so never use a slot after dispatching the notice. */
 int rt_wait_signal(unsigned allow,int block)
@@ -130,9 +144,8 @@ int rt_wait_signal(unsigned allow,int block)
         }
     }
     if(n==first) return block?fail(ENOTSUP):0;
-    LARGE_INTEGER now={0};
     for(;;){
-        NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,handles,1,FALSE,block?NULL:&now);
+        NTSTATUS r=wait_children(handles,n,block);
         if(!block && r==0x102) return 0;
         if(r<0 || r>=n || !receive_notice) return fail(EIO);
         if(r<first){
@@ -166,7 +179,8 @@ static int create_control(Control *c)
     if(NtCreateEvent(&c->stop,rights,&oa,1,FALSE)<0 ||
        NtCreateEvent(&c->resume,rights,&oa,1,FALSE)<0 ||
        NtDuplicateObject(SELF,SELF,SELF,&c->owner,SYNCHRONIZE,OBJ_INHERIT,0)<0 ||
-       (rt_interrupt_event && NtCreateEvent(&c->foreground,rights,&oa,0,FALSE)<0)){
+       ((rt_interrupt_event || rt_nested_controller) &&
+        NtCreateEvent(&c->foreground,rights,&oa,0,FALSE)<0)){
         drop_control(c);
         return fail(EAGAIN);
     }
@@ -256,7 +270,7 @@ int rt_notify_user(pid_t pid,int index)
 
 void rt_job_set_group(pid_t pid,pid_t group)
 {
-    if(!rt_interrupt_event) return;
+    if(!rt_interrupt_event && !rt_nested_controller) return;
     for(int i=0;i<KIDS;i++)
         if(children[i].stage && children[i].id==pid) children[i].group=group;
 }
@@ -282,8 +296,18 @@ void rt_job_reclaim(void)
    from a terminal client. Stop downstream readers before their writers. */
 int rt_interrupt_jobs(pid_t group,int confirmed)
 {
-    if(!rt_interrupt_event || group<=0 || group==getpid()) return fail(EINVAL);
+    if((!rt_interrupt_event && !rt_nested_controller) || group<=0 || group==getpid())
+        return fail(EINVAL);
     LARGE_INTEGER now={0};
+    /* Some shells set the group in the child alone. The private event
+       proves the child requested foreground input. Only our own stage
+       handles are candidates, never a handle supplied by a terminal. */
+    if(rt_nested_controller) for(int i=0;i<KIDS;i++){
+        if(!children[i].stage || children[i].group ||
+           NtWaitForSingleObject(children[i].control.foreground,FALSE,&now)!=0) continue;
+        if(children[i].id==group || rt_stage_group(children[i].id)==group)
+            children[i].group=group;
+    }
     for(int i=0;!confirmed && i<KIDS;i++)
         if(children[i].stage && children[i].group==group &&
            NtWaitForSingleObject(children[i].control.foreground,FALSE,&now)==0) confirmed=1;
@@ -346,7 +370,7 @@ static pid_t clone_process(int jobs)
     }
     v.length=sizeof(v);
     ULONG flags=2;
-    int interactive=jobs && rt_interrupt_event;
+    int interactive=jobs && (rt_interrupt_event || rt_nested_controller);
     if(interactive) flags|=1; /* Assign to a private job before the child can exec. */
 #ifdef RENEW_PROFILE
     if(phase_suspended()) flags|=1;
@@ -366,6 +390,7 @@ static pid_t clone_process(int jobs)
         if(getpid()==owner || getppid()!=owner) _exit(119);
         /* Old parent and sibling handles were not inherited. */
         rt_interrupt_event=NULL;
+        rt_nested_controller=0;
         rt_child_times(NULL);
         parent_control=control;
         for(int j=0;j<KIDS;++j){
@@ -423,7 +448,6 @@ pid_t waitpid(pid_t pid,int *status,int options)
 {
     static HANDLE waits[KIDS*2+1];
     static int slots[KIDS*2+1];
-    static LARGE_INTEGER now;
     if((pid<=0 && pid!=-1) || (options & ~(WNOHANG|WUNTRACED))) return fail(EINVAL);
     int n=0;
     if(rt_interrupt_event) waits[n++]=rt_interrupt_event;
@@ -438,7 +462,7 @@ pid_t waitpid(pid_t pid,int *status,int options)
     MARK(WAIT_BEGIN);
     NTSTATUS r;
     for(;;){
-        r=NtWaitForMultipleObjects((ULONG)n,waits,1,FALSE,(options&WNOHANG)?&now:NULL);
+        r=wait_children(waits,n,!(options&WNOHANG));
         if(r!=0 || !rt_interrupt_event) break;
         if(rt_tty_interrupt()<0) return -1;
     }

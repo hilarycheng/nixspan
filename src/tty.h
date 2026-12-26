@@ -21,6 +21,9 @@ typedef struct {
     char pending[TTY_CAP];
     /* Only the standalone shell controller receives the corresponding event. */
     LONG interrupt_group;
+    /* Nested controllers have no access to the outer shell's interrupt
+       event. This request occupies the previous mailbox alignment gap. */
+    LONG nested_interrupt;
 #ifdef NX_LIFE_TRACE
     long long life[10];
 #ifdef NX_PROMPT_TIMING

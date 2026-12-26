@@ -76,7 +76,16 @@ static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
 /* 1..3 are console ports. 4..6 are non-tty byte streams on the same
    private request channel. Preserve their original endpoint across dup2. */
-enum { STREAM_IN=4, STREAM_OUT, STREAM_ERR };
+enum { STREAM_IN=4, STREAM_OUT, STREAM_ERR, /* next tag reserved for /dev/null */
+       TTY_RDWR_OUT=8, TTY_RDWR_ERR };
+static int duplex_tty(int port){return port==TTY_RDWR_OUT || port==TTY_RDWR_ERR;}
+static int tty_input(int port){return port==NS_INPUT || duplex_tty(port);}
+static int tty_output(int port)
+{
+    if(port==TTY_RDWR_OUT) return NS_OUTPUT;
+    if(port==TTY_RDWR_ERR) return NS_ERROR;
+    return port==NS_OUTPUT || port==NS_ERROR?port:0;
+}
 static int terminal[FDS]={1,2,3};
 API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 #define SELF ((HANDLE)(LONG_PTR)-1)
@@ -97,7 +106,7 @@ int rt_is_regular(int fd){return valid(fd) && object_kind[fd]==RT_REGULAR;}
 int isatty(int f)
 {
     if(!valid(f)){errno=EBADF;return 0;}
-    if(!has_tty || !terminal[f] || terminal[f]>=STREAM_IN){errno=ENOTTY;return 0;}
+    if(!has_tty || (!tty_input(terminal[f]) && !tty_output(terminal[f]))){errno=ENOTTY;return 0;}
     return 1;
 }
 int close(int f)
@@ -106,10 +115,10 @@ int close(int f)
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
     files[f]=NULL;
     access_flags[f]=descriptor_flags[f]=0;
-    int input_closed=has_tty && terminal[f]==NS_INPUT;
+    int input_closed=has_tty && tty_input(terminal[f]);
     terminal[f]=object_kind[f]=0;
     if(input_closed && rt_read_ready){
-        for(int i=0;i<FDS;i++) if(terminal[i]==NS_INPUT) return 0;
+        for(int i=0;i<FDS;i++) if(tty_input(terminal[i])) return 0;
         if(NtClose(rt_read_ready)<0) _exit(118);
         rt_read_ready=NULL;
     }
@@ -278,6 +287,27 @@ int rt_available(void)
     return vacant(0)<FDS;
 }
 
+/* /dev/tty only aliases the console capabilities this command still has.
+   Never turn a redirected byte stream into a console or acquire a new one. */
+int rt_open_tty(int flags)
+{
+    int access=flags&O_ACCMODE;
+    if((flags&~(O_ACCMODE|O_CLOEXEC)) || access==O_ACCMODE) return fail(EINVAL);
+    int in=0,out=0;
+    if(has_tty) for(int i=0;i<FDS;i++){
+        if(tty_input(terminal[i])) in=NS_INPUT;
+        int sink=tty_output(terminal[i]);
+        if(!out || sink==NS_OUTPUT) out=sink;
+    }
+    if((access!=O_WRONLY && !in) || (access!=O_RDONLY && !out)) return fail(ENXIO);
+    int fd=vacant(0);
+    if(fd==FDS) return fail(EMFILE);
+    terminal[fd]=access==O_RDONLY?in:access==O_WRONLY?out:out==NS_OUTPUT?TTY_RDWR_OUT:TTY_RDWR_ERR;
+    access_flags[fd]=access;
+    descriptor_flags[fd]=(flags&O_CLOEXEC)?FD_CLOEXEC:0;
+    return fd;
+}
+
 static int attach(HANDLE h,int flags,int kind)
 {
     int i=vacant(0);
@@ -414,7 +444,7 @@ int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
         }
         if(has_tty && terminal[i]){
             transfer.fd[i].file=1+terminal[i];
-            if(terminal[i]==NS_INPUT) transfer.read_ready=rt_read_ready;
+            if(tty_input(terminal[i])) transfer.read_ready=rt_read_ready;
             tty=1;
             continue;
         }
@@ -462,11 +492,12 @@ int rt_console_streams(ClientKey *key,ClientRequest *request)
         ULONG kind;
         if(terminal[i]){
             if(!has_tty) return fail(EBADF);
-            if(terminal[i]==NS_INPUT){
+            int port=duplex_tty(terminal[i])?(i?tty_output(terminal[i]):NS_INPUT):terminal[i];
+            if(port==NS_INPUT){
                 pid_t group=getpgrp();
                 if(group<=0 || tcgetpgrp(i)!=group) return fail(EIO);
             }
-            kind=terminal[i]<STREAM_IN?(ULONG)terminal[i]:NS_STREAM_IN+(ULONG)(terminal[i]-STREAM_IN);
+            kind=port<STREAM_IN?(ULONG)port:NS_STREAM_IN+(ULONG)(port-STREAM_IN);
         }else{
             if((access_flags[i]&O_ACCMODE)!=(i?O_WRONLY:O_RDONLY)) return fail(EBADF);
             if(rt_is_null(i)) kind=CLIENT_NUL;
@@ -761,10 +792,11 @@ static int import_map(FdMap *map,ULONG length)
                 access_flags[i]=flags;
                 continue;
             }
-            if(!extended || kind<2 || kind>1+STREAM_ERR) return -1;
+            if(!extended || kind<2 || kind>1+TTY_RDWR_ERR) return -1;
             terminal[i]=kind-1;
-            if(terminal[i]==NS_INPUT) console_input=1;
-            access_flags[i]=(kind==2 || kind==1+STREAM_IN)?O_RDONLY:O_WRONLY;
+            if(tty_input(terminal[i])) console_input=1;
+            access_flags[i]=duplex_tty(terminal[i])?O_RDWR:
+                (kind==2 || kind==1+STREAM_IN)?O_RDONLY:O_WRONLY;
             has_tty=1;
             continue;
         }
@@ -906,7 +938,7 @@ static int readable(int fd)
     if(fd<0) return 0;
     if(!valid(fd)) return POLLNVAL;
     if(terminal[fd]==STREAM_IN) return rt_stream_readable();
-    if(terminal[fd]==1) return rt_tty_readable();
+    if(tty_input(terminal[fd])) return rt_tty_readable();
     if(terminal[fd] || (access_flags[fd]&O_ACCMODE)==O_WRONLY) return fail(ENOSYS);
     if(object_kind[fd]) return POLLIN;
     PipeInfo info={0};
@@ -978,7 +1010,7 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
 ssize_t read(int f,void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
-    if(!valid(f)||(terminal[f]>1 && terminal[f]!=STREAM_IN) ||
+    if(!valid(f)||(terminal[f] && !tty_input(terminal[f]) && terminal[f]!=STREAM_IN) ||
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_WRONLY)) return fail(EBADF);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
@@ -986,7 +1018,7 @@ ssize_t read(int f,void *buf,size_t count)
     if(tcp_fd(f)) return tcp_transfer(f,2,buf,count);
     if(rt_is_null(f)) return 0;
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
-    if(terminal[f]==1) return input?input(buf,count):fail(EBADF);
+    if(tty_input(terminal[f])) return input?input(buf,count):fail(EBADF);
     NTSTATUS s=NtReadFile(files[f],NULL,NULL,NULL,&io,buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if((ULONG)s==0xc00000d9) return fail(EAGAIN); /* STATUS_PIPE_EMPTY */
     if(broken(s)||(ULONG)s==0xc0000011) return 0;
@@ -1003,8 +1035,8 @@ ssize_t write(int f,const void *buf,size_t count)
     if(rt_is_random(f)) return fail(EBADF);
     if(tcp_fd(f)) return tcp_transfer(f,3,(void *)buf,count);
     if(rt_is_null(f)) return (ssize_t)min(count,MAXLONG);
-    if(terminal[f]>=STREAM_OUT) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);
-    if(terminal[f]) return output?output(terminal[f]-1,buf,count):fail(EBADF);
+    if(terminal[f]==STREAM_OUT || terminal[f]==STREAM_ERR) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);
+    if(terminal[f]) return output?output(tty_output(terminal[f])-1,buf,count):fail(EBADF);
     NTSTATUS s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,(ULONG)min(count,MAXLONG),NULL,NULL);
     if(broken(s)) return fail(EPIPE);
     if((ULONG)s==0xc00000ae || (!s && !io.Information && !object_kind[f])) return fail(EAGAIN);

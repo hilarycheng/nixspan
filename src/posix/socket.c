@@ -81,14 +81,14 @@ ssize_t send(int fd,const void *data,size_t n,int flags)
 {
     /* The TCP broker returns EPIPE and never issues SIGPIPE. */
     if(flags&~MSG_NOSIGNAL) return reject(ENOTSUP);
-    if(rt_tcp_control(fd,0,0,NULL,0)) return -1;
+    if(rt_socket_kind(fd)) return -1;
     return write(fd,data,n);
 }
 
 ssize_t recv(int fd,void *data,size_t n,int flags)
 {
     if(flags) return reject(ENOTSUP);
-    if(rt_tcp_control(fd,0,0,NULL,0)) return -1;
+    if(rt_socket_kind(fd)) return -1;
     return read(fd,data,n);
 }
 

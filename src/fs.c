@@ -26,6 +26,24 @@ static WCHAR root[CAP],initial[CAP],logical[CAP];
 static size_t initial_len;
 static int active,location;
 static int prefix_only;
+static mode_t creation_mask=0077;
+
+mode_t umask(mode_t mask)
+{
+    mode_t previous=creation_mask;
+    creation_mask=mask&0777;
+    return previous;
+}
+
+/* The single-user mode model can represent a masked owner write bit on
+   new files. Windows still inherits the directory ACL. FILE_OPEN_IF leaves
+   attributes alone when the file already exists. */
+static ULONG creation_attributes(ULONG how,ULONG options)
+{
+    if(how!=FILE_OPEN && (options&FILE_NON_DIRECTORY_FILE) && (creation_mask&S_IWUSR))
+        return FILE_ATTRIBUTE_READONLY;
+    return FILE_ATTRIBUTE_NORMAL;
+}
 
 static void copy_units(volatile WCHAR *dst,const WCHAR *src,size_t n)
 {
@@ -637,12 +655,12 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
             if(fast){*h=NULL;return 0;}
         }
         NTSTATUS s=NtCreateFile(h,rights|probe|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
-            FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
+            creation_attributes(how,options),FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
             options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
         if(probe && s<0 && (ULONG)s!=0xc0000034 && (ULONG)s!=0xc000003a){
             probe=0;
             s=NtCreateFile(h,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
-                FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
+                creation_attributes(how,options),FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
                 options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
         }
         if(s<0){
@@ -1067,6 +1085,22 @@ static int acquire_child(HANDLE parent,UNICODE_STRING *child,HANDLE *h,ULONG rig
     return s<0?error(s):0;
 }
 
+/* Reopen "." relative to the original handle. A duplicate would share its
+   directory cursor. Leave create, remove and rename on child_name(). */
+static int open_child(int fd,const char *name,HANDLE *h,ULONG rights,ULONG options)
+{
+    HANDLE parent;
+    UNICODE_STRING child;
+    if(name && name[0]=='.' && !name[1]){
+        if(prefix_only) return fail(EACCES);
+        parent=rt_file(fd);
+        if(!parent) return -1;
+        RtlInitUnicodeString(&child,L"");
+        options|=FILE_DIRECTORY_FILE;
+    }else if(child_name(fd,name,&parent,&child)) return -1;
+    return acquire_child(parent,&child,h,rights,options);
+}
+
 static int create_child(int fd,const char *name,HANDLE *file,ULONG rights,ULONG how,ULONG options)
 {
     UNICODE_STRING child;
@@ -1077,7 +1111,7 @@ static int create_child(int fd,const char *name,HANDLE *file,ULONG rights,ULONG 
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     IO_STATUS_BLOCK io;
     NTSTATUS s=NtCreateFile(file,rights|SYNCHRONIZE|FILE_READ_ATTRIBUTES,&oa,&io,NULL,
-        FILE_ATTRIBUTE_NORMAL,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
+        creation_attributes(how,options),FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,how,
         options|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
     return s<0?error(s):0;
 }
@@ -1117,12 +1151,7 @@ int openat(int fd,const char *name,int flags,...)
         HANDLE file;
         if(fd==AT_FDCWD){
             if(acquire_mode(name,&file,FILE_READ_DATA,FILE_OPEN,0,0)) return -1;
-        }else{
-            HANDLE parent;
-            UNICODE_STRING child;
-            if(child_name(fd,name,&parent,&child) ||
-               acquire_child(parent,&child,&file,FILE_READ_DATA,0)) return -1;
-        }
+        }else if(open_child(fd,name,&file,FILE_READ_DATA,0)) return -1;
         int marked=system_file(file);
         if(marked){NtClose(file);return marked<0?-1:fail(ELOOP);}
         return rt_attach(file,flags);
@@ -1131,12 +1160,7 @@ int openat(int fd,const char *name,int flags,...)
     HANDLE h;
     if(fd==AT_FDCWD){
         if(acquire_mode(name,&h,FILE_LIST_DIRECTORY|FILE_TRAVERSE,FILE_OPEN,FILE_DIRECTORY_FILE,0)) return -1;
-    }else{
-        HANDLE parent;
-        UNICODE_STRING child;
-        if(child_name(fd,name,&parent,&child) ||
-           acquire_child(parent,&child,&h,FILE_LIST_DIRECTORY|FILE_TRAVERSE,FILE_DIRECTORY_FILE)) return -1;
-    }
+    }else if(open_child(fd,name,&h,FILE_LIST_DIRECTORY|FILE_TRAVERSE,FILE_DIRECTORY_FILE)) return -1;
     return rt_attach(h,flags);
 }
 
@@ -1206,9 +1230,16 @@ int futimens(int fd,const struct timespec times[2])
 
 int utimensat(int fd,const char *name,const struct timespec times[2],int flags)
 {
-    if(fd!=AT_FDCWD || (flags&~AT_SYMLINK_NOFOLLOW)) return fail(EINVAL);
+    if(flags&~AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
     HANDLE h;
-    if(acquire_mode(name,&h,FILE_WRITE_ATTRIBUTES,FILE_OPEN,0,!flags)) return -1;
+    if(fd==AT_FDCWD || (name && name[0]=='/')){
+        if(acquire_mode(name,&h,FILE_WRITE_ATTRIBUTES,FILE_OPEN,0,!flags)) return -1;
+    }else{
+        if(prefix_only) return fail(EACCES);
+        if(open_child(fd,name,&h,FILE_WRITE_ATTRIBUTES,0)) return -1;
+        int marked=system_file(h);
+        if(marked){NtClose(h);return marked<0?-1:fail(ELOOP);}
+    }
     int rc=update_times(h,times);
     NtClose(h);
     return rc;
@@ -1262,6 +1293,11 @@ static int link_metadata(int fd,const char *name,struct stat *st)
 int fstatat(int fd,const char *name,struct stat *st,int flags)
 {
     if(!st) return fail(EFAULT);
+    if(fd!=AT_FDCWD && name && name[0]=='.' && !name[1]){
+        if(flags&~AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
+        if(fstat(fd,st)) return -1;
+        return S_ISDIR(st->st_mode)?0:fail(ENOTDIR);
+    }
     if(name && name[0]=='/') fd=AT_FDCWD;
     if(flags==AT_SYMLINK_NOFOLLOW && root_parent(name)) return stat("/",st);
     if(fd==AT_FDCWD && (!flags || (flags==AT_SYMLINK_NOFOLLOW && (installed(name) || null_name(name)))))
@@ -1657,10 +1693,17 @@ int link(const char *source,const char *dest){return linkat(AT_FDCWD,source,AT_F
 
 int renameat(int srcfd,const char *source,int dstfd,const char *dest)
 {
-    if(srcfd!=AT_FDCWD) return fail(ENOTSUP);
-    if(mutable_name(source)) return -1;
+    if(source && source[0]=='/') srcfd=AT_FDCWD;
+    if(dest && dest[0]=='/') dstfd=AT_FDCWD;
+    if(prefix_only && (srcfd!=AT_FDCWD || dstfd!=AT_FDCWD)) return fail(EACCES);
     HANDLE h;
-    if(acquire(source,&h,DELETE,FILE_OPEN,0)) return -1;
+    if(srcfd==AT_FDCWD){
+        if(mutable_name(source) || acquire(source,&h,DELETE,FILE_OPEN,0)) return -1;
+    }else{
+        HANDLE parent;
+        UNICODE_STRING child;
+        if(child_name(srcfd,source,&parent,&child) || acquire_child(parent,&child,&h,DELETE,0)) return -1;
+    }
     int rc=name_handle(h,dstfd,dest,0);
     NtClose(h);
     return rc;
@@ -2224,6 +2267,15 @@ int fchown(int fd,uid_t user,gid_t group)
     return fstat(fd,&st);
 }
 
+int fchownat(int fd,const char *name,uid_t user,gid_t group,int flags)
+{
+    /* Match chown and lchown. Numeric IDs never name Windows accounts. */
+    (void)user;
+    (void)group;
+    struct stat st;
+    return fstatat(fd,name,&st,flags);
+}
+
 /* Only set the Windows read-only attribute. Never rewrite a security descriptor. */
 static int change_mode(HANDLE h,mode_t mode)
 {
@@ -2232,6 +2284,9 @@ static int change_mode(HANDLE h,mode_t mode)
     if(!rc && ((d.attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM)) ||
        (!(d.attrs&FILE_ATTRIBUTE_DIRECTORY) && d.links!=1))) rc=fail(EACCES);
     if(!rc && !(d.attrs&FILE_ATTRIBUTE_DIRECTORY)){
+        /* Avoid requesting an attribute write when the state already matches.
+           A real change still requires FILE_WRITE_ATTRIBUTES on this handle. */
+        if(!!(d.attrs&FILE_ATTRIBUTE_READONLY)==!(mode&0222)) return 0;
         struct { LONGLONG times[4]; ULONG attrs; } basic={0};
         basic.attrs=d.attrs&~(FILE_ATTRIBUTE_NORMAL|FILE_ATTRIBUTE_READONLY);
         if(!(mode&0222)) basic.attrs|=FILE_ATTRIBUTE_READONLY;
@@ -2257,6 +2312,19 @@ int chmod(const char *name,mode_t mode)
 {
     HANDLE h;
     if(mutable_name(name) || acquire_mode(name,&h,FILE_WRITE_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
+    int rc=change_mode(h,mode);
+    NtClose(h);
+    return rc;
+}
+
+int fchmodat(int fd,const char *name,mode_t mode,int flags)
+{
+    if(flags&~AT_SYMLINK_NOFOLLOW) return fail(EINVAL);
+    if(fd==AT_FDCWD || (name && name[0]=='/')) return chmod(name,mode);
+    /* An inherited directory may point outside a restricted package prefix. */
+    if(prefix_only) return fail(EACCES);
+    HANDLE h;
+    if(open_child(fd,name,&h,FILE_WRITE_ATTRIBUTES,0)) return -1;
     int rc=change_mode(h,mode);
     NtClose(h);
     return rc;

@@ -9,6 +9,7 @@
 
 int rt_tcp_open(int);
 int rt_tcp_control(int,int,int,void *,size_t);
+int rt_socket_kind(int);
 static int reject(int e){errno=e;return -1;}
 
 int socket(int family,int type,int protocol)
@@ -119,9 +120,13 @@ int getpeername(int fd,struct sockaddr *addr,socklen_t *n){return endpoint(fd,8,
 
 int getsockopt(int fd,int level,int opt,void *value,socklen_t *len)
 {
-    if(level!=SOL_SOCKET || opt!=SO_ERROR) return reject(ENOTSUP);
+    if(level!=SOL_SOCKET || (opt!=SO_ERROR && opt!=SO_TYPE)) return reject(ENOTSUP);
     if(!value || !len || *len<sizeof(int)) return reject(EINVAL);
-    int result=rt_tcp_control(fd,9,0,NULL,0);
+    int result;
+    if(opt==SO_TYPE){
+        if(rt_socket_kind(fd)<0) return -1;
+        result=SOCK_STREAM;
+    }else result=rt_tcp_control(fd,9,0,NULL,0);
     if(result<0) return -1;
     memcpy(value,&result,sizeof result);
     *len=sizeof result;

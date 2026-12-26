@@ -25,6 +25,8 @@ struct addrinfo {
 #define EAI_SERVICE 6
 #define EAI_SOCKTYPE 7
 #define EAI_OVERFLOW 8
+#define EAI_FAIL 9
+#define EAI_SYSTEM 10
 int getaddrinfo(const char *,const char *,const struct addrinfo *,struct addrinfo **);
 void freeaddrinfo(struct addrinfo *);
 const char *gai_strerror(int);

@@ -10,7 +10,7 @@ const char *gai_strerror(int code)
 {
     static const char *const errors[]={"Success","Temporary resolver failure","Invalid flags",
         "Unsupported family","Out of memory","Name not found","Unknown service",
-        "Unsupported socket type","Buffer too small"};
+        "Unsupported socket type","Buffer too small","Permanent resolver failure","System error"};
     return (unsigned)code<sizeof errors/sizeof *errors?errors[code]:"Unknown resolver error";
 }
 

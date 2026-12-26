@@ -1,5 +1,6 @@
 """Exercise utilities in a private Nixspan installation."""
 import atexit
+import ctypes as c
 import os
 from pathlib import Path
 import subprocess as sp
@@ -21,6 +22,18 @@ env = {k: v for k, v in os.environ.items() if k.upper() in
 env.update(PATH='/bin', TERM='xterm-256color', TMP=str(cwd), TEMP=str(cwd))
 options = dict(cwd=cwd, env=env, creationflags=sp.CREATE_NO_WINDOW)
 fish = [root/'bin/fish.exe', '-N', '-P', '-c']
+
+
+def security_descriptor(path):
+    # Read only the disposable fixture's owner, group and discretionary ACL.
+    get = c.WinDLL('advapi32', use_last_error=True).GetFileSecurityW
+    size = c.c_ulong()
+    if get(str(path), 7, None, 0, c.byref(size)) or c.get_last_error() != 122 or not size.value:
+        raise c.WinError(c.get_last_error())
+    buf = c.create_string_buffer(size.value)
+    if not get(str(path), 7, buf, len(buf), c.byref(size)):
+        raise c.WinError(c.get_last_error())
+    return buf.raw[:size.value]
 
 
 def check(cmd, expect=None, code=0, data=b'', bash=False):
@@ -169,9 +182,12 @@ if phase == 3:
     check('/bin/chmod 644 note',bash=True)
     check('command chmod invalid note',code=1)
     check('command chown --version', b'GNU coreutils')
+    original = security_descriptor(cwd/'note')
     check('command chown nixspan:nixspan note')
     check('command chown 1234:5678 note')
     check('command chown --reference=note note')
+    assert security_descriptor(cwd/'note') == original
+    check('command stat -c %u:%g note', b'65534:65534')
     assert (cwd/'note').read_bytes()==b'abcd'
     check('command chown unknown note',code=1)
     check('command chown nixspan missing',code=1)

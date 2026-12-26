@@ -7,8 +7,10 @@ API NtOpenSection(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES);
 API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
 API NtUnmapViewOfSection(HANDLE,PVOID);
 #include <stdarg.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <poll.h>
 #include <sys/random.h>
 API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULONG,ULONG,
@@ -118,6 +120,15 @@ static int tcp_fd(int f)
     return valid(f) && (object_kind[f]==RT_TCP4 || object_kind[f]==RT_TCP6 || object_kind[f]==RT_LOCAL);
 }
 
+/* socketpair uses a duplex pipe. A normal pipe only has one-way ends. */
+int rt_socket_kind(int fd)
+{
+    if(!valid(fd)) return fail(EBADF);
+    if(tcp_fd(fd) || (!object_kind[fd] && !terminal[fd] && files[fd] &&
+        (access_flags[fd]&O_ACCMODE)==O_RDWR)) return 0;
+    return fail(ENOTSOCK);
+}
+
 static int vacant(int start)
 {
     while(start<FDS && valid(start)) ++start;
@@ -150,11 +161,62 @@ int dup(int fd)
     return to==FDS?fail(EMFILE):dup2(fd,to);
 }
 
+API NtLockFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PLARGE_INTEGER,PLARGE_INTEGER,ULONG,BOOLEAN,BOOLEAN);
+API NtUnlockFile(HANDLE,PIO_STATUS_BLOCK,PLARGE_INTEGER,PLARGE_INTEGER,ULONG);
+
+/* Nonblocking locks use the open file handle. Windows requires an exact
+   range when unlocking. Do not reopen a pathname or take extra ownership. */
+static int range_lock(int fd,const struct flock *lock)
+{
+    if(!lock) return fail(EFAULT);
+    HANDLE h=rt_file(fd);
+    if(!h) return -1;
+    int access=access_flags[fd]&O_ACCMODE;
+    if((lock->l_type==F_WRLCK && access==O_RDONLY) ||
+       (lock->l_type==F_RDLCK && access==O_WRONLY)) return fail(EBADF);
+    if(lock->l_type!=F_WRLCK && lock->l_type!=F_RDLCK && lock->l_type!=F_UNLCK)
+        return fail(EINVAL);
+    off_t base=0;
+    if(lock->l_whence==SEEK_CUR){
+        base=lseek(fd,0,SEEK_CUR);
+        if(base<0) return -1;
+    }else if(lock->l_whence==SEEK_END){
+        struct stat st;
+        if(fstat(fd,&st)) return -1;
+        base=st.st_size;
+    }else if(lock->l_whence!=SEEK_SET) return fail(EINVAL);
+    if(lock->l_start>INT64_MAX-base) return fail(EOVERFLOW);
+    off_t start=base+lock->l_start,len=lock->l_len;
+    if(start<0 || len < -start) return fail(EINVAL);
+    if(len<0){start+=len;len=-len;}
+    if(!len) len=INT64_MAX-start;
+    if(!len || len>INT64_MAX-start) return fail(EOVERFLOW);
+    LARGE_INTEGER at={.QuadPart=start},size={.QuadPart=len};
+    IO_STATUS_BLOCK io={0};
+    NTSTATUS s=lock->l_type==F_UNLCK?NtUnlockFile(h,&io,&at,&size,0):
+        NtLockFile(h,NULL,NULL,NULL,&io,&at,&size,0,TRUE,lock->l_type==F_WRLCK);
+    if(s==0x103){
+        if(NtWaitForSingleObject(h,FALSE,NULL)) _exit(118);
+        s=io.Status;
+    }
+    if((ULONG)s==0xc0000054 || (ULONG)s==0xc0000055) return fail(EAGAIN);
+    if((ULONG)s==0xc0000022) return fail(EACCES);
+    if((ULONG)s==0xc000007e) return fail(EINVAL);
+    return s?fail(EIO):0;
+}
+
 int fcntl(int fd,int cmd,...)
 {
     if(!valid(fd)) return fail(EBADF);
     if(cmd==F_GETFD) return descriptor_flags[fd];
     if(cmd==F_GETFL) return access_flags[fd];
+    if(cmd==F_SETLK){
+        va_list args;
+        va_start(args,cmd);
+        struct flock *range=va_arg(args,struct flock *);
+        va_end(args);
+        return range_lock(fd,range);
+    }
     if(cmd!=F_SETFL && cmd!=F_SETFD && cmd!=F_DUPFD && cmd!=F_DUPFD_CLOEXEC) return fail(EINVAL);
     va_list args;
     va_start(args,cmd);
@@ -845,6 +907,7 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
     LONGLONG ticks=timeout>0?((LONGLONG)timeout*freq.QuadPart+999)/1000:0;
     int backoff=1;
     for(;;){
+        if(rt_poll_signals()) return -1;
         int ready=0;
         for(nfds_t i=0;i<count;i++){
             int fd=set[i].fd;

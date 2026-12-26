@@ -40,6 +40,7 @@ typedef void (*nx_handler_t)(int);
 #define NSIG 32
 #define SA_RESTART 1
 #define SA_RESETHAND 2
+#define SA_NOCLDSTOP 4
 struct sigaction { nx_handler_t sa_handler; sigset_t sa_mask; int sa_flags; };
 nx_handler_t signal(int,nx_handler_t);
 int raise(int);

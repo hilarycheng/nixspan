@@ -56,6 +56,7 @@ int rt_fork_child(pid_t);
 pid_t rt_record(int slot,NativeProcessInfo *v);
 pid_t rt_spawnvp(const char *,char *const [],const TtyPort *);
 int rt_stop_child(pid_t,int);
+int rt_poll_signals(void);
 char *rt_realpath(const char *,char *,size_t);
 int rt_mkdtemp(char *);
 int rt_tool_lookup(void);

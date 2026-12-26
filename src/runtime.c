@@ -43,10 +43,12 @@ _Noreturn void _exit(int rc)
     RtlExitUserProcess(rc&255);
 }
 enum { KIDS=8 };
-/* Only the job-aware fork needs a stop/resume handshake. Both events are
-   private, auto-reset and inheritable only during that one clone. */
-typedef struct {HANDLE stop,resume,owner,foreground;} Control;
+/* Only the job-aware fork needs the stop/resume handshake. Registered
+   user signals have a separate, one-way event per direct clone. */
+typedef struct {HANDLE stop,resume,owner,foreground,notice[2];} Control;
 static Control parent_control;
+static unsigned watched;
+static int (*receive_notice)(int);
 static struct {
     pid_t id,group;
     HANDLE h,stage,loan;
@@ -69,7 +71,43 @@ static void drop_control(Control *c)
     if(c->resume) NtClose(c->resume);
     if(c->owner) NtClose(c->owner);
     if(c->foreground) NtClose(c->foreground);
+    for(int i=0;i<2;i++) if(c->notice[i]) NtClose(c->notice[i]);
     *c=(Control){0};
+}
+
+/* The platform library does not depend on the SDK's signal handlers. Only
+   programs registering a handler before fork pay for its notification. */
+void rt_watch_user(unsigned mask,int (*receive)(int))
+{
+    watched=mask;
+    receive_notice=receive;
+}
+
+static int create_notices(Control *control,HANDLE receivers[2])
+{
+    for(int i=0;i<2;i++){
+        if(!(watched & (1u<<i))) continue;
+        HANDLE sender;
+        if(NtCreateEvent(&sender,EVENT_MODIFY_STATE|SYNCHRONIZE,NULL,1,FALSE)<0) return -1;
+        control->notice[i]=sender;
+        if(NtDuplicateObject(SELF,sender,SELF,&receivers[i],SYNCHRONIZE,OBJ_INHERIT,0)<0) return -1;
+    }
+    return 0;
+}
+
+/* Consume at poll/select checkpoints, never in an asynchronous callback. */
+int rt_poll_signals(void)
+{
+    LARGE_INTEGER now={0};
+    for(int i=0;i<2;i++){
+        HANDLE h=parent_control.notice[i];
+        if(!h) continue;
+        NTSTATUS status=NtWaitForSingleObject(h,FALSE,&now);
+        if(status==0x102) continue;
+        if(status!=0 || !receive_notice) return fail(EIO);
+        if(receive_notice(i)) return fail(EINTR);
+    }
+    return 0;
 }
 
 static int create_control(Control *c)
@@ -155,6 +193,19 @@ int rt_fork_child(pid_t pid)
     return 0;
 }
 
+int rt_notify_user(pid_t pid,int index)
+{
+    if((unsigned)index>=2) return fail(EINVAL);
+    if(rt_stop_child(pid,0)) return -1;
+    for(int i=0;i<KIDS;i++){
+        if(!children[i].h || children[i].id!=pid || !children[i].cloned) continue;
+        HANDLE event=children[i].control.notice[index];
+        if(!event) break;
+        return NtSetEvent(event,NULL)<0?fail(EIO):0;
+    }
+    return fail(ENOTSUP);
+}
+
 void rt_job_set_group(pid_t pid,pid_t group)
 {
     if(!rt_interrupt_event) return;
@@ -231,13 +282,16 @@ static pid_t clone_process(int jobs)
 {
     static NativeProcessInfo v;
     Control control={0};
+    HANDLE receivers[2]={NULL,NULL};
     int slot=rt_vacancy();
     if(slot<0) return -1;
     int owner=getpid();
     if(rt_inherit_fds(TRUE)) return fail(EAGAIN);
-    if(jobs && create_control(&control)){
+    if((jobs && create_control(&control)) || (watched && create_notices(&control,receivers))){
+        for(int i=0;i<2;i++) if(receivers[i]) NtClose(receivers[i]);
+        drop_control(&control);
         if(rt_inherit_fds(FALSE)) _exit(118);
-        return -1;
+        return fail(EAGAIN);
     }
     v.length=sizeof(v);
     ULONG flags=2;
@@ -254,6 +308,10 @@ static pid_t clone_process(int jobs)
        (control.foreground && rt_inherit(control.foreground,FALSE)))) _exit(118);
     if(s==0x129){
         if(jobs && rt_inherit(control.owner,FALSE)) _exit(118);
+        for(int i=0;i<2;i++){
+            if(receivers[i] && rt_inherit(receivers[i],FALSE)) _exit(118);
+            control.notice[i]=receivers[i];
+        }
         if(getpid()==owner || getppid()!=owner) _exit(119);
         /* Old parent and sibling handles were not inherited. */
         rt_interrupt_event=NULL;
@@ -268,6 +326,7 @@ static pid_t clone_process(int jobs)
         rt_tty_fork(owner,getpid());
         return 0;
     }
+    for(int i=0;i<2;i++) if(receivers[i] && NtClose(receivers[i])<0) _exit(118);
     if(s){drop_control(&control);return fail(EAGAIN);}
     if(control.owner){
         if(NtClose(control.owner)<0) _exit(118);

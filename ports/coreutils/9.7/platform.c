@@ -28,16 +28,6 @@ int setlocale_null_r(int category,char *buf,size_t size)
 }
 
 bool openat_needs_fchdir(void){return true;}
-int fchmodat(int fd,const char *path,mode_t mode,int flags)
-{
-    if(fd!=AT_FDCWD || (flags&~AT_SYMLINK_NOFOLLOW)){errno=ENOTSUP;return -1;}
-    return chmod(path,mode);
-}
-int fchownat(int fd,const char *path,uid_t uid,gid_t gid,int flags)
-{
-    if(fd!=AT_FDCWD || (flags&~AT_SYMLINK_NOFOLLOW)){errno=ENOTSUP;return -1;}
-    return flags?lchown(path,uid,gid):chown(path,uid,gid);
-}
 
 /* Select the upstream read/write path when the kernel copy is unavailable. */
 ssize_t copy_file_range(int src,off_t *from,int dest,off_t *to,size_t n,int flags)

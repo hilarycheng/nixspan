@@ -18,7 +18,6 @@ gnu_prepare()(
     source tools/host/make-patch.sh
     bsdtar -xf "$archive" -C "$work" coreutils-9.7/{lib,src,COPYING}
     src=$work/coreutils-9.7
-    "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$src" < "$recipe/noacl.patch"
     "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$src" < "$recipe/console.patch"
     python.exe -B "$recipe/headers.py" "$src" "$work/include"
     cp "$work/include"/getopt*.h "$src/lib"/getopt*.h "$obj/"

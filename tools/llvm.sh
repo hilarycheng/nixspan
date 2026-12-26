@@ -121,7 +121,14 @@ shell(){
         "${cc[@]}" "${platform[@]}" /DOP="$op" /Fo"$obj/$name.obj" tests/nsh/helper.c
         "${ld[@]}" /out:"$native/$name.exe" "$obj/$name.obj" ntdll.lib libcmt.lib libvcruntime.lib
     done
-    cp build/nsh.exe "$out/nsh.exe"
+    if [[ ${1:-} == clang-launcher ]]; then
+        "${cc[@]}" /UNATIVE /Isrc /Itests /Fo"$obj/broker.obj" tests/nsh/broker.c
+        "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+            /guard:cf /cetcompat /subsystem:console /out:"$out/nsh.exe" "$obj/broker.obj" \
+            advapi32.lib ntdll.lib bcrypt.lib
+    else
+        cp build/nsh.exe "$out/nsh.exe"
+    fi
 }
 libc(){
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/libc-test.obj" tests/libc-test.c
@@ -446,6 +453,7 @@ case ${1:-all} in
     tty) runtime; core; shell; tty_test ;;
     sdk) runtime ;;
     cross-sdk) runtime; source tools/cross/export.sh ;;
+    posix-sdk) runtime; source tools/cross/windows.sh ;;
     core) core ;;
     memory) memory ;;
     filesystem) filesystem ;;

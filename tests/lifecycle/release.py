@@ -16,7 +16,11 @@ def checksum(file):
 
 def extract(folder, destination):
     expected = {'manifest.json', 'nixspan-windows-x64.zip', 'nixspan-bootstrap-packages.zip'}
-    for line in (folder / 'SHA256SUMS').read_text().splitlines():
+    checks = (folder / 'SHA256SUMS').read_text().splitlines()
+    # Releases before 074 listed only the base ZIP and its two companion files.
+    if any(line.endswith('  nixspan-full-windows-x64.zip') for line in checks):
+        expected.add('nixspan-full-windows-x64.zip')
+    for line in checks:
         digest, name = line.split('  ')
         expected.remove(name)
         assert checksum(folder / name) == digest, name

@@ -127,6 +127,16 @@ def register(prefix, record, files):
     (directory / 'files').write_bytes(('%FILES%\n' + '\n'.join(sorted(files)) + '\n\n').encode())
 
 
+def defaults(prefix):
+    """Seed unowned launchers and shell defaults in a fresh release tree."""
+    for name in ('fish.cmd', 'bash.cmd', 'START.txt'):
+        content = (BASE / name).read_text(encoding='utf-8')
+        (prefix / name).write_bytes(content.replace('\n', '\r\n').encode())
+    shutil.copyfile(BASE / 'hostname.fish', prefix / 'home/.config/fish/functions/hostname.fish')
+    shutil.copyfile(BASE / 'bashrc', prefix / 'home/.bashrc')
+    shutil.copyfile(BASE / 'zshrc', prefix / 'home/.zshrc')
+
+
 def bootstrap(prefix, work, packages):
     for name in (*BASE_DIRS, 'home/.config/fish/functions', 'home/.config/fish/completions',
                  'home/.config/omf', 'home/.cache/fish', 'home/.local/share/fish', 'var/lib/pacman/local',
@@ -134,13 +144,8 @@ def bootstrap(prefix, work, packages):
         (prefix / name).mkdir(parents=True, exist_ok=True)
     (prefix / 'var/lib/pacman/local/ALPM_DB_VERSION').write_bytes(b'9\n')
     (prefix / 'etc/fstab').touch()
-    for name in ('fish.cmd', 'bash.cmd', 'START.txt'):
-        content = (BASE / name).read_text(encoding='utf-8')
-        (prefix / name).write_bytes(content.replace('\n', '\r\n').encode())
+    defaults(prefix)
     shutil.copyfile(BASE / 'nixspan.conf', prefix / 'etc/nixspan.conf')
-    shutil.copyfile(BASE / "hostname.fish", prefix / "home/.config/fish/functions/hostname.fish")
-    shutil.copyfile(BASE / 'bashrc', prefix / 'home/.bashrc')
-    shutil.copyfile(BASE / 'zshrc', prefix / 'home/.zshrc')
 
     def install(name, version, desc, license_id, files, deps=()):
         packages.add(name, version, desc, license_id, files, deps)

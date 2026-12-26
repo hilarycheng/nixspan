@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
 from release import bundle, checksum
 sys.path.insert(0, str(HERE.parents[2] / 'tests/lifecycle'))
-from offline import run
+from offline import run, ssh_prompt
 
 
 @contextmanager
@@ -98,7 +98,17 @@ def build(folder):
             run(moved, 'git --version', b'git version')
             run(moved, 'tmux -V', b'tmux', shell='bash')
             run(moved, 'functions --details fish_prompt', b'/usr/share/omf/', interactive=True)
+            ssh_prompt(moved)
+        digest = checksum(output)
+        sums = folder / 'SHA256SUMS'
+        updated = work / 'checks'
+        updated.write_bytes(sums.read_bytes().rstrip() + f'\n{digest}  {target.name}\n'.encode())
         output.rename(target)
+        try:
+            updated.replace(sums)
+        except OSError:
+            target.unlink()
+            raise
     print('PASS relocated full installation and cleanup')
 
 

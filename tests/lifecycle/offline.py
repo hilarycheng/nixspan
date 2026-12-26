@@ -28,6 +28,18 @@ def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90
     return result.stdout
 
 
+def ssh_prompt(root):
+    # A dotted name catches accidental forwarding of -s to GNU hostname.
+    setup = 'set -gx COMPUTERNAME nxhost.example; '
+    for option in ('-s', '--short'):
+        reply = run(root, setup + 'hostname ' + option, interactive=True)
+        if reply.strip() != b'nxhost':
+            raise ValueError(reply)
+    run(root, setup + 'hostname --help', b'Usage:', interactive=True)
+    for variable in ('SSH_CLIENT', 'SSH_TTY'):
+        run(root, setup + 'set -gx ' + variable + ' test; fish_prompt', b'@nxhost', interactive=True)
+
+
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-1')
     assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-4'))
@@ -60,7 +72,7 @@ def smoke(root):
         assert (root / 'bin' / (leaf + '.exe')).is_file()
     assert (root / 'usr/share/omf/repositories').is_file()
     assert not (root / 'var/lib/pacman/db.lck').exists()
-    run(root, 'set -gx SSH_CLIENT test; fish_prompt', b'@', interactive=True)
+    ssh_prompt(root)
     prompt = 'functions --details fish_prompt; fish_prompt; fish_right_prompt'
     run(root, prompt, b'/usr/share/omf/themes/default/functions/fish_prompt.fish', interactive=True)
     run(root, 'git init -q -b nixspan-test')

@@ -71,13 +71,14 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
         memcpy(request.environment,env,(size+2)*sizeof(WCHAR));
         _exit(rt_send_client(key,&request,sizeof request));
     }
-    /* Resolve scripts through the installed Bash. Keep the script
+    /* Resolve scripts through installed interpreters. Keep the script
        path and arguments as separate words, including leading dashes. */
     char *script[1025];
     if(rt_shell_image && name && argv && argv[0]){
         int kind=rt_script_kind(name);
         if(kind){
-            script[0]=kind==1?"sh":"bash";
+            const char *interpreter=kind==3?"/bin/python":kind==4?"/bin/python3":"/bin/bash";
+            script[0]=kind==1?"sh":(char *)interpreter+5;
             script[1]="--";
             script[2]=(char *)name;
             size_t i=1;
@@ -87,7 +88,7 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
             }
             script[i+2]=NULL;
             argv=script;
-            name="/bin/bash";
+            name=interpreter;
         }
     }
     int same=0,slot=rt_vacancy();

@@ -152,6 +152,8 @@ pub(crate) fn script_shell(path: &Path) -> Option<&'static str> {
     match unsafe { ns_script_kind(file.as_raw_handle()) } {
         1 => Some("sh"),
         2 => Some("bash"),
+        3 => Some("python"),
+        4 => Some("python3"),
         _ => None,
     }
 }

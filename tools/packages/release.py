@@ -19,7 +19,7 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-4'
+RUNTIME_VERSION = '1-5'
 ABI = 'nixspan-runtime=' + RUNTIME_VERSION
 FISH = Path('ports/fish/4.9.3')
 
@@ -278,8 +278,8 @@ def catalogue(repo, work, include_downloads):
             utility(name, version, name, name + ' for Windows', console=name + '.exe ' + name + '-LICENSE',
                     deps=['ca-certificates'], extras={f'usr/share/licenses/{name}/openssl': PORTS / 'openssl-LICENSE'})
     cert = BUILD / 'upstream/cacert-2026-12-03.pem'
-    repo.add('ca-certificates', '20261203-1', 'Mozilla CA bundle', 'MPL-2.0',
-             {'etc/ssl/cacert.pem': cert, 'ports/cacert.pem': cert}, [ABI])
+    repo.add('ca-certificates', '20261203-2', 'Mozilla CA bundle', 'MPL-2.0',
+             {'etc/ssl/cert.pem': cert, 'etc/ssl/cacert.pem': cert, 'ports/cacert.pem': cert}, [ABI])
     git = BUILD / 'git'
     repo.add('git', '2.56.1-1', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
         **pairs(git, 'git git-upload-pack git-receive-pack git-upload-archive git-remote-http git-remote-https'),
@@ -312,6 +312,23 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
         'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
+    python = BUILD / 'python/stage'
+    # Installed names resolve to Native pairs. venv copies the small
+    # extensionless launchers into its own bin directory.
+    launchers = {f'bin/{name}{ext}': python / ('python' + ext) if ext else
+                 Path('ports/python/3.14.11/venv-launcher')
+                 for name in ('python', 'python3') for ext in ('', '.exe', '.nx.dll')}
+    repo.add('python', '3.14.11-1', 'CPython with SQLite, TLS, venv and offline pip', 'Python-2.0', {
+        **launchers, **tree(python / 'lib', 'usr/lib'),
+        'usr/share/licenses/python/LICENSE': python / 'LICENSE',
+        'usr/share/licenses/python/expat': python / 'expat-LICENSE',
+        'usr/share/licenses/python/openssl': BUILD / 'openssl-socket/LICENSE.txt',
+        'usr/share/licenses/python/sqlite': BUILD / 'sqlite/LICENSE.md',
+        'usr/share/licenses/python/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/python/zlib': BUILD / 'libarchive/zlib-README',
+        'usr/share/licenses/python/bzip2': BUILD / 'bzip2/LICENSE',
+        'usr/share/licenses/python/musl': BUILD / 'libm/COPYRIGHT'},
+        [ABI, 'bash', 'ca-certificates'], ['python3'])
     repo.add('oh-my-fish', '1.043699af-1', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
@@ -323,7 +340,7 @@ def catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-4', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-5', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 

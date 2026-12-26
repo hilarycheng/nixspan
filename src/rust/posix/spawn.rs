@@ -247,7 +247,8 @@ pub unsafe fn posix_spawn(
                     ("", None)
                 } else {
                     let shell = crate::fs::script_shell(&host).ok_or(Error::EACCES)?;
-                    ("bash", Some((shell, path)))
+                    let interpreter = if shell == "sh" { "bash" } else { shell };
+                    (interpreter, Some((shell, path)))
                 }
             }
         };

@@ -1,5 +1,5 @@
 #pragma once
-/* Only installed shells. No PATH search, command string or user-supplied -c. */
+/* Only installed interpreters. No PATH search, command string or supplied options. */
 static int ns_shebang(const char *data,size_t size)
 {
     if(size<3 || data[0]!='#' || data[1]!='!') return 0;
@@ -22,5 +22,7 @@ static int ns_shebang(const char *data,size_t size)
     else return 0;
     if(n-i==2 && !memcmp(data+i,"sh",2)) return 1;
     if(n-i==4 && !memcmp(data+i,"bash",4)) return 2;
+    if(n-i==6 && !memcmp(data+i,"python",6)) return 3;
+    if(n-i==7 && !memcmp(data+i,"python3",7)) return 4;
     return 0;
 }

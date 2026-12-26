@@ -78,6 +78,24 @@ static int descriptor_flags[FDS];
    Kernel byte locks belong to a process and its open file object. */
 static struct { unsigned long long group; pid_t owner; int type; } advisory[FDS];
 static unsigned long long next_group;
+/* Keep the actual kernel ranges so a single unlock can cover multiple
+   grants. Windows requires each unlock to match one previous lock.
+   Aliases of an open file share a group. A fork inherits no record locks. */
+enum { MAX_RECORDS=128 };
+typedef struct { unsigned long long group; off_t start,end; int type; } Record;
+static Record records[MAX_RECORDS];
+static pid_t record_owner;
+
+static void forget_records(int fd)
+{
+    unsigned long long group=advisory[fd].group;
+    if(!group || !record_owner) return;
+    for(int i=0;i<FDS;i++)
+        if(i!=fd && advisory[i].group==group) return;
+    for(int i=0;i<MAX_RECORDS;i++)
+        if(records[i].group==group) records[i].group=0;
+}
+
 /* 1..3 are console ports. 4..6 are non-tty byte streams on the same
    private request channel. Preserve their original endpoint across dup2. */
 enum { STREAM_IN=4, STREAM_OUT, STREAM_ERR, /* next tag reserved for /dev/null */
@@ -117,6 +135,7 @@ int close(int f)
 {
     if(!valid(f)) return fail(EBADF);
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
+    forget_records(f);
     files[f]=NULL;
     advisory[f].group=0;
     advisory[f].owner=0;
@@ -237,18 +256,130 @@ int rt_flock(int fd,int type,int immediate)
     return rc;
 }
 
-/* Byte locks use the open file handle. Windows requires an exact
-   range when unlocking. Do not reopen a pathname or take extra ownership. */
-static int range_lock(int fd,const struct flock *lock,BOOLEAN immediate)
+/* Reserve one non-data byte next to flock's sentinel. Serialize short
+   conversions between Nixspan handles. Never wait for another holder
+   of a data range while owning this byte. */
+#define RANGE_GUARD (INT64_MAX-1)
+#define RANGE_END (RANGE_GUARD/2)
+
+static void release_bytes(HANDLE h,off_t start,off_t len)
+{
+    if(lock_bytes(h,F_UNLCK,start,len,TRUE)) _exit(118);
+}
+
+/* A query for another reader must not release our real read lock, even
+   momentarily. Nixspan readers mirror the interval above the data range.
+   The conversion guard protects the bookkeeping, not the file contents.
+   External NT locks still arbitrate every acquisition on the real bytes. */
+static int grant_record(HANDLE h,int type,off_t start,off_t len)
+{
+    if(lock_bytes(h,type,start,len,TRUE)) return -1;
+    if(type==F_RDLCK && lock_bytes(h,type,RANGE_END+start,len,TRUE)){
+        int error=errno;
+        release_bytes(h,start,len);
+        return fail(error);
+    }
+    return 0;
+}
+
+static void release_record(HANDLE h,const Record *r)
+{
+    off_t len=r->end-r->start;
+    if(r->type==F_RDLCK) release_bytes(h,RANGE_END+r->start,len);
+    release_bytes(h,r->start,len);
+}
+
+static int probe_range(HANDLE h,struct flock *q,off_t start,off_t len)
+{
+    if(!lock_bytes(h,q->l_type,start,len,TRUE)){
+        release_bytes(h,start,len);
+        q->l_type=F_UNLCK;
+        return 0;
+    }
+    if(errno!=EAGAIN) return -1;
+    int type=F_WRLCK;
+    if(q->l_type==F_WRLCK){
+        if(!lock_bytes(h,F_RDLCK,start,len,TRUE)){
+            release_bytes(h,start,len);
+            type=F_RDLCK;
+        }else if(errno!=EAGAIN) return -1;
+    }
+    /* NT reports a conflict, not a process identifier. Never enumerate
+       other processes. Report the tested interval and an unknown owner. */
+    *q=(struct flock){.l_type=(short)type,.l_whence=SEEK_SET,.l_start=start,
+                      .l_len=len==RANGE_END-start?0:len,.l_pid=-1};
+    return 0;
+}
+
+static int change_range(HANDLE h,unsigned long long group,struct flock *q,
+                        off_t start,off_t len,int query)
+{
+    off_t end=start+len;
+    Record *held=NULL,*vacant=NULL;
+    for(int i=0;i<MAX_RECORDS;i++){
+        Record *r=records+i;
+        if(!r->group){vacant=r;continue;}
+        if(r->group!=group || r->end<=start || r->start>=end) continue;
+        /* Reject an unsupported split before dropping any existing lock. */
+        if(q->l_type==F_UNLCK){
+            if(r->start<start || r->end>end) return fail(ENOTSUP);
+        }else if(r->start==start && r->end==end) held=r;
+        else return fail(ENOTSUP);
+    }
+    if(query){
+        if(!held) return probe_range(h,q,start,len);
+        if(held->type==F_RDLCK && q->l_type==F_WRLCK){
+            release_bytes(h,RANGE_END+start,len);
+            int rc=probe_range(h,q,RANGE_END+start,len);
+            int saved=errno;
+            if(lock_bytes(h,F_RDLCK,RANGE_END+start,len,TRUE)) _exit(118);
+            if(rc) return fail(saved);
+            if(q->l_type!=F_UNLCK){
+                q->l_start=start;
+                q->l_len=end==RANGE_END?0:len;
+            }
+            return 0;
+        }
+        q->l_type=F_UNLCK;
+        return 0;
+    }
+    if(q->l_type==F_UNLCK){
+        for(int i=0;i<MAX_RECORDS;i++){
+            Record *r=records+i;
+            if(r->group==group && r->start>=start && r->end<=end){
+                release_record(h,r);
+                r->group=0;
+            }
+        }
+        return 0;
+    }
+    if(held){
+        if(held->type==q->l_type) return 0;
+        release_record(h,held);
+    }else if(!vacant) return fail(ENOLCK);
+    if(grant_record(h,q->l_type,start,len)){
+        int saved=errno;
+        /* A conflicting reader must leave the caller's old lock intact. */
+        if(held && grant_record(h,held->type,start,len)){
+            held->group=0;
+            return fail(EIO);
+        }
+        return fail(saved);
+    }
+    *(held?held:vacant)=(Record){group,start,end,q->l_type};
+    return 0;
+}
+
+static int range_lock(int fd,struct flock *lock,int cmd)
 {
     if(!lock) return fail(EFAULT);
     HANDLE h=rt_file(fd);
     if(!h) return -1;
     int access=access_flags[fd]&O_ACCMODE;
-    if((lock->l_type==F_WRLCK && access==O_RDONLY) ||
-       (lock->l_type==F_RDLCK && access==O_WRONLY)) return fail(EBADF);
-    if(lock->l_type!=F_WRLCK && lock->l_type!=F_RDLCK && lock->l_type!=F_UNLCK)
-        return fail(EINVAL);
+    if(cmd!=F_GETLK && ((lock->l_type==F_WRLCK && access==O_RDONLY) ||
+       (lock->l_type==F_RDLCK && access==O_WRONLY))) return fail(EBADF);
+    if(lock->l_type!=F_WRLCK && lock->l_type!=F_RDLCK &&
+       (lock->l_type!=F_UNLCK || cmd==F_GETLK)) return fail(EINVAL);
     off_t base=0;
     if(lock->l_whence==SEEK_CUR){
         base=lseek(fd,0,SEEK_CUR);
@@ -262,9 +393,23 @@ static int range_lock(int fd,const struct flock *lock,BOOLEAN immediate)
     off_t start=base+lock->l_start,len=lock->l_len;
     if(start<0 || len < -start) return fail(EINVAL);
     if(len<0){start+=len;len=-len;}
-    if(!len) len=INT64_MAX-start;
-    if(!len || len>INT64_MAX-start) return fail(EOVERFLOW);
-    return lock_bytes(h,lock->l_type,start,len,immediate);
+    if(start>=RANGE_END || len>RANGE_END-start) return fail(EOVERFLOW);
+    if(!len) len=RANGE_END-start;
+    pid_t owner=getpid();
+    if(record_owner!=owner){
+        for(int i=0;i<MAX_RECORDS;i++) records[i].group=0;
+        record_owner=owner;
+    }
+    if(!advisory[fd].group) advisory[fd].group=++next_group;
+    for(int delay=1;;){
+        if(!lock_bytes(h,F_WRLCK,RANGE_GUARD,1,TRUE)){
+            int rc=change_range(h,advisory[fd].group,lock,start,len,cmd==F_GETLK);
+            release_bytes(h,RANGE_GUARD,1);
+            if(!rc || errno!=EAGAIN || cmd!=F_SETLKW) return rc;
+        }else if(errno!=EAGAIN || (cmd!=F_SETLKW && delay>4)) return -1;
+        if(poll(NULL,0,delay)<0) return -1;
+        if(delay<16) delay*=2;
+    }
 }
 
 int fcntl(int fd,int cmd,...)
@@ -272,12 +417,12 @@ int fcntl(int fd,int cmd,...)
     if(!valid(fd)) return fail(EBADF);
     if(cmd==F_GETFD) return descriptor_flags[fd];
     if(cmd==F_GETFL) return rt_pipe_handle(fd)?pipe_flags(fd,0,0):access_flags[fd];
-    if(cmd==F_SETLK || cmd==F_SETLKW){
+    if(cmd==F_GETLK || cmd==F_SETLK || cmd==F_SETLKW){
         va_list args;
         va_start(args,cmd);
         struct flock *range=va_arg(args,struct flock *);
         va_end(args);
-        return range_lock(fd,range,cmd==F_SETLK);
+        return range_lock(fd,range,cmd);
     }
     if(cmd!=F_SETFL && cmd!=F_SETFD && cmd!=F_DUPFD && cmd!=F_DUPFD_CLOEXEC) return fail(EINVAL);
     va_list args;

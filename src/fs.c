@@ -2222,10 +2222,9 @@ int fchown(int fd,uid_t user,gid_t group)
     return fstat(fd,&st);
 }
 
-int chmod(const char *name,mode_t mode)
+/* Only set the Windows read-only attribute. Never rewrite a security descriptor. */
+static int change_mode(HANDLE h,mode_t mode)
 {
-    HANDLE h;
-    if(mutable_name(name) || acquire_mode(name,&h,FILE_WRITE_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
     FileStat d;
     int rc=query_stat(h,&d);
     if(!rc && ((d.attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM)) ||
@@ -2239,6 +2238,24 @@ int chmod(const char *name,mode_t mode)
         NTSTATUS status=NtSetInformationFile(h,&io,&basic,sizeof basic,(FILE_INFORMATION_CLASS)4);
         if(status) rc=error(status);
     }
+    return rc;
+}
+
+int fchmod(int fd,mode_t mode)
+{
+    HANDLE h=rt_file(fd);
+    if(!h) return errno==ESPIPE?fail(ENOTSUP):-1;
+    /* The restricted package process may have inherited handles outside /.
+       Borrow exactly this handle and never reopen it by name with more rights. */
+    if(prefix_only) return fail(EACCES);
+    return change_mode(h,mode);
+}
+
+int chmod(const char *name,mode_t mode)
+{
+    HANDLE h;
+    if(mutable_name(name) || acquire_mode(name,&h,FILE_WRITE_ATTRIBUTES,FILE_OPEN,0,0)) return -1;
+    int rc=change_mode(h,mode);
     NtClose(h);
     return rc;
 }

@@ -308,7 +308,14 @@ int main(int argc,char **argv)
     char removal[4096];
     CHECK(snprintf(removal,sizeof removal,"%s/test-unlinkat",cwd)<sizeof removal);
     int drop=openat(-2,removal,O_WRONLY|O_CREAT|O_EXCL,0600);
-    CHECK(drop>=0 && !close(drop) && !unlinkat(-2,removal,0));
+    CHECK(drop>=0 && !fchmod(drop,0400) && !fstat(drop,&absolute_info));
+    CHECK(!(absolute_info.st_mode&0222));
+    CHECK(!fchmod(drop,0600) && !fstat(drop,&absolute_info) && (absolute_info.st_mode&0200));
+    CHECK(!close(drop) && fchmod(drop,0600)<0 && errno==EBADF);
+    int observe=open(removal,O_RDONLY);
+    CHECK(observe>=0 && fchmod(observe,0400)<0 && errno==EACCES);
+    CHECK(!fstat(observe,&absolute_info) && (absolute_info.st_mode&0200));
+    CHECK(!close(observe) && !unlinkat(-2,removal,0));
     CHECK(access(removal,F_OK)<0 && errno==ENOENT);
     struct stat anchor,parent;
     CHECK(!stat("/",&anchor) && !lstat("/..",&parent));

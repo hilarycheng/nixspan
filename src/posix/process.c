@@ -22,7 +22,6 @@ int setuid(uid_t uid){(void)uid;errno=EPERM;return -1;}
 int setgid(gid_t gid){(void)gid;errno=EPERM;return -1;}
 int setgroups(size_t n,const gid_t *v){(void)n;(void)v;errno=EPERM;return -1;}
 int chroot(const char *path){(void)path;errno=EPERM;return -1;}
-int fchmod(int fd,mode_t mode){(void)fd;(void)mode;errno=ENOTSUP;return -1;}
 char *ttyname(int fd){static char tty[]="/dev/tty";return isatty(fd)?tty:NULL;}
 char *ctermid(char *out)
 {

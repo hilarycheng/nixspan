@@ -1,0 +1,28 @@
+#!/bin/sh -e
+# Both /bin and /usr/bin point at the same installation.
+export BYOBU_PREFIX=/usr BYOBU_FORCE_BACKEND=tmux BYOBU_PYTHON=python3
+export TMUX_TMPDIR=/tmp/byobu
+mkdir -p "$TMUX_TMPDIR"
+if [ -z "${BYOBU_CONFIG_DIR:-}" ]; then
+    if [ -d "$HOME/.byobu" ]; then
+        BYOBU_CONFIG_DIR=$HOME/.byobu
+    else
+        BYOBU_CONFIG_DIR=${XDG_CONFIG_HOME:-"$HOME/.config"}/byobu
+    fi
+fi
+export BYOBU_CONFIG_DIR
+mkdir -p "$BYOBU_CONFIG_DIR"
+profile="$BYOBU_CONFIG_DIR/profile.tmux"
+if [ ! -e "$profile" ]; then
+    (set -C; echo 'source-file /usr/share/byobu/profiles/nixspan' > "$profile") || test -f "$profile"
+fi
+# An empty preflight server may still be exiting when the client connects.
+# Keep the check separate so the real server always reads Byobu's -f file.
+tmux() {
+    if [ "$#" = 1 ] && [ "$1" = start-server ]; then
+        command tmux -L "byobu-probe-$$" "$@"
+    else
+        command tmux "$@"
+    fi
+}
+. /usr/libexec/byobu/byobu

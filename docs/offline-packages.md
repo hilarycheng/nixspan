@@ -19,6 +19,7 @@ pacman -S rsync
 pacman -S bash-completion
 pacman -S zsh
 pacman -S tmux
+pacman -S byobu
 pacman -S nano
 pacman -S neovim
 pacman -S python
@@ -63,6 +64,26 @@ Use `tmux attach -t work` to reconnect. Exit the last pane to stop the server.
 Each server uses a local worker job with a 16-process limit and a 256 MiB budget.
 Panes use Windows pseudoconsoles. Bash and Fish can start a pane directly.
 Other commands run through Bash. Use `tmux kill-session -t work` to close all panes in that session.
+
+### Byobu
+
+Install `byobu` from the matching base. Run `byobu` or `byobu-tmux` from Fish or Bash.
+Press F2 for a window and F3 for the previous window.
+Shift+F2 splits a pane. Shift+F3 switches panes. F6 detaches.
+Close the terminal and run `byobu` again in the same installation to reconnect.
+Exit each pane to finish. Byobu uses a separate tmux socket directory under `/tmp/byobu`.
+It leaves shell startup files alone.
+
+The first launch seeds `profile.tmux` in the Byobu configuration directory if missing.
+The profile loads upstream key bindings and uses tmux formats for the clock, session and pane count.
+This keeps status refreshes inside the running server and avoids extra processes.
+Upstream may warn about the 16-process limit. The job limit still applies.
+F9 needs the Python snack binding. Screen and automatic login hooks are outside this package.
+
+For packaging, put [Byobu 7.25](https://deb.debian.org/debian/pool/main/b/byobu/byobu_7.25.orig.tar.gz)
+in `build/win-tools-src`. The [recipe](../tools/packages/build_byobu.py) pins its SHA-256.
+Run `python -B tests/lifecycle/byobu.py build/pooltest-example` against a disposable Full installation.
+The test uses real function keys and checks for open images and locks after the last pane closes.
 
 ## Scope
 

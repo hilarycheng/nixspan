@@ -116,7 +116,7 @@ remains separate.
 
 ## 7. Byobu
 
-- [ ] Package upstream shell scripts, status helpers, key bindings and tmux
+- [x] Package upstream shell scripts, status helpers, key bindings and tmux
       configuration. Test launch, split, navigation, detach and reattach.
 - [ ] Run the F9 configuration interface using Nixspan Python. Package its
       required modules and verify settings persist across sessions.
@@ -147,7 +147,7 @@ remains separate.
 - [x] Verify startup files, concurrent history, completion, pipelines, job control
       and PATH lookup in both Fish and Bash.
 - [x] Start Zsh interactively in a tmux pane and return to the calling shell.
-- [ ] Test interactive use inside Byobu.
+- [x] Test interactive use inside Byobu.
 
 ## 11. Image optimization and compression utilities
 

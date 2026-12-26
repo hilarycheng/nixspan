@@ -163,7 +163,7 @@ unsafe fn pack(
     v: *const *mut c_char,
     env: bool,
     mut client: Option<&mut crate::interop::Client<'_>>,
-    script: Option<(&str, &str)>,
+    script: Option<(crate::fs::Script, &str)>,
 ) -> Result<Vec<u16>> {
     if v.is_null() {
         return Err(Error::EINVAL);
@@ -202,11 +202,14 @@ unsafe fn pack(
                 append(&mut units, unit)?
             }
         } else if let Some((shell, path)) = script {
-            if i >= 1022 {
+            if i >= 1022 - usize::from(shell.errexit) {
                 return Err(Error::E2BIG);
             }
             if i == 0 {
-                quote(&mut units, shell)?;
+                quote(&mut units, shell.name)?;
+                if shell.errexit {
+                    quote(&mut units, "-e")?;
+                }
                 quote(&mut units, "--")?;
                 quote(&mut units, path)?;
             } else {
@@ -239,7 +242,10 @@ pub unsafe fn posix_spawn(
         let path = unsafe { CStr::from_ptr(cmd) }.to_str().map_err(|_| Error::EILSEQ)?;
         let mut console = None;
         let (name, script) = match crate::path::command(path) {
-            Ok(name) => (name, None),
+            Ok(name) => match crate::path::installed_script(name) {
+                Some((_, shell)) => (shell.interpreter(), Some((shell, path))),
+                None => (name, None),
+            },
             Err(_) => {
                 let host = crate::path::host(path)?;
                 if let Some(image) = crate::fs::windows_image(&host) {
@@ -247,8 +253,7 @@ pub unsafe fn posix_spawn(
                     ("", None)
                 } else {
                     let shell = crate::fs::script_shell(&host).ok_or(Error::EACCES)?;
-                    let interpreter = if shell == "sh" { "bash" } else { shell };
-                    (interpreter, Some((shell, path)))
+                    (shell.interpreter(), Some((shell, path)))
                 }
             }
         };

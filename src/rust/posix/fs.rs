@@ -106,7 +106,7 @@ fn stat(f: &win::File) -> io::Result<Metadata> {
     })
 }
 pub fn metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
-    path_stat(&host(p)?, true)
+    crate::path::lookup(p.as_ref(), |p| path_stat(p, true))
 }
 fn path_stat(path: &Path, follow: bool) -> io::Result<Metadata> {
     let file = match inspect(path, FILE_READ_ATTRIBUTES, follow) {
@@ -139,26 +139,50 @@ pub(crate) fn windows_image(path: &Path) -> Option<String> {
     Some(std::path::absolute(file).ok()?.to_str()?.replace('/', "\\"))
 }
 
-pub(crate) fn script_shell(path: &Path) -> Option<&'static str> {
+#[derive(Clone, Copy)]
+pub(crate) struct Script {
+    pub name: &'static str,
+    pub errexit: bool,
+}
+impl Script {
+    pub fn interpreter(self) -> &'static str {
+        if self.name == "sh" { "bash" } else { self.name }
+    }
+}
+pub(crate) fn script_shell(path: &Path) -> Option<Script> {
+    probe_script(path, false)
+}
+pub(crate) fn probe_script(path: &Path, installed: bool) -> Option<Script> {
     use windows_sys::Win32::Storage::FileSystem::{FILE_READ_DATA, FILE_EXECUTE};
     unsafe extern "C" {
         fn ns_script_kind(file: *mut std::ffi::c_void) -> i32;
     }
-    let file = inspect(path, FILE_READ_DATA | FILE_EXECUTE | FILE_READ_ATTRIBUTES, true).ok()?;
-    if !file.metadata().ok()?.is_file() {
+    let file = inspect(path, FILE_READ_DATA | FILE_EXECUTE | FILE_READ_ATTRIBUTES, !installed).ok()?;
+    if installed {
+        let mut id = BY_HANDLE_FILE_INFORMATION::default();
+        // SAFETY: id is live for the synchronous query on the inspected file.
+        if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut id) } == 0
+            || id.nNumberOfLinks != 1
+            || id.dwFileAttributes & (FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        {
+            return None;
+        }
+    } else if !file.metadata().ok()?.is_file() {
         return None;
     }
     // SAFETY: the probe reads only this fresh handle, live for the call.
-    match unsafe { ns_script_kind(file.as_raw_handle()) } {
-        1 => Some("sh"),
-        2 => Some("bash"),
-        3 => Some("python"),
-        4 => Some("python3"),
-        _ => None,
-    }
+    let kind = unsafe { ns_script_kind(file.as_raw_handle()) };
+    let name = match kind {
+        1 | 5 => "sh",
+        2 | 6 => "bash",
+        3 => "python",
+        4 => "python3",
+        _ => return None,
+    };
+    Some(Script { name, errexit: matches!(kind, 5 | 6) })
 }
 pub fn symlink_metadata(p: impl AsRef<Path>) -> io::Result<Metadata> {
-    path_stat(&host(p)?, false)
+    crate::path::lookup(p.as_ref(), |p| path_stat(p, false))
 }
 pub fn canonicalize(p: impl AsRef<Path>) -> io::Result<PathBuf> {
     Ok(crate::path::unix(&win::canonicalize(host(p)?)?)?)

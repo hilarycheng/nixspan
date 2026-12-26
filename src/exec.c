@@ -2,6 +2,7 @@
 #include "internal.h"
 #include "core/tool-exec.h"
 #include "core/client-send.h"
+#include "core/shebang.h"
 API NtResumeThread(HANDLE,PULONG);
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
 int rt_pack(char *const [],char *const [],UNICODE_STRING *,WCHAR **);
@@ -74,26 +75,28 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
     /* Resolve scripts through installed interpreters. Keep the script
        path and arguments as separate words, including leading dashes. */
     char *script[1025];
-    if(rt_shell_image && name && argv && argv[0]){
-        int kind=rt_script_kind(name);
-        if(kind){
-            const char *interpreter=kind==3?"/bin/python":kind==4?"/bin/python3":"/bin/bash";
-            script[0]=kind==1?"sh":(char *)interpreter+5;
-            script[1]="--";
-            script[2]=(char *)name;
-            size_t i=1;
-            for(;argv[i];i++){
-                if(i>=1022) return fail(E2BIG);
-                script[i+2]=argv[i];
-            }
-            script[i+2]=NULL;
-            argv=script;
-            name=interpreter;
-        }
-    }
     int same=0,slot=rt_vacancy();
-    if(slot<0 || rt_pack(argv,envp,&line,&env)) return -1;
+    if(slot<0) return -1;
+    int kind=rt_shell_image && name && argv && argv[0]?rt_script_kind(name):0;
+prepare:
+    if(kind){
+        const char *interpreter=kind==NS_PYTHON?"/bin/python":kind==NS_PYTHON3?"/bin/python3":"/bin/bash";
+        size_t out=0;
+        script[out++]=kind==NS_SH || kind==NS_SH_E?"sh":(char *)interpreter+5;
+        if(kind==NS_SH_E || kind==NS_BASH_E) script[out++]="-e";
+        script[out++]="--";
+        script[out++]=(char *)name;
+        for(size_t i=1;argv[i];i++){
+            if(out>=1024) return fail(E2BIG);
+            script[out++]=argv[i];
+        }
+        script[out]=NULL;
+        argv=script;
+        name=interpreter;
+    }
+    if(rt_pack(argv,envp,&line,&env)) return -1;
     if(rt_lock_image(name,&image,&dos,&dir,&same)){
+        if(!kind && errno==ENOENT && (kind=rt_bin_script(name,NULL))>0) goto prepare;
         /* ENOEXEC tells Bash to interpret arbitrary text itself. A rejected
            local file has no execute permission in the mounted shell. */
         if(errno==ENOEXEC && rt_shell_image){
@@ -242,6 +245,11 @@ static int search_image(const char *file,char *const argv[],int spawn,const TtyP
             dst[len+n+4]=0;
         }
         int id=launch_image(candidate,argv,environ,spawn,tty);
+        if(id<0 && suffix && errno==ENOENT && rt_mounts.count){
+            /* Preserve .exe precedence. Retry only a missing candidate. */
+            dst[len+n]=0;
+            id=launch_image(candidate,argv,environ,spawn,tty);
+        }
         if(id>=0) return id;
         if(errno==EACCES) denied=1;
         else if(errno!=ENOENT && errno!=ENOTDIR) return -1;

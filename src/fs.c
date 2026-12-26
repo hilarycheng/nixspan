@@ -912,7 +912,7 @@ static int bin_directory(const char *name)
     return installed(name) && (!bin_alias(name)[4] || !bin_alias(name)[5]);
 }
 static int open_bin(HANDLE *,ULONG);
-static int command_info(const char *,struct stat *);
+static int command_info(const char *,struct stat *,int);
 #endif
 
 #ifndef NIXSPAN_HOSTED_FILES
@@ -970,7 +970,7 @@ int stat(const char *name,struct stat *st)
     if(random_name(name)) return random_stat(st);
     if(null_name(name)) return null_stat(st);
     if(tty_name(name)) return tty_stat(st);
-    if(installed(name)) return command_info(name,st);
+    if(installed(name)) return command_info(name,st,0);
 #endif
     Lookup lookup;
     if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,1,&lookup)){
@@ -1009,10 +1009,7 @@ static int check_access(const char *name,int mode,int follow)
         NtClose(bin);
         return 0;
     }
-    if(installed(name)){
-        if(command_info(name,NULL)) return -1;
-        return mode&(R_OK|W_OK)?fail(EACCES):0;
-    }
+    if(installed(name)) return command_info(name,NULL,mode);
     ULONG rights=FILE_READ_ATTRIBUTES;
     if(mode&R_OK) rights|=FILE_READ_DATA;
     if(mode&W_OK) rights|=FILE_WRITE_DATA;
@@ -2063,15 +2060,48 @@ static int open_bin(HANDLE *out,ULONG access)
     return 0;
 }
 
+/* Only after an exact .exe miss. Reject directories, aliases and links.
+   Probe through the mount with the caller's existing read and execute rights. */
+int rt_bin_script(const char *name,struct stat *st)
+{
+    if(!rt_mounts.count || !installed(name) || bin_directory(name)) return 0;
+    const char *leaf=bin_alias(name)+5;
+    size_t n=strlen(leaf);
+    if(!n || n>64 || !command_chars(leaf,n)) return 0;
+    HANDLE h;
+    if(acquire_mode(name,&h,FILE_READ_ATTRIBUTES|FILE_READ_DATA|FILE_EXECUTE,
+                    FILE_OPEN,FILE_NON_DIRECTORY_FILE,0)) return -1;
+    FileStat d;
+    int kind=-1;
+    if(!query_stat(h,&d)){
+        if(d.links!=1 || (d.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_REPARSE_POINT)) ||
+           !(kind=script_header(h))) kind=fail(EACCES);
+        else if(st){
+            if(metadata(h,st,NULL)) kind=-1;
+            else st->st_mode|=0100;
+        }
+    }
+    NtClose(h);
+    return kind;
+}
+
 /* Check candidates relative to the directory already opened for listing.
    Never use a hint or a cached result to authorize subsequent execution. */
 static int listed_command(DIR *d,UNICODE_STRING *part)
 {
     size_t n=part->Length/sizeof(WCHAR);
     char *leaf=d->entry.d_name;
-    if(d->entry.d_type!=DT_REG || n<=4 || n>68) return 0;
+    if(d->entry.d_type!=DT_REG || !n || n>68) return 0;
     for(size_t i=0;i<n;i++) if(part->Buffer[i]>127 || !part->Buffer[i]) return 0;
-    if(!exe_suffix(leaf,n) || !command_chars(leaf,n-4) || reserved(part->Buffer,n-4)) return 0;
+    if(!exe_suffix(leaf,n)){
+        if(!rt_mounts.count || n>64 || !command_chars(leaf,n) || reserved(part->Buffer,n)) return 0;
+        char name[70]="/bin/";
+        memcpy(name+5,leaf,n+1);
+        UNICODE_STRING image,dos,dir;
+        if(!rt_lock_image(name,&image,&dos,&dir,NULL)){rt_unlock_image();return 0;}
+        return errno==ENOENT && rt_bin_script(name,NULL)>0;
+    }
+    if(n<=4 || !command_chars(leaf,n-4) || reserved(part->Buffer,n-4)) return 0;
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
@@ -2111,7 +2141,7 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
     return 0;
 }
 
-static int command_info(const char *name,struct stat *st)
+static int command_info(const char *name,struct stat *st,int mode)
 {
     if(bin_directory(name)){
         HANDLE bin;
@@ -2121,10 +2151,13 @@ static int command_info(const char *name,struct stat *st)
         return rc;
     }
     UNICODE_STRING image,dos,dir;
-    if(rt_lock_image(name,&image,&dos,&dir,NULL)) return -1;
+    if(rt_lock_image(name,&image,&dos,&dir,NULL)){
+        if(errno!=ENOENT || rt_bin_script(name,st)<=0) return -1;
+        return mode&W_OK?fail(EACCES):0;
+    }
     int rc=st?metadata(image_locks[lock_count-1],st,NULL):0;
     rt_unlock_image();
-    return rc;
+    return mode&(R_OK|W_OK)?fail(EACCES):rc;
 }
 #endif
 

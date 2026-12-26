@@ -63,6 +63,21 @@ pub fn command(s: &str) -> Result<&str> {
     }
     Ok(name)
 }
+// Only mounted installations can supply scripts. A directory, broken link,
+// access failure or rejected PE at the preferred .exe must still win.
+pub(crate) fn installed_script(name: &str) -> Option<(PathBuf, crate::fs::Script)> {
+    if mounts().is_empty() || crate::interop::CONSOLE_TOOLS.contains(&name) {
+        return None;
+    }
+    let dir = bin().ok()?;
+    let err = std::fs::symlink_metadata(dir.join(format!("{name}.exe"))).err()?;
+    if err.kind() != std::io::ErrorKind::NotFound {
+        return None;
+    }
+    let path = dir.join(name);
+    let script = crate::fs::probe_script(&path, true)?;
+    Some((path, script))
+}
 pub fn unix(path: &Path) -> Result<PathBuf> {
     let text = path.to_str().ok_or(Error::EILSEQ)?;
     let s = text.strip_prefix(r"\\?\").unwrap_or(text);
@@ -85,7 +100,28 @@ pub fn unix(path: &Path) -> Result<PathBuf> {
     Ok(format!("/{}{}", drive.to_ascii_lowercase(), rest.replace('\\', "/")).into())
 }
 pub fn host<P: AsRef<Path>>(path: P) -> Result<PathBuf> {
-    let s = path.as_ref().to_str().ok_or(Error::EILSEQ)?;
+    resolve(path.as_ref(), true)
+}
+
+// Run metadata and access checks on the preferred image first. The common
+// case needs no extra attributes query. Recheck a miss without following
+// links so a dangling .exe cannot silently select a different command.
+pub(crate) fn lookup<T>(path: &Path, check: impl Fn(&Path) -> std::io::Result<T>) -> std::io::Result<T> {
+    let image = resolve(path, false)?;
+    match check(&image) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let command = path.to_str().and_then(|s| command(s).ok());
+            match command.and_then(installed_script) {
+                Some((script, _)) => check(&script),
+                None => Err(e),
+            }
+        }
+        result => result,
+    }
+}
+
+fn resolve(path: &Path, scripts: bool) -> Result<PathBuf> {
+    let s = path.to_str().ok_or(Error::EILSEQ)?;
     if s.is_empty() {
         return Err(Error::ENOENT);
     }
@@ -105,6 +141,11 @@ pub fn host<P: AsRef<Path>>(path: P) -> Result<PathBuf> {
         let name = command(s)?;
         if let Some(image) = crate::interop::image(name)? {
             return Ok(image);
+        }
+        if scripts {
+            if let Some((path, _)) = installed_script(name) {
+                return Ok(path);
+            }
         }
         return Ok(bin()?.join(format!("{name}.exe")));
     }

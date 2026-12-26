@@ -16,7 +16,7 @@ int usleep(unsigned us){return poll(NULL,0,(int)(us/1000+!!(us%1000)));}
 int pselect(int n,fd_set *r,fd_set *w,fd_set *e,const struct timespec *ts,const sigset_t *mask)
 {
     struct pollfd in={0,POLLIN,0};
-    if(w || e || n<0 || n>1 || (n && (!r || *r!=1)) ||
+    if(w || e || n<0 || n>1 || (n && (!r || !FD_ISSET(0,r))) ||
        (ts && (ts->tv_sec<0 || ts->tv_sec>INT_MAX/1000-1 || ts->tv_nsec<0 || ts->tv_nsec>=1000000000))){
         errno=EINVAL;
         return -1;
@@ -29,7 +29,7 @@ int pselect(int n,fd_set *r,fd_set *w,fd_set *e,const struct timespec *ts,const 
         rc=poll(&in,(nfds_t)n,delay);
     }while(!rc && !ts);
     if(mask) sigprocmask(SIG_SETMASK,&old,NULL);
-    if(r && !rc) *r=0;
+    if(r && !rc) FD_ZERO(r);
     return rc;
 }
 

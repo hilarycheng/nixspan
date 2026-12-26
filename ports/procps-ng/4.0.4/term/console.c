@@ -49,18 +49,6 @@ char *strcasestr(const char *s,const char *needle)
     return NULL;
 }
 
-char *strtok(char *s,const char *sep)
-{
-    static char *next;
-    if(s) next=s;
-    if(!next) return NULL;
-    s=next+strspn(next,sep);
-    if(!*s) return NULL;
-    next=s+strcspn(s,sep);
-    if(*next) *next++=0;
-    return s;
-}
-
 /* Unsupported Native operations must fail without spawning a host shell. */
 int setpriority(int which,unsigned who,int value)
 {

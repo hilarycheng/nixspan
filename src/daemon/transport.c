@@ -4,6 +4,7 @@
 #include "core/tool.h"
 #ifndef NX_POOL_CLIENT
 HANDLE shared_active(DWORD);
+BOOL pool_services(void);
 #endif
 #include "core/launch-checks.h"
 
@@ -125,7 +126,8 @@ void shared_watch(void)
         AcquireSRWLockExclusive(&shells_lock);
         BOOL started=shells!=NULL;
         reap_shells(FALSE);
-        if(!shells && (started || GetTickCount64()-start>=5000)) SetEvent(shutdown_event);
+        if(!shells && (started || GetTickCount64()-start>=5000) && !pool_services())
+            SetEvent(shutdown_event);
         ReleaseSRWLockExclusive(&shells_lock);
     }
 }

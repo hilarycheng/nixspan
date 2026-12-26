@@ -172,6 +172,25 @@ void rt_tty_reap(pid_t child)
     groups_done(0);
 }
 
+API NtUnmapViewOfSection(HANDLE,PVOID);
+void rt_tty_detach(void)
+{
+    pid_t self=getpid();
+    rt_drop_terminal();
+    if(message){
+        rt_tty_reap(self);
+        if(NtUnmapViewOfSection((HANDLE)(LONG_PTR)-1,(PVOID)message) ||
+           NtClose(port.section) || NtClose(port.request) || NtClose(port.reply) ||
+           NtClose(port.guard) || NtClose(port.groups)) _exit(118);
+        message=NULL;
+        port=(TtyPort){0};
+    }
+    if(rt_read_ready && NtClose(rt_read_ready)) _exit(118);
+    rt_read_ready=NULL;
+    confirmed_foreground=exec_foreground=delegated_foreground=0;
+    detached_group=self;
+}
+
 pid_t getpgid(pid_t pid)
 {
     if(pid<0) return fail(EINVAL);

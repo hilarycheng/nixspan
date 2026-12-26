@@ -551,6 +551,14 @@ void rt_drop_fds(void)
     for(int i=0;i<FDS;i++) if(valid(i) && close(i)) _exit(118);
 }
 
+void rt_drop_terminal(void)
+{
+    for(int i=0;i<FDS;i++) if(terminal[i] && close(i)) _exit(118);
+    has_tty=0;
+    clients=(ClientKey){0};
+    rt_set_io(NULL,NULL);
+}
+
 /* A file must be synchronous, non-inheritable, non-directory and usable
    for exactly the requested direction. Never adopt unknown handle types. */
 static int receive_file(HANDLE h,int fd,ULONG kind)

@@ -20,6 +20,7 @@ static BOOL shared_enroll(const PROCESS_INFORMATION *pi)
 int ns_foreground(int pid){return pid>0;}
 
 #include "lease.h"
+#include "pane.h"
 static HANDLE pinned_image;
 static WCHAR executable[MAX_PATH];
 

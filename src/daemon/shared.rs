@@ -3,6 +3,7 @@
 mod bridge;
 mod tcp;
 mod local;
+mod pane;
 use bridge::{Host, Pipe, Worker};
 use std::{
     collections::VecDeque,
@@ -362,6 +363,10 @@ fn transaction<'s>(pool: &Pool, pipe: &mut Pipe, role: i32, scope: &'s thread::S
         }
         if seq == 1 && role == 3 && fields(&r, 1) == Some((RESOLVE, 0)) {
             resolve(pipe);
+            break;
+        }
+        if seq == 1 && role == 3 && fields(&r, 1) == Some((17, 0)) {
+            pipe.detach();
             break;
         }
         if seq == 1 && role == 3 && fields(&r, 1) == Some((16, 0)) {

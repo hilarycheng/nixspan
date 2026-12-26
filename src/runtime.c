@@ -81,6 +81,8 @@ static void drop_control(Control *c)
     *c=(Control){0};
 }
 
+void rt_drop_control(void){drop_control(&parent_control);}
+
 /* The platform library does not depend on the SDK's signal handlers. Only
    programs registering a handler before fork pay for its notification. */
 void rt_watch_signals(unsigned mask,int (*receive)(unsigned))

@@ -34,6 +34,25 @@ int rt_resolve_host(const char *name,unsigned char *result)
     return ok && result[0]<=64 ? 0:-1;
 }
 
+/* An already-forked server may keep its bounded job only after the
+   broker authenticates this clone and the issuing tool's live lease. */
+int rt_service_detach(void)
+{
+    if(!rt_endpoint.server) return fail(EPERM);
+    HANDLE pipe=rt_connect();
+    if(!pipe) return fail(EIO);
+    BYTE req[536]={'N','X','P','1',17,1},proof[NX_KEY],ack=1,result=0;
+    int ok=rt_exchange(pipe,req,sizeof req,1) &&
+        rt_exchange(pipe,proof,sizeof proof,0) && !memcmp(proof,rt_endpoint.key,NX_KEY) &&
+        rt_exchange(pipe,&ack,1,1) && rt_exchange(pipe,&result,1,0);
+    if(ok) rt_exchange(pipe,&ack,1,1);
+    NtClose(pipe);
+    if(!ok || result!=1) return fail(EPERM);
+    rt_tty_detach();
+    rt_drop_control();
+    return 0;
+}
+
 static int launch_image(const char *name,char *const argv[],char *const envp[],int spawn,const TtyPort *tty)
 {
     UNICODE_STRING image,dos,line,dir;

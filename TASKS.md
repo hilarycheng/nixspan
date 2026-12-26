@@ -95,9 +95,9 @@ remains separate.
 
 ## 5. tmux
 
-- [ ] Port upstream tmux with libevent, ncurses and terminfo. Use tmux as
-      the initial Byobu backend. Defer GNU Screen.
-- [ ] Test panes, windows, keyboard input, Unicode, colors and resizing with
+- [x] Package upstream tmux 3.8a with libevent and wide ncurses.
+      Use the built-in terminal descriptions for the console.
+- [x] Test panes, windows, keyboard input, Unicode, colors and resizing with
       Fish and Bash. Detach, close the launching shell and reattach from a new
       terminal. Verify the server exits when its final session ends.
 
@@ -143,7 +143,8 @@ remains separate.
       existing default shell unchanged.
 - [x] Verify startup files, concurrent history, completion, pipelines, job control
       and PATH lookup in both Fish and Bash.
-- [ ] Test interactive use inside tmux and Byobu.
+- [x] Start Zsh interactively in a tmux pane and return to the calling shell.
+- [ ] Test interactive use inside Byobu.
 
 ## 11. Image optimization and compression utilities
 

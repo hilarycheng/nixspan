@@ -142,7 +142,7 @@ int bind(int fd,const struct sockaddr *addr,socklen_t len)
 }
 int listen(int fd,int backlog)
 {
-    return rt_tcp_control(fd,12,backlog<1?1:backlog>16?16:backlog,NULL,0);
+    return rt_tcp_control(fd,12,backlog<1?1:backlog>SOMAXCONN?SOMAXCONN:backlog,NULL,0);
 }
 int accept(int fd,struct sockaddr *addr,socklen_t *len)
 {

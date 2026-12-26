@@ -1,6 +1,7 @@
 #pragma once
 #include_next <string.h>
 #include <strings.h>
+char *strtok(char *restrict,const char *restrict);
 char *strtok_r(char *restrict,const char *restrict,char **restrict);
 char *strsep(char **restrict,const char *restrict);
 char *strsignal(int);

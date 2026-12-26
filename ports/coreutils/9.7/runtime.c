@@ -50,13 +50,6 @@ char *nx_ctime(const time_t *seconds)
 
 double atof(const char *s){return strtod(s,NULL);}
 
-char *strtok(char *s,const char *delimiters)
-{
-    static char *next;
-    if(!s && !next) return NULL;
-    return strtok_r(s,delimiters,&next);
-}
-
 wint_t fgetwc(FILE *stream)
 {
     mbstate_t state={0};

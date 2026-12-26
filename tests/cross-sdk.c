@@ -132,7 +132,10 @@ static int checked_strings(void)
     CHECK(!strcmp(strsep(&next,":"),"b"));
     CHECK(!strcmp(strsep(&next,":"),"") && !strsep(&next,":"));
     char list[]="::a::b;",other[]="C:D",*a,*b;
+    char paths[]="::/usr/lib::/opt/lib;";
+    CHECK(!strcmp(strtok(paths,":"),"/usr/lib"));
     CHECK(!strcmp(strtok_r(list,":",&a),"a") && !strcmp(strtok_r(other,":",&b),"C"));
+    CHECK(!strcmp(strtok(NULL,":;"),"/opt/lib") && !strtok(NULL,";"));
     CHECK(!strcmp(strtok_r(NULL,":;",&a),"b") && !strtok_r(NULL,";",&a));
     CHECK(!strcmp(strtok_r(NULL,":",&b),"D") && !strtok_r(NULL,":",&b));
     wchar_t wide_data[4],src[]={0x9999,0x6e2f};

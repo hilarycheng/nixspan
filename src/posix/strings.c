@@ -22,3 +22,9 @@ char *strtok_r(char *restrict s,const char *restrict delimiters,char **restrict 
     if(**context) *(*context)++=0;
     return s;
 }
+
+char *strtok(char *restrict s,const char *restrict delimiters)
+{
+    static char *next;
+    return strtok_r(s,delimiters,&next);
+}

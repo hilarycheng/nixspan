@@ -20,13 +20,16 @@ port=$root/ports/openssh/10.6p2
 export CPPFLAGS="-I$ssl/include -U_MSC_VER -fgnuc-version=4.2.1 -DHAVE_CLOCK_T"
 export ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes
 export ac_cv_have_decl_readv=yes ac_cv_have_decl_writev=yes
-ln -s "$ssl/libcrypto.a" crypto.lib
-./configure --build=x86_64-linux-gnu --host=x86_64-unknown-none --prefix=/usr \
+cp "$ssl/libcrypto.a" crypto.lib
+build=x86_64-linux-gnu
+if [[ $(uname -s) == MSYS_NT* ]]; then build=x86_64-pc-msys; fi
+./configure --build="$build" --host=x86_64-unknown-none --prefix=/usr \
     --bindir=/bin --sysconfdir=/etc/ssh --with-ssl-dir="$ssl" --without-zlib \
     --without-pam --without-kerberos5 --without-libedit --disable-strip
-ln -s libssh.a ssh.lib
-ln -s openbsd-compat/libopenbsd-compat.a openbsd-compat.lib
 flags="-O2 -I$port/include -include $port/config.h"
+make -s -j4 CFLAGS="$flags" CFLAGS_NOPIE="$flags" libssh.a openbsd-compat/libopenbsd-compat.a
+cp libssh.a ssh.lib
+cp openbsd-compat/libopenbsd-compat.a openbsd-compat.lib
 NIXSPAN_TOOL_MODULES=1 make -s -j4 CFLAGS="$flags" CFLAGS_NOPIE="$flags" \
     ssh.exe ssh-keygen.exe scp.exe sftp.exe ssh-agent.exe ssh-add.exe
 for cmd in ssh ssh-keygen scp sftp ssh-agent ssh-add; do

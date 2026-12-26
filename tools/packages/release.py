@@ -19,7 +19,7 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-2'
+RUNTIME_VERSION = '1-3'
 ABI = 'nixspan-runtime=' + RUNTIME_VERSION
 FISH = Path('ports/fish/4.9.3')
 
@@ -139,6 +139,7 @@ def bootstrap(prefix, work, packages):
         (prefix / name).write_bytes(content.replace('\n', '\r\n').encode())
     shutil.copyfile(BASE / 'nixspan.conf', prefix / 'etc/nixspan.conf')
     shutil.copyfile(BASE / 'bashrc', prefix / 'home/.bashrc')
+    shutil.copyfile(BASE / 'zshrc', prefix / 'home/.zshrc')
 
     def install(name, version, desc, license_id, files, deps=()):
         packages.add(name, version, desc, license_id, files, deps)
@@ -185,7 +186,7 @@ def names(path, variable):
 
 def catalogue(repo, work, include_downloads):
     def utility(name, version, commands, desc, licenses=(), console='', extras=None, deps=(),
-                license_id='custom', provides=()):
+                license_id='custom', provides=(), revision=1):
         files = pairs(UTILS, commands)
         for item in licenses:
             files[f'usr/share/licenses/{name}/COPYING.{item}'] = UTILS / ('COPYING.' + item)
@@ -193,7 +194,7 @@ def catalogue(repo, work, include_downloads):
             files['ports/' + item] = PORTS / item
         if extras:
             files.update(extras)
-        repo.add(name, version + '-1', desc, license_id, files, [ABI, *deps], provides)
+        repo.add(name, f'{version}-{revision}', desc, license_id, files, [ABI, *deps], provides)
 
     core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
     utility('coreutils', '9.7', ' '.join(core), 'GNU core utilities', ['coreutils'],
@@ -230,6 +231,7 @@ def catalogue(repo, work, include_downloads):
     for name, commands in [('diff', 'diff'), ('patch', 'patch'), ('gzip', 'gzip gunzip'),
                            ('unzip', 'unzip'), ('telnet', 'telnet'), ('nc', 'nc')]:
         utility(name, '6354', commands, 'BusyBox-w32 ' + name,
+                revision=2 if name in ('nc', 'telnet') else 1,
                 console=' '.join(item + '.exe' for item in commands.split()),
                 extras={f'usr/share/licenses/{name}/COPYING': PORTS / 'busybox-LICENSE'},
                 license_id='GPL-2.0-only')
@@ -295,6 +297,12 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/rsync/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'openssh'])
     repo.add('bash-completion', '2.16.0-1', 'Programmable completions for Bash', 'GPL-2.0-or-later',
              bash_completion(work), [ABI, 'bash', 'coreutils', 'grep', 'sed', 'gawk'])
+    zsh = BUILD / 'zsh'
+    repo.add('zsh', '5.9.2-1', 'Z shell with ZLE and programmable completion', 'custom', {
+        **pairs(zsh, 'zsh'), **tree(zsh / 'share', 'usr/share/zsh'),
+        'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
+        'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
     repo.add('oh-my-fish', '1.043699af-1', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
@@ -306,7 +314,7 @@ def catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-2', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-3', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 

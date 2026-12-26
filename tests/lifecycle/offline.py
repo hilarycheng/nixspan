@@ -30,7 +30,7 @@ def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-1')
-    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-2'))
+    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-3'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-1')
     assert not (root / 'bin/ls.exe').exists()
@@ -38,6 +38,14 @@ def smoke(root):
     run(root, 'ls -la /', b'bin')
     run(root, 'top -b -n 1', b'Tasks:', shell='bash')
     run(root, 'pacman -Qo /bin/ls.nx.dll', b'owned by coreutils')
+    profile = root / 'home/.zshrc'
+    saved = profile.read_bytes()
+    run(root, 'pacman -S --noconfirm zsh', b'installing zsh')
+    run(root, 'zsh --version', b'zsh 5.9.2', shell='bash')
+    run(root, 'pacman -Qo /bin/zsh.nx.dll', b'owned by zsh')
+    run(root, 'pacman -R --noconfirm zsh', b'removing zsh')
+    assert not (root / 'bin/zsh.exe').exists() and not (root / 'bin/zsh.nx.dll').exists()
+    assert profile.read_bytes() == saved
     run(root, 'pacman -S --noconfirm nixspan-tools', b'installing nixspan-tools', timeout=360)
     run(root, 'pacman -Q', b'oh-my-fish', shell='bash')
     run(root, 'pacman -Syu --noconfirm', b'nothing to do', shell='bash')

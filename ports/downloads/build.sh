@@ -42,7 +42,7 @@ fi
     perl Configure mingw64 --cross-compile-prefix="$prefix" \
         no-shared no-tests no-module no-engine no-legacy no-apps no-docs \
         --prefix='C:/nixspan' --openssldir='C:/nixspan/ssl'
-    make -j2 build_libs
+    make -j"${NUMBER_OF_PROCESSORS:-2}" build_libs
 )
 export PREFIX="$PWD/openssl-3.6.3" PKG_CONFIG_LIBDIR=/dev/null
 export CPPFLAGS="-I$PREFIX/include" LDFLAGS="-static -L$PREFIX" LIBS="-lcrypt32 -lws2_32 -lbcrypt -ladvapi32 -luser32 -lgdi32"
@@ -69,9 +69,9 @@ mkdir wgetbuild curlbuild
 #define nanosleep nx_wget_nanosleep
 int nanosleep(const struct timespec *, struct timespec *);
 CONF
-        make -j2 CPPFLAGS="$CPPFLAGS -include $(cygpath -am wget-time.h)"
+        make -j"${NUMBER_OF_PROCESSORS:-2}" CPPFLAGS="$CPPFLAGS -include $(cygpath -am wget-time.h)"
     else
-        make -j2
+        make -j"${NUMBER_OF_PROCESSORS:-2}"
     fi
 )
 (
@@ -80,8 +80,8 @@ CONF
         --without-zlib --without-brotli --without-zstd --without-libidn2 --without-libssh2 \
         --without-nghttp2 --with-openssl --disable-ldap --disable-ldaps --disable-dependency-tracking \
         --without-ca-path --without-ca-bundle --disable-ca-search --disable-ca-native
-    make -C lib -j2
-    make -C src -j2 LIBS=-liphlpapi curl.exe
+    make -C lib -j"${NUMBER_OF_PROCESSORS:-2}"
+    make -C src -j"${NUMBER_OF_PROCESSORS:-2}" LIBS=-liphlpapi curl.exe
 )
 for name in wget curl; do
     "${STRIP:-$HOST-strip}" -o "$name.exe" "${name}build/src/$name.exe"

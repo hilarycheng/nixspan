@@ -35,7 +35,7 @@ else
     bin=$T
 fi
 P=$work/PDCurses-3.9
-make -C "$P/wincon" -j2 CC="$CC" AR="$AR" pdcurses.a
+make -C "$P/wincon" -j"${NUMBER_OF_PROCESSORS:-2}" CC="$CC" AR="$AR" pdcurses.a
 cd htop-3.5.3
 mkdir -p inc/sys
 touch inc/{term,langinfo,pwd,grp}.h inc/sys/{utsname,resource,select,wait}.h
@@ -48,7 +48,7 @@ CPPFLAGS="-I$PWD/inc" CURSES_CFLAGS="-I$P" \
 # providers at link time, keeping upstream sources untouched.
 echo 'nxobjects: $(htop_OBJECTS)' > platform.mk
 # Keep upstream Process.h out of <process.h> lookups on case-insensitive volumes.
-make -j2 -f Makefile -f platform.mk nxobjects DEFAULT_INCLUDES="-iquote ." \
+make -j"${NUMBER_OF_PROCESSORS:-2}" -f Makefile -f platform.mk nxobjects DEFAULT_INCLUDES="-iquote ." \
     CFLAGS="-O1 -include $PWD/inc/compat.h -Dwgetch=nx_wgetch"
 "$CC" -iquote . -Iinc -Iunsupported -I"$P" -include inc/compat.h -DNDEBUG -O2 \
     -c "$recipe/windows.c" -o windows.o

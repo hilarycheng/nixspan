@@ -1,0 +1,93 @@
+# Sourced by llvm.cmd packages inside the Windows build environment.
+# Each invocation gets fresh host tools, a new installation and a new ZIP.
+package_sdk()(
+    runtime
+    source tools/cross/windows.sh
+    unset NX_UTILS
+    source ports/utils/build.sh
+    utils
+)
+
+package_native()(
+    export MSYS2_ARG_CONV_EXCL='-Wl,;/subsystem:;/entry:;/nologo;/dll;/guard:;/noentry;/nodefaultlib;/out:;-D'
+    export NIXSPAN_LIBDIR="$PWD/$sys/lib" NIXSPAN_CLANG=clang
+    export NIXSPAN_RESOURCE_DIR=$(clang -print-resource-dir)
+    export CC_FOR_BUILD=/usr/bin/gcc
+    local recipe
+    for recipe in libm/1.2.6 libarchive/3.8.11 openssl/3.6.3 libcurl/8.24.0 pacman/7.1.0 \
+        bash/5.3.20 openssh/10.6p2 ncurses/6.6 nano/9.3 make/4.4.1 gawk/5.3.2 jq/1.8.2 \
+        bzip2/1.0.8 pkgconf/2.5.1 bc/1.07.1 pngcrush/1.8.13 popt/1.19 rsync/3.5.2; do
+        echo "Building $recipe"
+        bash "ports/$recipe/build.sh"
+    done
+    bash ports/git/2.56.1/windows.sh
+)
+
+package_shells()(
+    export NIXSPAN_BASH=$(cygpath -aw /usr/bin/bash.exe)
+    export NIXSPAN_FISH_VENDOR=${NIXSPAN_FISH_VENDOR:-$(cygpath -aw build/fish/offline/config.toml)}
+    python.exe -B ports/fish/4.9.3/shell.py
+    source tools/package-runtime.sh
+    [[ -s $out/utility-shells/fish-pool.exe && -s $out/utility-shells/bash.exe ]]
+)
+
+package_console()(
+    mkdir -p "$out/ports"
+    python.exe -B ports/awk/20261106/prepare.py --offline
+    source ports/awk/20261106/build.sh awk
+    source ports/info-zip/3.0/build.sh
+    source ports/less/668/build.sh
+    python.exe -B ports/ripgrep/16.0.0/build.py
+    python.exe -B ports/fd/10.5.2/build.py
+    python.exe -B ports/fzf/0.74.5/build.py
+    python.exe -B ports/compression/build.py
+    unset MSYS2_ARG_CONV_EXCL
+    local recipe
+    for recipe in htop/3.5.3 downloads 7zip/26.06 dos2unix/7.5.7 vim/9.1.1230; do
+        echo "Building $recipe"
+        bash "ports/$recipe/build.sh"
+    done
+    bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh clients
+    bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh utilities
+    cp --remove-destination build/clients/stage/{nc,telnet,diff,patch,gzip,gunzip,unzip,ttysize}.exe \
+        build/clients/stage/{busybox-LICENSE,busybox-utilities-LICENSE} "$out/ports/"
+)
+
+package_windows()(
+    local tag=${NIXSPAN_RELEASE_TAG:-$(date -u +%Y%m%d-%H%M%S)}
+    [[ $tag =~ ^[A-Za-z0-9_-]+$ ]]
+    local prefix=build/pooltest-base-$tag release=build/releases-$tag
+    [[ ! -e $prefix && ! -L $prefix && ! -e $release && ! -L $release ]] ||
+        { echo "Use a new NIXSPAN_RELEASE_TAG" >&2; exit 1; }
+    export NIXSPAN_LLVM_HOST=${NIXSPAN_LLVM_HOST:-build/llvm-host}
+    export RUSTUP_NO_UPDATE_CHECK=1 CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1 LC_ALL=C
+    export PATH="$PWD/$tools:$PATH"
+    local host
+    host=$(mktemp -d "$PWD/build/host.XXXXXXXX")
+    trap 'rm -rf -- "$host"' EXIT
+    source tools/host/packages.sh
+    package_host_tools "$host"
+    # Rust's Windows host tools need the PE linker before MSYS /usr/bin/link.
+    local vcbin
+    vcbin=$(cygpath -au "${VCToolsInstallDir:?Run llvm.cmd from a VS x64 build environment}/bin/Hostx64/x64")
+    [[ -x $vcbin/link.exe ]]
+    export PATH="$vcbin:$PATH"
+    local init=()
+    if [[ ! -e build/signing/repository.pem ]]; then
+        [[ ! -e build/signing/repository.pub && ! -e build/signing/repository.h ]] ||
+            { echo 'Restore the original repository key on the builder.' >&2; exit 1; }
+        init+=(--initialize)
+    fi
+    python.exe -B tools/packages/sign.py --key-dir build/signing \
+        --config ports/pacman/7.1.0/pacman.conf "${init[@]}"
+    # Parallelize within individual recipes. Keep compilers out of release tests.
+    package_sdk
+    package_native
+    package_shells
+    package_console
+    python.exe -B tools/packages/release.py "$prefix" --output "$release"
+    python.exe -B tests/lifecycle/release.py "$release"
+    echo "Verified $release/nixspan-windows-x64.zip"
+)
+
+package_windows

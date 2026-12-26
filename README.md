@@ -30,9 +30,9 @@ Install the bundled tools with `pacman -S nixspan-tools` and restart Fish.
 
 ### Developer shell
 
-Build the [Fish libraries](tests/README.md#fish-shell-checks) on Linux.
-Then [set up the Windows build tools](tests/README.md#upstream-sbase-checks)
-and finish the Fish build on Windows.
+To build the portable distribution, [prepare the Windows builder](docs/offline-packages.md#assemble-and-verify)
+and run `llvm.cmd packages`. This builds Fish on Windows too.
+The separate [Fish development workflow](tests/README.md#fish-shell-checks) also supports cross-compiling its libraries on Linux.
 
 Open PowerShell in the project root and start a private Fish session.
 

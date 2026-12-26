@@ -86,7 +86,14 @@ CONF
 for name in wget curl; do
     "${STRIP:-$HOST-strip}" -o "$name.exe" "${name}build/src/$name.exe"
     if [[ -z $prefix ]]; then
-        timeout 10 "./$name.exe" --version
+        # A cold launch can take several seconds on a loaded Windows VM.
+        # Bound each run separately and verify the binary we actually built.
+        echo "Checking $name.exe"
+        timeout 45 "./$name.exe" --version > "$name.version"
+        case $name in
+            wget) grep -F 'GNU Wget 1.25.0 ' "$name.version" ;;
+            curl) grep -F 'curl 8.24.0 ' "$name.version" ;;
+        esac
     fi
     "${OBJDUMP:-$HOST-objdump}" -p "$name.exe" | awk '/DLL Name:/ {
         count++; if (tolower($3) ~ /(libcrypto|libssl|libcurl|msys-|cygwin|libgcc|libwinpthread)/) bad=1

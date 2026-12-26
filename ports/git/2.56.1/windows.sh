@@ -27,7 +27,7 @@ cd git-2.56.1
 "$cc" -O2 -std=c17 -U_MSC_VER -include "$port/local.h" -c "$port/local.c" -o ../local.obj
 flags="-O1 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -Wno-error=incompatible-function-pointer-types"
 flags+=" -DNO_STRUCT_ITIMERVAL -DHAVE_STRCHRNUL -I../zlib-1.3.1 -include $port/local.h"
-NIXSPAN_TOOL_MODULES=1 make -s -j3 git.exe git-remote-http.exe X=.exe \
+NIXSPAN_TOOL_MODULES=1 make -s -j"${NUMBER_OF_PROCESSORS:-3}" git.exe git-remote-http.exe X=.exe \
     CURL_CFLAGS="-DCURL_STATICLIB -I$curl/include" \
     CURL_LDFLAGS="$curl/libcurl.a $ssl/libssl.a $ssl/libcrypto.a" \
     CC="$cc" AR=llvm-ar RANLIB=llvm-ranlib uname_S=Nixspan uname_M=x86_64 \

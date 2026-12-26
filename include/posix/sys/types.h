@@ -2,6 +2,9 @@
 #include_next <sys/types.h>
 #include <sys/times.h>
 #include <sys/time.h>
+typedef long long blkcnt_t;
+typedef unsigned int id_t;
+typedef unsigned long long fsblkcnt_t;
 /* Keep the bitmap in sync with the runtime descriptor table. */
 #define FD_SETSIZE 32
 typedef struct { unsigned bits; } fd_set;

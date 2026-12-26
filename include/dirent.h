@@ -6,6 +6,7 @@ typedef struct rt_dir DIR;
 struct dirent { unsigned long long d_ino; char d_name[1024]; unsigned char d_type; };
 DIR *opendir(const char *);
 DIR *fdopendir(int);
+int dirfd(DIR *);
 struct dirent *readdir(DIR *);
 void rewinddir(DIR *);
 int closedir(DIR *);

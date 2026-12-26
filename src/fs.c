@@ -951,7 +951,7 @@ int stat(const char *name,struct stat *st)
 /* Probe actual NT rights without opening for creation or truncation.
    FILE_EXECUTE, FILE_READ_DATA and FILE_WRITE_DATA share their bits with
    directory traverse, list and add-file. Never infer rights from display IDs. */
-int access(const char *name,int mode)
+static int check_access(const char *name,int mode,int follow)
 {
     if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
     if(random_name(name)) return mode&(W_OK|X_OK)?fail(EACCES):0;
@@ -975,9 +975,9 @@ int access(const char *name,int mode)
     if(mode&W_OK) rights|=FILE_WRITE_DATA;
     if(mode&X_OK) rights|=FILE_EXECUTE;
     HANDLE h;
-    if(acquire(name,&h,rights,FILE_OPEN,0)){
+    if(acquire_mode(name,&h,rights,FILE_OPEN,0,follow)){
         int saved=errno;
-        if(mode==X_OK && (saved==ENOENT || saved==EACCES) && rt_console_image(name,NULL,NULL)) return 0;
+        if(follow && mode==X_OK && (saved==ENOENT || saved==EACCES) && rt_console_image(name,NULL,NULL)) return 0;
         errno=saved;
         return -1;
     }
@@ -985,7 +985,11 @@ int access(const char *name,int mode)
     if((mode&X_OK) && rt_mounts.count){
         FILE_STANDARD_INFORMATION data;
         if(info(h,&data)) rc=-1;
-        else if(!data.Directory && !ns_handle_exe(h) && !rt_script_kind(name)) rc=fail(EACCES);
+        else if(!data.Directory && !ns_handle_exe(h)){
+            int link=follow?0:system_file(h);
+            if(link<0) rc=-1;
+            else if(link || !rt_script_kind(name)) rc=fail(EACCES);
+        }
     }
     if(!rc && (mode&W_OK)){
         FILE_STANDARD_INFORMATION data;
@@ -994,6 +998,16 @@ int access(const char *name,int mode)
     }
     NtClose(h);
     return rc;
+}
+
+int access(const char *name,int mode){return check_access(name,mode,1);}
+
+int faccessat(int fd,const char *name,int mode,int flags)
+{
+    if(flags&~(AT_EACCESS|AT_SYMLINK_NOFOLLOW)) return fail(EINVAL);
+    /* Real and effective IDs refer to the same Windows token. */
+    if(fd!=AT_FDCWD && (!name || *name!='/')) return fail(ENOTSUP);
+    return check_access(name,mode,!(flags&AT_SYMLINK_NOFOLLOW));
 }
 
 /* Native processes have one Windows token for both checks. */
@@ -1314,6 +1328,19 @@ DIR *fdopendir(int fd)
     DIR *d=calloc(1,sizeof *d);
     if(d){d->descriptor=fd;d->handle=h;}
     return d;
+}
+
+int dirfd(DIR *d)
+{
+    if(!d) return fail(EBADF);
+    if(d->commands) return fail(EACCES);
+    if(d->descriptor<0){
+        /* The single-threaded descriptor table consumes h even on EMFILE.
+           Check capacity first so readdir and closedir remain usable. */
+        if(!rt_available()) return fail(EMFILE);
+        d->descriptor=rt_attach(d->handle,O_RDONLY|O_CLOEXEC);
+    }
+    return d->descriptor;
 }
 
 static struct dirent *read_entry(DIR *d,UNICODE_STRING *part)

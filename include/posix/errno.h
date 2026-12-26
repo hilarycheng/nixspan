@@ -50,6 +50,7 @@ int *_errno(void);
 #define ENOTCONN 126
 #define ENOTSOCK 128
 #define ETIMEDOUT 138
+#define ETXTBSY 139
 #define ENOTSUP 129
 #define EOVERFLOW 132
 #define EWOULDBLOCK EAGAIN

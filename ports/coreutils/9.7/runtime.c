@@ -50,16 +50,6 @@ char *nx_ctime(const time_t *seconds)
 
 double atof(const char *s){return strtod(s,NULL);}
 
-char *strtok_r(char *s,const char *delimiters,char **context)
-{
-    if(!s) s=*context;
-    s+=strspn(s,delimiters);
-    if(!*s){*context=s;return NULL;}
-    *context=s+strcspn(s,delimiters);
-    if(**context) *(*context)++=0;
-    return s;
-}
-
 char *strtok(char *s,const char *delimiters)
 {
     static char *next;

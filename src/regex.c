@@ -28,7 +28,7 @@ typedef struct {
 struct nx_regex {
     char *pattern;
     Inst *code;
-    int fold;
+    int fold,newline;
     List lists[2];
     int length,groups;
     size_t width;
@@ -179,7 +179,7 @@ void regfree(regex_t *re)
 
 int regcomp(regex_t *re,const char *pattern,int flags)
 {
-    if(!re || !pattern || (flags&~(REG_EXTENDED|REG_NOSUB|REG_ICASE))) return REG_BADPAT;
+    if(!re || !pattern || (flags&~(REG_EXTENDED|REG_NOSUB|REG_ICASE|REG_NEWLINE))) return REG_BADPAT;
     re->program=NULL;
     re->re_nsub=0;
     if(strnlen(pattern,MAX_PATTERN+1)>MAX_PATTERN) return REG_ESPACE;
@@ -203,6 +203,7 @@ int regcomp(regex_t *re,const char *pattern,int flags)
     if(!r){free(code);return REG_ESPACE;}
     re->program=r;
     r->fold=flags&REG_ICASE;
+    r->newline=flags&REG_NEWLINE;
     r->length=s.n;
     r->groups=s.groups;
     re->re_nsub=(size_t)s.groups;
@@ -248,9 +249,10 @@ static void clear_list(List *list)
 static int consumes(const struct nx_regex *r,Inst inst,int c)
 {
     if(!c) return 0;
-    if(inst.op==ANY) return 1;
+    if(inst.op==ANY) return !r->newline || c!='\n';
     if(inst.op==CHAR_OP) return r->fold?tolower(c)==tolower(inst.arg):c==inst.arg;
     const char *set=r->pattern+inst.arg;
+    if(r->newline && c=='\n' && *set=='^') return 0;
     return bracket(&set,c,0,r->fold)>0;
 }
 
@@ -261,7 +263,8 @@ static int boolean_match(struct nx_regex *r,const char *text,int flags)
     int before=0;
     const char *p=text;
     for(;;){
-        int first=p==text,c=symbol(&p);
+        int bol=p==text?!(flags&REG_NOTBOL):r->newline && p[-1]=='\n';
+        int c=symbol(&p);
         int word=isalpha(c) || isdigit(c) || c=='_';
         add(active,0);
         for(int i=0;i<active->count;i++){
@@ -275,8 +278,8 @@ static int boolean_match(struct nx_regex *r,const char *text,int flags)
             case JUMP: case LOOP: add(active,pc+inst.arg);continue;
             case SPLIT: add(active,pc+inst.arg);add(active,pc+1);continue;
             case OPEN: case CLOSE: case OPTIONAL_END: add(active,pc+1);continue;
-            case BOL: if(first && !(flags&REG_NOTBOL)) add(active,pc+1);continue;
-            case EOL: if(!c && !(flags&REG_NOTEOL)) add(active,pc+1);continue;
+            case BOL: if(bol) add(active,pc+1);continue;
+            case EOL: if((!c && !(flags&REG_NOTEOL)) || (r->newline && c=='\n')) add(active,pc+1);continue;
             case LEFT: if(!before && word) add(active,pc+1);continue;
             case RIGHT: if(before && !word) add(active,pc+1);continue;
             case BOUNDARY: if(before!=word) add(active,pc+1);continue;
@@ -311,6 +314,7 @@ static int capture_match(struct nx_regex *r,const char *text,size_t n,regmatch_t
     const char *p=text;
     for(;;){
         regoff_t offset=p-text;
+        int bol=!offset?!(flags&REG_NOTBOL):r->newline && p[-1]=='\n';
         int c=symbol(&p);
         int word=isalpha(c) || isdigit(c) || c=='_';
         if(epoch==255){
@@ -362,8 +366,8 @@ static int capture_match(struct nx_regex *r,const char *text,size_t n,regmatch_t
                         }
                         ++pc;
                         continue;
-                    case BOL: if(!offset && !(flags&REG_NOTBOL)){++pc;continue;}break;
-                    case EOL: if(!c && !(flags&REG_NOTEOL)){++pc;continue;}break;
+                    case BOL: if(bol){++pc;continue;}break;
+                    case EOL: if((!c && !(flags&REG_NOTEOL)) || (r->newline && c=='\n')){++pc;continue;}break;
                     case LEFT: if(!before && word){++pc;continue;}break;
                     case RIGHT: if(before && !word){++pc;continue;}break;
                     case BOUNDARY: if(before!=word){++pc;continue;}break;

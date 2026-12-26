@@ -1,5 +1,7 @@
 #pragma once
 #include_next <stdio.h>
+#define L_ctermid 9
+char *ctermid(char *);
 off_t ftello(FILE *);
 int fscanf(FILE *restrict,const char *restrict,...);
 int sscanf(const char *restrict,const char *restrict,...);

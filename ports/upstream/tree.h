@@ -1,4 +1,5 @@
 #include <stddef.h>
+#include <stdlib.h> /* Declare POSIX realpath before the bounded adapter below. */
 #define strcoll strcmp /* C and C.UTF-8 use byte ordering. */
 typedef unsigned long u_long;
 typedef unsigned int u_int;

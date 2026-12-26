@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #define MNT_NOWAIT 2
+#define ST_RDONLY 1
 struct statvfs {
     uint64_t f_bsize, f_frsize, f_blocks, f_bfree, f_bavail;
     uint64_t f_files, f_ffree, f_favail;

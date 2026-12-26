@@ -6,6 +6,7 @@ static inline lldiv_t lldiv(long long n,long long d)
     return (lldiv_t){n/d,n%d};
 }
 long labs(long);
+_Noreturn void _Exit(int);
 #include <wchar.h>
 #define mktemp nx_mktemp
 char *nx_mktemp(char *);

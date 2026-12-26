@@ -15,6 +15,7 @@ import time
 
 K = c.WinDLL('kernel32', use_last_error=True)
 K.GetStdHandle.restype = w.HANDLE
+K.CreateFileW.restype = w.HANDLE
 K.CreatePseudoConsole.restype = c.c_long
 K.ClosePseudoConsole.restype = None
 K.DeleteProcThreadAttributeList.restype = None
@@ -49,6 +50,7 @@ class Terminal:
         self.env = env_for(root, cwd)
         self.stack = contextlib.ExitStack()
         self.pending = b''
+        self.sequence = 0
         self.chunks = queue.Queue()
         try:
             self.start()
@@ -161,17 +163,55 @@ class Terminal:
 
     def interrupt(self, command, expected, ready=None):
         self.send(command)
-        if ready:
+        if callable(ready):
+            ready()
+        elif ready:
             self.until(ready, 15)
         time.sleep(.8)
         self.write(b'\x03')
         self.until(self.prompt, 6)
-        self.send('echo NX_RC $pipestatus END' if self.shell == 'fish'
-                  else 'echo NX_RC "${PIPESTATUS[*]}" END')
-        result = self.until(rb'NX_RC [0-9 ]+ END', 7)[1]
+        # ConPTY can repaint the entire previous screen when a full-screen
+        # utility exits. Never match an earlier command's restored status.
+        self.sequence += 1
+        marker = f'NX_RC_{self.sequence} '
+        self.send('echo ' + marker + ('$pipestatus END' if self.shell == 'fish'
+                                     else '"${PIPESTATUS[*]}" END'))
+        result = self.until(marker.encode() + rb'[0-9 ]+ END', 7)[1]
         self.until(self.prompt, 7)
-        assert result == b'NX_RC ' + expected + b' END', (self.shell, command, result)
+        assert result == marker.encode() + expected + b' END', (self.shell, command, result)
         print('PASS', self.shell, 'Ctrl+C', command, result, flush=True)
+
+
+def interrupt_make(term):
+    locks = [term.cwd / ('lock.' + name) for name in ('one', 'two')]
+    (term.cwd / 'Makefile').write_bytes(
+        b'all: one two\n\t@echo late > late\none two:\n\t@sleep 30 > lock.$@\n')
+
+    def in_use(path):
+        h = K.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)
+        if h == H(-1).value:
+            error = c.get_last_error()
+            if error == 32:  # sharing violation while sleep owns its stdout
+                return True
+            raise c.WinError(error)
+        check(K.CloseHandle(H(h)))
+        return False
+
+    def both_running():
+        for _ in range(150):
+            if all(path.exists() and in_use(path) for path in locks):
+                return
+            time.sleep(.05)
+        raise AssertionError('Both make recipes must start before Ctrl+C')
+
+    term.interrupt('make -j2', b'130', both_running)
+    start = time.monotonic()
+    while any(in_use(path) for path in locks):
+        assert time.monotonic() - start < 2, 'make left a recipe running'
+        time.sleep(.01)
+    assert not (term.cwd / 'late').exists()
+    print('PASS', term.shell, 'parallel recipes released stdout in',
+          round((time.monotonic() - start) * 1000), 'ms', flush=True)
 
 
 def exercise(root, shell, tests):
@@ -192,10 +232,22 @@ def exercise(root, shell, tests):
             check(K.SetConsoleCtrlHandler(None, False))
         try:
             with term.stack:
+                if 'make' in tests or (not tests and (root / 'bin/make.exe').exists()):
+                    interrupt_make(term)
                 for name in tests or commands:
-                    if name == "background":
+                    if name in ("background", "make"):
                         continue
-                    term.interrupt(*commands[name])
+                    if name == 'cat':
+                        def cat_ready():
+                            # Fish flushes shell typeahead on the foreground handoff.
+                            time.sleep(.4)
+                            term.send('NX_INPUT_PROBE')
+                            # Wait for both line discipline echo and cat's write.
+                            term.until(rb'NX_INPUT_PROBE\n')
+                            term.until(rb'NX_INPUT_PROBE\n')
+                        term.interrupt(*commands[name], ready=cat_ready)
+                    else:
+                        term.interrupt(*commands[name])
                 if not tests or 'background' in tests:
                     term.run('command sleep 3 &')
                     term.run('set -g other $last_pid' if shell == 'fish' else 'other=$!')

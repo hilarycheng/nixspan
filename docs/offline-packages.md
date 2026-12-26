@@ -14,6 +14,7 @@ List the available packages and select individual tools.
 pacman -Sl
 pacman -S coreutils procps-ng htop telnet
 pacman -S git openssh oh-my-fish
+pacman -S make pkgconf
 pacman -Q
 pacman -Qo /bin/ls.exe
 ```
@@ -44,6 +45,11 @@ The coreutils and procps-ng packages contain selected commands.
 See the [coreutils recipe](../ports/coreutils/9.7/build.sh) for the exact list.
 The process view and signal targets reflect the current Nixspan session.
 Windows still checks the account token and file permissions.
+
+GNU Make uses the bundled Bash for `/bin/sh`. Start with `make -j2`.
+The Windows job allows up to 16 processes including Make, shells and helpers.
+Recursive Make does not share parallel slots through a jobserver.
+Output synchronization is unavailable. The package does not include a compiler.
 
 Pacman 7.1.0 and libalpm 16 run on the Nixspan SDK.
 The port confines changes to the current user's prefix.

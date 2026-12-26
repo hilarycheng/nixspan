@@ -14,7 +14,7 @@ if not __debug__ or root.parent!=Path.cwd()/'build' or not root.name.startswith(
     raise SystemExit('Expected isolated pooltest- installation')
 if len(sys.argv)==2:
     r=sp.run([sys.executable,'-B',__file__,str(root),'console'],capture_output=True,
-             creationflags=sp.CREATE_NO_WINDOW,timeout=40)
+             creationflags=sp.CREATE_NO_WINDOW,timeout=110)
     print(r.stdout.decode(),r.stderr.decode())
     sys.exit(r.returncode)
 
@@ -37,34 +37,33 @@ with open('CONIN$','r+b',buffering=0) as si, open('CONOUT$','wb',buffering=0) as
     mode=w.DWORD()
     check(K.GetConsoleMode(h,c.byref(mode)))
     check(K.SetConsoleMode(h,mode.value|5))
-    for sh,args in [('fish',['-N','-P']),('bash',[])]:
-
+    for sh,args,key in [(sh,args,key) for sh,args in [('fish',['-N','-P']),('bash',[])]
+                        for key in ('q', 'Ctrl+C')]:
         ih=w.HANDLE(msvcrt.get_osfhandle(si.fileno()))
         initial=w.DWORD()
         v=w.DWORD()
         check(K.GetConsoleMode(ih,c.byref(initial)))
         cmd=f'htop -d 3 -p {os.getpid()}'
         with sp.Popen([root/'bin'/(sh+'.exe'),*args,'-c',cmd],env=env,cwd=root/'tmp',stdin=si,stdout=so,stderr=sp.PIPE) as proc:
-            for i in range(80):
-                check(K.GetConsoleMode(ih,c.byref(v)))
-                if not (v.value & 2) or proc.poll() is not None:break
-                time.sleep(.03)
-            time.sleep(1)
             K.CreateFileW.restype=w.HANDLE
-            active=w.HANDLE(K.CreateFileW("CONOUT$",0x80000000,3,None,3,0,None))
-            try:
-                check(K.GetConsoleScreenBufferInfo(active,c.byref(info)))
-                n=info.size.X*info.size.Y
-                buf=c.create_unicode_buffer(n+1)
-                check(K.ReadConsoleOutputCharacterW(active,buf,n,0,c.byref(w.DWORD())))
-                screen=buf.value
-                assert "nan" not in screen.lower()
-            except Exception as e:
-                print(repr(e),flush=True)
-                screen=''
-            finally: K.CloseHandle(active)
+            screen=''
+            for _ in range(180):
+                if proc.poll() is not None:break
+                check(K.GetConsoleMode(ih,c.byref(v)))
+                if not (v.value & 2):
+                    active=w.HANDLE(K.CreateFileW("CONOUT$",0x80000000,3,None,3,0,None))
+                    try:
+                        check(K.GetConsoleScreenBufferInfo(active,c.byref(info)))
+                        n=info.size.X*info.size.Y
+                        buf=c.create_unicode_buffer(n+1)
+                        check(K.ReadConsoleOutputCharacterW(active,buf,n,0,c.byref(w.DWORD())))
+                        screen=buf.value
+                        if str(os.getpid()) in screen and 'python' in screen.lower():break
+                    finally: K.CloseHandle(active)
+                time.sleep(.05)
             count=w.DWORD()
-            data=struct.pack('<HHIHHHHI',1,0,1,1,81,16,ord('q'),0)
+            vk,scan,ch,mods=(81,16,ord('q'),0) if key=='q' else (67,46,3,8)
+            data=struct.pack('<HHIHHHHI',1,0,1,1,vk,scan,ch,mods)
             check(K.WriteConsoleInputW(ih,data,1,c.byref(count)))
             try:msg=proc.communicate(timeout=4)[1]
             except sp.TimeoutExpired:
@@ -72,7 +71,8 @@ with open('CONIN$','r+b',buffering=0) as si, open('CONOUT$','wb',buffering=0) as
                 proc.wait()
                 raise
             check(K.GetConsoleMode(ih,c.byref(v)))
-            print(sh,cmd,proc.returncode,msg,v.value,initial.value,flush=True)
+            print(sh,key,cmd,proc.returncode,msg,v.value,initial.value,flush=True)
+            assert 'nan' not in screen.lower()
             assert str(os.getpid()) in screen and 'python' in screen.lower() and proc.returncode==0 and v.value==initial.value
             if original is None:
                 original=profile.read_bytes()

@@ -14,10 +14,26 @@ int rt_tty_flush(int);
 static int input_signals,raw_echo;
 static tcflag_t raw_translations;
 
+/* The terminal broker completes writes synchronously. There is no
+   output queue to drain or discard after a successful write. */
+int tcdrain(int fd)
+{
+    return isatty(fd)?0:-1;
+}
+
 int tcflush(int fd,int what)
 {
-    if(what==TCIFLUSH) return rt_tty_flush(fd);
+    if(what==TCIFLUSH || what==TCIOFLUSH) return rt_tty_flush(fd);
+    if(what==TCOFLUSH) return tcdrain(fd);
     errno=EINVAL;
+    return -1;
+}
+
+int tcsendbreak(int fd,int duration)
+{
+    (void)duration;
+    if(!isatty(fd)) return -1;
+    errno=ENOTSUP;
     return -1;
 }
 static const cc_t defaults[NCCS]={1,0,0,0,4,0,127,21,3,17,19};
@@ -94,7 +110,7 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
 int tcflow(int fd,int op)
 {
     if(!isatty(fd)) return -1;
-    errno=op==TCOOFF || op==TCOON?ENOTSUP:EINVAL;
+    errno=op==TCOOFF || op==TCOON || op==TCIOFF || op==TCION?ENOTSUP:EINVAL;
     return -1;
 }
 

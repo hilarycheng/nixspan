@@ -998,6 +998,12 @@ int main(int argc,char **argv)
     int ends[2];
     struct termios mode;
     CHECK(!pipe(ends) && tcgetattr(ends[0],&mode)<0 && errno==ENOTTY);
+    CHECK(tcdrain(ends[1])<0 && errno==ENOTTY);
+    CHECK(tcflush(ends[1],TCOFLUSH)<0 && errno==ENOTTY);
+    CHECK(tcflush(ends[0],TCIOFLUSH)<0 && errno==ENOTTY);
+    CHECK(tcflush(ends[0],-1)<0 && errno==EINVAL);
+    CHECK(tcsendbreak(ends[1],0)<0 && errno==ENOTTY);
+    CHECK(tcflow(ends[0],TCION)<0 && errno==ENOTTY);
     CHECK(!close(ends[0]) && !close(ends[1]));
     pid_t pid=fork();
     CHECK(pid>=0);

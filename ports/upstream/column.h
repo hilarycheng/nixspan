@@ -1,3 +1,4 @@
+#define HAVE_MEMPCPY 1
 #include <config.h>
 #define HAVE_STRNLEN 1
 #include <wchar.h>

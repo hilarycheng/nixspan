@@ -146,6 +146,9 @@ static int checked_strings(void)
     CHECK(!strcmp(strsignal(SIGINT),"Interrupt") && !strcmp(strsignal(-1),"Unknown signal"));
     CHECK(!patterns());
     char out[6]={'?','?','?','?','?','!'};
+    CHECK(mempcpy(out,"ab",2)==out+2 && !memcmp(out,"ab?",3));
+    CHECK(stpcpy(out+2,"cd")==out+4 && !memcmp(out,"abcd\0!",6));
+    CHECK(strcoll("abc","abd")<0 && !strcoll("same","same") && atof("2.25")==2.25);
     CHECK(strcpy(out,"a")==out && !strcmp(out,"a"));
     CHECK(strcat(out,"b")==out && !strcmp(out,"ab"));
     CHECK(strncat(out,"cdef",2)==out && !strcmp(out,"abcd") && out[5]=='!');
@@ -360,6 +363,18 @@ int main(int argc,char **argv)
     FILE *input=fmemopen("34 local!",9,"r");
     CHECK(input && fscanf(input,"%u %5s",&port,label)==2 && port==34 && !strcmp(label,"local"));
     CHECK(fgetc(input)=='!' && !fclose(input));
+    int made_tmp=!mkdir("tmp",0700);
+    CHECK(made_tmp || errno==EEXIST);
+    for(int i=0;i<48;i++){
+        FILE *temp=tmpfile();
+        CHECK(temp && fcntl(fileno(temp),F_GETFD)==FD_CLOEXEC);
+        CHECK(fwrite("a\0b",1,3,temp)==3 && !fseek(temp,0,SEEK_SET));
+        int copy=dup(fileno(temp));
+        CHECK(copy>=0 && !fclose(temp));
+        char data[3];
+        CHECK(read(copy,data,sizeof data)==3 && !memcmp(data,"a\0b",3) && !close(copy));
+    }
+    if(made_tmp) CHECK(!rmdir("tmp"));
     struct timespec tiny={0,1};
     CHECK(!nanosleep(&tiny,NULL));
     tiny.tv_nsec=-1;

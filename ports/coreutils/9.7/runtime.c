@@ -48,8 +48,6 @@ char *nx_ctime(const time_t *seconds)
         strftime(result,sizeof result,"%a %b %e %H:%M:%S %Y\n",&value)?result:NULL;
 }
 
-double atof(const char *s){return strtod(s,NULL);}
-
 wint_t fgetwc(FILE *stream)
 {
     mbstate_t state={0};

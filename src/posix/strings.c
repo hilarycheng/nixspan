@@ -1,4 +1,21 @@
 #include <string.h>
+#include <stdlib.h>
+
+/* C and C.UTF-8 both use byte order for collation. */
+int strcoll(const char *a,const char *b){return strcmp(a,b);}
+double atof(const char *s){return strtod(s,NULL);}
+
+void *mempcpy(void *restrict to,const void *restrict from,size_t bytes)
+{
+    return (char *)memcpy(to,from,bytes)+bytes;
+}
+
+char *stpcpy(char *restrict to,const char *restrict from)
+{
+    size_t n=strlen(from);
+    memcpy(to,from,n+1);
+    return to+n;
+}
 
 char *strsep(char **restrict cursor,const char *restrict delimiters)
 {

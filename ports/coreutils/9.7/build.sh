@@ -35,9 +35,9 @@ gnu_prepare()(
         close-stream closeout cycle-check dirname-lgpl dirname dup-safer-flag dup-safer error
         exitfail fadvise fd-reopen fd-safer-flag fd-safer filemode fopen-safer fts full-read full-write getndelim2
         getopt getopt1 getugroups hard-locale hash i-ring ialloc imaxtostr isapipe linebuffer
-        long-options memcasecmp memchr2 memcmp2 memcoll mempcpy memrchr mgetgroups modechange nproc
+        long-options memcasecmp memchr2 memcmp2 memcoll memrchr mgetgroups modechange nproc
         obstack open-safer opendirat physmem progname propername-lite quotearg rawmemchr readtokens0
-        root-dev-ino safe-read safe-write stpcpy stripslash umaxtostr userspec version-etc-fsf
+        root-dev-ino safe-read safe-write stripslash umaxtostr userspec version-etc-fsf
         version-etc xalignalloc xalloc-die xdectoimax xdectoumax xfts xgetcwd xgetgroups
         xgethostname xmalloc xmemcoll xstrtoimax xstrtol xstrtoul xstrtoumax
         areadlink-with-size base64 canonicalize closein fdutimensat file-set filenamecat

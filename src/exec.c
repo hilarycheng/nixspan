@@ -88,6 +88,7 @@ static int launch_image(const char *name,char *const argv[],char *const envp[],i
     const char *cmd=!strncmp(name,"/usr/bin/",9)?name+4:name;
     if(rt_shell_image && rt_mounts.count &&
        (!strcmp(cmd,"/bin/env") || !strcmp(cmd,"/bin/env.exe") ||
+        !strcmp(cmd,"/bin/sh") || !strcmp(cmd,"/bin/sh.exe") ||
         !strcmp(cmd,"/bin/bash") || !strcmp(cmd,"/bin/bash.exe"))) same=1;
     if(rt_endpoint.server && !same && !client_command(name) &&
        (!strncmp(name,"/bin/",5) || !strncmp(name,"/usr/bin/",9))){

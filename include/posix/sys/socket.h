@@ -17,6 +17,7 @@ typedef unsigned int socklen_t;
 #define SO_ERROR 0x1007
 #define SO_TYPE 0x1008
 #define SO_REUSEADDR 4
+#define SOMAXCONN 16
 #define SOCK_STREAM 1
 #define SOCK_DGRAM 2
 #define SOL_SOCKET 65535

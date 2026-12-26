@@ -18,6 +18,7 @@
 #include <string.h>
 #include <sync/pthread.h>
 #include <sys/file.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/time.h>
@@ -514,6 +515,48 @@ static int glob_paths(void)
     return 0;
 }
 
+static int mapping_io(void)
+{
+    int fd=open("map-test",O_RDWR|O_CREAT|O_EXCL,0600);
+    CHECK(fd>=0 && lseek(fd,8192,SEEK_SET)==8192 && write(fd,"X",1)==1);
+    const int rw=PROT_READ|PROT_WRITE;
+    CHECK(mmap(NULL,1,PROT_READ,MAP_PRIVATE,fd,1)==MAP_FAILED && errno==EINVAL);
+    CHECK(mmap(NULL,2,rw,MAP_SHARED,fd,8192)==MAP_FAILED && errno==EINVAL);
+    CHECK(mmap(NULL,1,PROT_EXEC,MAP_SHARED,fd,0)==MAP_FAILED && errno==EACCES);
+    char *shared=mmap(NULL,4097,rw,MAP_SHARED,fd,4096);
+    CHECK(shared!=MAP_FAILED && shared[4096]=='X' && !close(fd));
+    fd=open("map-test",O_RDONLY);
+    CHECK(fd>=0 && mmap(NULL,1,rw,MAP_SHARED,fd,0)==MAP_FAILED && errno==EACCES);
+    char *reader=mmap(NULL,1,PROT_READ,MAP_SHARED,fd,8192);
+    CHECK(reader!=MAP_FAILED && *reader=='X');
+    CHECK(mprotect(reader,1,rw)==-1 && errno==EACCES);
+    shared[4096]='Y';
+    CHECK(!msync(shared+4096,1,MS_SYNC) && *reader=='Y');
+    CHECK(msync((void *)((uintptr_t)shared-4096),1,MS_SYNC)==-1);
+    CHECK(msync(shared,1,MS_SYNC|MS_ASYNC)==-1 && errno==EINVAL);
+    CHECK(munmap(shared,4096)==-1 && errno==ENOTSUP);
+    char *copy=mmap(NULL,1,rw,MAP_PRIVATE,fd,8192);
+    CHECK(copy!=MAP_FAILED && *copy=='Y');
+    *copy='Z';
+    CHECK(!msync(copy,1,MS_SYNC) && *reader=='Y' && *copy=='Z');
+    CHECK(!mprotect(copy,1,PROT_NONE) && !mprotect(copy,1,rw));
+    *copy='A';
+    CHECK(*reader=='Y' && !munmap(copy,1) && !munmap(reader,1) && !munmap(shared,4097));
+    char saved=0;
+    CHECK(lseek(fd,8192,SEEK_SET)==8192 && read(fd,&saved,1)==1 && saved=='Y');
+    CHECK(!close(fd) && !unlink("map-test"));
+
+    shared=mmap(NULL,16,rw,MAP_SHARED|MAP_ANONYMOUS,-1,0);
+    CHECK(shared!=MAP_FAILED && !*shared);
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){*shared='A';_exit(munmap(shared,16)?1:0);}
+    int status;
+    CHECK(waitpid(child,&status,0)==child && status==0 && *shared=='A');
+    CHECK(!munmap(shared,16));
+    return 0;
+}
+
 static int repeated_io(void)
 {
     unsigned long before,after;
@@ -526,7 +569,7 @@ static int repeated_io(void)
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
         CHECK(!child_notifications() && !socket_flags() && !glob_paths() && !advisory_locks());
-        CHECK(!sync_primitives());
+        CHECK(!sync_primitives() && !mapping_io());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }

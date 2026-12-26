@@ -198,6 +198,10 @@ def catalogue(repo, work, include_downloads):
     repo.add('make', '4.4.1-1', 'GNU Make', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'make', 'make'),
         'usr/share/licenses/make/COPYING': BUILD / 'make/COPYING'}, [ABI, 'bash', 'coreutils'])
+    repo.add('gawk', '5.3.2-1', 'GNU Awk', 'GPL-3.0-or-later', {
+        **pairs(BUILD / 'gawk', 'gawk'),
+        'usr/share/licenses/gawk/COPYING': BUILD / 'gawk/COPYING',
+        'usr/share/licenses/gawk/musl-COPYRIGHT': BUILD / 'libm/COPYRIGHT'}, [ABI])
     repo.add('jq', '1.8.2-1', 'JSON command-line processor', 'MIT', {
         **pairs(BUILD / 'jq', 'jq'),
         'usr/share/licenses/jq/COPYING': BUILD / 'jq/COPYING',

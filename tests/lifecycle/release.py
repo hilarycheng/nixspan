@@ -88,7 +88,7 @@ def verify(root):
     run('coreutils')
     for phase in range(1, 7):
         run('utils', str(phase))
-    for name in ('clients', 'compression', 'pngcrush', 'bzip2', 'pkgconf', 'make', 'jq', 'interrupt'):
+    for name in ('clients', 'compression', 'pngcrush', 'bzip2', 'pkgconf', 'make', 'gawk', 'jq', 'interrupt'):
         run(name)
     report = json.loads((root / 'manifest.json').read_bytes())
     actual = {item.relative_to(root).as_posix().lower()

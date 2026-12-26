@@ -61,12 +61,34 @@ int rt_tool_lookup(void)
 }
 
 #include <sys/resource.h>
+API NtQueryInformationJobObject(HANDLE,JOBOBJECTINFOCLASS,PVOID,ULONG,PULONG);
 enum { FDS=RT_FDS };
 int getrlimit(int resource,struct rlimit *limit)
 {
     if(!limit) return fail(EFAULT);
-    if(resource!=RLIMIT_NOFILE) return fail(ENOTSUP);
-    *limit=(struct rlimit){FDS,FDS};
+    rlim_t value;
+    switch(resource){
+    case RLIMIT_NOFILE:
+        value=FDS;
+        break;
+    case RLIMIT_FSIZE:
+        /* No per-process file-size limit. Filesystem limits still apply. */
+        value=RLIM_INFINITY;
+        break;
+    case RLIMIT_NPROC:{
+        /* Query only the caller's current job. This is its configured
+           process ceiling, not a count of free slots or a machine quota. */
+        JOBOBJECT_BASIC_LIMIT_INFORMATION job;
+        NTSTATUS status=NtQueryInformationJobObject(NULL,JobObjectBasicLimitInformation,
+                                                    &job,sizeof job,NULL);
+        if(status<0) return fail((ULONG)status==0xc0000022?EACCES:ENOTSUP);
+        value=(job.LimitFlags&JOB_OBJECT_LIMIT_ACTIVE_PROCESS)?job.ActiveProcessLimit:RLIM_INFINITY;
+        break;
+    }
+    default:
+        return fail(ENOTSUP);
+    }
+    *limit=(struct rlimit){value,value};
     return 0;
 }
 static HANDLE files[FDS];
@@ -531,7 +553,32 @@ typedef struct {
 
 /* Values 2 through 1+STREAM_ERR describe terminal endpoints without a file handle. */
 enum { FD_MAP=0x3544464e, FD_SHELL_MAP=0x5344464e, MAP_NULL=2+STREAM_ERR };
-static FdMap transfer;
+/* A shell re-exec can retain the session it already owns. Keep this
+   extension out of ordinary descriptor maps and worker mailboxes. */
+typedef struct { FdMap fds; NxEndpoint endpoint; } ShellMap;
+static ShellMap outgoing;
+static int shell_session;
+
+static int installed_bash(void)
+{
+    static const WCHAR suffix[]=L"\\bin\\bash-native.exe";
+    if(!rt_shell_image || !rt_mounts.count || rt_mounts.entry[0].key[1]) return 0;
+    const WCHAR *base=rt_mounts.entry[0].base;
+    const WCHAR *image=rt_shell_image->Buffer;
+    size_t n=rt_shell_image->Length/sizeof(WCHAR),i=0;
+    while(i<n && base[i] && image[i]==base[i]) i++;
+    return !base[i] && n-i==ARRAYSIZE(suffix)-1 &&
+           !memcmp(image+i,suffix,sizeof suffix-sizeof(WCHAR));
+}
+
+void rt_continue_shell(UNICODE_STRING *data)
+{
+    if(!shell_session || !rt_endpoint.server || data->Length!=sizeof(FdMap) ||
+       outgoing.fds.magic!=FD_SHELL_MAP || !installed_bash()) return;
+    outgoing.endpoint=rt_endpoint;
+    data->Buffer=(PWSTR)&outgoing;
+    data->MaximumLength=data->Length=sizeof outgoing;
+}
 
 API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 static int send_fd(HANDLE child,HANDLE *value)
@@ -595,16 +642,17 @@ static void inherit_terminal(const TtyPort *port,HANDLE reader,BOOLEAN enable)
 
 void rt_end_transfer(void)
 {
-    if(transfer.tty.magic){
-        inherit_terminal(&transfer.tty,transfer.read_ready,FALSE);
-        transfer.tty.magic=0;
+    if(outgoing.endpoint.server) RtlSecureZeroMemory(&outgoing.endpoint,sizeof outgoing.endpoint);
+    if(outgoing.fds.tty.magic){
+        inherit_terminal(&outgoing.fds.tty,outgoing.fds.read_ready,FALSE);
+        outgoing.fds.tty.magic=0;
     }
-    transfer.read_ready=NULL;
+    outgoing.fds.read_ready=NULL;
     for(int i=0;i<FDS;i++){
-        HANDLE h=transfer.fd[i].h;
+        HANDLE h=outgoing.fds.fd[i].h;
         if(h && rt_inherit(h,FALSE)) _exit(118);
-        transfer.fd[i].h=NULL;
-        transfer.fd[i].file=0;
+        outgoing.fds.fd[i].h=NULL;
+        outgoing.fds.fd[i].file=0;
     }
 }
 
@@ -613,22 +661,22 @@ void rt_end_transfer(void)
 int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
 {
     /* Only an exec of the installed shell itself retains /bin lookup. */
-    transfer.magic=rt_shell_image && same?FD_SHELL_MAP:FD_MAP;
-    transfer.parent=(ULONG)getpid();
-    transfer.mounts=rt_mounts;
+    outgoing.fds.magic=rt_shell_image && same?FD_SHELL_MAP:FD_MAP;
+    outgoing.fds.parent=(ULONG)getpid();
+    outgoing.fds.mounts=rt_mounts;
     if(rt_clean_handles()) return -1;
     int bridge=rt_shell_image && client_enabled(&clients) && (same || client_command(name));
     int any=0,tty=0;
     for(int i=0;i<(bridge && !same?3:FDS);i++){
         if(descriptor_flags[i]&FD_CLOEXEC) continue;
         if(rt_is_null(i)){
-            transfer.fd[i].file=MAP_NULL;
-            transfer.fd[i].access=access_flags[i];
+            outgoing.fds.fd[i].file=MAP_NULL;
+            outgoing.fds.fd[i].access=access_flags[i];
             continue;
         }
         if(has_tty && terminal[i]){
-            transfer.fd[i].file=1+terminal[i];
-            if(tty_input(terminal[i])) transfer.read_ready=rt_read_ready;
+            outgoing.fds.fd[i].file=1+terminal[i];
+            if(tty_input(terminal[i])) outgoing.fds.read_ready=rt_read_ready;
             tty=1;
             continue;
         }
@@ -637,24 +685,24 @@ int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
             rt_end_transfer();
             return fail(EIO);
         }
-        transfer.fd[i].h=files[i];
-        transfer.fd[i].access=access_flags[i];
-        transfer.fd[i].file=object_kind[i];
+        outgoing.fds.fd[i].h=files[i];
+        outgoing.fds.fd[i].access=access_flags[i];
+        outgoing.fds.fd[i].file=object_kind[i];
         any=1;
     }
     if(tty){
-        transfer.tty=*rt_tty_port();
-        transfer.tty.parent=transfer.parent;
-        inherit_terminal(&transfer.tty,transfer.read_ready,TRUE);
+        outgoing.fds.tty=*rt_tty_port();
+        outgoing.fds.tty.parent=outgoing.fds.parent;
+        inherit_terminal(&outgoing.fds.tty,outgoing.fds.read_ready,TRUE);
         any=1;
     }
-    data->Buffer=(PWSTR)&transfer;
+    data->Buffer=(PWSTR)&outgoing.fds;
     USHORT size=!tty?offsetof(FdMap,tty):
-        (transfer.read_ready?offsetof(FdMap,clients):offsetof(FdMap,read_ready));
+        (outgoing.fds.read_ready?offsetof(FdMap,clients):offsetof(FdMap,read_ready));
     if(bridge){
-        if(!tty) transfer.tty=(TtyPort){0};
-        transfer.clients=clients;
-        size=sizeof transfer;
+        if(!tty) outgoing.fds.tty=(TtyPort){0};
+        outgoing.fds.clients=clients;
+        size=sizeof outgoing.fds;
     }
     data->MaximumLength=data->Length=size;
     return any;
@@ -839,6 +887,7 @@ static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
         }
     }else if(expected==NS_SHELL && size>=sizeof(NxShellMailbox)){
         rt_endpoint=((const volatile NxShellMailbox *)view)->endpoint;
+        shell_session=1;
     }
     NsBinding *binding=NULL;
     if(late){
@@ -928,6 +977,16 @@ int rt_import_fds(NsBinding **late_data)
     if(p->data.Length==sizeof(TtyPort)){
         if(rt_import_tty((const TtyPort *)p->data.Buffer)) return -1;
         has_tty=1;
+        return 0;
+    }
+    if(p->data.Length==sizeof(ShellMap)){
+        ShellMap *map=(ShellMap *)p->data.Buffer;
+        if(map->fds.magic!=FD_SHELL_MAP || !map->endpoint.server ||
+           map->endpoint.pipe[ARRAYSIZE(map->endpoint.pipe)-1] ||
+           import_map(&map->fds,sizeof(FdMap)) || !installed_bash()) return -1;
+        rt_endpoint=map->endpoint;
+        RtlSecureZeroMemory(&map->endpoint,sizeof map->endpoint);
+        shell_session=1;
         return 0;
     }
     return import_map((FdMap *)p->data.Buffer,p->data.Length);

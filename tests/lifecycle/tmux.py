@@ -53,6 +53,21 @@ def exercise(root, cwd):
 
     assert run('-V').strip() == b'tmux 3.8a'
     try:
+        # Run two installed interpreters before the tmux client. A missing
+        # session connection used to turn socket(AF_UNIX) into EAGAIN.
+        script = cwd / 'nested'
+        script.write_bytes(b'#!/bin/sh -e\nexec tmux -L "$1" new-session -d -s nested\n')
+        for shell in ('bash', 'fish'):
+            options = ['-N', '-P'] if shell == 'fish' else []
+            cmd = f"bash -c './nested {label}'"
+            result = subprocess.run([root / 'bin' / (shell + '.exe'), *options, '-c', cmd],
+                                    env=env, cwd=cwd, input=b'', capture_output=True, timeout=35,
+                                    creationflags=subprocess.CREATE_NO_WINDOW)
+            assert not result.returncode and not result.stderr, (shell, result)
+            run('has-session -t nested')
+            run('kill-session -t nested')
+            eventually(lambda: not in_use(root / 'bin/tmux.nx.dll'), 15)
+            print('PASS', shell, 'nested shell session and server cleanup', flush=True)
         term = Terminal(root, cwd, 'bash')
         with term.stack:
             term.send(start + 'new-session -s demo')

@@ -130,6 +130,10 @@ prepare:
     TtyPort port={0};
     int inherit=spawn?rt_clean_handles():rt_begin_transfer(&data,same,name);
     if(inherit<0){rt_unlock_image();return -1;}
+    /* An alias such as env can receive the descriptor map, but never the
+       session extension. Compare the locked destination with our own image. */
+    if(!spawn && !tty && same && rt_shell_image && RtlEqualUnicodeString(rt_shell_image,&dos,FALSE))
+        rt_continue_shell(&data);
     if(tty){
         port=*tty;
         port.magic=TTY_MAGIC;

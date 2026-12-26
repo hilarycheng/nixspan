@@ -95,6 +95,12 @@ See the [Windows measurements](../docs/execution-performance.md) for the Git and
 
 ## Native cross compiler
 
+Run `llvm.cmd posix-sdk` to build and verify the complete private SDK on Windows.
+Use the same x64 build tools as `llvm.cmd utils` and Python 3.12 on PATH.
+The target compiles the launcher with Clang, checks the probe imports and runs all six probe checks.
+Use `build/clang/sysroot/lib` for NIXSPAN_LIBDIR and the matching checkout for the headers.
+Keep these development libraries on the build host. End users only need the packaged runtime and utilities.
+
 Use `llvm.cmd cross-sdk` on the Windows build host with its installed x64 Visual Studio and Windows kits.
 The [export step](../tools/cross/export.sh) collects the same nine compiler support objects as the Native utility link.
 It deliberately excludes the general CRT symbol table. Missing POSIX calls must fail at link time.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run in the checkout on a Linux build host. Only use private SDK inputs.
+# Run on Linux or in the Windows build shell. Only use private SDK inputs.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 lib=${NIXSPAN_LIBDIR:?Set NIXSPAN_LIBDIR to the private cross-sdk lib directory}

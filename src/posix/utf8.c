@@ -167,6 +167,64 @@ wchar_t *wcschr(const wchar_t *a,wchar_t wc)
     while(*a && *a!=wc) a++;
     return *a==wc?(wchar_t *)a:NULL;
 }
+wchar_t *wcsrchr(const wchar_t *s,wchar_t c)
+{
+    const wchar_t *last=NULL;
+    do{
+        if(*s==c) last=s;
+    }while(*s++);
+    return (wchar_t *)last;
+}
+
+wchar_t *wcstok(wchar_t *restrict s,const wchar_t *restrict delim,wchar_t **restrict state)
+{
+    if(!s) s=*state;
+    if(!s) return NULL;
+    while(*s && wcschr(delim,*s)) s++;
+    if(!*s){*state=NULL;return NULL;}
+    wchar_t *start=s;
+    while(*s && !wcschr(delim,*s)) s++;
+    if(*s){
+        *s++=0;
+        *state=s;
+    }else *state=NULL;
+    return start;
+}
+
+static unsigned digit_value(wchar_t c)
+{
+    if(c>='0' && c<='9') return c-'0';
+    if(c>='A' && c<='Z') return c-'A'+10;
+    if(c>='a' && c<='z') return c-'a'+10;
+    return 36;
+}
+
+long wcstol(const wchar_t *restrict text,wchar_t **restrict end,int base)
+{
+    if(end) *end=(wchar_t *)text;
+    if(base && (base<2 || base>36)){errno=EINVAL;return 0;}
+    const wchar_t *s=text;
+    while(iswspace(*s)) s++;
+    int minus=*s=='-';
+    if(minus || *s=='+') s++;
+    if((!base || base==16) && s[0]=='0' && (s[1]=='x' || s[1]=='X') && digit_value(s[2])<16){
+        base=16;
+        s+=2;
+    }else if(!base) base=*s=='0'?8:10;
+    const wchar_t *first=s;
+    unsigned long value=0,limit=(unsigned long)LONG_MAX+minus;
+    unsigned radix=(unsigned)base;
+    int overflow=0;
+    for(unsigned d;(d=digit_value(*s))<radix;s++){
+        if(value>(limit-d)/radix) overflow=1;
+        else if(!overflow) value=value*radix+d;
+    }
+    if(s==first) return 0;
+    if(end) *end=(wchar_t *)s;
+    if(overflow){errno=ERANGE;return minus?LONG_MIN:LONG_MAX;}
+    if(minus && value==limit) return LONG_MIN;
+    return minus?-(long)value:(long)value;
+}
 
 struct Range {
     unsigned start;

@@ -550,6 +550,25 @@ static int patterns(void)
 
 static int checked_strings(void)
 {
+    wchar_t path[]=L"::home:/a,b",second[]=L"x:y",*left,*right;
+    CHECK(wcsrchr(path,L':')==path+6 && !wcsrchr(path,L'!'));
+    CHECK(wcsrchr(path,0)==path+wcslen(path));
+    CHECK(!wcscmp(wcstok(path,L":",&left),L"home"));
+    CHECK(!wcscmp(wcstok(second,L":",&right),L"x"));
+    CHECK(!wcscmp(wcstok(NULL,L",",&left),L"/a"));
+    CHECK(!wcscmp(wcstok(NULL,L":",&right),L"y") && !wcstok(NULL,L":",&right));
+    CHECK(!wcscmp(wcstok(NULL,L",",&left),L"b") && !wcstok(NULL,L",",&left));
+    wchar_t *end,none[]=L" +q";
+    errno=0;
+    CHECK(wcstol(L" -0x80000000!",&end,0)==LONG_MIN && *end=='!' && !errno);
+    CHECK(wcstol(L"+2147483647",&end,10)==LONG_MAX && !*end && !errno);
+    CHECK(wcstol(L"0Xz",&end,16)==0 && *end=='X');
+    CHECK(wcstol(L"0779",&end,0)==63 && *end=='9');
+    CHECK(wcstol(L"zZ",NULL,36)==1295 && wcstol(none,&end,10)==0 && end==none);
+    CHECK(wcstol(L"21474836488888!",&end,10)==LONG_MAX && errno==ERANGE && *end=='!');
+    errno=0;
+    CHECK(wcstol(L"-2147483649!",&end,10)==LONG_MIN && errno==ERANGE && *end=='!');
+    CHECK(wcstol(none,&end,37)==0 && errno==EINVAL && end==none);
     char token[]=",a,,b:",*next=token;
     CHECK(!strcmp(strsep(&next,","),""));
     CHECK(!strcmp(strsep(&next,","),"a"));

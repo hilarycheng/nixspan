@@ -14,6 +14,29 @@ extern int RtlIpv6StringToAddressA(const char *,const char **,struct in6_addr *)
 extern char *RtlIpv4AddressToStringA(const struct in_addr *,char *);
 extern char *RtlIpv6AddressToStringA(const struct in6_addr *,char *);
 
+int inet_aton(const char *s,struct in_addr *out)
+{
+    struct in_addr result;
+    const char *end=NULL;
+    /* Only the historical interface accepts abbreviated IPv4 forms. */
+    if(!s || !*s || !out || RtlIpv4StringToAddressA(s,0,&end,&result) || !end || *end)
+        return 0;
+    *out=result;
+    return 1;
+}
+
+in_addr_t inet_addr(const char *s)
+{
+    struct in_addr result;
+    return inet_aton(s,&result)?result.s_addr:INADDR_NONE;
+}
+
+char *inet_ntoa(struct in_addr a)
+{
+    static char text[INET_ADDRSTRLEN];
+    return inet_ntop(AF_INET,&a,text,sizeof text)?text:NULL;
+}
+
 static size_t address_size(int family)
 {
     if(family==AF_INET) return sizeof(struct in_addr);

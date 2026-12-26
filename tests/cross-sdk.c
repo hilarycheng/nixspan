@@ -233,6 +233,16 @@ static int addresses(void)
     struct in6_addr v6;
     char text[INET6_ADDRSTRLEN];
     CHECK(inet_pton(AF_INET,"127.0.0.1",&v4)==1 && v4.s_addr==htonl(INADDR_LOOPBACK));
+    CHECK(inet_aton("127.1",&v4) && !strcmp(inet_ntoa(v4),"127.0.0.1"));
+    CHECK(inet_addr("127.1")==v4.s_addr && !inet_aton("127.1x",&v4));
+    CHECK(inet_aton("255.255.255.255",&v4) && v4.s_addr==INADDR_BROADCAST);
+    CHECK(!inet_aton("256.1.1.1",&v4) && v4.s_addr==INADDR_BROADCAST);
+    CHECK(!gethostbyname("") && h_errno==HOST_NOT_FOUND);
+    struct hostent *host=gethostbyname("127.0.0.1");
+    CHECK(host && host->h_addrtype==AF_INET && host->h_length==4 && !host->h_aliases[0]);
+    CHECK(!strcmp(host->h_name,"127.0.0.1") && !host->h_addr_list[1] && !h_errno);
+    memcpy(&v4,host->h_addr,sizeof v4);
+    CHECK(v4.s_addr==htonl(INADDR_LOOPBACK));
     CHECK(!inet_pton(AF_INET,"127.1",&v4) && !inet_pton(AF_INET,"127.0.0.1:22",&v4));
     CHECK(inet_ntop(AF_INET,&v4,text,10)==text && !strcmp(text,"127.0.0.1"));
     CHECK(!inet_ntop(AF_INET,&v4,text,9) && errno==ENOSPC && !strcmp(text,"127.0.0.1"));

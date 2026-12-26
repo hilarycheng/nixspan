@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Cross-build the client applets on Linux with LLVM-MinGW. Keep the archive intact.
+# Build the client applets using Windows Clang64 or LLVM-MinGW on Linux.
 set -euo pipefail
 export LC_ALL=C TZ=UTC
 recipe=$(cd "$(dirname "$0")" && pwd -P)
@@ -29,6 +29,10 @@ done
 # allnoconfig selects the Windows platform but resets even requested booleans.
 # Overlay only the explicit recipe options on its generated configuration.
 export C_INCLUDE_PATH=$work/sdk
+if [[ $(uname -s) == MSYS_NT* ]]; then
+    export C_INCLUDE_PATH=$(cygpath -am "$work/sdk")
+    export MAKEFLAGS="CROSS_COMPILE= CROSS_COMPILER=clang HOSTCC=/usr/bin/gcc AR=llvm-ar NM=llvm-nm STRIP=llvm-strip OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump WINDRES=llvm-windres"
+fi
 SOURCE_DATE_EPOCH=$(stat -c %Y .frp_describe)
 export SOURCE_DATE_EPOCH
 KCONFIG_ALLCONFIG="$recipe/clients.config" make -s -j1 allnoconfig > "$work/config.log"
@@ -42,7 +46,7 @@ if grep -E '^CONFIG_(NC_SERVER|NC_EXTRA|NC_110_COMPAT|NETCAT|TELNETD|FEATURE_TEL
     echo 'Unexpected applet or server option' >&2
     exit 1
 fi
-make -s -j1
+make -s -j2
 grep -Fxq '#define NUM_APPLETS 2' include/applet_tables.h
 grep -Fxq 'nc_main,' include/applet_tables.h
 grep -Fxq 'telnet_main,' include/applet_tables.h

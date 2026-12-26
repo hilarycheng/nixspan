@@ -6,7 +6,7 @@ utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 which env printf xargs yes seq tee time timeout watch nohup
                 ln readlink realpath stat du df tree file mktemp chmod chown
                 diff patch less more column nl tac xxd od base64 rg
-                id groups uptime free nproc lsof curl wget ping nc
+                id groups uptime free nproc lsof curl wget ping nc telnet
                 tar gzip gunzip zip unzip xz md5sum sha256sum)
 
 utility_licenses=(COPYING.coreutils COPYING.diffutils COPYING.find COPYING.grep COPYING.sed COPYING.rev COPYING.binutils COPYING.column COPYING.file COPYING.more COPYING.xxd COPYING.tree COPYING.which COPYING.procps COPYING.LIB.procps)
@@ -24,7 +24,7 @@ local_source(){
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz) echo console ;;
-        curl|wget|ping|nc|htop) echo console ;;
+        curl|wget|ping|nc|telnet|htop) echo console ;;
         diff|patch|less|rg) echo console ;;
         xargs|time|timeout|watch) echo run ;;
         *) return 1 ;;

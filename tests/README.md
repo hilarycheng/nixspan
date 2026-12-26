@@ -101,6 +101,11 @@ The target compiles the launcher with Clang, checks the probe imports and runs a
 Use `build/clang/sysroot/lib` for NIXSPAN_LIBDIR and the matching checkout for the headers.
 Keep these development libraries on the build host. End users only need the packaged runtime and utilities.
 
+Run `llvm.cmd package-runtime` after this check.
+It builds the pool and worker in `build/clang/pool` and runs the daemon tests.
+It also builds shell launchers in `build/clang/utility-shells`.
+Fish requires both Windows libraries in `build/fish`. Bash needs a separate Native shell image.
+
 Use `llvm.cmd cross-sdk` on the Windows build host with its installed x64 Visual Studio and Windows kits.
 The [export step](../tools/cross/export.sh) collects the same nine compiler support objects as the Native utility link.
 It deliberately excludes the general CRT symbol table. Missing POSIX calls must fail at link time.

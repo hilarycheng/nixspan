@@ -15,6 +15,7 @@ pacman -Sl
 pacman -S coreutils procps-ng htop telnet
 pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
+pacman -S nano
 pacman -Q
 pacman -Qo /bin/ls.exe
 ```
@@ -53,6 +54,10 @@ Output synchronization is unavailable. The package does not include a compiler.
 
 Use `gawk` for GNU extensions including CSV mode. The `awk` package provides One True AWK.
 GNU Awk runs as a single process without loadable extensions or shell pipelines.
+
+GNU nano uses the SDK build of wide-character ncurses with built-in terminal descriptions.
+Use Ctrl+F to search, Ctrl+S to save and Ctrl+X to exit.
+The package omits nanorc configuration, syntax highlighting and translated messages.
 
 Pacman 7.1.0 and libalpm 16 run on the Nixspan SDK.
 The port confines changes to the current user's prefix.

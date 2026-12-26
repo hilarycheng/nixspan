@@ -128,7 +128,7 @@ remains separate.
 
 ## 9. Terminal editors
 
-- [ ] Package GNU nano first. Verify UTF-8 editing, search, save and terminal
+- [x] Package GNU nano first. Verify UTF-8 editing, search, save and terminal
       restoration after exit.
 - [ ] Package Vim with its runtime files. Test syntax highlighting, undo,
       swap recovery and use as a Git commit editor.

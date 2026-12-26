@@ -202,6 +202,10 @@ def catalogue(repo, work, include_downloads):
         **pairs(BUILD / 'gawk', 'gawk'),
         'usr/share/licenses/gawk/COPYING': BUILD / 'gawk/COPYING',
         'usr/share/licenses/gawk/musl-COPYRIGHT': BUILD / 'libm/COPYRIGHT'}, [ABI])
+    repo.add('nano', '9.3-1', 'GNU nano with wide-character ncurses', 'GPL-3.0-or-later', {
+        **pairs(BUILD / 'nano', 'nano'),
+        'usr/share/licenses/nano/COPYING': BUILD / 'nano/COPYING',
+        'usr/share/licenses/nano/ncurses': BUILD / 'ncurses/COPYING'}, [ABI])
     repo.add('jq', '1.8.2-1', 'JSON command-line processor', 'MIT', {
         **pairs(BUILD / 'jq', 'jq'),
         'usr/share/licenses/jq/COPYING': BUILD / 'jq/COPYING',

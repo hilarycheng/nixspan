@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <regex.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdio.h>
@@ -94,8 +95,53 @@ static int wide(void)
     return 0;
 }
 
+static int patterns(void)
+{
+    for(int i=0;i<2;i++){
+        int flags=REG_EXTENDED|(i?REG_NOSUB:0);
+        regex_t re;
+        regmatch_t m;
+        CHECK(!regcomp(&re,"^foo$",flags|REG_NEWLINE));
+        CHECK(!regexec(&re,"a\nfoo\nb",1,&m,REG_NOTBOL|REG_NOTEOL));
+        CHECK(i || (m.rm_so==2 && m.rm_eo==5));
+        CHECK(regexec(&re,"foo",1,&m,REG_NOTBOL)==REG_NOMATCH);
+        CHECK(regexec(&re,"foo",1,&m,REG_NOTEOL)==REG_NOMATCH);
+        regfree(&re);
+        CHECK(!regcomp(&re,"^foo$",flags));
+        CHECK(regexec(&re,"a\nfoo\nb",1,&m,0)==REG_NOMATCH);
+        regfree(&re);
+        const char *tests[]={"a.b","a[^x]b","a\nb","a[\n]b"};
+        for(int j=0;j<4;j++){
+            CHECK(!regcomp(&re,tests[j],flags|REG_NEWLINE));
+            CHECK(regexec(&re,"a\nb",1,&m,0)==(j<2?REG_NOMATCH:0));
+            regfree(&re);
+            CHECK(!regcomp(&re,tests[j],flags));
+            CHECK(!regexec(&re,"a\nb",1,&m,0));
+            regfree(&re);
+        }
+    }
+    return 0;
+}
+
 static int checked_strings(void)
 {
+    char token[]=",a,,b:",*next=token;
+    CHECK(!strcmp(strsep(&next,","),""));
+    CHECK(!strcmp(strsep(&next,","),"a"));
+    CHECK(!strcmp(strsep(&next,","),""));
+    CHECK(!strcmp(strsep(&next,":"),"b"));
+    CHECK(!strcmp(strsep(&next,":"),"") && !strsep(&next,":"));
+    char list[]="::a::b;",other[]="C:D",*a,*b;
+    CHECK(!strcmp(strtok_r(list,":",&a),"a") && !strcmp(strtok_r(other,":",&b),"C"));
+    CHECK(!strcmp(strtok_r(NULL,":;",&a),"b") && !strtok_r(NULL,";",&a));
+    CHECK(!strcmp(strtok_r(NULL,":",&b),"D") && !strtok_r(NULL,":",&b));
+    wchar_t wide_data[4],src[]={0x9999,0x6e2f};
+    CHECK(wmemset(wide_data,42,4)==wide_data && wmemcpy(wide_data+1,src,2)==wide_data+1);
+    CHECK(wide_data[0]==42 && wide_data[1]==src[0] && wide_data[2]==src[1] && wide_data[3]==42);
+    char terminal[L_ctermid];
+    CHECK(ctermid(terminal)==terminal && !strcmp(terminal,"/dev/tty"));
+    CHECK(!strcmp(strsignal(SIGINT),"Interrupt") && !strcmp(strsignal(-1),"Unknown signal"));
+    CHECK(!patterns());
     char out[6]={'?','?','?','?','?','!'};
     CHECK(strcpy(out,"a")==out && !strcmp(out,"a"));
     CHECK(strcat(out,"b")==out && !strcmp(out,"ab"));
@@ -253,6 +299,20 @@ int main(int argc,char **argv)
     free(cwd);
     free(exact);
     CHECK(!opendir(argv[0]));
+    for(int i=0;i<64;i++){
+        DIR *d=opendir(".");
+        CHECK(d);
+        int fd=dirfd(d);
+        CHECK(fd>=0 && dirfd(d)==fd && fcntl(fd,F_GETFD)==FD_CLOEXEC);
+        CHECK(!fstat(fd,&st) && S_ISDIR(st.st_mode) && readdir(d));
+        CHECK(!closedir(d) && fcntl(fd,F_GETFD)<0 && errno==EBADF);
+    }
+    DIR *d=opendir(".");
+    int filled[32],n=0;
+    while(n<32 && (filled[n]=open("/dev/null",O_RDONLY))>=0) ++n;
+    CHECK(d && n>0 && n<32 && dirfd(d)<0 && errno==EMFILE && readdir(d));
+    while(n) CHECK(!close(filled[--n]));
+    CHECK(dirfd(d)>=0 && !closedir(d));
     struct timeval tv;
     CHECK(!gettimeofday(&tv,NULL) && tv.tv_sec>0 && tv.tv_usec>=0 && tv.tv_usec<1000000);
     CHECK(labs(-12345L)==12345L);
@@ -275,12 +335,21 @@ int main(int argc,char **argv)
     CHECK(before_epoch.quot==-4294 && before_epoch.rem==-9672961);
     CHECK(sizeof(wchar_t)==4 && !addresses() && !wide() && !checked_strings());
     CHECK(!access(".",F_OK) && !eaccess(".",R_OK|X_OK));
+    CHECK(!faccessat(AT_FDCWD,".",R_OK,AT_EACCESS|AT_SYMLINK_NOFOLLOW));
+    CHECK(faccessat(AT_FDCWD,".",R_OK,0x8000)<0 && errno==EINVAL);
+    CHECK(faccessat(AT_FDCWD,"..",R_OK,AT_SYMLINK_NOFOLLOW)<0 && errno==EACCES);
+    CHECK(faccessat(AT_FDCWD,"nixspan-not-present",F_OK,0)<0 && errno==ENOENT);
     CHECK(access(".",8)<0 && errno==EINVAL);
     CHECK(access("..",R_OK)<0 && errno==EACCES);
     CHECK(access("nixspan-not-present",F_OK)<0 && errno==ENOENT);
     int disk=open("nonblocking",O_WRONLY|O_CREAT|O_EXCL|O_NONBLOCK,0600);
     CHECK(disk>=0 && fcntl(disk,F_GETFL)==(O_WRONLY|O_NONBLOCK));
     CHECK(write(disk,"x",1)==1 && !close(disk));
+    struct timeval stamps[2]={{1600000000,1},{1600000001,1000000}};
+    CHECK(utimes("nonblocking",stamps)<0 && errno==EINVAL);
+    stamps[1].tv_usec=123456;
+    CHECK(!utimes("nonblocking",stamps) && !stat("nonblocking",&st));
+    CHECK(st.st_mtim.tv_sec==1600000001 && st.st_mtim.tv_nsec==123456000);
     disk=openat(AT_FDCWD,"nonblocking",O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
     char value;
     CHECK(disk>=0 && fcntl(disk,F_GETFL)==O_NONBLOCK && read(disk,&value,1)==1 && value=='x');
@@ -288,6 +357,7 @@ int main(int argc,char **argv)
     CHECK(open("nonblocking",O_WRONLY|O_CREAT|O_NONBLOCK|0x40000000,0600)<0 && errno==EINVAL);
     CHECK(access("nonblocking",F_OK)<0 && errno==ENOENT);
     CHECK(setuid(0)<0 && errno==EPERM && setgid(0)<0 && errno==EPERM);
+    CHECK(setgroups(0,NULL)<0 && errno==EPERM && chroot(".")<0 && errno==EPERM);
     CHECK(fchmod(0,0600)<0 && errno==ENOTSUP);
     setgrent();
     CHECK(getgrent()==getgrgid(getgid()) && !getgrent());

@@ -130,7 +130,6 @@ int fchdir(int);
 #include <getopt.h>
 #include <sys/types.h>
 #include <dirent.h>
-int dirfd(DIR *);
 char *stpcpy(char *,const char *);
 void *memrchr(const void *,int,size_t);
 void *rawmemchr(const void *,int);
@@ -148,7 +147,9 @@ int fchmodat(int,const char *,mode_t,int);
 #define S_TYPEISMQ(s) 0
 #define S_TYPEISSEM(s) 0
 #define SETLOCALE_NULL_MAX 128
-#define ETXTBSY 26
+#ifndef ETXTBSY
+#define ETXTBSY 139
+#endif
 int setlocale_null_r(int,char *,size_t);
 const char *getprogname(void);
 int getpagesize(void);
@@ -196,10 +197,8 @@ int getloadavg(double *,int);
 #define S_ISOFL(m) 0
 #define ESTALE 116
 #define S_IXUGO 0111
-#define AT_EACCESS 512
 #define GNULIB_PARSE_DATETIME2 1
 int lchmod(const char *,mode_t);
-int faccessat(int,const char *,int,int);
 #define DT_FIFO 1
 #define DT_CHR 2
 #define DT_BLK 6

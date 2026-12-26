@@ -30,7 +30,13 @@ typedef void (*nx_handler_t)(int);
 #define SIGTSTP 20
 #define SIGTTIN 21
 #define SIGTTOU 22
+#define SIGURG 23
+#define SIGXCPU 24
+#define SIGXFSZ 25
+#define SIGVTALRM 26
+#define SIGPROF 27
 #define SIGWINCH 28
+#define SIGSYS 31
 #define NSIG 32
 #define SA_RESTART 1
 struct sigaction { nx_handler_t sa_handler; sigset_t sa_mask; int sa_flags; };

@@ -10,6 +10,7 @@ typedef unsigned int socklen_t;
 #define AF_INET 2
 #define AF_INET6 23
 #define PF_UNSPEC AF_UNSPEC
+#define MSG_NOSIGNAL 0x4000
 #define PF_INET AF_INET
 #define PF_INET6 AF_INET6
 #define SO_ERROR 0x1007

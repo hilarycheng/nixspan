@@ -24,6 +24,8 @@ int wctomb(char *,wchar_t);
 int wcscoll(const wchar_t *,const wchar_t *);
 int wcsncmp(const wchar_t *,const wchar_t *,size_t);
 wchar_t *wmemchr(const wchar_t *,wchar_t,size_t);
+wchar_t *wmemset(wchar_t *,wchar_t,size_t);
+wchar_t *wmemcpy(wchar_t *restrict,const wchar_t *restrict,size_t);
 int wctob(wint_t);
 wchar_t *nx_wcscpy(wchar_t *,size_t,const wchar_t *);
 #define wcscpy(d,s) nx_wcscpy((d),__builtin_object_size((d),1),(s))

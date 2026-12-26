@@ -1,6 +1,9 @@
 #pragma once
 #include_next <string.h>
 #include <strings.h>
+char *strtok_r(char *restrict,const char *restrict,char **restrict);
+char *strsep(char **restrict,const char *restrict);
+char *strsignal(int);
 char *nx_strcpy(char *,size_t,const char *);
 char *nx_strncpy(char *,size_t,const char *,size_t);
 char *nx_strncat(char *,size_t,const char *,size_t);

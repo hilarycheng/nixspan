@@ -1,5 +1,6 @@
 #pragma once
 #include_next <config.h>
+#include <sys/select.h>
 #undef VERSION
 #define VERSION "5.48"
 #define MAGIC "embedded magic.mgc"

@@ -1,4 +1,5 @@
 #pragma once
+#include <pwd.h>
 /* getpwuid returns the fixed installation identity without an open database. */
 #define endpwent() ((void)0)
 #define GETGROUPS_T gid_t

@@ -4,6 +4,7 @@ int execl(const char *,const char *,...);
 int execlp(const char *,const char *,...);
 int setuid(uid_t);
 int setgid(gid_t);
+int chroot(const char *);
 #define fork rt_job_fork
 pid_t rt_job_fork(void);
 #define tcsetpgrp nx_tcsetpgrp

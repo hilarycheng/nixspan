@@ -30,6 +30,7 @@ int isatty(int);
 #define W_OK 2
 #define R_OK 4
 int access(const char *,int);
+int faccessat(int,const char *,int,int);
 int eaccess(const char *,int);
 int dup(int);
 int dup2(int,int);

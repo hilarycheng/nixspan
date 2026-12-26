@@ -247,6 +247,17 @@ int wcsncmp(const wchar_t *a,const wchar_t *b,size_t n)
     return n?(*a>*b)-(*a<*b):0;
 }
 int wcscoll(const wchar_t *a,const wchar_t *b){return wcscmp(a,b);}
+wchar_t *wmemset(wchar_t *out,wchar_t c,size_t n)
+{
+    for(size_t i=0;i<n;i++) out[i]=c;
+    return out;
+}
+
+wchar_t *wmemcpy(wchar_t *restrict out,const wchar_t *restrict src,size_t n)
+{
+    return memcpy(out,src,n*sizeof *src);
+}
+
 wchar_t *wmemchr(const wchar_t *s,wchar_t c,size_t n)
 {
     for(size_t i=0;i<n;i++) if(s[i]==c) return (wchar_t *)(s+i);

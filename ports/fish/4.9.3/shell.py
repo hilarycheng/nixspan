@@ -1,12 +1,14 @@
 """Build the upstream Fish command line and executor for the Windows console."""
 from pathlib import Path
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build import FISH_SHA256, HERE, OUT, ROOT, TARGET, VERSION, cargo_target, unpack
 
 
@@ -20,7 +22,27 @@ def run(work, check):
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
                         '-i', HERE / patch], cwd=fish, check=True)
     target, _, rust, env = cargo_target(work, fish)
-    common = ['--locked', '-j1', '--target', TARGET, '--no-default-features']
+    if os.name == 'nt':
+        # CreateProcess cannot run sh scripts directly. Delegate the original
+        # version generator to the build host's Bash, only in this scratch tree.
+        script = fish / 'build_tools/git_version_gen.sh'
+        script.rename(script.with_suffix('.orig.sh'))
+        launcher = work / 'version.exe'
+        subprocess.run(['rustc', HERE / 'version.rs', '-o', launcher], check=True)
+        launcher.rename(script)
+        env.update(CC_x86_64_pc_windows_msvc='clang', AR_x86_64_pc_windows_msvc='llvm-lib')
+        env['CFLAGS_x86_64_pc_windows_msvc'] = env['CFLAGS_x86_64_pc_windows_msvc'].replace('\\', '/')
+        if config := env.get('NIXSPAN_FISH_VENDOR'):
+            # Resolve cargo vendor paths relative to the config file.
+            env.update(CARGO_HOME=str(work / 'cargo-home'), CARGO_NET_OFFLINE='true')
+            config = Path(config).resolve(strict=True)
+            import tomllib
+            source = config.read_text(encoding='utf8')
+            vendor = tomllib.loads(source)['source']['vendored-sources']['directory']
+            directory = (config.parent / vendor).resolve(strict=True)
+            (fish / '.cargo/config.toml').write_text(
+                source.replace(json.dumps(vendor), json.dumps(directory.as_posix())), encoding='utf8')
+    common = ['--locked', '-j2', '--target', TARGET, '--no-default-features']
     if check:
         subprocess.run(['cargo', 'check', *common, '--bin', 'fish'], cwd=fish, env=env, check=True)
         return
@@ -35,7 +57,7 @@ def run(work, check):
             pcre = Path(event['out_dir']) / 'pcre2-32.lib'
         if event['reason'] == 'compiler-artifact':
             for path in map(Path, event['filenames']):
-                if path.suffix == '.rlib' and path.parent in (deps, deps.parent):
+                if path.suffix == '.rlib' and path.is_relative_to(deps.parent):
                     libraries[event['target']['name']] = path
     # Keep the Rust linker on the build host. The final PE link uses the VM's Windows SDK.
     args = ['rustc', '--edition=2024', '--crate-type=staticlib', '--crate-name=fish_shell',
@@ -47,7 +69,16 @@ def run(work, check):
                  'fish_wgetopt', *aliases]:
         args.extend(['--extern', f'{name}={libraries[aliases.get(name, name)]}'])
     shell = work / 'fish-shell.lib'
-    subprocess.run([*args, HERE / 'main.rs', '-o', shell], cwd=fish, env=env, check=True)
+    if os.name == 'nt':
+        # Use a response file to stay within the Windows command-line limit.
+        for directory in sorted({p.parent for p in target.rglob('*') if p.suffix in ('.rlib', '.dll')}):
+            args.extend(['-L', f'dependency={directory}'])
+        response = work / 'rustargs'
+        response.write_text('\n'.join([*args[1:], str(HERE / 'main.rs'), '-o', str(shell)]),
+                            encoding='utf8', newline='\n')
+        subprocess.run(['rustc', '@' + str(response)], cwd=fish, env=env, check=True)
+    else:
+        subprocess.run([*args, HERE / 'main.rs', '-o', shell], cwd=fish, env=env, check=True)
     for path in [pcre, shell]:
         path.replace(OUT / path.name)
 

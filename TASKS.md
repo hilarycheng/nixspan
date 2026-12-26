@@ -162,6 +162,7 @@ remains separate.
 
 ## Additional packages
 
+- [x] Ship fd. Test searches and hidden files.
 - [x] Ship GNU bc and dc. Check arbitrary precision, the math library, scripts and pipelines.
 - [x] Package GNU Awk as gawk alongside One True AWK. Exercise CSV input,
       UTF-8 text, arrays, regular expressions and upstream regression cases.
@@ -180,7 +181,7 @@ adding a recipe.
 | Priority | Packages | Use |
 | --- | --- | --- |
 | High | rsync | Synchronize directories locally and over SSH |
-| Medium | fzf, fd | Search files and select commands interactively |
+| Medium | fzf | Select commands interactively |
 | Medium | bash-completion, man-db, groff | Complete commands and read local manuals |
 | Medium | dos2unix | Convert line endings |
 | Medium | 7-Zip | Handle additional archive formats |

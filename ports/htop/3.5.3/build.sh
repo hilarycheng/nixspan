@@ -48,7 +48,8 @@ CPPFLAGS="-I$PWD/inc" CURSES_CFLAGS="-I$P" \
 # providers at link time, keeping upstream sources untouched.
 echo 'nxobjects: $(htop_OBJECTS)' > platform.mk
 # Keep upstream Process.h out of <process.h> lookups on case-insensitive volumes.
-make -j2 -f Makefile -f platform.mk nxobjects DEFAULT_INCLUDES="-iquote ." CFLAGS="-O1 -include $PWD/inc/compat.h"
+make -j2 -f Makefile -f platform.mk nxobjects DEFAULT_INCLUDES="-iquote ." \
+    CFLAGS="-O1 -include $PWD/inc/compat.h -Dwgetch=nx_wgetch"
 "$CC" -iquote . -Iinc -Iunsupported -I"$P" -include inc/compat.h -DNDEBUG -O2 \
     -c "$recipe/windows.c" -o windows.o
 rename=()

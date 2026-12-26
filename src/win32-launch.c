@@ -1077,7 +1077,12 @@ static LONG serve(Launch *child)
         if(i==20 || WaitForSingleObject(child->pi.hProcess,5)!=WAIT_TIMEOUT) return -1;
     }
     if(child->reader) return start_read(child,input);
-    if(!ReadConsoleW(input,wide,TTY_CAP/3,&n,NULL)) return -1;
+    /* A processed Ctrl+C can return success and zero characters before
+       the handler signals this group. Preserve Ctrl+D and Ctrl+Z as EOF. */
+    SetLastError(ERROR_SUCCESS);
+    BOOL ok=ReadConsoleW(input,wide,TTY_CAP/3,&n,NULL);
+    if((!ok || !n) && GetLastError()==ERROR_OPERATION_ABORTED) return TTY_INTERRUPTED;
+    if(!ok) return -1;
     return copy_line(tty,wide,n);
 }
 

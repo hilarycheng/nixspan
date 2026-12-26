@@ -15,7 +15,6 @@ extern const char *nx_applet;
 #define PACKAGE_STRING PACKAGE " " VERSION
 #define HAVE_LANGINFO_H 1
 #define O_NOCTTY 0
-#define O_NONBLOCK 0
 #define _NSIG NSIG
 #define SIGRTMIN NSIG
 #define SIGRTMAX NSIG

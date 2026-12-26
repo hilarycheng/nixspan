@@ -1,5 +1,6 @@
 """Exercise utilities in a private Nixspan installation."""
 import atexit
+import hashlib
 import os
 import shutil
 from pathlib import Path
@@ -54,10 +55,71 @@ assert (cwd/'owner').exists()
 programs = (Path('ports/coreutils/9.7/build.sh').read_text().split('gnu_programs=(', 1)[1]
             .split(')', 1)[0].split())
 for program in programs:
-    check('command '+program+' --version', b'GNU coreutils) 9.7', int(program == 'false'))
+    if program == 'test':
+        # POSIX test treats "--version" as a nonempty string.
+        assert check('/bin/test --version') == b''
+    elif program == 'dd':
+        # dd passes PACKAGE instead of PACKAGE_NAME to the version printer.
+        assert check('command dd --version').splitlines()[0] == b'dd (coreutils) 9.7'
+    else:
+        check('command '+program+' --version', b'GNU coreutils) 9.7', int(program == 'false'))
 
 (cwd/'a').write_bytes(b'a\nb\n')
 (cwd/'b').write_bytes(b'b\nc\n')
+for bash in (False, True):
+    def new(cmd, data=b'', code=0):
+        return check('/bin/' + cmd, code=code, data=data, bash=bash)
+
+    assert new('arch') == new('uname -m') == b'x86_64\n'
+    assert new('logname', code=1) == b''  # All three streams are redirected.
+    assert new('dir -1 a') == b'a\n'
+    assert new('vdir a').endswith(b' a\n')
+    assert b'LS_COLORS=' in new('dircolors -b')
+    assert new('fmt -w 9', b'one two three\nfour\n') == b'one two\nthree\nfour\n'
+    assert new('pr -t', b'one\ntwo\n') == b'one\ntwo\n'
+    assert new('numfmt --to=iec 2048') == b'2.0K\n'
+    assert new('numfmt --from=iec 2K') == b'2048\n'
+    new('numfmt --from=iec invalid', code=2)
+    assert new('base32', b'abc') == b'MFRGG===\n'
+    assert new('basenc --base16', b'abc') == b'616263\n'
+    new('base32 -d', b'!', 1)
+    assert new('cksum', b'abc') == b'1219131554 3\n'
+    assert new('sum', b'abc').split() == [b'16556', b'1']
+    assert new('sum -s', b'abc') == b'294 1\n'
+    raw = bytes(range(256))*129 + b'\0tail'
+    assert new('base32 -d', new('base32', raw)) == raw
+    assert new('basenc --base16 -d', new('basenc --base16', raw)) == raw
+    for algo in ('sha1', 'sha224', 'sha384', 'sha512', 'b2'):
+        digest = hashlib.new('blake2b' if algo == 'b2' else algo, raw).hexdigest().encode()
+        assert new(algo + 'sum', raw).split() == [digest, b'-']
+    assert new('cksum -a sha256', raw).strip().endswith(hashlib.sha256(raw).hexdigest().encode())
+    assert sorted(new('shuf -i 4-7').split()) == [b'4', b'5', b'6', b'7']
+    assert sorted(new('shuf', b'a\nb\nc\n').split()) == [b'a', b'b', b'c']
+    assert len(new('shuf -r -n 7 -e red green blue').splitlines()) == 7
+    new('shuf -i bad', code=1)
+    new('test -f a')
+    new('test 12345678901234567890 -gt 12345678901234567889')
+    new('test 2 -eq 3', code=1)
+    new('test bad -gt 3', code=2)
+    new('csplit -s -f chunk a 2')
+    assert (cwd/'chunk00').read_bytes() == b'a\n' and (cwd/'chunk01').read_bytes() == b'b\n'
+    new('csplit -s -f failed a 9', code=1)
+    assert not list(cwd.glob('failed*'))
+    new("dd of='raw file' bs=4096 conv=fdatasync status=none", raw)
+    assert (cwd/'raw file').read_bytes() == raw
+    assert new("dd if='raw file' bs=3 skip=2 count=4 status=none") == raw[6:18]
+    new("dd if='raw file' iflag=direct status=none", code=1)
+    new("truncate -s 5 'raw file'")
+    new("truncate -s +2 'raw file'")
+    assert (cwd/'raw file').read_bytes() == raw[:5] + b'\0\0'
+    new('truncate -c -s 20 never')
+    assert not (cwd/'never').exists()
+    new("install -d 'output folder/nested'")
+    new("install -D -m 0644 a 'output folder/other/target file'")
+    new("install -C -m 0644 a 'output folder/other/target file'")
+    assert (cwd/'output folder/nested').is_dir()
+    assert (cwd/'output folder/other/target file').read_bytes() == (cwd/'a').read_bytes()
+    new("install missing 'output folder/missing'", code=1)
 check('command true')
 check('command false', code=1)
 assert check('command echo text | command cat') == b'text\n'

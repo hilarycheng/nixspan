@@ -63,7 +63,7 @@ int sigaction(int n,const struct sigaction *in,struct sigaction *out)
     struct sigaction old=action[n];
     if(in){
         if(n==SIGKILL || n==SIGSTOP || in->sa_handler==SIG_ERR) return invalid();
-        if(in->sa_flags & ~(SA_RESTART|SA_RESETHAND|SA_NOCLDSTOP)){errno=ENOTSUP;return -1;}
+        if(in->sa_flags & ~(SA_RESTART|SA_RESETHAND|SA_NOCLDSTOP|SA_NODEFER)){errno=ENOTSUP;return -1;}
         action[n]=*in;
         watch_signals(n);
         if(in->sa_handler==SIG_IGN) pending&=~bit(n);
@@ -94,7 +94,8 @@ static void deliver(void)
             action[n]=(struct sigaction){.sa_handler=SIG_DFL};
             watch_signals(n);
         }
-        blocked|=maskable(a.sa_mask|bit(n));
+        /* SA_NODEFER suppresses only the implicit block, never sa_mask. */
+        blocked|=maskable(a.sa_mask|((a.sa_flags&SA_NODEFER)?0:bit(n)));
         a.sa_handler(n);
         blocked=saved;
     }

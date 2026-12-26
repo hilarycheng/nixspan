@@ -1136,21 +1136,26 @@ int openat(int fd,const char *name,int flags,...)
     /* An absolute POSIX path ignores dirfd. Use ordinary mount resolution
        so the current prefix and native access checks still apply. */
     if(name && name[0]=='/') fd=AT_FDCWD;
-    if(fd==AT_FDCWD && (null_name(name) || tty_name(name))){
+    if(fd==AT_FDCWD && (null_name(name) || tty_name(name) || random_name(name))){
         if(flags&O_DIRECTORY) return fail(ENOTDIR);
         return open(name,flags&~O_NOFOLLOW);
     }
     if(!(flags&O_DIRECTORY)){
         if(fd==AT_FDCWD && !(flags&O_NOFOLLOW)) return open(name,flags);
-        if(fd!=AT_FDCWD && (flags&(O_ACCMODE|O_CREAT))){
+        if(flags&(O_ACCMODE|O_CREAT)){
             if(validate_open(flags&~O_NOFOLLOW)) return -1;
             if(!rt_available()) return fail(EMFILE);
             ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
             ULONG rights=(flags&O_ACCMODE)==O_WRONLY?0:FILE_READ_DATA;
             if(flags&O_ACCMODE) rights|=(flags&O_APPEND?FILE_APPEND_DATA:FILE_WRITE_DATA)|FILE_WRITE_ATTRIBUTES;
             HANDLE opened;
-            if(create_child(fd,name,&opened,rights,how,FILE_NON_DIRECTORY_FILE)) return -1;
-            if(system_file(opened)){NtClose(opened);return fail(ELOOP);}
+            /* Use one handle for the no-follow open, link checks and truncation.
+               Never resolve an existing link between checking and writing. */
+            if(fd==AT_FDCWD){
+                if(acquire_mode(name,&opened,rights,how,FILE_NON_DIRECTORY_FILE,0)) return -1;
+            }else if(create_child(fd,name,&opened,rights,how,FILE_NON_DIRECTORY_FILE)) return -1;
+            int marked=system_file(opened);
+            if(marked){NtClose(opened);return marked<0?-1:fail(ELOOP);}
             FILE_STANDARD_INFORMATION data;
             if(info(opened,&data) || data.links!=1){NtClose(opened);return fail(EACCES);}
             int out=rt_attach(opened,flags);

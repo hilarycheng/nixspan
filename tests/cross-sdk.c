@@ -368,6 +368,27 @@ static int file_mask(void)
     return 0;
 }
 
+static int nofollow_create(void)
+{
+    const int flags=O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC;
+    int fd=open("nofollow",flags,0600);
+    CHECK(fd>=0 && fcntl(fd,F_GETFD)==FD_CLOEXEC);
+    CHECK(write(fd,"original",8)==8 && !close(fd));
+    CHECK(open("nofollow",flags|O_TRUNC,0600)<0 && errno==EEXIST);
+    CHECK(!symlink("nofollow","nofollow-link"));
+    CHECK(open("nofollow-link",flags,0600)<0 && errno==EEXIST);
+    CHECK(open("nofollow-link",O_WRONLY|O_NOFOLLOW|O_TRUNC)<0 && errno==ELOOP);
+    CHECK(!unlink("nofollow-link"));
+    fd=openat(AT_FDCWD,"nofollow",O_RDWR|O_NOFOLLOW);
+    char text[8];
+    CHECK(fd>=0 && read(fd,text,8)==8 && !memcmp(text,"original",8) && !close(fd));
+    fd=open("nofollow",O_WRONLY|O_NOFOLLOW|O_TRUNC);
+    struct stat st;
+    CHECK(fd>=0 && !fstat(fd,&st) && !st.st_size && !close(fd));
+    CHECK(!unlink("nofollow"));
+    return 0;
+}
+
 /* Only the current process. The probe has no handle to another worker. */
 __declspec(dllimport) long __stdcall NtQueryInformationProcess(void *,int,void *,unsigned long,unsigned long *);
 size_t rt_heap_live(void);
@@ -472,7 +493,7 @@ static int repeated_io(void)
     CHECK(!resource_counts(&before,&fds));
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
-        CHECK(!file_ranges() && !file_mask() && !child_signals() && !process_ticks());
+        CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
         CHECK(!child_notifications() && !socket_flags() && !glob_paths() && !advisory_locks());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());

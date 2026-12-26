@@ -17,6 +17,7 @@ pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
 pacman -S rsync
 pacman -S bash-completion
+pacman -S zsh
 pacman -S nano
 pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
@@ -44,6 +45,14 @@ Restart Bash after installing `bash-completion`.
 The initial `/home/.bashrc` loads completions for interactive sessions.
 Pacman never replaces this personal file. Keep its initialization if you migrate a previous home.
 GNU Awk reads the completion helpers through Nixspan paths. Your usual `awk` command remains unchanged.
+
+Start Zsh with `zsh -i` from either shell. The initial `/home/.zshrc` enables history and completion.
+The package includes built-in modules and matching Zsh 5.9.2 functions under `/usr/share/zsh`.
+Removing Zsh keeps your profile and history. The default shell remains unchanged.
+
+In Telnet character mode, Ctrl+C goes to the remote host.
+Press Ctrl+] to open the local `telnet>` prompt. Type `quit` and press Enter to disconnect.
+The single-key `e` command still works.
 
 ## Scope
 

@@ -139,10 +139,11 @@ remains separate.
 
 ## 10. Zsh
 
-- [ ] Package upstream Zsh, its modules and completion functions. Keep the
+- [x] Package upstream Zsh, its modules and completion functions. Keep the
       existing default shell unchanged.
-- [ ] Verify startup files, history, completion, pipelines, job control and
-      PATH lookup. Test interactive use inside tmux and Byobu.
+- [x] Verify startup files, concurrent history, completion, pipelines, job control
+      and PATH lookup in both Fish and Bash.
+- [ ] Test interactive use inside tmux and Byobu.
 
 ## 11. Image optimization and compression utilities
 

@@ -1,0 +1,160 @@
+"""Run installed Zsh in each interactive Windows shell and in redirected jobs."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from interrupt import K, Terminal, env_for, in_use
+
+
+def scripts(root, cwd, shell):
+    args = [root / 'bin' / (shell + '.exe')]
+    if shell == 'fish':
+        args.extend(['-N', '-P'])
+    (cwd / 'sample-data').write_bytes(b'ABCD\n')
+    (cwd / 'from file.zsh').write_text('''set -e
+[[ $ZSH_VERSION == 5.9.2 && $+commands[cat] == 1 ]]
+[[ $(whence -p cat) == /bin/cat ]]
+[[ ${#:-香港} == 2 ]]
+print -r -- "${(U)1}"
+zmodload zsh/stat zsh/mathfunc zsh/regex zsh/system zsh/zselect
+[[ -n $(zstat +size sample-data) ]]
+print -r -- $((int(sqrt(81))))
+[[ abc47 =~ ^abc[[:digit:]]+$ ]]
+print -rl -- sample-*
+cat sample-data | tr A-Z a-z
+print "${pipestatus[*]}"
+value=$(cat sample-data)
+print -r -- "$value"
+sleep 0.1 & child=$!
+wait $child
+print DONE
+''', encoding='utf-8', newline='\n')
+    p = subprocess.run([*args, '-c', "zsh -f 'from file.zsh' 'hello 香港'"], cwd=cwd,
+                       env=env_for(root, cwd), creationflags=subprocess.CREATE_NO_WINDOW,
+                       input=b'', capture_output=True, timeout=20)
+    assert p.returncode == 0 and not p.stderr, (shell, p.returncode, p.stdout, p.stderr)
+    assert p.stdout.splitlines() == ['HELLO 香港'.encode(), b'9', b'sample-data', b'abcd',
+                                    b'0 0', b'ABCD', b'DONE'], p.stdout
+    print('PASS', shell, 'Zsh modules, UTF-8, PATH, glob, pipeline and wait', flush=True)
+
+
+def until_file(path, expected, timeout=5):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if path.exists() and in_use(path) == expected:
+            return
+        time.sleep(.025)
+    raise AssertionError((path, expected))
+
+
+def prompt(term):
+    text, match = term.until(rb'ZSH_READY[%#]>|' + term.prompt, 14)
+    assert match != term.prompt and b'zsh:' not in text and b'locking failed' not in text, text[-450:]
+    # ConPTY can display the prompt before ZLE switches from cooked to raw input.
+    time.sleep(.15)
+    return text
+
+
+def start(root, cwd, shell):
+    term = Terminal(root, cwd, shell)
+    try:
+        term.send('ZDOTDIR=. zsh -i')
+        data = prompt(term)
+        result = re.search(rb'RC-yes-on-on-([0-9]+)-END', data)
+        assert result and int(result[1]) > 1000, data[-440:]
+        return term
+    except BaseException:
+        term.stack.close()
+        raise
+
+
+def finish(term):
+    term.send('exit 0')
+    out = term.until(term.prompt)[0]
+    assert b'failed' not in out and b'zsh:' not in out, out[-440:]
+    term.send('exit 0')
+    assert K.WaitForSingleObject(term.process, 6000) == 0
+
+
+def interactive(root, cwd, shell):
+    (cwd / '.zshenv').write_bytes(b'NX_RC=yes\n')
+    (cwd / '.zshrc').write_bytes((root / 'home/.zshrc').read_bytes() + b"""
+PROMPT='ZSH_READY%#>'
+print -r -- RC-$NX_RC-$options[zle]-$options[monitor]-${#_comps}-END
+""")
+    term = start(root, cwd, shell)
+    with term.stack:
+        term.write(b'cat sample-d\t\r')
+        assert b'ABCD' in prompt(term)
+        term.send('autoload -Uz compaudit; compaudit; print AUDIT-$?')
+        assert b'AUDIT-0' in prompt(term)
+        term.send('sleep .25 & pid=$!; wait $pid; print WAIT-$?')
+        assert b'WAIT-0' in prompt(term)
+        for seq, command in enumerate(('sleep 20', 'cat', 'sleep 20 | cat')):
+            path = cwd / f'active-{seq}'
+            term.send(command + ' > ' + path.name)
+            until_file(path, True)
+            # Give the child time to enter its wait or read after opening stdout.
+            time.sleep(.45)
+            if command == 'cat':
+                term.send('input-before-cancel')
+                end = time.monotonic() + 5
+                while not path.stat().st_size and time.monotonic() < end:
+                    time.sleep(.01)
+                assert path.read_bytes() == b'input-before-cancel\n'
+            term.write(b'\x03')
+            prompt(term)
+            until_file(path, False)
+            term.send('print -r -- INTERRUPTED-$?-$options[monitor]')
+            output = prompt(term)
+            assert b'INTERRUPTED-130-on' in output, (shell, command, output[-400:])
+        term.send('print history-' + shell)
+        assert b'history-' + shell.encode() in prompt(term)
+        finish(term)
+    history = cwd / '.zsh_history'
+    assert b'print history-' + shell.encode() in history.read_bytes()
+    assert not list(cwd.glob('.zsh_history.*'))
+    print('PASS', shell, 'Zsh startup, Tab, history and foreground Ctrl+C', flush=True)
+
+
+def shared_history(root, cwd):
+    (cwd / '.zshenv').write_bytes(b'NX_RC=yes\n')
+    (cwd / '.zshrc').write_bytes((root / 'home/.zshrc').read_bytes() + b"""
+setopt appendhistory
+PROMPT='ZSH_READY%#>'
+print -r -- RC-$NX_RC-$options[zle]-$options[monitor]-${#_comps}-END
+""")
+    left = start(root, cwd, 'fish')
+    with left.stack:
+        right = start(root, cwd, 'bash')
+        with right.stack:
+            for term in (left, right):
+                term.send('print shared-' + term.shell)
+                prompt(term)
+            for term in (left, right):
+                term.send('exit 0')
+            for term in (left, right):
+                data = term.until(term.prompt)[0]
+                assert b'failed' not in data and b'zsh:' not in data, data[-400:]
+                term.send('exit 0')
+                assert K.WaitForSingleObject(term.process, 6000) == 0
+    history = (cwd / '.zsh_history').read_bytes()
+    assert all(history.count(b'print shared-' + name) == 1 for name in (b'fish', b'bash')), history
+    assert not list(cwd.glob('.zsh_history.*'))
+    print('PASS Zsh concurrent history writers and lock cleanup', flush=True)
+
+
+if __name__ == '__main__':
+    prefix = Path(sys.argv[1]).resolve(strict=True)
+    if not __debug__ or prefix.parent != Path.cwd() / 'build' or not prefix.name.startswith('pooltest-'):
+        sys.exit('Use a disposable test prefix')
+    for name in ('fish', 'bash'):
+        with tempfile.TemporaryDirectory(dir=prefix / 'tmp', prefix='zsh ') as directory:
+            scripts(prefix, Path(directory), name)
+            interactive(prefix, Path(directory), name)
+    with tempfile.TemporaryDirectory(dir=prefix / 'tmp', prefix='zsh history ') as directory:
+        shared_history(prefix, Path(directory))

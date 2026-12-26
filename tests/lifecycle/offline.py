@@ -61,16 +61,16 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base.splitlines() for item in (b'bash 5.3.20-4', b'fish 4.9.3-4', b'nixspan-runtime 1-6'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-5', b'fish 4.9.3-5', b'nixspan-runtime 1-7'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
-    run(root, 'pacman -Sl', b'nixspan coreutils 9.7-3')
+    run(root, 'pacman -Sl', b'nixspan coreutils 9.7-4')
     assert not (root / 'bin/ls.exe').exists()
     run(root, 'pacman -S --noconfirm coreutils procps-ng htop telnet', b'installing htop')
     run(root, 'ls -la /', b'bin')
     run(root, 'top -b -n 1', b'Tasks:', shell='bash')
     run(root, 'pacman -Qo /bin/ls.nx.dll', b'owned by coreutils')
-    run(root, 'pacman -Qo /bin/dd.nx.dll', b'owned by coreutils 9.7-3')
-    run(root, 'pacman -Qo /bin/install.exe', b'owned by coreutils 9.7-3')
+    run(root, 'pacman -Qo /bin/dd.nx.dll', b'owned by coreutils 9.7-4')
+    run(root, 'pacman -Qo /bin/install.exe', b'owned by coreutils 9.7-4')
     run(root, 'command arch', b'x86_64')
     run(root, 'printf abc | base32 | base32 -d', b'abc', shell='bash')
     profile = root / 'home/.zshrc'

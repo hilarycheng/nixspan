@@ -20,7 +20,7 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-6'
+RUNTIME_VERSION = '1-7'
 # ABI compatibility is independent of the runtime package release.
 ABI = 'nixspan-sdk-abi=1'
 FISH = Path('ports/fish/4.9.3')
@@ -182,13 +182,13 @@ def bootstrap(prefix, work, packages, previous=None):
     extract(BUILD / 'bash/upstream/bash-5.3.tar.gz',
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
-    install('bash', '5.3.20-4', 'GNU Bash', 'GPL-3.0-or-later', {
+    install('bash', '5.3.20-5', 'GNU Bash', 'GPL-3.0-or-later', {
         'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    install('fish', '4.9.3-4', 'Fish shell', 'GPL-2.0-only', {
+    install('fish', '4.9.3-5', 'Fish shell', 'GPL-2.0-only', {
         'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
@@ -330,7 +330,7 @@ def catalogue(repo, work, include_downloads):
 
 def complete(repo, work, include_downloads):
     core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
-    repo.add('coreutils', '9.7-3', 'GNU core utilities', 'GPL-3.0-or-later', {
+    repo.add('coreutils', '9.7-4', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
         'usr/share/licenses/coreutils/COPYING.coreutils': UTILS / 'COPYING.coreutils'}, [ABI])
     cert = BUILD / 'upstream/cacert-2026-12-03.pem'

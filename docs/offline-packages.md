@@ -74,7 +74,7 @@ See the [coreutils recipe](../ports/coreutils/9.7/build.sh) for the exact list.
 The process view and signal targets reflect the current Nixspan session.
 Windows still checks the account token and file permissions.
 
-Coreutils 9.7-3 includes 88 GNU programs. Install it with `pacman -S coreutils`.
+Coreutils 9.7-4 includes 88 GNU programs. Install it with `pacman -S coreutils`.
 Use `/bin/test` to select the GNU utility explicitly. Shell builtins can take precedence.
 The `logname` command requires a terminal. The displayed account is the Nixspan session identity.
 Use `dd conv=fdatasync` for a file flush. Direct and synchronous open flags are unavailable.
@@ -197,6 +197,24 @@ ssh -t your-host 'cmd /d /c %USERPROFILE%\NX074\nixspan\fish.cmd'
 ```
 
 Run `hostname -s` to check the short name. Use `exit` to close the SSH session.
+
+## Installed scripts
+
+Fish and Bash can run an extensionless script installed in `bin` by its command name.
+The same file is visible through `/bin` and `/usr/bin`.
+An existing `.exe` takes priority. An invalid image never selects a script as a fallback.
+Use command names with 1 to 64 ASCII letters, digits, hyphens or underscores.
+
+Use `#!/bin/sh`, `#!/bin/bash`, `#!/bin/sh -e` or `#!/bin/bash -e`.
+The corresponding `/usr/bin` spellings also work.
+Only a direct shell shebang accepts `-e`. The interpreter receives the script path and each argument separately.
+The `env` form accepts a single supported interpreter name without flags.
+Use the matching Python package for Python scripts.
+Keep installed scripts as regular files without additional links.
+The launcher checks Windows read and execute access at each invocation.
+
+Run `python -B tests/lifecycle/scripts.py build/pooltest-example` against a disposable Full installation.
+The test creates and removes private command fixtures there.
 
 ## Neovim
 

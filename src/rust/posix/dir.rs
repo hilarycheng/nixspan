@@ -64,11 +64,10 @@ impl DIR {
                 continue;
             };
             if self.bin {
-                let Some(stem) = name.strip_suffix(".exe") else {
-                    continue;
-                };
+                let stem = name.strip_suffix(".exe").unwrap_or(name);
                 if path::command(&format!("/bin/{stem}")).is_err()
                     || crate::interop::CONSOLE_TOOLS.contains(&stem)
+                    || (stem == name && path::installed_script(stem).is_none())
                 {
                     continue;
                 }

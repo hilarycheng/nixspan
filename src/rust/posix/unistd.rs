@@ -41,7 +41,6 @@ impl NarrowPath for std::ffi::OsStr {
 pub fn access<P: NarrowPath + ?Sized>(path: &P, mode: AccessFlags) -> Result<()> {
     use windows_sys::Win32::Storage::FileSystem::*;
     let s = path.utf8()?;
-    let path = path::host(s)?;
     let mut access = FILE_READ_ATTRIBUTES;
     if mode.contains(AccessFlags::R_OK) {
         access |= FILE_READ_DATA
@@ -50,14 +49,16 @@ pub fn access<P: NarrowPath + ?Sized>(path: &P, mode: AccessFlags) -> Result<()>
         access |= FILE_WRITE_DATA
     }
     if mode.contains(AccessFlags::X_OK) {
-        if mode.bits() == 1 && path::command(s).is_err() && fs::windows_image(&path).is_some() {
+        if mode.bits() == 1 && path::command(s).is_err() && fs::windows_image(&path::host(s)?).is_some() {
             return Ok(());
         }
         access |= FILE_EXECUTE
     }
-    let file = fs::inspect(&path, access, true).map_err(from_io)?;
-    if mode.contains(AccessFlags::X_OK) && !file.metadata().map_err(from_io)?.is_dir() {
-        if path::command(s).is_err() && fs::script_shell(&path).is_none() && fs::windows_image(&path).is_none() {
+    let file = path::lookup(s.as_ref(), |p| fs::inspect(p, access, true)).map_err(from_io)?;
+    if mode.contains(AccessFlags::X_OK) && path::command(s).is_err()
+        && !file.metadata().map_err(from_io)?.is_dir() {
+        let path = path::host(s)?;
+        if fs::script_shell(&path).is_none() && fs::windows_image(&path).is_none() {
             return Err(Error::EACCES);
         }
     }

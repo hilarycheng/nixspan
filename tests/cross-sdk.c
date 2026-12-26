@@ -35,6 +35,68 @@ static void receive(int n){if(n==SIGUSR1) ++hits;}
 static volatile sig_atomic_t notice;
 static void record_user(int n){notice=n;}
 
+static volatile sig_atomic_t child_events,reaped,exit_status;
+static void child_changed(int n)
+{
+    if(n!=SIGCHLD) return;
+    ++child_events;
+    int status;
+    pid_t pid=waitpid(-1,&status,WNOHANG|WUNTRACED);
+    reaped=pid;
+    if(pid>0) exit_status=status;
+}
+
+static int child_notifications(void)
+{
+    sigset_t set,original,current;
+    struct sigaction on_exit={.sa_handler=child_changed},old;
+    CHECK(!sigemptyset(&set) && !sigaddset(&set,SIGCHLD));
+    CHECK(!sigprocmask(SIG_BLOCK,&set,&original));
+    CHECK(!sigaction(SIGCHLD,&on_exit,&old));
+    child_events=reaped=0;
+    pid_t pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        if(raise(SIGSTOP)) _exit(92);
+        _exit(21);
+    }
+    CHECK(sigsuspend(&original)<0 && errno==EINTR && child_events==1);
+    CHECK(!sigprocmask(SIG_SETMASK,NULL,&current) && sigismember(&current,SIGCHLD)==1);
+    CHECK(reaped==pid && WIFSTOPPED(exit_status) && WSTOPSIG(exit_status)==SIGSTOP);
+    CHECK(!kill(pid,SIGCONT));
+    CHECK(sigsuspend(&original)<0 && errno==EINTR && child_events==2);
+    CHECK(reaped==pid && WIFEXITED(exit_status) && WEXITSTATUS(exit_status)==21);
+    CHECK(waitpid(pid,NULL,WNOHANG)<0 && errno==ECHILD);
+    CHECK(!sigprocmask(SIG_SETMASK,&original,NULL));
+    pid=fork();
+    CHECK(pid>=0);
+    if(!pid) _exit(22);
+    CHECK(poll(NULL,0,3000)<0 && errno==EINTR && child_events==3);
+    CHECK(reaped==pid && WIFEXITED(exit_status) && WEXITSTATUS(exit_status)==22);
+    CHECK(!poll(NULL,0,0) && child_events==3);
+    on_exit.sa_flags=SA_NOCLDSTOP;
+    CHECK(!sigaction(SIGCHLD,&on_exit,NULL));
+    CHECK(!sigprocmask(SIG_BLOCK,&set,NULL));
+    pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        if(raise(SIGSTOP)) _exit(93);
+        _exit(23);
+    }
+    int status;
+    CHECK(waitpid(pid,&status,WUNTRACED)==pid && WIFSTOPPED(status));
+    CHECK(!poll(NULL,0,0) && !sigpending(&current) && !sigismember(&current,SIGCHLD));
+    CHECK(!kill(pid,SIGCONT));
+    for(int i=0;i<100 && !sigismember(&current,SIGCHLD);i++){
+        CHECK(!poll(NULL,0,20) && !sigpending(&current));
+    }
+    CHECK(sigismember(&current,SIGCHLD)==1 && child_events==3);
+    CHECK(!sigprocmask(SIG_SETMASK,&original,NULL) && child_events==4);
+    CHECK(reaped==pid && WIFEXITED(exit_status) && WEXITSTATUS(exit_status)==23);
+    CHECK(!sigaction(SIGCHLD,&old,NULL));
+    return 0;
+}
+
 static int process_ticks(void)
 {
     struct tms before,after;
@@ -71,7 +133,10 @@ static int child_signals(void)
         if(!children[i]){
             if(kill(getppid(),SIGUSR1)!=-1 || errno!=ESRCH) _exit(81);
             if(i && (kill(children[0],SIGUSR2)!=-1 || errno!=ESRCH)) _exit(82);
-            if(poll(NULL,0,3000)!=-1 || errno!=EINTR) _exit(83);
+            sigset_t empty;
+            sigemptyset(&empty);
+            int rc=i?sigsuspend(&empty):poll(NULL,0,3000);
+            if(rc!=-1 || errno!=EINTR) _exit(83);
             _exit(notice==(i?SIGUSR2:SIGUSR1)?0:84);
         }
     }
@@ -247,6 +312,7 @@ static int repeated_io(void)
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !child_signals() && !process_ticks());
+        CHECK(!child_notifications());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }

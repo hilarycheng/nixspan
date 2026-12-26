@@ -1,6 +1,7 @@
 #include "internal.h"
 #include "core/tool.h"
 #include "core/zone-history.h"
+#include "core/notice.h"
 #ifdef RENEW_PROFILE
 #include "phases.h"
 #define MARK(point) phase_mark(point)
@@ -52,13 +53,14 @@ enum { KIDS=8 };
 typedef struct {HANDLE stop,resume,owner,foreground,notice[2];} Control;
 static Control parent_control;
 static unsigned watched;
-static int (*receive_notice)(int);
+static int (*receive_notice)(unsigned);
 static struct {
     pid_t id,group;
     HANDLE h,stage,loan;
     ULONG server;
     Control control;
     int stopped,cloned;
+    unsigned notified;
 } children[KIDS];
 API NtWaitForMultipleObjects(ULONG,HANDLE *,ULONG,BOOLEAN,PLARGE_INTEGER);
 API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
@@ -81,7 +83,7 @@ static void drop_control(Control *c)
 
 /* The platform library does not depend on the SDK's signal handlers. Only
    programs registering a handler before fork pay for its notification. */
-void rt_watch_user(unsigned mask,int (*receive)(int))
+void rt_watch_signals(unsigned mask,int (*receive)(unsigned))
 {
     watched=mask;
     receive_notice=receive;
@@ -99,19 +101,60 @@ static int create_notices(Control *control,HANDLE receivers[2])
     return 0;
 }
 
-/* Consume at poll/select checkpoints, never in an asynchronous callback. */
+/* Observe a child without reaping it. The handler may call waitpid and
+   change this table, so never use a slot after dispatching the notice. */
+int rt_wait_signal(unsigned allow,int block)
+{
+    HANDLE handles[KIDS*2+3];
+    unsigned sources[KIDS*2+3];
+    int indices[KIDS*2+3];
+    unsigned mask=watched&allow;
+    int n=0;
+    if(block && rt_interrupt_event) handles[n++]=rt_interrupt_event;
+    int first=n;
+    for(int i=0;i<2;i++){
+        if(!(mask&(1u<<i)) || !parent_control.notice[i]) continue;
+        handles[n]=parent_control.notice[i];
+        sources[n++]=1u<<i;
+    }
+    if(mask&RT_CHILD) for(int i=0;i<KIDS;i++){
+        if(!children[i].h || children[i].notified==RT_CHILD) continue;
+        handles[n]=children[i].h;
+        indices[n]=i;
+        sources[n++]=RT_CHILD;
+        if((mask&RT_CHILD_STOP) && children[i].control.stop &&
+           !children[i].stopped && !children[i].notified){
+            handles[n]=children[i].control.stop;
+            indices[n]=i;
+            sources[n++]=RT_CHILD_STOP;
+        }
+    }
+    if(n==first) return block?fail(ENOTSUP):0;
+    LARGE_INTEGER now={0};
+    for(;;){
+        NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,handles,1,FALSE,block?NULL:&now);
+        if(!block && r==0x102) return 0;
+        if(r<0 || r>=n || !receive_notice) return fail(EIO);
+        if(r<first){
+            if(rt_tty_interrupt()<0) return -1;
+            continue;
+        }
+        unsigned source=sources[r];
+        if(source==RT_CHILD || source==RT_CHILD_STOP){
+            /* The auto-reset event belongs to waitpid(WUNTRACED). */
+            if(source==RT_CHILD_STOP && NtSetEvent(handles[r],NULL)<0) return fail(EIO);
+            children[indices[r]].notified=source;
+        }
+        return receive_notice(source);
+    }
+}
+
+/* Cooperative poll/select checkpoints only. */
 int rt_poll_signals(void)
 {
-    LARGE_INTEGER now={0};
-    for(int i=0;i<2;i++){
-        HANDLE h=parent_control.notice[i];
-        if(!h) continue;
-        NTSTATUS status=NtWaitForSingleObject(h,FALSE,&now);
-        if(status==0x102) continue;
-        if(status!=0 || !receive_notice) return fail(EIO);
-        if(receive_notice(i)) return fail(EINTR);
-    }
-    return 0;
+    if(!(watched&RT_CHILD) && !parent_control.notice[0] && !parent_control.notice[1]) return 0;
+    int r=rt_wait_signal(~0u,0);
+    return r>0?fail(EINTR):r;
 }
 
 static int create_control(Control *c)
@@ -152,6 +195,7 @@ int rt_job_continue(pid_t id)
         if(!children[i].stopped) return fail(ENOTSUP);
         if(NtSetEvent(children[i].control.resume,NULL)<0) return fail(EIO);
         children[i].stopped=0;
+        children[i].notified=0;
         return 0;
     }
     return fail(ECHILD);
@@ -267,6 +311,7 @@ pid_t rt_record_loan(int slot,const NxLease *r)
     children[slot].server=r->server;
     children[slot].group=0;
     children[slot].cloned=0;
+    children[slot].notified=0;
     return (pid_t)r->pid;
 }
 
@@ -280,6 +325,7 @@ pid_t rt_record(int slot,NativeProcessInfo *v)
     children[slot].stage=NULL;
     children[slot].group=0;
     children[slot].cloned=0;
+    children[slot].notified=0;
     return (pid_t)x.id;
 }
 static pid_t clone_process(int jobs)
@@ -291,7 +337,8 @@ static pid_t clone_process(int jobs)
     if(slot<0) return -1;
     int owner=getpid();
     if(rt_inherit_fds(TRUE)) return fail(EAGAIN);
-    if((jobs && create_control(&control)) || (watched && create_notices(&control,receivers))){
+    if((jobs && create_control(&control)) ||
+       ((watched&(RT_USER1|RT_USER2)) && create_notices(&control,receivers))){
         for(int i=0;i<2;i++) if(receivers[i]) NtClose(receivers[i]);
         drop_control(&control);
         if(rt_inherit_fds(FALSE)) _exit(118);

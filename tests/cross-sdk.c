@@ -290,6 +290,13 @@ int main(int argc,char **argv)
     CHECK(sink>=0 && write(sink,"test",4)==4 && read(sink,buf,sizeof buf)==0 && !close(sink));
     CHECK(snprintf(buf,sizeof buf,"%s","abcde")==5 && !strcmp(buf,"abc"));
     CHECK(snprintf(NULL,0,"%s","abcde")==5);
+    char *amount=NULL;
+    CHECK(asprintf(&amount,"%.2f %s",1.25,"MiB")==8 && !strcmp(amount,"1.25 MiB"));
+    free(amount);
+    int here=open(".",O_RDONLY|O_CLOEXEC);
+    CHECK(here>=0 && fcntl(here,F_GETFD)==FD_CLOEXEC && !fchdir(here) && !close(here));
+    CHECK(open(".",O_WRONLY)<0 && errno==EISDIR);
+    CHECK(nixspan_open_pinned("file")<0 && errno==EACCES);
     char *cwd=getcwd(NULL,0);
     CHECK(cwd && cwd[0]=='/' && cwd[2]=='/');
     char *exact=getcwd(NULL,strlen(cwd)+1);

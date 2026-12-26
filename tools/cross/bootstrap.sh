@@ -10,7 +10,11 @@ trap 'rm -rf -- "$work"' EXIT
 cc=tools/cross/nixspan-cc
 "${DLLTOOL:-llvm-dlltool}" -m i386:x86-64 -d tools/cross/jump.def -l "$work/jump.lib"
 "${PYTHON:-python3}" tools/cross/unicode.py > "$work/unicode.inc"
-objects=()
+mkdir -p build/upstream
+source tools/host/stb-sprintf.sh
+# Use the same pinned floating point formatter as the native utilities.
+"$cc" -Os -Ibuild/upstream -DNX_STB_FLOAT -DSTB_SPRINTF_IMPLEMENTATION -c src/format.c -o "$work/format.o"
+objects=("$work/format.o")
 for src in src/posix/*.c; do
     obj="$work/$(basename "$src" .c).o"
     "$cc" -I"$work" -Os -Wall -Wextra -Werror -c "$src" -o "$obj"

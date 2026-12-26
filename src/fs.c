@@ -25,6 +25,7 @@ static size_t used,rootlen;
 static WCHAR root[CAP],initial[CAP],logical[CAP];
 static size_t initial_len;
 static int active,location;
+static int prefix_only;
 
 static void copy_units(volatile WCHAR *dst,const WCHAR *src,size_t n)
 {
@@ -107,6 +108,7 @@ static int init_dir_from(ULONG n)
 
 static int select_anchor(int slot)
 {
+    if(prefix_only && slot!=1) return fail(EACCES);
     if(active==slot) return 0;
     if(!slot){
         rootlen=initial_len;
@@ -1079,11 +1081,7 @@ int openat(int fd,const char *name,int flags,...)
         return open(name,flags&~O_NOFOLLOW);
     }
     if(!(flags&O_DIRECTORY)){
-        if(fd==AT_FDCWD && !(flags&O_NOFOLLOW)){
-            int opened=open(name,flags);
-            if(opened>=0 || errno!=EISDIR || (flags&~(O_CLOEXEC|O_NONBLOCK))) return opened;
-            return openat(AT_FDCWD,name,flags|O_DIRECTORY);
-        }
+        if(fd==AT_FDCWD && !(flags&O_NOFOLLOW)) return open(name,flags);
         if(fd!=AT_FDCWD && (flags&(O_ACCMODE|O_CREAT))){
             if(validate_open(flags&~O_NOFOLLOW)) return -1;
             if(!rt_available()) return fail(EMFILE);
@@ -1144,7 +1142,11 @@ int open(const char *name,int flags,...)
         return rt_attach_null(flags);
     }
     HANDLE h;
-    if(rt_open_regular(name,flags,&h)) return -1;
+    if(rt_open_regular(name,flags,&h)){
+        /* Read-only directory descriptors work with or without O_DIRECTORY. */
+        if(errno!=EISDIR || (flags&~(O_CLOEXEC|O_NONBLOCK))) return -1;
+        return openat(AT_FDCWD,name,flags|O_DIRECTORY);
+    }
     return rt_attach(h,flags);
 }
 
@@ -2047,10 +2049,63 @@ static int command_info(const char *name,struct stat *st)
 #include <utime.h>
 API NtFlushBuffersFile(HANDLE,PIO_STATUS_BLOCK);
 API NtQueryInformationToken(HANDLE,TOKEN_INFORMATION_CLASS,PVOID,ULONG,PULONG);
+API NtQuerySecurityObject(HANDLE,SECURITY_INFORMATION,PSECURITY_DESCRIPTOR,ULONG,PULONG);
+API RtlGetOwnerSecurityDescriptor(PSECURITY_DESCRIPTOR,PSID *,PBOOLEAN);
+NTSYSAPI BOOLEAN NTAPI RtlEqualSid(PSID,PSID);
 API RtlCreateAcl(PACL,ULONG,ULONG);
 API RtlAddAccessAllowedAce(PACL,ULONG,ACCESS_MASK,PSID);
 API RtlCreateSecurityDescriptor(PSECURITY_DESCRIPTOR,ULONG);
 API RtlSetDaclSecurityDescriptor(PSECURITY_DESCRIPTOR,BOOLEAN,PACL,BOOLEAN);
+
+/* This only narrows Nixspan path resolution for the current tool. It neither
+   replaces the access token nor grants any rights on the installation.
+   Keep the verified root as the only anchor, even for custom fstab entries
+   and absolute drive paths. Every ordinary open still checks NT access. */
+int nixspan_enter_user_prefix(void)
+{
+    if(prefix_only) return 0;
+    if(!rt_mounts.count || rt_mounts.entry[0].key[0]!='/' || rt_mounts.entry[0].key[1])
+        return fail(EACCES);
+    HANDLE h;
+    if(acquire_mode("/",&h,READ_CONTROL|FILE_TRAVERSE,FILE_OPEN,FILE_DIRECTORY_FILE,0)) return -1;
+    union { TOKEN_USER token; BYTE bytes[256]; } user;
+    union { SECURITY_DESCRIPTOR sd; BYTE bytes[512]; } security;
+    ULONG bytes;
+    PSID owner=NULL;
+    BOOLEAN inherited;
+    int allowed=active==1 &&
+        NtQueryInformationToken((HANDLE)(LONG_PTR)-4,TokenUser,&user,sizeof user,&bytes)==0 &&
+        NtQuerySecurityObject(h,OWNER_SECURITY_INFORMATION,&security,sizeof security,&bytes)==0 &&
+        RtlGetOwnerSecurityDescriptor(&security,&owner,&inherited)==0 && owner &&
+        RtlEqualSid(owner,user.token.User.Sid);
+    NtClose(h);
+    if(!allowed) return fail(EACCES);
+    rt_mounts.count=1;
+    prefix_only=1;
+    return set_cwd();
+}
+
+/* Deny writers and renames for the lifetime of a verified input. Never
+   follow a reparse point, a simulated link or a multiply-linked file. */
+int nixspan_open_pinned(const char *name)
+{
+    if(!prefix_only || !name || name[0]!='/') return fail(EACCES);
+    UNICODE_STRING u;
+    if(resolve(name,&u)) return -1;
+    OBJECT_ATTRIBUTES oa;
+    InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,rt_root,NULL);
+    IO_STATUS_BLOCK io;
+    HANDLE h;
+    NTSTATUS s=NtOpenFile(&h,FILE_READ_DATA|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+        FILE_SHARE_READ,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
+    if(s<0) return error(s);
+    FileStat d;
+    if(query_stat(h,&d) || d.links!=1 || (d.attrs&(FILE_ATTRIBUTE_REPARSE_POINT|FILE_ATTRIBUTE_SYSTEM))){
+        NtClose(h);
+        return fail(EACCES);
+    }
+    return rt_attach(h,O_RDONLY|O_CLOEXEC);
+}
 
 int fsync(int fd)
 {

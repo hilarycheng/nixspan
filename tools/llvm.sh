@@ -69,7 +69,7 @@ runtime(){
     cp include/*.h include/libc/*.h "$sys/include/"
     mkdir -p "$sys/include/sys"
     cp include/sys/*.h "$sys/include/sys/"
-    local base=(runtime io tty nxproc heap mapping fs env args exec)
+    local base=(runtime io tty nxproc heap mapping fs env args exec sync)
     if [[ $source_dir != src ]]; then base+=(trace); fi
     local libc=(string convert calendar identity fnmatch regex stream format)
     local members=() unit

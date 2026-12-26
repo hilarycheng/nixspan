@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sync/pthread.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -402,6 +403,36 @@ static int resource_counts(unsigned long *handles,unsigned long long *fds)
     return 0;
 }
 
+static int initializers,destructors;
+static void initialize_once(void){initializers++;}
+static void cleanup_local(void *value){if(value) destructors++;}
+
+static int sync_primitives(void)
+{
+    static pthread_once_t once=PTHREAD_ONCE_INIT;
+    pthread_mutex_t m=PTHREAD_MUTEX_INITIALIZER;
+    pthread_cond_t c=PTHREAD_COND_INITIALIZER;
+    CHECK(pthread_equal(pthread_self(),pthread_self()));
+    CHECK(!pthread_once(&once,initialize_once) && initializers==1);
+    CHECK(pthread_cond_wait(&c,&m)==EPERM && pthread_mutex_unlock(&m)==EPERM);
+    CHECK(!pthread_mutex_lock(&m) && pthread_mutex_trylock(&m)==EBUSY);
+    CHECK(pthread_mutex_lock(&m)==EDEADLK && pthread_mutex_destroy(&m)==EBUSY);
+    CHECK(!pthread_mutex_unlock(&m) && !pthread_mutex_trylock(&m) && !pthread_mutex_unlock(&m));
+    CHECK(!pthread_cond_signal(&c) && !pthread_cond_broadcast(&c));
+    CHECK(!pthread_mutex_destroy(&m) && !pthread_cond_destroy(&c));
+    for(int n=0;n<256;n++){
+        pthread_key_t a,b;
+        CHECK(!pthread_key_create(&a,cleanup_local) && !pthread_key_create(&b,cleanup_local));
+        CHECK(a!=b && !pthread_getspecific(a) && !pthread_getspecific(b));
+        CHECK(!pthread_setspecific(a,&m) && !pthread_setspecific(b,&c));
+        CHECK(pthread_getspecific(a)==&m && pthread_getspecific(b)==&c);
+        CHECK(!pthread_setspecific(a,&c) && pthread_getspecific(a)==&c);
+        CHECK(!pthread_setspecific(a,NULL) && !pthread_getspecific(a));
+        CHECK(!pthread_key_delete(b) && !pthread_key_delete(a) && !destructors);
+    }
+    return 0;
+}
+
 static int advisory_locks(void)
 {
     int a=open("advisory",O_WRONLY|O_CREAT|O_EXCL,0600);
@@ -495,6 +526,7 @@ static int repeated_io(void)
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
         CHECK(!child_notifications() && !socket_flags() && !glob_paths() && !advisory_locks());
+        CHECK(!sync_primitives());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }

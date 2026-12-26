@@ -92,6 +92,7 @@ def verify(root):
     run('coreutils')
     run('neovim')
     run('cpython')
+    run('console_modes')
     run('python_tls')
     for phase in range(1, 7):
         run('utils', str(phase))

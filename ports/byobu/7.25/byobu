@@ -12,6 +12,20 @@ if [ -z "${BYOBU_CONFIG_DIR:-}" ]; then
 fi
 export BYOBU_CONFIG_DIR
 mkdir -p "$BYOBU_CONFIG_DIR"
+# F9 writes a quoted list with a leading '#' on disabled items. Pass
+# booleans into tmux, without evaluating shell code or starting a poller.
+export NX_BYOBU_DATE=1 NX_BYOBU_TIME=1 NX_BYOBU_SESSION=1
+if [ -f "$BYOBU_CONFIG_DIR/status" ]; then
+    while IFS='=' read -r key items; do
+        case "$key" in tmux_left|tmux_right) ;; *) continue ;; esac
+        items=${items#\"}
+        items=${items%\"}
+        case " $items " in *' #date '*) NX_BYOBU_DATE=0 ;; esac
+        case " $items " in *' #time '*) NX_BYOBU_TIME=0 ;; esac
+        case " $items " in *' #session '*) NX_BYOBU_SESSION=0 ;; esac
+    done < "$BYOBU_CONFIG_DIR/status"
+    unset key items
+fi
 profile="$BYOBU_CONFIG_DIR/profile.tmux"
 if [ ! -e "$profile" ]; then
     (set -C; echo 'source-file /usr/share/byobu/profiles/nixspan' > "$profile") || test -f "$profile"

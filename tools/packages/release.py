@@ -330,10 +330,10 @@ def complete(repo, work, include_downloads):
         'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
         'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
-    repo.add('byobu', '7.25-1', 'Byobu with the tmux backend', 'GPL-3.0-only',
+    repo.add('byobu', '7.25-2', 'Byobu with tmux and F9 configuration', 'GPL-3.0-only',
              build_byobu(work, extract),
              [ABI, 'nixspan-runtime>=1-8', 'bash>=5.3.20-6', 'fish>=4.9.3-5', 'tmux>=3.8a-3',
-              'coreutils>=9.7-4', 'python', 'awk', 'grep', 'sed', 'findutils', 'less'])
+              'coreutils>=9.7-4', 'python>=3.14.11-2', 'awk', 'grep', 'sed', 'findutils', 'less'])
     core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
     repo.add('coreutils', '9.7-4', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
@@ -349,13 +349,16 @@ def complete(repo, work, include_downloads):
     launchers = {f'bin/{name}{ext}': python / ('python' + ext) if ext else
                  Path('ports/python/3.14.11/venv-launcher')
                  for name in ('python', 'python3') for ext in ('', '.exe', '.nx.dll')}
-    repo.add('python', '3.14.11-1', 'CPython with SQLite, TLS and venv', 'Python-2.0', {
+    repo.add('python', '3.14.11-2', 'CPython with SQLite, TLS, venv and snack',
+             'Python-2.0 AND LGPL-2.0-only AND GPL-2.0-or-later', {
         **launchers, **tree(python / 'lib', 'usr/lib'),
         'usr/share/licenses/python/LICENSE': python / 'LICENSE',
         'usr/share/licenses/python/expat': python / 'expat-LICENSE',
         'usr/share/licenses/python/openssl': BUILD / 'openssl-socket/LICENSE.txt',
         'usr/share/licenses/python/sqlite': BUILD / 'sqlite/LICENSE.md',
         'usr/share/licenses/python/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/python/newt': BUILD / 'newt/COPYING',
+        'usr/share/licenses/python/slang': BUILD / 'slang/COPYING',
         'usr/share/licenses/python/zlib': BUILD / 'libarchive/zlib-README',
         'usr/share/licenses/python/bzip2': BUILD / 'bzip2/LICENSE',
         'usr/share/licenses/python/musl': BUILD / 'libm/COPYRIGHT'},

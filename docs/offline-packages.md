@@ -78,12 +78,18 @@ The first launch seeds `profile.tmux` in the Byobu configuration directory if mi
 The profile loads upstream key bindings and uses tmux formats for the clock, session and pane count.
 This keeps status refreshes inside the running server and avoids extra processes.
 Upstream may warn about the 16-process limit. The job limit still applies.
-F9 needs the Python snack binding. Screen and automatic login hooks are outside this package.
+Press F9 for the upstream configuration menu. Use Tab, the arrow keys, Space and Enter to apply changes.
+Exit all panes and start a new session to reload the profile.
+The native status line uses the date, time and session toggles. Other Linux monitors remain inactive.
+The key binding page sets the control prefix. F12 remains available.
+Use Esc to leave a menu. Ctrl+C interrupts the configuration program and restores the terminal.
+Screen and automatic login hooks are outside this package.
 
 For packaging, put [Byobu 7.25](https://deb.debian.org/debian/pool/main/b/byobu/byobu_7.25.orig.tar.gz)
 in `build/win-tools-src`. The [recipe](../tools/packages/build_byobu.py) pins its SHA-256.
 Run `python -B tests/lifecycle/byobu.py build/pooltest-example` against a disposable Full installation.
 The test uses real function keys and checks for open images and locks after the last pane closes.
+It also changes the date and prefix through F9, restarts the server and tries the new prefix.
 
 ## Scope
 
@@ -263,6 +269,16 @@ The adapters leave the Windows token and file permissions unchanged.
 ## CPython
 
 Install the python package from the matching base. It includes CPython 3.14.11 and its standard library.
+Revision 2 adds the built-in `_snack` extension and the matching `snack.py`.
+Build [S-Lang](../ports/slang/2.3.3/build.sh) and [newt](../ports/newt/0.52.25/build.sh) before CPython.
+Place [slang2](https://deb.debian.org/debian/pool/main/s/slang2/slang2_2.3.3.orig.tar.xz)
+and [newt](https://deb.debian.org/debian/pool/main/n/newt/newt_0.52.25.orig.tar.xz) archives in `build/win-tools-src`.
+The recipes pin SHA-256 values and compile unchanged sources against the SDK.
+S-Lang uses the terminal descriptions from ncurses. The console adapter preserves the configured interrupt character.
+Neither S-Lang nor newt adds a background service.
+
+Run `python -B tests/lifecycle/console_modes.py build/pooltest-example` to test noncanonical input in both shells.
+The test covers custom and disabled interrupt characters, queued input and restoration through a second descriptor.
 Both `python` and `python3` run Native executables built with the SDK.
 The bundled shell adapters recognize Python shebangs, including `#!/usr/bin/env python3`.
 

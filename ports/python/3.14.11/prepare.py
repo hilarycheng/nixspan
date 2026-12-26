@@ -38,6 +38,10 @@ for file in ('Setup.bootstrap.in', 'Setup.stdlib.in'):
             continue
         modules.append(spec)
         objects.extend('Modules/' + f[:-2] + '.o' for f in fields[1:] if f.endswith('.c'))
+# Use the upstream newt binding in the native built-in table. No runtime
+# library search path or dynamic loader is needed.
+modules.append('_snack snack.c')
+objects.append('snack.o')
 Path('Modules/Setup.nixspan').write_text('\n'.join(modules) + '\n', newline='\n')
 Path('nx.mk').write_text('OBJECTS := ' + ' '.join(dict.fromkeys(objects)) + '\n', newline='\n')
 print('Builtins', len(modules) - 1, 'objects', len(set(objects)), flush=True)

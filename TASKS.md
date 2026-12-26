@@ -118,7 +118,7 @@ remains separate.
 
 - [x] Package upstream shell scripts, status helpers, key bindings and tmux
       configuration. Test launch, split, navigation, detach and reattach.
-- [ ] Run the F9 configuration interface using Nixspan Python. Package its
+- [x] Run the F9 configuration interface using Nixspan Python. Package its
       required modules and verify settings persist across sessions.
 
 ## 8. Oh My Fish

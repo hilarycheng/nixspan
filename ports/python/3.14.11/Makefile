@@ -9,7 +9,10 @@ FLAGS = -U_MSC_VER -fgnuc-version=4.2.1 -O2 -std=gnu17 -DNDEBUG -DPy_BUILD_CORE 
 LIBS = -L$(root)/build/libm -lm $(root)/build/libarchive/zlib.lib \
        $(root)/build/bzip2/bz2.lib $(root)/build/openssl-socket/libssl.a \
        $(root)/build/openssl-socket/libcrypto.a $(root)/build/sqlite/libsqlite3.a \
-       $(root)/build/ncurses/ncursesw.lib
+       $(root)/build/newt/newt.lib $(root)/build/slang/slang.lib $(root)/build/ncurses/ncursesw.lib
+
+snack.o: $(root)/build/newt/snack.c
+	@$(CC) $(FLAGS) -I$(root)/ports/newt/0.52.25 -I$(root)/build/slang -D__unix__ -c $< -o $@
 
 Python/getplatform.o: FLAGS += -DPLATFORM='"nixspan"'
 Python/sysmodule.o: FLAGS += -DABIFLAGS='""' -DMULTIARCH='"x86_64-nixspan"'

@@ -16,5 +16,12 @@ set-window-option -g window-status-current-style bg=$BYOBU_ACCENT,fg=$BYOBU_HIGH
 set-option -g status-interval 5
 set-option -g status-left-length 32
 set-option -g status-right-length 64
-set-option -g status-left ' Byobu #S | '
-set-option -g status-right ' Panes: #{window_panes} | '$BYOBU_DATE$BYOBU_TIME' '
+set-option -g status-left ' Byobu#{?NX_BYOBU_SESSION, #S,} | '
+set-option -g status-right ' Panes: #{window_panes}'
+%if #{!=:#{NX_BYOBU_DATE},0}
+set-option -ag status-right ' | '$BYOBU_DATE
+%endif
+%if #{!=:#{NX_BYOBU_TIME},0}
+set-option -ag status-right ' '$BYOBU_TIME
+%endif
+set-option -ag status-right ' '

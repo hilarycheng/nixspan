@@ -163,5 +163,27 @@ python -B tools/packages/preinstall.py build/releases
 The helper installs the signed offline catalogue using pacman and restores the original home, cache, logs and temporary directory.
 It extracts the resulting archive elsewhere and checks package versions, executable names, pacman, Git, tmux and Fish prompts.
 Only the shell startup probe retries if the daemon is unavailable. Package transactions run once.
-The helper prints the SHA-256 digest. Include it in the distribution checksums alongside the original release digests.
+The helper adds the full archive to SHA256SUMS after testing both SSH prompt detection paths.
 Users can extract `nixspan-full-windows-x64.zip` alone and open `fish.cmd` or `bash.cmd`.
+
+## Refresh the defaults of an existing release
+
+Use a trusted builder directory, never a user's live installation.
+For a launcher or default profile change, reuse the original signed packages without rebuilding executables.
+
+```cmd
+python -B tools/packages/refresh.py build/releases-073 build/releases-074
+```
+
+The output directory must be new. The helper validates the source archives and seeds the default profile.
+It installs the catalogue via pacman, repacks the full ZIP and checks it after relocation.
+It leaves the original release, signing key, package versions and user profiles untouched.
+
+To enter Fish directly over Windows OpenSSH, extract the full ZIP under the current Windows user profile.
+Request a terminal on the client and adjust the folder to match the extracted version.
+
+```sh
+ssh -t your-host 'cmd /d /c %USERPROFILE%\NX074\nixspan\fish.cmd'
+```
+
+Run `hostname -s` to check the short name. Use `exit` to close the SSH session.

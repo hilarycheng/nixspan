@@ -16,6 +16,7 @@ int rt_open_regular(const char *,int,HANDLE *);
 int rt_attach(HANDLE h,int flags);
 int rt_attach_null(int flags);
 int rt_open_tty(int flags);
+int rt_own_terminal(const char *);
 int rt_attach_random(void);
 int rt_is_random(int);
 int rt_is_null(int fd);

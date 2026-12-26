@@ -86,12 +86,19 @@ static int handoff(void)
     struct termios saved,mode;
     char data[4];
     int f[2];
+    char name[24];
+    CHECK(ttyname(0) && !strncmp(ttyname(0),"/dev/pts/",9));
+    memcpy(name,ttyname(0),sizeof name);
+    int self=open(name,O_RDWR|O_CLOEXEC);
+    CHECK(self>=0 && isatty(self) && !strcmp(ttyname(self),name) && !close(self));
+    CHECK(open("/dev/pts/0",O_RDWR)<0);
     CHECK(!tcgetattr(0,&saved) && !pipe(f));
     CHECK(write(1,"type ABC> ",10)==10);
     CHECK(read(0,data,1)==1 && data[0]=='A');
     pid_t child=fork();
     CHECK(child>=0);
     if(!child){
+        CHECK(ttyname(0) && !strcmp(ttyname(0),name));
         CHECK(!close(f[0]) && isatty(0) && isatty(1));
         CHECK(read(0,data,1)==1 && data[0]=='B');
         int tty=openat(AT_FDCWD,"/dev/tty",O_RDWR|O_CLOEXEC);

@@ -19,7 +19,6 @@ pid_t rt_job_fork(void);
 int nx_tcsetpgrp(int,pid_t);
 #define alarm nx_alarm
 unsigned nx_alarm(unsigned);
-char *ttyname(int);
 char *getlogin(void);
 #define read nx_read
 ssize_t nx_read(int,void *,size_t);

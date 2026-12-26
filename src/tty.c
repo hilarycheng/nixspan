@@ -2,6 +2,7 @@
 #include <sys/ioctl.h>
 #include <stdarg.h>
 #include <termios.h>
+#include <string.h>
 API NtReleaseMutant(HANDLE,PLONG);
 API NtSetEvent(HANDLE,PLONG);
 API NtMapViewOfSection(HANDLE,HANDLE,PVOID *,ULONG_PTR,SIZE_T,PLARGE_INTEGER,PSIZE_T,ULONG,ULONG,ULONG);
@@ -30,6 +31,38 @@ void life_finish(void)
 }
 #endif
 static TtyPort port;
+static unsigned terminal_id;
+
+/* /dev/tty is the generic controlling-terminal alias. A concrete terminal
+   name is only meaningful on its own live channel. Never open a PID. */
+static void terminal_name(char path[24])
+{
+    memcpy(path,"/dev/pts/",9);
+    unsigned id=terminal_id;
+    size_t end=9;
+    do{path[end++]=(char)('0'+id%10);id/=10;}while(id);
+    path[end]=0;
+    for(size_t i=9,j=end-1;i<j;i++,j--){
+        char c=path[i];path[i]=path[j];path[j]=c;
+    }
+}
+
+int rt_own_terminal(const char *name)
+{
+    if(!message || !terminal_id) return 0;
+    char path[24];
+    terminal_name(path);
+    return !strcmp(name,path);
+}
+
+char *ttyname(int fd)
+{
+    static char path[24];
+    if(!isatty(fd)) return NULL;
+    if(!message || !terminal_id){errno=ENOTTY;return NULL;}
+    terminal_name(path);
+    return path;
+}
 /* Without a tty, a standalone Native invocation owns a logical group.
    Its fork children inherit the group. There is no global PID registry. */
 static pid_t detached_group;
@@ -444,6 +477,7 @@ static int import_tty(const TtyPort *p,BOOLEAN inherit)
     /* ViewShare for fork. Retain the section handle for a subsequent exec. */
     message=view;
     if(register_member(getppid(),getpid(),1)) return -1;
+    terminal_id=(unsigned)message->leader;
     rt_set_io(tty_read,tty_write);
     return 0;
 }

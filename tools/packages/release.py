@@ -138,6 +138,7 @@ def bootstrap(prefix, work, packages):
         content = (BASE / name).read_text(encoding='utf-8')
         (prefix / name).write_bytes(content.replace('\n', '\r\n').encode())
     shutil.copyfile(BASE / 'nixspan.conf', prefix / 'etc/nixspan.conf')
+    shutil.copyfile(BASE / "hostname.fish", prefix / "home/.config/fish/functions/hostname.fish")
     shutil.copyfile(BASE / 'bashrc', prefix / 'home/.bashrc')
     shutil.copyfile(BASE / 'zshrc', prefix / 'home/.zshrc')
 

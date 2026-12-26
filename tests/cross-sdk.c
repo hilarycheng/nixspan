@@ -16,6 +16,7 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/time.h>
+#include <sys/times.h>
 #include <unistd.h>
 #include <wctype.h>
 #include <grp.h>
@@ -33,6 +34,32 @@ static volatile sig_atomic_t hits;
 static void receive(int n){if(n==SIGUSR1) ++hits;}
 static volatile sig_atomic_t notice;
 static void record_user(int n){notice=n;}
+
+static int process_ticks(void)
+{
+    struct tms before,after;
+    clock_t start=times(&before);
+    long rate=sysconf(_SC_CLK_TCK);
+    CHECK(start>=0 && rate>0 && times(NULL)>=start);
+    pid_t pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        struct tms cpu;
+        clock_t now=times(&cpu);
+        if(now<start || cpu.tms_cutime || cpu.tms_cstime) _exit(61);
+        while(cpu.tms_utime+cpu.tms_stime<2){
+            for(volatile int i=0;i<50000;i++){}
+            now=times(&cpu);
+            if(now<start || now-start>rate*5) _exit(62);
+        }
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && !WEXITSTATUS(status));
+    CHECK(times(&after)>=start && after.tms_utime>=before.tms_utime && after.tms_stime>=before.tms_stime);
+    CHECK(after.tms_cutime+after.tms_cstime>=before.tms_cutime+before.tms_cstime+2);
+    return 0;
+}
 
 static int child_signals(void)
 {
@@ -115,18 +142,28 @@ static int file_ranges(void)
     CHECK(b>=0);
     struct flock l={.l_type=F_WRLCK,.l_whence=SEEK_SET,.l_start=1,.l_len=2};
     CHECK(!fcntl(a,F_SETLK,&l));
+    int ready[2];
+    CHECK(!pipe(ready));
     pid_t child=fork();
     CHECK(child>=0);
     if(!child){
         if(fcntl(b,F_SETLK,&l)>=0 || errno!=EAGAIN) _exit(71);
+        if(close(ready[0]) || write(ready[1],"R",1)!=1 || close(ready[1])) _exit(73);
+        if(fcntl(b,F_SETLKW,&l)) _exit(74);
+        l.l_type=F_UNLCK;
+        if(fcntl(b,F_SETLKW,&l)) _exit(75);
+        l.l_type=F_WRLCK;
         l.l_start=4;
         if(fcntl(b,F_SETLK,&l)) _exit(72);
         _exit(0);
     }
     int status;
-    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+    char signal;
+    CHECK(!close(ready[1]) && read(ready[0],&signal,1)==1 && signal=='R' && !close(ready[0]));
+    CHECK(!poll(NULL,0,25) && !waitpid(child,&status,WNOHANG));
     l.l_type=F_UNLCK;
     CHECK(!fcntl(a,F_SETLK,&l));
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
     l.l_type=F_WRLCK;
     l.l_whence=SEEK_END;
     l.l_start=-1;
@@ -209,7 +246,7 @@ static int repeated_io(void)
     CHECK(!resource_counts(&before,&fds));
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
-        CHECK(!file_ranges() && !file_mask() && !child_signals());
+        CHECK(!file_ranges() && !file_mask() && !child_signals() && !process_ticks());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }
@@ -597,6 +634,8 @@ int main(int argc,char **argv)
     CHECK(dirfd(d)>=0 && !closedir(d));
     struct timeval tv;
     CHECK(!gettimeofday(&tv,NULL) && tv.tv_sec>0 && tv.tv_usec>=0 && tv.tv_usec<1000000);
+    int obsolete[2]={17,23};
+    CHECK(!gettimeofday(&tv,obsolete) && tv.tv_sec>0 && obsolete[0]==17 && obsolete[1]==23);
     CHECK(labs(-12345L)==12345L);
     unsigned port;
     int offset;

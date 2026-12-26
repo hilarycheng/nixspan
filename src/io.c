@@ -164,9 +164,9 @@ int dup(int fd)
 API NtLockFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PLARGE_INTEGER,PLARGE_INTEGER,ULONG,BOOLEAN,BOOLEAN);
 API NtUnlockFile(HANDLE,PIO_STATUS_BLOCK,PLARGE_INTEGER,PLARGE_INTEGER,ULONG);
 
-/* Nonblocking locks use the open file handle. Windows requires an exact
+/* Byte locks use the open file handle. Windows requires an exact
    range when unlocking. Do not reopen a pathname or take extra ownership. */
-static int range_lock(int fd,const struct flock *lock)
+static int range_lock(int fd,const struct flock *lock,BOOLEAN immediate)
 {
     if(!lock) return fail(EFAULT);
     HANDLE h=rt_file(fd);
@@ -194,7 +194,7 @@ static int range_lock(int fd,const struct flock *lock)
     LARGE_INTEGER at={.QuadPart=start},size={.QuadPart=len};
     IO_STATUS_BLOCK io={0};
     NTSTATUS s=lock->l_type==F_UNLCK?NtUnlockFile(h,&io,&at,&size,0):
-        NtLockFile(h,NULL,NULL,NULL,&io,&at,&size,0,TRUE,lock->l_type==F_WRLCK);
+        NtLockFile(h,NULL,NULL,NULL,&io,&at,&size,0,immediate,lock->l_type==F_WRLCK);
     if(s==0x103){
         if(NtWaitForSingleObject(h,FALSE,NULL)) _exit(118);
         s=io.Status;
@@ -210,12 +210,12 @@ int fcntl(int fd,int cmd,...)
     if(!valid(fd)) return fail(EBADF);
     if(cmd==F_GETFD) return descriptor_flags[fd];
     if(cmd==F_GETFL) return access_flags[fd];
-    if(cmd==F_SETLK){
+    if(cmd==F_SETLK || cmd==F_SETLKW){
         va_list args;
         va_start(args,cmd);
         struct flock *range=va_arg(args,struct flock *);
         va_end(args);
-        return range_lock(fd,range);
+        return range_lock(fd,range,cmd==F_SETLK);
     }
     if(cmd!=F_SETFL && cmd!=F_SETFD && cmd!=F_DUPFD && cmd!=F_DUPFD_CLOEXEC) return fail(EINVAL);
     va_list args;

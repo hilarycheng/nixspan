@@ -144,6 +144,7 @@ int rt_pack(char *const argv[],char *const envp[],UNICODE_STRING *line,WCHAR **e
 
 long sysconf(int key)
 {
+    if(key==_SC_CLK_TCK) return 100;
     if(key==_SC_OPEN_MAX) return RT_FDS;
     if(key==_SC_NPROCESSORS_CONF || key==_SC_NPROCESSORS_ONLN){
         SYSTEM_BASIC_INFORMATION info;

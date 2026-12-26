@@ -160,12 +160,20 @@ int nx_processes(struct nx_process **result)
     return count;
 }
 
-long long nx_process_clock(void)
+int rt_process_ticks(HANDLE process,long long *user,long long *kernel)
 {
     struct { LONGLONG created,exited,kernel,user; } times;
-    if(NtQueryInformationProcess((HANDLE)(LONG_PTR)-1,(PROCESSINFOCLASS)4,
-                                 &times,sizeof times,NULL)<0){errno=EIO;return -1;}
-    return (times.kernel+times.user)/10;
+    if(NtQueryInformationProcess(process,(PROCESSINFOCLASS)4,&times,sizeof times,NULL)<0) return -1;
+    *user=times.user;
+    *kernel=times.kernel;
+    return 0;
+}
+
+long long nx_process_clock(void)
+{
+    long long user,kernel;
+    if(rt_process_ticks((HANDLE)(LONG_PTR)-1,&user,&kernel)){errno=EIO;return -1;}
+    return (kernel+user)/10;
 }
 
 int nx_system_times(unsigned long long *boot,unsigned long long *now,unsigned long long *bytes)

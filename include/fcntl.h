@@ -26,6 +26,7 @@ int fcntl(int,int,...);
 #define O_NONBLOCK 2048
 #define F_SETFL 4
 #define F_SETLK 6
+#define F_SETLKW 7
 #define F_RDLCK 0
 #define F_WRLCK 1
 #define F_UNLCK 2

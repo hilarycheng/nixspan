@@ -8,6 +8,10 @@
 #define MARK(point) ((void)0)
 #endif
 #define SELF ((HANDLE)(LONG_PTR)-1)
+/* Only a program linking times() needs a second query on each reap. */
+void rt_child_times(HANDLE);
+void rt_ignore_times(HANDLE h){(void)h;}
+#pragma comment(linker,"/alternatename:rt_child_times=rt_ignore_times")
 API RtlCloneUserProcess(ULONG,PVOID,PVOID,HANDLE,NativeProcessInfo *);
 __declspec(dllimport) __declspec(noreturn) void NTAPI RtlExitUserProcess(NTSTATUS);
 typedef struct { LONG code; PVOID peb; ULONG_PTR mask; LONG priority; ULONG_PTR id,ppid; } Id;
@@ -315,6 +319,7 @@ static pid_t clone_process(int jobs)
         if(getpid()==owner || getppid()!=owner) _exit(119);
         /* Old parent and sibling handles were not inherited. */
         rt_interrupt_event=NULL;
+        rt_child_times(NULL);
         parent_control=control;
         for(int j=0;j<KIDS;++j){
             children[j].h=NULL;
@@ -403,6 +408,7 @@ pid_t waitpid(pid_t pid,int *status,int options)
     }
     MARK(EXIT_VERIFIED);
     rt_tty_reap(children[j].id);
+    rt_child_times(children[j].h);
     NtClose(children[j].h);children[j].h=NULL;
     if(children[j].loan) NtClose(children[j].loan);
     children[j].loan=NULL;

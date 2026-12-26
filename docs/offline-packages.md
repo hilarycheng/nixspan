@@ -150,4 +150,18 @@ It installs the catalogue through pacman and exercises Fish and Bash without hos
 The suite also checks interactive Ctrl+C, package ownership, client loopback transfers and shell cleanup.
 The jq tests require the matching source archive on the build host.
 The separate `nixspan-bootstrap-packages.zip` contains the builder's signed base packages.
-End users only need `nixspan-windows-x64.zip`.
+For a minimal installation, distribute only `nixspan-windows-x64.zip`.
+
+## Optional preinstalled archive
+
+After the release tests pass, run this command once on the Windows builder.
+
+```cmd
+python -B tools/packages/preinstall.py build/releases
+```
+
+The helper installs the signed offline catalogue using pacman and restores the original home, cache, logs and temporary directory.
+It extracts the resulting archive elsewhere and checks package versions, executable names, pacman, Git, tmux and Fish prompts.
+Only the shell startup probe retries if the daemon is unavailable. Package transactions run once.
+The helper prints the SHA-256 digest. Include it in the distribution checksums alongside the original release digests.
+Users can extract `nixspan-full-windows-x64.zip` alone and open `fish.cmd` or `bash.cmd`.

@@ -71,6 +71,7 @@ API NtAssignProcessToJobObject(HANDLE,HANDLE);
 API NtTerminateJobObject(HANDLE,NTSTATUS);
 API NtResumeThread(HANDLE,PULONG);
 #define INTERRUPTED_STATUS ((NTSTATUS)0xc000013a) /* STATUS_CONTROL_C_EXIT */
+#define KILLED_STATUS ((NTSTATUS)0x40000009) /* Nixspan SIGKILL */
 static void drop_control(Control *c)
 {
     if(c->stop) NtClose(c->stop);
@@ -243,9 +244,10 @@ int rt_stop_child(pid_t id,int signal_number)
         if(x.id!=(ULONG_PTR)id || x.ppid!=(children[i].loan?children[i].server:(ULONG)getpid())) return fail(ECHILD);
         LARGE_INTEGER zero={0};
         if(NtWaitForSingleObject(h,FALSE,&zero)!=0x102) return fail(ECHILD);
+        NTSTATUS code=signal_number==9?KILLED_STATUS:128+signal_number;
         if(signal_number && children[i].loan)
-            return NtTerminateJobObject(children[i].loan,128+signal_number)<0?fail(EACCES):0;
-        if(signal_number && NtTerminateProcess(h,128+signal_number)<0) return fail(EACCES);
+            return NtTerminateJobObject(children[i].loan,code)<0?fail(EACCES):0;
+        if(signal_number && NtTerminateProcess(h,code)<0) return fail(EACCES);
         return 0;
     }
     return fail(ECHILD);
@@ -490,6 +492,7 @@ pid_t waitpid(pid_t pid,int *status,int options)
     drop_control(&children[j].control);
     children[j].stopped=0;
     MARK(PROCESS_CLOSED);
-    if(status) *status=x.code==INTERRUPTED_STATUS?2:((ULONG)x.code<=255?x.code<<8:0xffff);
+    if(status) *status=x.code==INTERRUPTED_STATUS?2:x.code==KILLED_STATUS?9:
+                       ((ULONG)x.code<=255?x.code<<8:0xffff);
     return children[j].id;
 }

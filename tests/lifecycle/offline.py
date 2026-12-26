@@ -21,10 +21,11 @@ def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90
         args.extend(['-N', '-P'])
     result = subprocess.run([*args, '-c', command], cwd=root / 'home', input=b'', capture_output=True,
                             env=env, timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW)
+    display = command if command.isascii() else ascii(command)
     if result.returncode or expected not in result.stdout + result.stderr or result.stderr:
-        print(command, result.returncode, repr(result.stdout[-500:]), repr(result.stderr[:1200]), flush=True)
+        print(display, result.returncode, repr(result.stdout[-500:]), repr(result.stderr[:1200]), flush=True)
         raise RuntimeError(command)
-    print('PASS', shell, command, flush=True)
+    print('PASS', shell, display, flush=True)
     return result.stdout
 
 
@@ -41,10 +42,10 @@ def ssh_prompt(root):
 
 
 def smoke(root):
-    base = run(root, 'pacman -Q', b'pacman 7.1.0-1')
-    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-4'))
+    base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
+    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-5'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
-    run(root, 'pacman -Sl', b'nixspan coreutils 9.7-1')
+    run(root, 'pacman -Sl', b'nixspan coreutils 9.7-2')
     assert not (root / 'bin/ls.exe').exists()
     run(root, 'pacman -S --noconfirm coreutils procps-ng htop telnet', b'installing htop')
     run(root, 'ls -la /', b'bin')

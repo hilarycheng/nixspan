@@ -1,4 +1,4 @@
-"""Reuse packages from a trusted release made by this builder, without re-signing them."""
+"""Reuse packages from a trusted release made by this builder, checking each signature first."""
 from hashlib import file_digest
 from pathlib import Path
 import shutil
@@ -44,7 +44,7 @@ def records(path, key):
             yield record
 
 
-def reuse(source, repo, work, replace, prefix=None):
+def reuse(source, repo, work, replace, prefix=None, *, abi=None):
     """Import signed archives and audit their images alongside newly built ones."""
     base = prefix is not None
     archive, folder = (('nixspan-bootstrap-packages.zip', 'bootstrap') if base
@@ -69,6 +69,11 @@ def reuse(source, repo, work, replace, prefix=None):
         sha, proof = verified(pkg, repo.key)
         if sha != record['SHA256SUM'] or pkg.stat().st_size != record['CSIZE']:
             raise ValueError(pkg)
+        dependencies = record.get('DEPENDS', '').splitlines()
+        # Only migrate the known compatible 1-4 release. Earlier runtimes
+        # may have incompatible mailbox layouts. Sign the updated metadata.
+        legacy = 'nixspan-runtime=1-4'
+        migrate = abi == 'nixspan-sdk-abi=1' and legacy in dependencies
         files = {}
         with tarfile.open(pkg) as tar:
             for entry in tar:
@@ -78,17 +83,25 @@ def reuse(source, repo, work, replace, prefix=None):
                 ident = target.lower()
                 if not entry.isfile() or ident in repo.owners:
                     raise ValueError(entry.name)
-                repo.owners[ident] = name
+                if not migrate:
+                    repo.owners[ident] = name
                 image = ident.endswith(('.dll', '.exe'))
-                if not base and not image:
+                if not base and not image and not migrate:
                     continue
                 file = (prefix if base else work / 'audit') / target
                 file.parent.mkdir(exist_ok=True, parents=True)
                 with file.open('xb') as dest:
                     shutil.copyfileobj(tar.extractfile(entry), dest)
                 files[target] = file
-                if image:
+                if image and not migrate:
                     repo.images[ident] = file
+        if migrate:
+            version, revision = record['VERSION'].rsplit('-', 1)
+            repo.add(name, f'{version}-{int(revision) + 1}', record['DESC'], record['LICENSE'], files,
+                     [abi if item == legacy else item for item in dependencies],
+                     record.get('PROVIDES', '').splitlines())
+            yield name, files
+            continue
         for target, file in files.items():
             if target.endswith('.nx.dll'):
                 verify(files[target[:-7] + '.exe'], file)

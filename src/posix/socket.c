@@ -10,6 +10,7 @@
 int rt_tcp_open(int);
 int rt_tcp_control(int,int,int,void *,size_t);
 int rt_socket_kind(int);
+int rt_is_socketpair(int);
 static int reject(int e){errno=e;return -1;}
 
 int socket(int family,int type,int protocol)
@@ -95,6 +96,14 @@ ssize_t recv(int fd,void *data,size_t n,int flags)
 static int endpoint(int fd,int op,struct sockaddr *addr,socklen_t *len)
 {
     if(!addr || !len) return reject(EFAULT);
+    /* Unnamed UNIX socket pairs have no address bytes after sun_family.
+       Neither endpoint belongs to the TCP broker. */
+    if(rt_is_socketpair(fd)){
+        sa_family_t family=AF_UNIX;
+        memcpy(addr,&family,*len<sizeof family?*len:sizeof family);
+        *len=sizeof family;
+        return 0;
+    }
     unsigned char data[19];
     if(rt_tcp_control(fd,op,0,data,sizeof data)<0) return -1;
     union {struct sockaddr_in v4;struct sockaddr_in6 v6;} value={0};
@@ -126,7 +135,7 @@ int getsockopt(int fd,int level,int opt,void *value,socklen_t *len)
     if(opt==SO_TYPE){
         if(rt_socket_kind(fd)<0) return -1;
         result=SOCK_STREAM;
-    }else result=rt_tcp_control(fd,9,0,NULL,0);
+    }else result=rt_is_socketpair(fd)?0:rt_tcp_control(fd,9,0,NULL,0);
     if(result<0) return -1;
     memcpy(value,&result,sizeof result);
     *len=sizeof result;

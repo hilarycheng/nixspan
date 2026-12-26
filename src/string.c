@@ -31,6 +31,7 @@ char *strerror(int code)
     case ENOSPC: return "No space left on device";
     case ENOTDIR: return "Not a directory";
     case ENOTEMPTY: return "Directory not empty";
+    case ENOTSOCK: return "Socket operation on non-socket";
     case ENOTSUP: return "Operation not supported";
     case EOVERFLOW: return "Value too large for data type";
     case EPIPE: return "Broken pipe";

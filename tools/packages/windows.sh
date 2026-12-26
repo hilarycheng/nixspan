@@ -17,10 +17,12 @@ package_native()(
     for recipe in libm/1.2.6 libarchive/3.8.11 openssl/3.6.3 libcurl/8.24.0 pacman/7.1.0 \
         bash/5.3.20 openssh/10.6p2 ncurses/6.6 nano/9.3 make/4.4.1 gawk/5.3.2 jq/1.8.2 \
         bzip2/1.0.8 pkgconf/2.5.1 bc/1.07.1 pngcrush/1.8.13 popt/1.19 rsync/3.5.2 \
-        zsh/5.9.2 libevent/2.1.13 tmux/3.8a; do
+        zsh/5.9.2 libevent/2.1.13 tmux/3.8a sqlite/3.55.0; do
         echo "Building $recipe"
         bash "ports/$recipe/build.sh"
     done
+    bash ports/openssl/3.6.3/build.sh socket
+    bash ports/python/3.14.11/build.sh
     bash ports/git/2.56.1/windows.sh
 )
 

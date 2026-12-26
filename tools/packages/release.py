@@ -20,8 +20,9 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-4'
-ABI = 'nixspan-runtime=' + RUNTIME_VERSION
+RUNTIME_VERSION = '1-5'
+# ABI compatibility is independent of the runtime package release.
+ABI = 'nixspan-sdk-abi=1'
 FISH = Path('ports/fish/4.9.3')
 
 
@@ -148,8 +149,8 @@ def bootstrap(prefix, work, packages, previous=None):
     defaults(prefix)
     shutil.copyfile(BASE / 'nixspan.conf', prefix / 'etc/nixspan.conf')
 
-    def install(name, version, desc, license_id, files, deps=()):
-        packages.add(name, version, desc, license_id, files, deps)
+    def install(name, version, desc, license_id, files, deps=(), provides=()):
+        packages.add(name, version, desc, license_id, files, deps, provides)
         for target, source in files.items():
             destination = prefix / target
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -158,18 +159,19 @@ def bootstrap(prefix, work, packages, previous=None):
             shutil.copyfile(source, destination)
         register(prefix, packages.records[name], files)
 
+    install('nixspan-runtime', RUNTIME_VERSION, 'Nixspan x64 worker pool and runtime', 'MIT', {
+        'bin/nxpool.exe': CLANG / 'pool/nxpool.exe', 'bin/nxworker.exe': CLANG / 'pool/nxworker.exe',
+        'usr/share/licenses/nixspan/LICENSE': Path('LICENSE')}, provides=[ABI])
     if previous:
-        for name, files in reuse(previous, packages, work, {'bash', 'fish'}, prefix):
+        replaced = {'bash', 'fish', 'nixspan-runtime'}
+        for name, files in reuse(previous, packages, work, replaced, prefix, abi=ABI):
             register(prefix, packages.records[name], files)
         if set(packages.records) != {'nixspan-runtime', 'pacman'} or (
-                packages.records['nixspan-runtime']['VERSION'] != RUNTIME_VERSION or
+                ABI not in packages.records['pacman']['DEPENDS'].splitlines() or
                 (prefix / 'etc/pacman.d/repository.pub').read_bytes() != (KEY / 'repository.pub').read_bytes()):
             raise ValueError('Incompatible bootstrap')
     else:
-        install('nixspan-runtime', RUNTIME_VERSION, 'Nixspan x64 worker pool and runtime', 'MIT', {
-            'bin/nxpool.exe': CLANG / 'pool/nxpool.exe', 'bin/nxworker.exe': CLANG / 'pool/nxworker.exe',
-            'usr/share/licenses/nixspan/LICENSE': Path('LICENSE')})
-        install('pacman', '7.1.0-1', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
+        install('pacman', '7.1.0-2', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
             **pairs(BUILD / 'pacman', 'pacman'), 'etc/pacman.conf': Path('ports/pacman/7.1.0/pacman.conf'),
             'etc/pacman.d/repository.pub': KEY / 'repository.pub',
             'usr/share/licenses/pacman/COPYING': BUILD / 'pacman/COPYING',
@@ -180,13 +182,13 @@ def bootstrap(prefix, work, packages, previous=None):
     extract(BUILD / 'bash/upstream/bash-5.3.tar.gz',
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
-    install('bash', '5.3.20-2', 'GNU Bash', 'GPL-3.0-or-later', {
+    install('bash', '5.3.20-3', 'GNU Bash', 'GPL-3.0-or-later', {
         'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    install('fish', '4.9.3-2', 'Fish shell', 'GPL-2.0-only', {
+    install('fish', '4.9.3-3', 'Fish shell', 'GPL-2.0-only', {
         'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
@@ -201,7 +203,7 @@ def names(path, variable):
 
 def catalogue(repo, work, include_downloads):
     def utility(name, version, commands, desc, licenses=(), console='', extras=None, deps=(),
-                license_id='custom', provides=(), revision=1):
+                license_id='custom', provides=(), revision=2):
         files = pairs(UTILS, commands)
         for item in licenses:
             files[f'usr/share/licenses/{name}/COPYING.{item}'] = UTILS / ('COPYING.' + item)
@@ -211,9 +213,6 @@ def catalogue(repo, work, include_downloads):
             files.update(extras)
         repo.add(name, f'{version}-{revision}', desc, license_id, files, [ABI, *deps], provides)
 
-    core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
-    utility('coreutils', '9.7', ' '.join(core), 'GNU core utilities', ['coreutils'],
-            license_id='GPL-3.0-or-later')
     utility('procps-ng', '4.0.4', 'ps top pgrep pkill free', 'Process and memory utilities',
             ['procps', 'LIB.procps'], provides=['procps', 'top'])
     utility('htop', '3.5.3', 'htop', 'Interactive Windows process viewer',
@@ -246,7 +245,7 @@ def catalogue(repo, work, include_downloads):
     for name, commands in [('diff', 'diff'), ('patch', 'patch'), ('gzip', 'gzip gunzip'),
                            ('unzip', 'unzip'), ('telnet', 'telnet'), ('nc', 'nc')]:
         utility(name, '6354', commands, 'BusyBox-w32 ' + name,
-                revision=2 if name in ('nc', 'telnet') else 1,
+                revision=3 if name in ('nc', 'telnet') else 2,
                 console=' '.join(item + '.exe' for item in commands.split()),
                 extras={f'usr/share/licenses/{name}/COPYING': PORTS / 'busybox-LICENSE'},
                 license_id='GPL-2.0-only')
@@ -257,34 +256,34 @@ def catalogue(repo, work, include_downloads):
             license_id='MIT')
     utility('zstd', '1.6.0', 'zstd unzstd zstdcat', 'Zstandard CLI and shared library',
             console='zstd.exe unzstd.exe zstdcat.exe libzstd.dll zstd-LICENSE', license_id='BSD-3-Clause')
-    repo.add('bzip2', '1.0.8-1', 'Bzip2 compression and recovery tools', 'bzip2-1.0.6', {
+    repo.add('bzip2', '1.0.8-2', 'Bzip2 compression and recovery tools', 'bzip2-1.0.6', {
         **pairs(BUILD / 'bzip2', 'bzip2 bunzip2 bzcat bzip2recover'),
         'usr/share/licenses/bzip2/LICENSE': BUILD / 'bzip2/LICENSE'}, [ABI])
-    repo.add('pkgconf', '2.5.1-1', 'Package compiler and linker flags', 'ISC', {
+    repo.add('pkgconf', '2.5.1-2', 'Package compiler and linker flags', 'ISC', {
         **pairs(BUILD / 'pkgconf', 'pkgconf pkg-config'),
         'usr/share/licenses/pkgconf/COPYING': BUILD / 'pkgconf/COPYING'}, [ABI], ['pkg-config'])
-    repo.add('make', '4.4.1-1', 'GNU Make', 'GPL-3.0-or-later', {
+    repo.add('make', '4.4.1-2', 'GNU Make', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'make', 'make'),
         'usr/share/licenses/make/COPYING': BUILD / 'make/COPYING'}, [ABI, 'bash', 'coreutils'])
-    repo.add('gawk', '5.3.2-1', 'GNU Awk', 'GPL-3.0-or-later', {
+    repo.add('gawk', '5.3.2-2', 'GNU Awk', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'gawk', 'gawk'),
         'usr/share/licenses/gawk/COPYING': BUILD / 'gawk/COPYING',
         'usr/share/licenses/gawk/musl-COPYRIGHT': BUILD / 'libm/COPYRIGHT'}, [ABI])
-    repo.add('nano', '9.3-1', 'GNU nano with wide-character ncurses', 'GPL-3.0-or-later', {
+    repo.add('nano', '9.3-2', 'GNU nano with wide-character ncurses', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'nano', 'nano'),
         'usr/share/licenses/nano/COPYING': BUILD / 'nano/COPYING',
         'usr/share/licenses/nano/ncurses': BUILD / 'ncurses/COPYING'}, [ABI])
-    repo.add('bc', '1.07.1-1', 'GNU bc and dc calculators', 'GPL-3.0-or-later', {
+    repo.add('bc', '1.07.1-2', 'GNU bc and dc calculators', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'bc', 'bc dc'),
         'usr/share/licenses/bc/COPYING': BUILD / 'bc/COPYING',
         'usr/share/licenses/bc/COPYING.LIB': BUILD / 'bc/COPYING.LIB'}, [ABI], ['dc'])
-    repo.add('jq', '1.8.2-1', 'JSON command-line processor', 'MIT', {
+    repo.add('jq', '1.8.2-2', 'JSON command-line processor', 'MIT', {
         **pairs(BUILD / 'jq', 'jq'),
         'usr/share/licenses/jq/COPYING': BUILD / 'jq/COPYING',
         'usr/share/licenses/jq/onig-COPYING': BUILD / 'jq/onig-COPYING',
         'usr/share/licenses/jq/musl-COPYRIGHT': BUILD / 'libm/COPYRIGHT'}, [ABI])
     png = BUILD / 'pngcrush'
-    repo.add('pngcrush', '1.8.13-1', 'Lossless PNG optimizer', 'custom', {
+    repo.add('pngcrush', '1.8.13-2', 'Lossless PNG optimizer', 'custom', {
         **pairs(png, 'pngcrush'), 'usr/share/licenses/pngcrush/LICENSE': png / 'LICENSE',
         'usr/share/licenses/pngcrush/libpng': png / 'libpng-LICENSE',
         'usr/share/licenses/pngcrush/zlib': BUILD / 'libarchive/zlib-README'}, [ABI])
@@ -292,34 +291,31 @@ def catalogue(repo, work, include_downloads):
         for name, version in [('wget', '1.25.0'), ('curl', '8.24.0')]:
             utility(name, version, name, name + ' for Windows', console=name + '.exe ' + name + '-LICENSE',
                     deps=['ca-certificates'], extras={f'usr/share/licenses/{name}/openssl': PORTS / 'openssl-LICENSE'})
-    cert = BUILD / 'upstream/cacert-2026-12-03.pem'
-    repo.add('ca-certificates', '20261203-1', 'Mozilla CA bundle', 'MPL-2.0',
-             {'etc/ssl/cacert.pem': cert, 'ports/cacert.pem': cert}, [ABI])
     git = BUILD / 'git'
-    repo.add('git', '2.56.1-1', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
+    repo.add('git', '2.56.1-2', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
         **pairs(git, 'git git-upload-pack git-receive-pack git-upload-archive git-remote-http git-remote-https'),
         **tree(git / 'templates', 'usr/share/git-core/templates'),
         'usr/share/licenses/git/COPYING': git / 'COPYING'}, [ABI, 'ca-certificates', 'openssh', 'coreutils'])
     ssh = BUILD / 'openssh'
-    repo.add('openssh', '10.6p2-1', 'OpenSSH client suite', 'custom', {
+    repo.add('openssh', '10.6p2-2', 'OpenSSH client suite', 'custom', {
         **pairs(ssh, 'ssh ssh-add ssh-agent ssh-keygen scp sftp'),
         'etc/ssh/ssh_config': ssh / 'ssh_config', 'usr/share/licenses/openssh/LICENCE': ssh / 'LICENCE'}, [ABI])
-    repo.add('rsync', '3.5.2-1', 'Local and SSH file synchronization', 'GPL-3.0-or-later', {
+    repo.add('rsync', '3.5.2-2', 'Local and SSH file synchronization', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'rsync', 'rsync'),
         'usr/share/licenses/rsync/COPYING': BUILD / 'rsync/COPYING',
         'usr/share/licenses/rsync/popt': BUILD / 'popt/COPYING',
         'usr/share/licenses/rsync/zlib': BUILD / 'libarchive/zlib-README',
         'usr/share/licenses/rsync/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'openssh'])
-    repo.add('bash-completion', '2.16.0-1', 'Programmable completions for Bash', 'GPL-2.0-or-later',
+    repo.add('bash-completion', '2.16.0-2', 'Programmable completions for Bash', 'GPL-2.0-or-later',
              bash_completion(work), [ABI, 'bash', 'coreutils', 'grep', 'sed', 'gawk'])
     zsh = BUILD / 'zsh'
-    repo.add('zsh', '5.9.2-1', 'Z shell with ZLE and programmable completion', 'custom', {
+    repo.add('zsh', '5.9.2-2', 'Z shell with ZLE and programmable completion', 'custom', {
         **pairs(zsh, 'zsh'), **tree(zsh / 'share', 'usr/share/zsh'),
         'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
         'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
     tmux = BUILD / 'tmux'
-    repo.add('tmux', '3.8a-1', 'Terminal multiplexer', 'ISC', {
+    repo.add('tmux', '3.8a-2', 'Terminal multiplexer', 'ISC', {
         **pairs(tmux, 'tmux'),
         'usr/share/doc/tmux/example_tmux.conf': tmux / 'example_tmux.conf',
         'usr/share/man/man1/tmux.1': tmux / 'tmux.1',
@@ -327,17 +323,43 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
         'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
-    repo.add('oh-my-fish', '1.043699af-1', 'Oh My Fish with default and bobthefish themes', 'MIT',
+    repo.add('oh-my-fish', '1.043699af-2', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
     return complete(repo, work, include_downloads)
 
 
 def complete(repo, work, include_downloads):
+    core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
+    repo.add('coreutils', '9.7-2', 'GNU core utilities', 'GPL-3.0-or-later', {
+        **pairs(UTILS, ' '.join(core)),
+        'usr/share/licenses/coreutils/COPYING.coreutils': UTILS / 'COPYING.coreutils'}, [ABI])
+    cert = BUILD / 'upstream/cacert-2026-12-03.pem'
+    if checksum(cert) != 'e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12':
+        raise ValueError('Unexpected CA bundle')
+    repo.add('ca-certificates', '20261203-2', 'Mozilla CA bundle', 'MPL-2.0',
+             {'etc/ssl/cert.pem': cert, 'etc/ssl/cacert.pem': cert, 'ports/cacert.pem': cert}, [ABI])
+    python = BUILD / 'python/stage'
+    # Installed names resolve to Native pairs. venv copies the small
+    # extensionless launchers into its own bin directory.
+    launchers = {f'bin/{name}{ext}': python / ('python' + ext) if ext else
+                 Path('ports/python/3.14.11/venv-launcher')
+                 for name in ('python', 'python3') for ext in ('', '.exe', '.nx.dll')}
+    repo.add('python', '3.14.11-1', 'CPython with SQLite, TLS and venv', 'Python-2.0', {
+        **launchers, **tree(python / 'lib', 'usr/lib'),
+        'usr/share/licenses/python/LICENSE': python / 'LICENSE',
+        'usr/share/licenses/python/expat': python / 'expat-LICENSE',
+        'usr/share/licenses/python/openssl': BUILD / 'openssl-socket/LICENSE.txt',
+        'usr/share/licenses/python/sqlite': BUILD / 'sqlite/LICENSE.md',
+        'usr/share/licenses/python/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/python/zlib': BUILD / 'libarchive/zlib-README',
+        'usr/share/licenses/python/bzip2': BUILD / 'bzip2/LICENSE',
+        'usr/share/licenses/python/musl': BUILD / 'libm/COPYRIGHT'},
+        [ABI, 'nixspan-runtime>=1-5', 'fish>=4.9.3-3', 'bash>=5.3.20-3', 'ca-certificates>=20261203-2'], ['python3'])
     nv = BUILD / 'neovim'
     runtime = tree(nv / 'share/nvim', 'share/nvim')
     if 'share/nvim/runtime/doc/tags' not in runtime or not (nv / 'lib/nvim/parser/lua.dll').is_file():
         raise ValueError('Missing Neovim runtime or Lua parser')
-    repo.add('neovim', '0.12.7-1', 'Neovim editor with LuaJIT and Tree-sitter', 'Apache-2.0 AND Vim', {
+    repo.add('neovim', '0.12.7-2', 'Neovim editor with LuaJIT and Tree-sitter', 'Apache-2.0 AND Vim', {
         **pairs(UTILS, 'nvim'),
         'ports/nvim.exe': nv / 'bin/nvim.exe',
         'ports/win32yank.exe': nv / 'bin/win32yank.exe',
@@ -354,7 +376,7 @@ def complete(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-5', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-6', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -390,7 +412,8 @@ def assemble(prefix, trial, output, previous=None):
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
         if previous:
-            for name, _ in reuse(previous, repo, work, {'nixspan-tools', 'neovim'}):
+            replaced = {'nixspan-tools', 'neovim', 'python', 'ca-certificates', 'coreutils'}
+            for name, _ in reuse(previous, repo, work, replaced, abi=ABI):
                 if ABI not in repo.records[name]['DEPENDS'].splitlines():
                     raise ValueError('Incompatible runtime dependency for ' + name)
             db = complete(repo, work, True)
@@ -399,7 +422,8 @@ def assemble(prefix, trial, output, previous=None):
         if set(repo.owners) & set(base.owners):
             raise ValueError('Package conflicts with the base')
         images = audit(base, repo)
-        report = dict(architecture=ARCH, runtime=ABI, base=base.records, packages=repo.records,
+        report = dict(architecture=ARCH, runtime='nixspan-runtime=' + RUNTIME_VERSION, sdk_abi=ABI,
+                      base=base.records, packages=repo.records,
                       executables=images, database_sha256=checksum(db),
                       public_key_sha256=checksum(KEY / 'repository.pub'))
         (prefix / 'manifest.json').write_bytes((json.dumps(report, indent=2, sort_keys=True) + '\n').encode())

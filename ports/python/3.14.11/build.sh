@@ -25,6 +25,7 @@ cd "$work/Python-3.14.11"
 (cd Modules; sh makesetup -m - Setup.nixspan)
 make -f "$port/Makefile" -j"${NIXSPAN_JOBS:-4}" python.exe
 "$work/host/python.exe" -B "$port/stdlib.py" "$work/stage"
+"$work/host/python.exe" -B "$port/bytecode.py" "$work/stage"
 cp Modules/expat/COPYING "$work/stage/expat-LICENSE"
 cp python.exe python.nx.dll "$work/stage/"
 rm -rf -- "$out/stage"

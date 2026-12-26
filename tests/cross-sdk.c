@@ -168,12 +168,61 @@ static int child_signals(void)
 __attribute__((noinline)) static void jump(int value){longjmp(basic,value);}
 __attribute__((noinline)) static void jump_back(void){siglongjmp(saved,19);}
 
+static int pipe_readiness(void)
+{
+    int data[2],ready[2],status;
+    char bytes[8192]={0};
+    CHECK(!pipe(data) && !pipe(ready));
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        if(close(data[1]) || close(ready[0]) || write(ready[1],"!",1)!=1) _exit(31);
+        if(read(data[0],bytes,sizeof bytes)!=1 || bytes[0]!='x') _exit(32);
+        _exit(0);
+    }
+    CHECK(!close(data[0]) && !close(ready[1]));
+    CHECK(read(ready[0],bytes,1)==1 && !close(ready[0]));
+    CHECK(!poll(NULL,0,50));
+    struct pollfd writer={data[1],POLLOUT,0};
+    int rc=poll(&writer,1,250);
+    CHECK(write(data[1],"x",1)==1 && !close(data[1]));
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+    CHECK(rc==1 && writer.revents==POLLOUT);
+    CHECK(!pipe2(data,O_NONBLOCK));
+    CHECK(write(data[1],bytes,4096)==4096);
+    writer=(struct pollfd){data[1],POLLOUT,0};
+    CHECK(!poll(&writer,1,0) && !writer.revents);
+    CHECK(read(data[0],bytes,sizeof bytes)==4096);
+    CHECK(poll(&writer,1,0)==1 && writer.revents==POLLOUT);
+    CHECK(!close(data[0]) && !close(data[1]));
+
+    child=fork();
+    CHECK(child>=0);
+    if(!child){poll(NULL,0,5000);_exit(1);}
+    CHECK(!kill(child,SIGKILL) && waitpid(child,&status,0)==child);
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status)==SIGKILL);
+    CHECK(kill(child,SIGKILL)<0 && errno==ESRCH);
+    return 0;
+}
+
 static int socket_flags(void)
 {
     int pair[2];
     CHECK(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));
     int copy=dup(pair[0]);
     CHECK(copy>=0 && fcntl(copy,F_GETFL)==O_RDWR);
+    struct sockaddr address;
+    memset(&address,0x55,sizeof address);
+    socklen_t length=sizeof address;
+    CHECK(!getsockname(copy,&address,&length) && length==sizeof(sa_family_t));
+    CHECK(address.sa_family==AF_UNIX && address.sa_data[0]==0x55);
+    length=1;
+    memset(&address,0x55,sizeof address);
+    CHECK(!getpeername(pair[1],&address,&length) && length==sizeof(sa_family_t));
+    CHECK(((unsigned char *)&address)[1]==0x55);
+    int error=-1;
+    length=sizeof error;
+    CHECK(!getsockopt(copy,SOL_SOCKET,SO_ERROR,&error,&length) && !error && length==sizeof error);
     CHECK(!fcntl(copy,F_SETFL,O_NONBLOCK));
     CHECK(fcntl(pair[0],F_GETFL)==(O_RDWR|O_NONBLOCK));
     CHECK(fcntl(pair[1],F_GETFL)==O_RDWR);
@@ -208,6 +257,9 @@ static int socket_flags(void)
     CHECK(!close(pair[1]) && recv(copy,data,1,0)==0);
     CHECK(!close(pair[0]) && !close(copy));
     CHECK(!pipe(pair));
+    CHECK(getsockname(pair[0],&address,&length)<0 && errno==ENOTSOCK);
+    CHECK(getpeername(pair[1],&address,&length)<0 && errno==ENOTSOCK);
+    CHECK(getsockopt(pair[0],SOL_SOCKET,SO_ERROR,&error,&length)<0 && errno==ENOTSOCK);
     CHECK(send(pair[1],"s",1,0)<0 && errno==ENOTSOCK);
     CHECK(recv(pair[0],data,1,0)<0 && errno==ENOTSOCK);
     CHECK(!fcntl(pair[0],F_SETFL,O_NONBLOCK) && !fcntl(pair[1],F_SETFL,O_NONBLOCK));
@@ -636,7 +688,7 @@ static int repeated_io(void)
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
-        CHECK(!child_notifications() && !socket_flags() && !glob_paths() && !advisory_locks());
+        CHECK(!child_notifications() && !pipe_readiness() && !socket_flags() && !glob_paths() && !advisory_locks());
         CHECK(!sync_primitives() && !mapping_io() && !record_locks());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());

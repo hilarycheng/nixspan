@@ -36,6 +36,7 @@ int *_errno(void);
 #define ERANGE 34
 #define EDEADLK 36
 #define ENAMETOOLONG 38
+#define ENOLCK 39
 #define ENOSYS 40
 #define ENOTEMPTY 41
 #define EILSEQ 42

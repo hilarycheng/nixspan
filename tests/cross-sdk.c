@@ -515,6 +515,74 @@ static int glob_paths(void)
     return 0;
 }
 
+static int record_locks(void)
+{
+    int a=open("locks",O_CREAT|O_EXCL|O_RDWR,0600),b=open("locks",O_RDWR);
+    int alias=dup(a),read_only=open("locks",O_RDONLY);
+    CHECK(a>=0 && b>=0 && alias>=0 && read_only>=0);
+    struct flock first={.l_type=F_RDLCK,.l_whence=SEEK_SET,.l_start=11,.l_len=2};
+    struct flock second={.l_type=F_WRLCK,.l_whence=SEEK_SET,.l_start=15,.l_len=1};
+    CHECK(!fcntl(a,F_SETLK,&first) && !fcntl(alias,F_SETLK,&first));
+    CHECK(!fcntl(a,F_SETLK,&second));
+    struct flock self=first;
+    self.l_type=F_WRLCK;
+    CHECK(!fcntl(alias,F_GETLK,&self) && self.l_type==F_UNLCK);
+    struct flock q=second;
+    CHECK(!fcntl(alias,F_GETLK,&q) && q.l_type==F_UNLCK);
+    q=second;
+    CHECK(!fcntl(read_only,F_GETLK,&q) && q.l_type==F_WRLCK && q.l_pid==-1);
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        struct flock test=first;
+        test.l_type=F_WRLCK;
+        if(fcntl(b,F_GETLK,&test) || test.l_type!=F_RDLCK || test.l_pid!=-1) _exit(1);
+        test=second;
+        test.l_type=F_RDLCK;
+        if(fcntl(b,F_GETLK,&test) || test.l_type!=F_WRLCK) _exit(2);
+        if(fcntl(b,F_SETLK,&second)!=-1 || errno!=EAGAIN) _exit(3);
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(child,&status,0)==child && status==0);
+    CHECK(!fcntl(b,F_SETLK,&first));
+    first.l_type=F_WRLCK;
+    self=first;
+    CHECK(!fcntl(alias,F_GETLK,&self) && self.l_type==F_RDLCK && self.l_start==11 && self.l_len==2);
+    CHECK(fcntl(alias,F_SETLK,&first)==-1 && errno==EAGAIN);
+    first.l_type=F_UNLCK;
+    CHECK(!fcntl(b,F_SETLK,&first));
+    first.l_type=F_WRLCK;
+    CHECK(fcntl(b,F_SETLK,&first)==-1 && errno==EAGAIN);
+    CHECK(!close(a) && !fcntl(alias,F_SETLK,&first));
+    first.l_type=F_RDLCK;
+    CHECK(!fcntl(alias,F_SETLK,&first));
+    q=(struct flock){.l_type=F_UNLCK,.l_whence=SEEK_SET,.l_start=12};
+    CHECK(fcntl(alias,F_SETLK,&q)==-1 && errno==ENOTSUP);
+    CHECK(fcntl(b,F_SETLK,&second)==-1 && errno==EAGAIN);
+    q.l_start=0;
+    CHECK(!fcntl(alias,F_SETLK,&q) && !fcntl(alias,F_SETLK,&q));
+    q.l_type=F_WRLCK;
+    CHECK(!fcntl(b,F_GETLK,&q) && q.l_type==F_UNLCK);
+    q.l_type=F_WRLCK;
+    CHECK(!fcntl(b,F_SETLK,&q) && !close(b));
+    CHECK(!close(alias) && !close(read_only));
+    /* Exhaust the bounded table twice. Closing the last alias must reclaim
+       every slot and both kernel ranges even without explicit unlocks. */
+    for(int pass=0;pass<2;pass++){
+        a=open("locks",O_RDWR);
+        CHECK(a>=0);
+        for(int i=0;i<=128;i++){
+            q=(struct flock){.l_type=F_RDLCK,.l_whence=SEEK_SET,.l_start=2*i,.l_len=1};
+            int rc=fcntl(a,F_SETLK,&q);
+            CHECK(i<128?rc==0:rc==-1 && errno==ENOLCK);
+        }
+        CHECK(!close(a));
+    }
+    CHECK(!unlink("locks"));
+    return 0;
+}
+
 static int mapping_io(void)
 {
     int fd=open("map-test",O_RDWR|O_CREAT|O_EXCL,0600);
@@ -569,7 +637,7 @@ static int repeated_io(void)
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
         CHECK(!child_notifications() && !socket_flags() && !glob_paths() && !advisory_locks());
-        CHECK(!sync_primitives() && !mapping_io());
+        CHECK(!sync_primitives() && !mapping_io() && !record_locks());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }

@@ -25,6 +25,7 @@ int fcntl(int,int,...);
 #define O_APPEND 1024
 #define O_NONBLOCK 2048
 #define F_SETFL 4
+#define F_GETLK 5
 #define F_SETLK 6
 #define F_SETLKW 7
 #define F_RDLCK 0

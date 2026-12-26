@@ -24,6 +24,7 @@ char *strerror(int code)
     case ELOOP: return "Too many levels of symbolic links";
     case EMFILE: return "Too many open files";
     case ENAMETOOLONG: return "File name too long";
+    case ENOLCK: return "No locks available";
     case ENOENT: return "No such file or directory";
     case ENOEXEC: return "Exec format error";
     case ENOMEM: return "Cannot allocate memory";

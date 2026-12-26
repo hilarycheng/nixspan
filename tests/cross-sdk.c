@@ -15,6 +15,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/time.h>
@@ -339,6 +340,42 @@ static int resource_counts(unsigned long *handles,unsigned long long *fds)
     return 0;
 }
 
+static int advisory_locks(void)
+{
+    int a=open("advisory",O_WRONLY|O_CREAT|O_EXCL,0600);
+    int b=open("advisory",O_RDONLY);
+    CHECK(a>=0 && b>=0 && write(a,"X",1)==1);
+    int copy=dup(a);
+    CHECK(copy>=0 && !flock(a,LOCK_EX|LOCK_NB) && !flock(copy,LOCK_EX|LOCK_NB));
+    CHECK(flock(b,LOCK_SH|LOCK_NB)<0 && errno==EAGAIN);
+    char byte;
+    CHECK(read(b,&byte,1)==1 && byte=='X');
+    struct flock range={.l_type=F_RDLCK,.l_whence=SEEK_SET};
+    CHECK(!fcntl(b,F_SETLK,&range));
+    range.l_type=F_UNLCK;
+    CHECK(!fcntl(b,F_SETLK,&range));
+    CHECK(!close(a) && flock(b,LOCK_EX|LOCK_NB)<0 && errno==EAGAIN);
+    CHECK(!flock(copy,LOCK_SH) && !flock(b,LOCK_SH|LOCK_NB));
+    CHECK(!flock(b,LOCK_SH) && flock(copy,LOCK_EX|LOCK_NB)<0 && errno==EAGAIN);
+    CHECK(!flock(b,LOCK_UN) && !flock(b,LOCK_UN) && !flock(copy,LOCK_EX|LOCK_NB));
+    int ready[2],status;
+    CHECK(!pipe(ready));
+    pid_t child=fork();
+    CHECK(child>=0);
+    if(!child){
+        if(close(copy) || close(ready[0]) || !flock(b,LOCK_EX|LOCK_NB) || errno!=EAGAIN) _exit(91);
+        if(write(ready[1],"R",1)!=1 || close(ready[1])) _exit(92);
+        if(flock(b,LOCK_EX) || flock(b,LOCK_UN) || close(b)) _exit(93);
+        _exit(0);
+    }
+    CHECK(!close(ready[1]) && read(ready[0],&byte,1)==1 && byte=='R' && !close(ready[0]));
+    CHECK(!poll(NULL,0,25) && !waitpid(child,&status,WNOHANG) && !close(copy));
+    CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
+    CHECK(flock(b,LOCK_EX|LOCK_SH)<0 && errno==EINVAL);
+    CHECK(!close(b) && flock(b,LOCK_UN)<0 && errno==EBADF && !unlink("advisory"));
+    return 0;
+}
+
 static int glob_errors;
 static int glob_error(const char *path,int error)
 {
@@ -395,7 +432,7 @@ static int repeated_io(void)
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
         CHECK(!file_ranges() && !file_mask() && !child_signals() && !process_ticks());
-        CHECK(!child_notifications() && !socket_flags() && !glob_paths());
+        CHECK(!child_notifications() && !socket_flags() && !glob_paths() && !advisory_locks());
         CHECK(!resource_counts(&after,&remaining));
         CHECK(before==after && fds==remaining && live==rt_heap_live());
     }

@@ -74,6 +74,10 @@ enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5, RT_LOCAL=6 };
 static int object_kind[FDS];
 static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
+/* Share conversions across dup aliases, never across unrelated opens.
+   Kernel byte locks belong to a process and its open file object. */
+static struct { unsigned long long group; pid_t owner; int type; } advisory[FDS];
+static unsigned long long next_group;
 /* 1..3 are console ports. 4..6 are non-tty byte streams on the same
    private request channel. Preserve their original endpoint across dup2. */
 enum { STREAM_IN=4, STREAM_OUT, STREAM_ERR, /* next tag reserved for /dev/null */
@@ -114,6 +118,8 @@ int close(int f)
     if(!valid(f)) return fail(EBADF);
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
     files[f]=NULL;
+    advisory[f].group=0;
+    advisory[f].owner=0;
     access_flags[f]=descriptor_flags[f]=0;
     int input_closed=has_tty && tty_input(terminal[f]);
     terminal[f]=object_kind[f]=0;
@@ -156,6 +162,10 @@ int dup2(int fd,int to)
         return -1;
     }
     files[to]=h;
+    if(object_kind[fd]==RT_REGULAR){
+        if(!advisory[fd].group) advisory[fd].group=++next_group;
+        advisory[to]=advisory[fd];
+    }
     terminal[to]=terminal[fd];
     object_kind[to]=object_kind[fd];
     access_flags[to]=access_flags[fd];
@@ -192,6 +202,41 @@ static int pipe_flags(int fd,int set,int flags)
     return (access_flags[fd]&O_ACCMODE)|(info.completion_mode?O_NONBLOCK:0);
 }
 
+static int lock_bytes(HANDLE h,int type,off_t start,off_t len,BOOLEAN immediate)
+{
+    LARGE_INTEGER at={.QuadPart=start},size={.QuadPart=len};
+    IO_STATUS_BLOCK io={0};
+    NTSTATUS s=type==F_UNLCK?NtUnlockFile(h,&io,&at,&size,0):
+        NtLockFile(h,NULL,NULL,NULL,&io,&at,&size,0,immediate,type==F_WRLCK);
+    if(s==0x103){
+        if(NtWaitForSingleObject(h,FALSE,NULL)) _exit(118);
+        s=io.Status;
+    }
+    if((ULONG)s==0xc0000054 || (ULONG)s==0xc0000055) return fail(EAGAIN);
+    if((ULONG)s==0xc0000022) return fail(EACCES);
+    if((ULONG)s==0xc000007e) return fail(EINVAL);
+    return s?fail(EIO):0;
+}
+
+/* Lock a byte outside the representable data range. Normal I/O and
+   fcntl locks remain independent. No second file open or pathname lookup. */
+int rt_flock(int fd,int type,int immediate)
+{
+    HANDLE h=rt_file(fd);
+    if(!h) return -1;
+    pid_t owner=getpid();
+    int held=advisory[fd].owner==owner?advisory[fd].type:F_UNLCK;
+    if(held==type) return 0;
+    if(held!=F_UNLCK && lock_bytes(h,F_UNLCK,INT64_MAX,1,TRUE)) return -1;
+    int rc=type==F_UNLCK?0:lock_bytes(h,type,INT64_MAX,1,(BOOLEAN)immediate);
+    for(int i=0;i<FDS;i++){
+        if(i!=fd && (!advisory[fd].group || advisory[fd].group!=advisory[i].group)) continue;
+        advisory[i].owner=rc || type==F_UNLCK?0:owner;
+        advisory[i].type=type;
+    }
+    return rc;
+}
+
 /* Byte locks use the open file handle. Windows requires an exact
    range when unlocking. Do not reopen a pathname or take extra ownership. */
 static int range_lock(int fd,const struct flock *lock,BOOLEAN immediate)
@@ -219,18 +264,7 @@ static int range_lock(int fd,const struct flock *lock,BOOLEAN immediate)
     if(len<0){start+=len;len=-len;}
     if(!len) len=INT64_MAX-start;
     if(!len || len>INT64_MAX-start) return fail(EOVERFLOW);
-    LARGE_INTEGER at={.QuadPart=start},size={.QuadPart=len};
-    IO_STATUS_BLOCK io={0};
-    NTSTATUS s=lock->l_type==F_UNLCK?NtUnlockFile(h,&io,&at,&size,0):
-        NtLockFile(h,NULL,NULL,NULL,&io,&at,&size,0,immediate,lock->l_type==F_WRLCK);
-    if(s==0x103){
-        if(NtWaitForSingleObject(h,FALSE,NULL)) _exit(118);
-        s=io.Status;
-    }
-    if((ULONG)s==0xc0000054 || (ULONG)s==0xc0000055) return fail(EAGAIN);
-    if((ULONG)s==0xc0000022) return fail(EACCES);
-    if((ULONG)s==0xc000007e) return fail(EINVAL);
-    return s?fail(EIO):0;
+    return lock_bytes(h,lock->l_type,start,len,immediate);
 }
 
 int fcntl(int fd,int cmd,...)

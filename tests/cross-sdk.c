@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
+#include <inttypes.h>
 #include <langinfo.h>
 #include <limits.h>
 #include <netdb.h>
@@ -833,6 +834,15 @@ int main(int argc,char **argv)
     CHECK(sink>=0 && write(sink,"test",4)==4 && read(sink,buf,sizeof buf)==0 && !close(sink));
     CHECK(snprintf(buf,sizeof buf,"%s","abcde")==5 && !strcmp(buf,"abc"));
     CHECK(snprintf(NULL,0,"%s","abcde")==5);
+    char pointer[80];
+    CHECK(snprintf(pointer,sizeof pointer,"%" PRIxPTR " %" PRIXPTR " %" PRIdPTR " %" PRIuPTR,
+                   (uintptr_t)0x1abcdef90,(uintptr_t)0x1abcdef90,
+                   (intptr_t)-4294967296,(uintptr_t)4294967296)>0);
+    CHECK(!strcmp(pointer,"1abcdef90 1ABCDEF90 -4294967296 4294967296"));
+    CHECK(snprintf(pointer,sizeof pointer,"%" PRIi64 " %" PRIo32 " %" PRIX64,
+                   (int64_t)-4294967296,(uint32_t)64,(uint64_t)0xaabbccdda)>0);
+    CHECK(!strcmp(pointer,"-4294967296 100 AABBCCDDA"));
+    CHECK(EALREADY==103);
     char *amount=NULL;
     CHECK(asprintf(&amount,"%.2f %s",1.25,"MiB")==8 && !strcmp(amount,"1.25 MiB"));
     free(amount);

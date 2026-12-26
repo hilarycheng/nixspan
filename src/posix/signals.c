@@ -5,6 +5,7 @@
 #include <setjmp.h>
 #include <signal.h>
 #include <unistd.h>
+#include "../core/notice.h"
 
 int rt_job_pause(void);
 int rt_job_group(pid_t,int);
@@ -12,7 +13,6 @@ int rt_job_continue(pid_t);
 int rt_job_tcsetpgrp(int,pid_t,int);
 int rt_stop_child(pid_t,int);
 int rt_notify_user(pid_t,int);
-void rt_watch_user(unsigned,int (*)(int));
 _Static_assert(SIGSTOP==19,"Native wait status ABI");
 
 static struct sigaction action[NSIG];
@@ -21,21 +21,29 @@ static int invalid(void){errno=EINVAL;return -1;}
 static int valid(int n){return n>0 && n<NSIG;}
 static unsigned bit(int n){return 1u<<n;}
 static unsigned maskable(sigset_t set){return set & ~(1u|bit(SIGKILL)|bit(SIGSTOP));}
-static int receive_user(int index)
+static int receive_signal(unsigned source)
 {
-    int n=index?SIGUSR2:SIGUSR1;
+    int n=source==RT_USER1?SIGUSR1:source==RT_USER2?SIGUSR2:SIGCHLD;
     if(action[n].sa_handler==SIG_IGN) return 0;
     int interrupt=!(blocked&bit(n));
     raise(n);
     return interrupt;
 }
 
-static void watch_users(void)
+static int caught(int n)
 {
-    nx_handler_t first=action[SIGUSR1].sa_handler,second=action[SIGUSR2].sa_handler;
-    unsigned mask=(first!=SIG_DFL && first!=SIG_IGN)?1u:0u;
-    if(second!=SIG_DFL && second!=SIG_IGN) mask|=2u;
-    rt_watch_user(mask,receive_user);
+    return action[n].sa_handler!=SIG_DFL && action[n].sa_handler!=SIG_IGN;
+}
+static void watch_signals(int changed)
+{
+    if(changed!=SIGCHLD && changed!=SIGUSR1 && changed!=SIGUSR2) return;
+    unsigned mask=caught(SIGUSR1)?RT_USER1:0;
+    if(caught(SIGUSR2)) mask|=RT_USER2;
+    if(caught(SIGCHLD)){
+        mask|=RT_CHILD;
+        if(!(action[SIGCHLD].sa_flags&SA_NOCLDSTOP)) mask|=RT_CHILD_STOP;
+    }
+    rt_watch_signals(mask,receive_signal);
 }
 int nx_tcsetpgrp(int fd,pid_t group)
 {
@@ -55,10 +63,9 @@ int sigaction(int n,const struct sigaction *in,struct sigaction *out)
     struct sigaction old=action[n];
     if(in){
         if(n==SIGKILL || n==SIGSTOP || in->sa_handler==SIG_ERR) return invalid();
-        /* Cooperative stops already report only through waitpid(WUNTRACED). */
         if(in->sa_flags & ~(SA_RESTART|SA_RESETHAND|SA_NOCLDSTOP)){errno=ENOTSUP;return -1;}
         action[n]=*in;
-        if(n==SIGUSR1 || n==SIGUSR2) watch_users();
+        watch_signals(n);
         if(in->sa_handler==SIG_IGN) pending&=~bit(n);
     }
     if(out) *out=old;
@@ -85,7 +92,7 @@ static void deliver(void)
         unsigned saved=blocked;
         if(a.sa_flags&SA_RESETHAND){
             action[n]=(struct sigaction){.sa_handler=SIG_DFL};
-            if(n==SIGUSR1 || n==SIGUSR2) watch_users();
+            watch_signals(n);
         }
         blocked|=maskable(a.sa_mask|bit(n));
         a.sa_handler(n);
@@ -103,6 +110,11 @@ int sigprocmask(int op,const sigset_t *in,sigset_t *out)
         else return invalid();
     }
     if(out) *out=old;
+    if((old & ~blocked & bit(SIGCHLD)) && caught(SIGCHLD) && !(pending&bit(SIGCHLD))){
+        int saved=errno;
+        rt_wait_signal(RT_CHILD|RT_CHILD_STOP,0);
+        errno=saved;
+    }
     if(in) deliver();
     return 0;
 }
@@ -154,9 +166,15 @@ int sigsuspend(const sigset_t *mask)
 {
     if(!mask) return invalid();
     const unsigned old=blocked,temporary=maskable(*mask);
-    if(!(pending & ~temporary)){errno=ENOTSUP;return -1;}
     blocked=temporary;
-    deliver();
+    if(pending & ~temporary) deliver();
+    else{
+        unsigned allow=0;
+        if(!(temporary&bit(SIGUSR1))) allow|=RT_USER1;
+        if(!(temporary&bit(SIGUSR2))) allow|=RT_USER2;
+        if(!(temporary&bit(SIGCHLD))) allow|=RT_CHILD|RT_CHILD_STOP;
+        if(rt_wait_signal(allow,1)<0){blocked=old;return -1;}
+    }
     blocked=old;
     errno=EINTR;
     return -1;

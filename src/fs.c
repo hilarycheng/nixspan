@@ -712,7 +712,9 @@ API NtQueryVolumeInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,ULONG);
 static int validate_open(int flags)
 {
     int acc=flags&O_ACCMODE;
-    if(acc==O_ACCMODE || flags&~(O_ACCMODE|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC) ||
+    /* Regular disk files always have synchronous I/O. O_NONBLOCK is a
+       status flag here and does not change the requested NT access mask. */
+    if(acc==O_ACCMODE || flags&~(O_ACCMODE|O_CREAT|O_EXCL|O_TRUNC|O_APPEND|O_CLOEXEC|O_NONBLOCK) ||
        ((flags&O_TRUNC) && (!acc || (flags&O_APPEND)))) return fail(EINVAL);
     return 0;
 }
@@ -1065,7 +1067,7 @@ int openat(int fd,const char *name,int flags,...)
     if(!(flags&O_DIRECTORY)){
         if(fd==AT_FDCWD && !(flags&O_NOFOLLOW)){
             int opened=open(name,flags);
-            if(opened>=0 || errno!=EISDIR || (flags&~O_CLOEXEC)) return opened;
+            if(opened>=0 || errno!=EISDIR || (flags&~(O_CLOEXEC|O_NONBLOCK))) return opened;
             return openat(AT_FDCWD,name,flags|O_DIRECTORY);
         }
         if(fd!=AT_FDCWD && (flags&(O_ACCMODE|O_CREAT))){
@@ -1087,7 +1089,7 @@ int openat(int fd,const char *name,int flags,...)
             }
             return out;
         }
-        if(flags&~(O_CLOEXEC|O_NOFOLLOW)) return fail(EINVAL);
+        if(flags&~(O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK)) return fail(EINVAL);
         HANDLE file;
         if(fd==AT_FDCWD){
             if(acquire_mode(name,&file,FILE_READ_DATA,FILE_OPEN,0,0)) return -1;
@@ -1101,7 +1103,7 @@ int openat(int fd,const char *name,int flags,...)
         if(marked){NtClose(file);return marked<0?-1:fail(ELOOP);}
         return rt_attach(file,flags);
     }
-    if((flags&~(O_CLOEXEC|O_NOFOLLOW))!=O_DIRECTORY) return fail(EINVAL);
+    if((flags&~(O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK))!=O_DIRECTORY) return fail(EINVAL);
     HANDLE h;
     if(fd==AT_FDCWD){
         if(acquire_mode(name,&h,FILE_LIST_DIRECTORY|FILE_TRAVERSE,FILE_OPEN,FILE_DIRECTORY_FILE,0)) return -1;

@@ -200,7 +200,7 @@ static int attach(HANDLE h,int flags,int kind)
     int i=vacant(0);
     if(i<FDS){
         object_kind[i]=kind;
-        access_flags[i]=flags&(O_ACCMODE|O_APPEND);
+        access_flags[i]=flags&(O_ACCMODE|O_APPEND|(kind==RT_REGULAR?O_NONBLOCK:0));
         descriptor_flags[i]=flags&O_CLOEXEC?FD_CLOEXEC:0;
         files[i]=h;
         return i;
@@ -686,7 +686,7 @@ static int import_map(FdMap *map,ULONG length)
             continue;
         }
         if((LONG_PTR)h<=0 || ((ULONG_PTR)h&3) || (unsigned)map->fd[i].file>1 ||
-           (map->fd[i].access&~(O_ACCMODE|O_APPEND))) return -1;
+           (map->fd[i].access&~(O_ACCMODE|O_APPEND|(map->fd[i].file==RT_REGULAR?O_NONBLOCK:0)))) return -1;
         for(int j=0;j<i;j++) if(files[j]==h) return -1;
         struct { BOOLEAN inherit,protect; } attr;
         if(NtQueryObject(h,(OBJECT_INFORMATION_CLASS)4,&attr,sizeof attr,NULL)<0 ||

@@ -278,6 +278,15 @@ int main(int argc,char **argv)
     CHECK(access(".",8)<0 && errno==EINVAL);
     CHECK(access("..",R_OK)<0 && errno==EACCES);
     CHECK(access("nixspan-not-present",F_OK)<0 && errno==ENOENT);
+    int disk=open("nonblocking",O_WRONLY|O_CREAT|O_EXCL|O_NONBLOCK,0600);
+    CHECK(disk>=0 && fcntl(disk,F_GETFL)==(O_WRONLY|O_NONBLOCK));
+    CHECK(write(disk,"x",1)==1 && !close(disk));
+    disk=openat(AT_FDCWD,"nonblocking",O_RDONLY|O_NOFOLLOW|O_NONBLOCK);
+    char value;
+    CHECK(disk>=0 && fcntl(disk,F_GETFL)==O_NONBLOCK && read(disk,&value,1)==1 && value=='x');
+    CHECK(!close(disk) && !unlink("nonblocking"));
+    CHECK(open("nonblocking",O_WRONLY|O_CREAT|O_NONBLOCK|0x40000000,0600)<0 && errno==EINVAL);
+    CHECK(access("nonblocking",F_OK)<0 && errno==ENOENT);
     CHECK(setuid(0)<0 && errno==EPERM && setgid(0)<0 && errno==EPERM);
     CHECK(fchmod(0,0600)<0 && errno==ENOTSUP);
     setgrent();

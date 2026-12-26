@@ -10,7 +10,6 @@
 #define PACKAGE_BUGREPORT "bug-coreutils@gnu.org"
 #define HAVE_DECL_DIRFD 0
 #define O_NOCTTY 0
-#define O_NONBLOCK 0
 #define PENDING_OUTPUT_N_BYTES 0
 int fchdir(int);
 #define HAVE_DECL_TTYNAME 1

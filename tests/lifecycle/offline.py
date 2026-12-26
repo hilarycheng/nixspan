@@ -1,0 +1,81 @@
+"""Test pacman against a freshly unpacked release, with no host search path."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/cross'))
+from pair import verify
+
+
+def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90):
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() in ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
+    env.update(PATH='/bin', TERM='xterm-256color', LANG='C.UTF-8',
+               TMP=str(root / 'tmp'), TEMP=str(root / 'tmp'))
+    args = [root / 'bin' / (shell + '.exe')]
+    if interactive:
+        args.extend(['-N', '-i', '-C', 'source /etc/fish/nixspan.fish'])
+    elif shell == 'fish':
+        args.extend(['-N', '-P'])
+    result = subprocess.run([*args, '-c', command], cwd=root / 'home', input=b'', capture_output=True,
+                            env=env, timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW)
+    if result.returncode or expected not in result.stdout + result.stderr or result.stderr:
+        print(command, result.returncode, repr(result.stdout[-500:]), repr(result.stderr[:1200]), flush=True)
+        raise RuntimeError(command)
+    print('PASS', shell, command, flush=True)
+    return result.stdout
+
+
+def smoke(root):
+    base = run(root, 'pacman -Q', b'pacman 7.1.0-1')
+    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-1'))
+    run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
+    run(root, 'pacman -Sl', b'nixspan coreutils 9.7-1')
+    assert not (root / 'bin/ls.exe').exists()
+    run(root, 'pacman -S --noconfirm coreutils procps-ng htop telnet', b'installing htop')
+    run(root, 'ls -la /', b'bin')
+    run(root, 'top -b -n 1', b'Tasks:', shell='bash')
+    run(root, 'pacman -Qo /bin/ls.nx.dll', b'owned by coreutils')
+    run(root, 'pacman -S --noconfirm nixspan-tools', b'installing nixspan-tools', timeout=360)
+    run(root, 'pacman -Q', b'oh-my-fish', shell='bash')
+    run(root, 'pacman -Syu --noconfirm', b'nothing to do', shell='bash')
+    for path in (root / 'bin').glob('*.nx.dll'):
+        verify(path.with_name(path.name[:-7] + '.exe'), path)
+    for leaf in ('nxpool', 'nxworker', 'fish', 'bash', 'bash-native', 'pacman', 'git', 'ssh'):
+        assert (root / 'bin' / (leaf + '.exe')).is_file()
+    assert (root / 'usr/share/omf/repositories').is_file()
+    assert not (root / 'var/lib/pacman/db.lck').exists()
+    prompt = 'functions --details fish_prompt; fish_prompt; fish_right_prompt'
+    run(root, prompt, b'/usr/share/omf/themes/default/functions/fish_prompt.fish', interactive=True)
+    run(root, 'git init -q -b nixspan-test')
+    run(root, prompt, b'nixspan-test', interactive=True)
+    theme = root / 'home/.config/omf/theme'
+    theme.write_bytes(b'bobthefish\n')
+    run(root, prompt, b'nixspan-test', interactive=True)
+    run(root, 'set -g theme_display_git_untracked no; source /etc/fish/precreate.fish; ' + prompt,
+        b'nixspan-test', interactive=True)
+    theme.unlink()
+    run(root, 'pacman -R --noconfirm nixspan-tools')
+    run(root, 'pacman -R --noconfirm telnet')
+    assert not (root / 'bin/telnet.exe').exists() and not (root / 'ports/telnet.exe').exists()
+    run(root, 'pacman -S --noconfirm nixspan-tools')
+    print('PASS installed', len(list((root / 'bin').glob('*.nx.dll'))), 'verified pairs', flush=True)
+
+
+if __name__ == '__main__':
+    root = Path(sys.argv[1]).resolve(strict=True)
+    if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
+        sys.exit('Use a fresh isolated pooltest- installation under build')
+    try:
+        smoke(root)
+    finally:
+        for _ in range(120):
+            status = subprocess.run([root / 'bin/nxpool.exe', 'status'], cwd=root / 'tmp',
+                                    input=b'', capture_output=True, timeout=8)
+            if status.returncode == 125:
+                break
+            time.sleep(.1)
+        else:
+            raise AssertionError('Session pool did not shut down')

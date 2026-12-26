@@ -25,6 +25,11 @@ Full job control is not yet available.
 
 ## Get started
 
+With a prebuilt [offline package bundle](docs/offline-packages.md), extract the ZIP and open `fish.cmd`.
+Install the bundled tools with `pacman -S nixspan-tools` and restart Fish.
+
+### Developer shell
+
 Build the [Fish libraries](tests/README.md#fish-shell-checks) on Linux.
 Then [set up the Windows build tools](tests/README.md#upstream-sbase-checks)
 and finish the Fish build on Windows.

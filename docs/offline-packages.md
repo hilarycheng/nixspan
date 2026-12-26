@@ -1,0 +1,80 @@
+# Portable packages for Windows x64
+
+## Use the prebuilt installation
+
+Extract `nixspan-windows-x64.zip` into a new, short, local NTFS path owned by your Windows account.
+Open `fish.cmd` or `bash.cmd` from the extracted directory as an ordinary user.
+The base contains the Nixspan runtime, Fish, Bash and pacman.
+The archive includes a signed offline repository and the initial database.
+No compiler, network access or MSYS2 installation is required.
+
+List the available packages and select individual tools.
+
+```sh
+pacman -Sl
+pacman -S coreutils procps-ng htop telnet
+pacman -S git openssh oh-my-fish
+pacman -Q
+pacman -Qo /bin/ls.exe
+```
+
+Use `pacman -S nixspan-tools` to install the entire catalogue.
+Removing this metapackage leaves its dependencies installed.
+Remove individual packages with `pacman -R` after removing their dependents.
+Close active tools before upgrading or removing them.
+
+Restart Fish to load Oh My Fish. The default theme works offline.
+To select bobthefish, run the following and reopen Fish.
+
+```fish
+echo bobthefish > /home/.config/omf/theme
+```
+
+This portable Fish profile explicitly loads `/home/.config/fish/config.fish`.
+It uses `-N`, so avoid relying on universal variables.
+Keep personal themes under `/home/.config/omf`.
+Back up `home`, `etc/fstab` and `etc/nixspan.conf` before moving to a fresh base.
+
+## Scope
+
+Native commands pair a signed-package executable stub with a matching `.nx.dll`.
+Some commands start a separately packaged Windows console program under `ports`.
+The `ping` and `tar` bindings use Windows inbox programs.
+The coreutils and procps-ng packages contain selected commands.
+See the [coreutils recipe](../ports/coreutils/9.7/build.sh) for the exact list.
+The process view and signal targets reflect the current Nixspan session.
+Windows still checks the account token and file permissions.
+
+Pacman 7.1.0 and libalpm 16 run on the Nixspan SDK.
+The port confines changes to the current user's prefix.
+The synthetic UID remains 65534. Keep the installation private to your account.
+The repository architecture is `nixspan_x86_64_v1`.
+Nixspan checks Ed25519 proofs in `repo/proofs` for package and database files.
+Keep the proofs and configuration intact. External mirrors, hooks, install scripts and arbitrary local packages are disabled.
+A hash list only checks transfer integrity. Distribute the base through a trusted channel.
+
+Run `pacman -Syu` to refresh the bundled database and apply available local upgrades.
+This command never fetches a newer base.
+A locked installation target blocks the transaction before replacement.
+Power loss during an upgrade can still require a fresh extraction.
+Install a new base into an empty directory.
+
+## Assemble and verify
+
+Build the SDK, runtime, shells and clients on the Windows build host.
+Use the same signing key for pacman and the repository.
+Keep `build/signing/repository.pem` on the builder.
+The release uses Python 3.12 and the build host's OpenSSL CLI.
+From the project root, use new output directories for each run.
+
+```cmd
+python -B tools/packages/release.py build/pooltest-package --output build/releases
+python -B tests/lifecycle/release.py build/releases
+```
+
+The second command validates the checksums and extracts the actual ZIP into a disposable path containing spaces.
+It installs the catalogue through pacman and exercises Fish and Bash without host utilities on PATH.
+The suite also checks interactive Ctrl+C, package ownership, client loopback transfers and shell cleanup.
+The jq tests require the matching source archive on the build host.
+The separate `nixspan-bootstrap-packages.zip` contains the builder's signed base packages.
+End users only need `nixspan-windows-x64.zip`.

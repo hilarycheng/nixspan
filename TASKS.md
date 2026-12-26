@@ -6,15 +6,17 @@ workflow for Git, OpenSSH, tmux, CPython, Byobu, Oh My Fish (OMF), terminal
 editors and Zsh.
 
 Checked items record completed work. Unchecked items include remaining work
-and known limitations. Git and OpenSSH are installed directly in `nixspan_bin`.
-Packaging them through pacman remains part of the first milestone.
+and known limitations. The [offline package bundle](docs/offline-packages.md)
+installs Git and OpenSSH through pacman. The existing developer installation
+remains separate.
 
 ## 1. Bootstrap pacman and the package repository
 
-- [ ] Build upstream pacman and libalpm from pinned sources. Start with an
-      inventory of build tools, libraries and missing SDK calls. Include archive
-      handling, HTTPS downloads and package signature verification.
-- [ ] Use the existing host build tools to produce the first pacman package and
+- [x] Build upstream pacman 7.1.0 and libalpm 16 on the SDK. Verify the
+      signed local database and archives using the embedded public key.
+- [ ] Evaluate signed repository updates over HTTPS. The portable base
+      currently accepts only its local repository.
+- [x] Use the existing host build tools to produce the first pacman package and
       its dependencies. Provide a repeatable bootstrap for an empty prefix
       without requiring an installed Nixspan pacman.
 - [ ] Define a Nixspan repository and architecture identifier. Track SDK ABI
@@ -23,7 +25,7 @@ Packaging them through pacman remains part of the first milestone.
 - [ ] Add package recipes and a reproducible workflow using makepkg and repo-add.
       Generate signed packages and repository databases. Test rejection of
       untrusted signatures, altered archives and incomplete downloads.
-- [ ] Package each utility stub and its matching `.nx.dll` together. Verify the
+- [x] Package each utility stub and its matching `.nx.dll` together. Verify the
       pair before activation. Track ownership of shared libraries and data files.
 - [ ] Keep pacman configuration, keys, package database and cache inside the
       installation prefix. Preserve user configuration and custom `fstab` entries.
@@ -118,7 +120,7 @@ Packaging them through pacman remains part of the first milestone.
 
 ## 8. Oh My Fish
 
-- [ ] Package OMF and the bundled default and bobthefish themes. Preserve
+- [x] Package OMF and the bundled default and bobthefish themes. Preserve
       `/usr/share/omf/repositories` as a repository list file.
 - [ ] Verify theme discovery, index refresh, installation, switching, updates
       and removal with Nixspan Git. Keep user-installed themes separate from
@@ -144,19 +146,26 @@ Packaging them through pacman remains part of the first milestone.
 
 ## 11. Image optimization and compression utilities
 
-- [ ] Package pngcrush. Test lossless PNG optimization with transparency,
+- [x] Package pngcrush. Test lossless PNG optimization with transparency,
       palette images and metadata. Compare decoded pixels before and after.
 - [ ] Identify the intended jpegcrush upstream project and license before
       packaging it. Verify its CLI and whether it performs lossy or lossless
       compression. Do not silently substitute a different JPEG utility.
-- [ ] Package XZ Utils. Audit the existing xz console port and add missing
+- [x] Package XZ Utils. Audit the existing xz console port and add missing
       commands including unxz, xzcat and xzdec. Avoid conflicting xz owners.
-- [ ] Package the Brotli CLI and shared library. Test compression and
+- [x] Package the Brotli CLI and shared library. Test compression and
       decompression from files and standard streams.
-- [ ] Package Zstandard (zstd, unzstd, zstdcat and libzstd). Build it during
+- [x] Package Zstandard (zstd, unzstd, zstdcat and libzstd). Build it during
       pacman bootstrap if required for package archives.
-- [ ] Test XZ, Brotli and Zstandard with byte-for-byte round trips, pipelines
+- [x] Test XZ, Brotli and Zstandard with byte-for-byte round trips, pipelines
       in Fish and Bash, truncated input and paths containing spaces.
+
+## Additional packages
+
+- [x] Ship jq, pkgconf, pkg-config and the bzip2 command suite.
+      Run the upstream jq tests in both Fish and Bash.
+- [x] Ship curl, wget, ripgrep, telnet and nc. Verify client transfers on
+      loopback. Test Ctrl+C in top and htop in both shells.
 
 ## Additional package candidates
 
@@ -165,13 +174,13 @@ adding a recipe.
 
 | Priority | Packages | Use |
 | --- | --- | --- |
-| High | gawk, jq | Process text, logs and JSON in scripts |
-| High | GNU Make, pkgconf | Build packages and locate dependencies |
+| High | gawk | Process text, logs and JSON in scripts |
+| High | GNU Make | Build packages and locate dependencies |
 | High | rsync | Synchronize directories locally and over SSH |
 | Medium | fzf, fd | Search files and select commands interactively |
 | Medium | bash-completion, man-db, groff | Complete commands and read local manuals |
 | Medium | bc, dos2unix | Perform calculations and convert line endings |
-| Medium | bzip2, 7-Zip | Handle additional archive formats |
+| Medium | 7-Zip | Handle additional archive formats |
 
 Move any required build dependency into the milestone that first needs it.
 

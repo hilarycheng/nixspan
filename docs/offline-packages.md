@@ -216,6 +216,18 @@ The launcher checks Windows read and execute access at each invocation.
 Run `python -B tests/lifecycle/scripts.py build/pooltest-example` against a disposable Full installation.
 The test creates and removes private command fixtures there.
 
+## Bash resource queries and nested commands
+
+Run `bash -c 'ulimit -n; ulimit -u; ulimit -f'` from either launcher.
+The first value is the descriptor table size. The second reports the current Windows job's process limit.
+It includes the processes already in the job. Filesystem constraints still apply when Bash reports unlimited file size.
+This SDK only accepts unchanged limits through `setrlimit`.
+Separate Unix data and stack resource limits remain unsupported.
+
+An installed Bash can keep its own session when executing the same locked shell image.
+Nested scripts can therefore start tmux and reconnect after the launcher exits.
+The extra session data is private to that handoff. Ordinary command maps and worker messages retain their existing formats.
+
 ## Neovim
 
 The neovim package includes the SDK launcher, a Windows console build, LuaJIT, win32yank and seven Tree-sitter parsers.

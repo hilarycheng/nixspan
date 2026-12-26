@@ -32,6 +32,12 @@ def exercise(root, cwd, shell):
     output = '<two words>\n<--flag>\n<>\n<香港>\n'.encode()
     created = []
     try:
+        # Both launchers use a 16-process job for Bash. Report its real
+        # ceiling even in a nested interpreter. No limit can be raised.
+        run("bash -c 'ulimit -n; ulimit -Hn; ulimit -u; ulimit -Hu; ulimit -f'",
+            stdout=b'32\n32\n16\n16\nunlimited\n')
+        run("bash -c 'ulimit -n 33 2>/dev/null && exit 9; ulimit -n'", stdout=b'32\n')
+        run("bash -c 'ulimit -u 17 2>/dev/null && exit 9; ulimit -u'", stdout=b'16\n')
         for target in (installed, shadow):
             with target.open('xb') as f:
                 created.append(target)

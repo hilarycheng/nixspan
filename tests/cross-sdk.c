@@ -19,6 +19,7 @@
 #include <sync/pthread.h>
 #include <sys/file.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/time.h>
@@ -684,6 +685,22 @@ static int mapping_io(void)
     return 0;
 }
 
+static int resource_limits(void)
+{
+    struct rlimit r;
+    CHECK(!getrlimit(RLIMIT_NOFILE,&r) && r.rlim_cur==(rlim_t)sysconf(_SC_OPEN_MAX));
+    CHECK(r.rlim_cur==r.rlim_max && !setrlimit(RLIMIT_NOFILE,&r));
+    r.rlim_cur--;
+    CHECK(setrlimit(RLIMIT_NOFILE,&r)<0 && errno==ENOTSUP);
+    CHECK(!getrlimit(RLIMIT_NOFILE,&r) && r.rlim_cur==r.rlim_max);
+    CHECK(!getrlimit(RLIMIT_FSIZE,&r) && r.rlim_cur==RLIM_INFINITY && r.rlim_max==r.rlim_cur);
+    CHECK(!getrlimit(RLIMIT_NPROC,&r) && r.rlim_cur && r.rlim_max==r.rlim_cur);
+    CHECK(!setrlimit(RLIMIT_NPROC,&r));
+    CHECK(getrlimit(-1,&r)<0 && errno==ENOTSUP);
+    CHECK(getrlimit(RLIMIT_NOFILE,NULL)<0 && errno==EFAULT);
+    return 0;
+}
+
 static int repeated_io(void)
 {
     unsigned long before,after;
@@ -694,6 +711,7 @@ static int repeated_io(void)
     CHECK(!resource_counts(&before,&fds));
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
+        CHECK(!resource_limits());
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
         CHECK(!child_notifications() && !pipe_readiness() && !socket_flags() && !glob_paths() && !advisory_locks());
         CHECK(!sync_primitives() && !mapping_io() && !record_locks());

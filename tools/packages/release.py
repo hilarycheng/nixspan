@@ -20,7 +20,7 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-7'
+RUNTIME_VERSION = '1-8'
 # ABI compatibility is independent of the runtime package release.
 ABI = 'nixspan-sdk-abi=1'
 FISH = Path('ports/fish/4.9.3')
@@ -182,7 +182,7 @@ def bootstrap(prefix, work, packages, previous=None):
     extract(BUILD / 'bash/upstream/bash-5.3.tar.gz',
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
-    install('bash', '5.3.20-5', 'GNU Bash', 'GPL-3.0-or-later', {
+    install('bash', '5.3.20-6', 'GNU Bash', 'GPL-3.0-or-later', {
         'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',

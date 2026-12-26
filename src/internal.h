@@ -56,6 +56,7 @@ int rt_console_image(const char *,WCHAR *,struct stat *);
 int rt_lock_image(const char *,UNICODE_STRING *,UNICODE_STRING *,UNICODE_STRING *,int *);
 void rt_unlock_image(void);
 int rt_begin_transfer(UNICODE_STRING *,int,const char *);
+void rt_continue_shell(UNICODE_STRING *);
 void rt_end_transfer(void);
 void rt_drop_fds(void);
 int rt_inherit_fds(BOOLEAN enable);

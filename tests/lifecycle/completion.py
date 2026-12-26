@@ -16,6 +16,18 @@ def exercise(root):
         with term.stack:
             info = term.run('echo BASH ${BASH_COMPLETION_VERSINFO[*]}; complete -p -D')
             assert b'BASH 2 16 0' in info and b'_comp_complete_load' in info, info[-300:]
+            # A here-string adds a newline. The empty pipe fits exactly 4096
+            # bytes. A writer cannot wait for the same shell to start reading.
+            before = set((root / 'tmp').iterdir())
+            for size in (4095, 4096, 11523, 65536):
+                result = term.run(f"printf -v value '%0{size}d' 0; "
+                                  'IFS= read -r input <<<"$value"; '
+                                  'output=$(exec cat <<<"$value"); '
+                                  '[[ $input == "$value" && $output == "$value" ]] && '
+                                  'echo LENGTH-${#output}')
+                assert f'LENGTH-{size}'.encode() in result, result[-300:]
+            assert set((root / 'tmp').iterdir()) == before
+            print('PASS Bash here-string pipe boundary and temporary file cleanup', flush=True)
             for partial, expected in ((b'rsync --dry-ru', b'rsync --dry-run'),
                                       (b'curl --user-ag', b'curl --user-agent')):
                 term.write(partial + b'\t')

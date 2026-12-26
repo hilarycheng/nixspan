@@ -240,3 +240,28 @@ python -B tools/packages/preinstall.py build/releases-076
 
 The preinstallation check installs, queries and removes Python and Neovim before installing the complete catalogue.
 It runs the interpreter and editor checks again in the relocated full installation.
+
+## Session startup and foreground cancellation
+
+Build the runtime and shell archives first. Run these checks on the Windows builder.
+Use an isolated full installation under `build/pooltest-*`.
+
+```cmd
+llvm.cmd slow-start
+python -B tests/lifecycle/interrupt.py build/pooltest-full owners
+python -B tests/lifecycle/interrupt.py build/pooltest-full
+python -B tests/lifecycle/tmux.py build/pooltest-full
+```
+
+The first check builds separate test launchers under `build/clang/slow-start`.
+It delays the start of the real session daemon by 5.2 seconds.
+Fish and Bash each run a command in a fresh installation.
+The connection budget starts again after successful process creation.
+The handshake timeouts remain unchanged. The test delay never enters the packaged launchers.
+
+The owner test repeatedly interrupts two parallel Make recipes and runs Git in the same terminal.
+It checks both output locks, the exit status, worker turnover and idle handle counts.
+Windows notifies the pool when a helper's owner exits.
+The pool cancels that job through its existing handle and drains the callback before reusing the slot.
+Detached tmux servers retain their separate lifetime.
+Windows can still delay image loading and file release during cold startup.

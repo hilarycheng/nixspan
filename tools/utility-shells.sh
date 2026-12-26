@@ -3,7 +3,7 @@ utility_shells()(
     local obj=$out/obj/utility-shells native=$out/utility-shells
     mkdir -p "$obj" "$native"
     "${cc[@]}" /UNATIVE /Isrc /DNX_POOL_CLIENT /Fo"$obj/" /DNIXSPAN_CLIENTS src/bash-console.c src/win32-launch.c src/core/client-host.c
-    "${cc[@]}" /UNATIVE /Isrc /DNX_POOL_CLIENT /Fo"$obj/fish-pipe.obj" src/daemon/transport.c
+    "${cc[@]}" /UNATIVE /Isrc /DNX_POOL_CLIENT /Fo"$obj/fish-pipe.obj" "$@" src/daemon/transport.c
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /threads:1 /manifest:embed /manifestinput:tools/utf8.manifest \
         /out:"$native/bash.exe" "$obj/client-host.obj" "$obj/bash-console.obj" "$obj/win32-launch.obj" "$obj/fish-pipe.obj" \

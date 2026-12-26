@@ -1,12 +1,27 @@
 #include "core/tool-pair.h"
 
 static SRWLOCK clients_lock=SRWLOCK_INIT;
-static struct {
+typedef struct {
     HANDLE process,image,module,helpers,owner,server;
+    PTP_WAIT owner_wait;
     DWORD pid;
     BOOL tmux;
-} leases[64];
+} Lease;
+static Lease leases[64];
 static BYTE session_key[NX_KEY];
+
+/* A shell stage can die before the leased worker sees its interrupt.
+   Do not wait for the next pool refill to cancel the worker's whole job.
+   sweep() drains this callback before reusing either handle or slot. */
+static void CALLBACK owner_exited(PTP_CALLBACK_INSTANCE instance,void *context,
+                                  PTP_WAIT wait,TP_WAIT_RESULT result)
+{
+    (void)instance;
+    (void)wait;
+    Lease *lease=context;
+    if(result==WAIT_OBJECT_0 && WaitForSingleObject(lease->process,0)==WAIT_TIMEOUT)
+        TerminateJobObject(lease->helpers,125);
+}
 
 static void sweep(BOOL all)
 {
@@ -28,6 +43,12 @@ static void sweep(BOOL all)
             if(!leases[i].owner || WaitForSingleObject(leases[i].owner,0)==WAIT_TIMEOUT) continue;
             /* The caller died. Our membership check must not keep its job alive. */
             TerminateJobObject(leases[i].helpers,125);
+        }
+        if(leases[i].owner_wait){
+            SetThreadpoolWait(leases[i].owner_wait,NULL,NULL);
+            WaitForThreadpoolWaitCallbacks(leases[i].owner_wait,TRUE);
+            CloseThreadpoolWait(leases[i].owner_wait);
+            leases[i].owner_wait=NULL;
         }
         if(leases[i].owner) CloseHandle(leases[i].owner);
         leases[i].owner=NULL;
@@ -220,7 +241,10 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
             if(tmux) rights|=JOB_OBJECT_ASSIGN_PROCESS;
             if(helpers &&
                (!DuplicateHandle(self,c->job,self,&leases[i].helpers,rights,FALSE,0) ||
-                !DuplicateHandle(self,peer,self,&leases[i].owner,SYNCHRONIZE,FALSE,0))){
+                !DuplicateHandle(self,peer,self,&leases[i].owner,SYNCHRONIZE,FALSE,0) ||
+                (!tmux && !(leases[i].owner_wait=CreateThreadpoolWait(owner_exited,&leases[i],NULL))))){
+                if(leases[i].owner) CloseHandle(leases[i].owner);
+                leases[i].owner=NULL;
                 if(leases[i].helpers) CloseHandle(leases[i].helpers);
                 leases[i].helpers=NULL;
                 CloseHandle(leases[i].process);
@@ -231,6 +255,8 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
             leases[i].tmux=tmux;
             leases[i].image=exe;
             leases[i].module=lib;
+            /* A detached tmux server deliberately outlives its client. */
+            if(leases[i].owner_wait) SetThreadpoolWait(leases[i].owner_wait,leases[i].owner,NULL);
             exe=lib=NULL;
         }
         break;

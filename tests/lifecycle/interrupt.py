@@ -224,6 +224,36 @@ def interrupt_make(term):
           round((time.monotonic() - start) * 1000), 'ms', flush=True)
 
 
+def owner_cleanup(term):
+    """Reuse pool slots after normal exits and interrupted parallel jobs."""
+    def idle():
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            result = sp.run([term.root / 'bin/nxpool.exe', 'status'], cwd=term.cwd, env=term.env,
+                            input=b'', capture_output=True, timeout=5, check=True)
+            s = {k: int(v) for k, v in (field.split('=') for field in result.stdout.decode().split())}
+            if s['ready'] == s['capacity'] and not (s['active'] or s['running'] or s['starting']):
+                return s
+            time.sleep(.05)
+        raise AssertionError(s)
+
+    counts = []
+    for _ in range(5):
+        interrupt_make(term)
+        for name in ('one', 'two'):
+            (term.cwd / ('lock.' + name)).unlink()
+        for _ in range(16):
+            assert b'git version ' in term.run('git --version')
+        # One status request can itself reap finished leases.
+        idle()
+        counts.append(idle())
+    handles = [s['handles'] for s in counts]
+    assert counts[-1]['leased'] - counts[0]['leased'] >= 68, counts
+    assert handles[-1] <= handles[0] + 4, handles
+    assert all(s['errors'] == 0 for s in counts), counts
+    print('PASS', term.shell, 'owner cleanup, idle pool handle counts', handles, flush=True)
+
+
 def interrupt_rsync(term):
     src, dst = term.cwd / 'payload', term.cwd / 'partial'
     src.write_bytes(bytes(range(256)) * 8192)
@@ -262,12 +292,14 @@ def exercise(root, shell, tests):
             check(K.SetConsoleCtrlHandler(None, False))
         try:
             with term.stack:
+                if 'owners' in tests:
+                    owner_cleanup(term)
                 if 'make' in tests or (not tests and (root / 'bin/make.exe').exists()):
                     interrupt_make(term)
                 if 'rsync' in tests or (not tests and (root / 'bin/rsync.exe').exists()):
                     interrupt_rsync(term)
                 for name in tests or commands:
-                    if name in ("background", "make", "rsync"):
+                    if name in ("background", "make", "rsync", "owners"):
                         continue
                     if name == 'cat':
                         def cat_ready():

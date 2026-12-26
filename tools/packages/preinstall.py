@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
 from release import bundle, checksum
 sys.path.insert(0, str(HERE.parents[2] / 'tests/lifecycle'))
-from offline import run, ssh_prompt
+from offline import run, ssh_prompt, wait_for_pool
 import cpython
 import neovim
 
@@ -39,15 +39,7 @@ def installation(archive, work):
                 time.sleep(2)
             yield root
         finally:
-            for _ in range(240):
-                status = subprocess.run([root / 'bin/nxpool.exe', 'status'], cwd=root / 'tmp',
-                                        input=b'', capture_output=True, timeout=8)
-                if status.returncode == 125:
-                    time.sleep(.5)
-                    break
-                time.sleep(.1)
-            else:
-                raise RuntimeError('Session pool did not shut down')
+            wait_for_pool(root)
 
 
 def verify(root, manifest):

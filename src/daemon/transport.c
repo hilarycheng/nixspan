@@ -335,6 +335,9 @@ BOOL nx_session_start(const WCHAR *root,NxEndpoint *ep)
             if(ok) return TRUE;
         }else if(!launched && GetLastError()==ERROR_FILE_NOT_FOUND){
             if(!start_pool(root)) return FALSE;
+            /* The loader can block longer than the connection budget.
+               Give the new server its own window to accept a client. */
+            start=GetTickCount64();
             launched=TRUE;
         }
         /* 上一個 Pool 可能仍在關閉管道。 */

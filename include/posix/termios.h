@@ -37,13 +37,22 @@
 #define INPCK 0x10u
 #define ISTRIP 0x20u
 #define IXON 0x400u
+#ifndef IXANY
+#define IXANY 0x800u
+#endif
 #define CSIZE 0x30u
 #define CS8 0x30u
 #define PARENB 0x100u
 #define TCIFLUSH 0
+#define TCOFLUSH 1
+#define TCIOFLUSH 2
 int tcflush(int,int);
+int tcdrain(int);
+int tcsendbreak(int,int);
 #define TCOOFF 0
 #define TCOON 1
+#define TCIOFF 2
+#define TCION 3
 struct termios {
     tcflag_t c_iflag,c_oflag,c_cflag,c_lflag;
     cc_t c_cc[NCCS];

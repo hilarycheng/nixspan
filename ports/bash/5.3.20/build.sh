@@ -78,7 +78,7 @@ grep -Eq '^JOBS_O[[:space:]]*=[[:space:]]*jobs[.]o$' Makefile
 checks='-Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types'
 checks+=' -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast -Werror=pointer-integer-compare'
 checks+=' -Wno-error=incompatible-pointer-types-discards-qualifiers -Wno-parentheses'
-make -j1 -s bash.exe MAKEFILES="$recipe/rules.mk" CFLAGS="$CFLAGS $checks" \
+make -j"${NUMBER_OF_PROCESSORS:-1}" -s bash.exe MAKEFILES="$recipe/rules.mk" CFLAGS="$CFLAGS $checks" \
     BUILTINS_LIB=./builtins/libbuiltins.a GLOB_LIB=./lib/glob/libglob.a SHLIB_LIB=./lib/sh/libsh.a \
     READLINE_LIB=./lib/readline/libreadline.a HISTORY_LIB=./lib/readline/libhistory.a \
     TILDE_LIB=./lib/tilde/libtilde.a

@@ -21,10 +21,14 @@ def unpack(path, digest, target):
         tar.extractall(target, members=members, filter='data')
 
 
-def compile_client(work, archive, digest, directory, name):
+def compile_client(work, archive, digest, directory, name, *, lock=None):
     inputs = Path('build/win-tools-src')
     unpack(inputs / archive, digest, work)
     root = work / directory
+    if lock is not None:
+        # Some upstream source archives omit the generated lock file.
+        with (root / 'Cargo.lock').open('xb') as out:
+            out.write(lock.read_bytes())
     vendor, home = work / 'vendor', work / 'home'
     vendor.mkdir()
     home.mkdir()
@@ -37,6 +41,8 @@ def compile_client(work, archive, digest, directory, name):
         crate = inputs / (name + '-crates') / (base + '.crate')
         if not crate.is_file():
             crate = inputs / 'rg-crates' / (base + '.crate')
+        if not crate.is_file():
+            crate = inputs / 'fd-crates' / (base + '.crate')
         unpack(crate, pkg['checksum'], vendor)
         path = vendor / base
         files = {f.relative_to(path).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest()
@@ -48,14 +54,15 @@ def compile_client(work, archive, digest, directory, name):
                RUSTFLAGS='-C target-feature=+crt-static -C linker=lld-link.exe -C control-flow-guard=yes')
     subprocess.run(['cargo', 'build', '--locked', '--offline', '--release', '--bin', name],
                    check=True, cwd=root, env=env)
-    exe = root / 'target/release' / (name + '.exe')
-    subprocess.run([exe, '--version'], check=True)
-    dest = Path('build/clang/ports')
-    dest.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(exe, dest / exe.name)
-    shutil.copyfile(root / 'LICENSE-MIT', dest / (name + '-LICENSE'))
+    return root / 'target/release' / (name + '.exe')
 
 
 def build(archive, digest, directory, name):
     with tempfile.TemporaryDirectory(dir='build') as scratch:
-        compile_client(Path(scratch).resolve(), archive, digest, directory, name)
+        work = Path(scratch).resolve()
+        exe = compile_client(work, archive, digest, directory, name)
+        subprocess.run([exe, '--version'], check=True)
+        dest = Path('build/clang/ports')
+        dest.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(exe, dest / exe.name)
+        shutil.copyfile(work / directory / 'LICENSE-MIT', dest / (name + '-LICENSE'))

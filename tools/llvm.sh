@@ -465,6 +465,12 @@ case ${1:-all} in
     awk|awk-check) source ports/awk/20261106/build.sh ;;
     console-ports) source tools/console-ports.sh ;;
     utility-shells) source tools/utility-shells.sh; utility_shells ;;
+    slow-start)
+        source tools/utility-shells.sh
+        out=build/clang/slow-start
+        utility_shells /FItests/lifecycle/slow-start.h
+        python.exe -B tests/lifecycle/slow-start.py
+        ;;
     utils) runtime; source ports/utils/build.sh; utils ;;
     all) runtime; core; memory; filesystem; process; shell; libc ;;
     *) exit 2 ;;

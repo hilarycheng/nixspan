@@ -6,7 +6,25 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/cross'))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pair import verify
+from interrupt import in_use
+
+
+def wait_for_pool(root):
+    """Do not remove a disposable installation while its programs are exiting."""
+    images = [root / 'bin' / name for name in
+              ('nxpool.exe', 'nxworker.exe', 'bash-native.exe', 'bash.exe', 'fish.exe')]
+    deadline = time.monotonic() + 25
+    while time.monotonic() < deadline:
+        status = subprocess.run([images[0], 'status'], cwd=root / 'tmp',
+                                input=b'', capture_output=True, timeout=8)
+        if status.returncode == 125:
+            # The pipe can disappear before the last worker releases its image.
+            if not any(in_use(image) for image in images if image.exists()):
+                return
+        time.sleep(.1)
+    raise AssertionError('Session pool or shell is still in use')
 
 
 def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90):
@@ -43,7 +61,7 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base for item in (b'bash 5.3.20', b'fish 4.9.3', b'nixspan-runtime 1-5'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-4', b'fish 4.9.3-4', b'nixspan-runtime 1-6'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-2')
     assert not (root / 'bin/ls.exe').exists()
@@ -98,11 +116,4 @@ if __name__ == '__main__':
     try:
         smoke(root)
     finally:
-        for _ in range(120):
-            status = subprocess.run([root / 'bin/nxpool.exe', 'status'], cwd=root / 'tmp',
-                                    input=b'', capture_output=True, timeout=8)
-            if status.returncode == 125:
-                break
-            time.sleep(.1)
-        else:
-            raise AssertionError('Session pool did not shut down')
+        wait_for_pool(root)

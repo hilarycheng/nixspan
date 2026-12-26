@@ -60,6 +60,7 @@ def smoke(root):
         assert (root / 'bin' / (leaf + '.exe')).is_file()
     assert (root / 'usr/share/omf/repositories').is_file()
     assert not (root / 'var/lib/pacman/db.lck').exists()
+    run(root, 'set -gx SSH_CLIENT test; fish_prompt', b'@', interactive=True)
     prompt = 'functions --details fish_prompt; fish_prompt; fish_right_prompt'
     run(root, prompt, b'/usr/share/omf/themes/default/functions/fish_prompt.fish', interactive=True)
     run(root, 'git init -q -b nixspan-test')

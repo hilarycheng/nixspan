@@ -20,6 +20,12 @@ if len(sys.argv)==2:
 
 env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','USERNAME','SYSTEMDRIVE','COMSPEC')}
 env.update(TEMP=str(root/'tmp'), TMP=str(root/'tmp'), PATH='/bin', TERM='xterm-256color')
+profile=root/'home'/env['USERNAME']/'.config/htop/htoprc'
+original=profile.read_bytes() if profile.exists() else None
+def pool_status():
+    return sp.run([root/'bin/nxpool.exe','status'],env=env,cwd=root/'tmp',
+                  capture_output=True,timeout=5).returncode
+started_here=pool_status()==125
 K=c.WinDLL('kernel32',use_last_error=True)
 def check(ok):
     if not ok: raise c.WinError(c.get_last_error())
@@ -68,3 +74,15 @@ with open('CONIN$','r+b',buffering=0) as si, open('CONOUT$','wb',buffering=0) as
             check(K.GetConsoleMode(ih,c.byref(v)))
             print(sh,cmd,proc.returncode,msg,v.value,initial.value,flush=True)
             assert str(os.getpid()) in screen and 'python' in screen.lower() and proc.returncode==0 and v.value==initial.value
+            if original is None:
+                original=profile.read_bytes()
+                assert b'LeftCPUs' in original and b'PERCENT_MEM' in original
+            assert profile.read_bytes()==original
+
+if started_here:
+    for _ in range(60):
+        if pool_status()==125:
+            break
+        time.sleep(.1)
+    else:
+        raise AssertionError('Private console left a daemon running')

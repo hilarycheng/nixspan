@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include <direct.h>
 typedef unsigned uid_t,gid_t;
 struct passwd {char *pw_name,*pw_dir; uid_t pw_uid;};
 struct passwd *getpwnam(const char *),*getpwuid(uid_t);
@@ -42,13 +43,17 @@ static char *enter_ca_mode,*exit_ca_mode;
 
 #include <string.h>
 #include <stdio.h>
+#if defined(__MINGW32__) && defined(__clang__)
+#define vasprintf __mingw_vasprintf
+#endif
 static inline char *stpcpy(char *dst,const char *src){
     size_t n=strlen(src); memcpy(dst,src,n+1); return dst+n;
 }
-static inline char *strndup(const char *src,size_t max){
+static inline char *nx_strndup(const char *src,size_t max){
     size_t n=strnlen(src,max); char *dst=malloc(n+1);
     if(dst){memcpy(dst,src,n); dst[n]=0;} return dst;
 }
+#define strndup nx_strndup
 static inline char *strcasestr(const char *src,const char *part){
     size_t n=strlen(part);
     while(*src && _strnicmp(src,part,n)) ++src;
@@ -61,6 +66,7 @@ static inline int nx_unavailable(void){errno=ENOSYS;return -1;}
 #define fork() nx_unavailable()
 #define pipe(...) nx_unavailable()
 #define fcntl(...) nx_unavailable()
+#define dirfd(...) nx_unavailable()
 #define waitpid(...) nx_unavailable()
 #define WIFEXITED(s) 0
 #define WEXITSTATUS(s) (-1)

@@ -206,6 +206,10 @@ def catalogue(repo, work, include_downloads):
         **pairs(BUILD / 'nano', 'nano'),
         'usr/share/licenses/nano/COPYING': BUILD / 'nano/COPYING',
         'usr/share/licenses/nano/ncurses': BUILD / 'ncurses/COPYING'}, [ABI])
+    repo.add('bc', '1.07.1-1', 'GNU bc and dc calculators', 'GPL-3.0-or-later', {
+        **pairs(BUILD / 'bc', 'bc dc'),
+        'usr/share/licenses/bc/COPYING': BUILD / 'bc/COPYING',
+        'usr/share/licenses/bc/COPYING.LIB': BUILD / 'bc/COPYING.LIB'}, [ABI], ['dc'])
     repo.add('jq', '1.8.2-1', 'JSON command-line processor', 'MIT', {
         **pairs(BUILD / 'jq', 'jq'),
         'usr/share/licenses/jq/COPYING': BUILD / 'jq/COPYING',

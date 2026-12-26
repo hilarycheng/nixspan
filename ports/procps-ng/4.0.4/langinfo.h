@@ -1,2 +1,1 @@
-#define CODESET 1
-char *nl_langinfo(int);
+#include "../../../include/posix/langinfo.h"

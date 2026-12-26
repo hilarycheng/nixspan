@@ -30,6 +30,7 @@
 #define CLOCAL 0x800u
 #define ECHOE 0x10u
 #define NOFLSH 0x80u
+#define TOSTOP 0x100u
 #define ISIG 1u
 #define ECHOK 0x20u
 #define ECHONL 0x40u

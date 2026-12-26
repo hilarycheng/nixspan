@@ -3,6 +3,8 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <langinfo.h>
+#include <limits.h>
 #include <regex.h>
 #include <search.h>
 #include <setjmp.h>
@@ -53,8 +55,20 @@ static int addresses(void)
 static int wide(void)
 {
     CHECK(MB_CUR_MAX==1 && !iswalpha(0x9999));
+    CHECK(!strcmp(nl_langinfo(CODESET),"ANSI_X3.4-1968") && !*nl_langinfo(-1));
+    CHECK(!strcmp(localeconv()->decimal_point,".") && localeconv()->frac_digits==CHAR_MAX);
+    CHECK(!strcmp(nl_langinfo(MON_12),"December") && !strcmp(nl_langinfo(ABDAY_1),"Sun"));
     CHECK(!setlocale(LC_CTYPE,"unknown") && MB_CUR_MAX==1);
     CHECK(setlocale(LC_ALL,"C.UTF-8") && MB_CUR_MAX==4);
+    CHECK(!strcmp(nl_langinfo(CODESET),"UTF-8") && btowc('a')=='a');
+    CHECK(btowc(EOF)==WEOF && btowc(0xf0)==WEOF && wctob(0x9999)==EOF);
+    int made_tmp=!mkdir("tmp",0700);
+    CHECK(made_tmp || errno==EEXIST);
+    FILE *fp=tmpfile();
+    CHECK(fp && putwc(0x9999,fp)==0x9999 && fputwc(0x6e2f,fp)==0x6e2f);
+    CHECK(!fseek(fp,0,SEEK_SET) && getwc(fp)==0x9999 && fgetwc(fp)==0x6e2f);
+    CHECK(getwc(fp)==WEOF && !fclose(fp));
+    if(made_tmp) CHECK(!rmdir("tmp"));
     CHECK(wcwidth(0x9999)==2 && wcwidth(0x6e2f)==2 && wcwidth(0x301)==0);
     CHECK(wcwidth(0)==0 && wcwidth(27)==-1 && wcwidth(0xd800)==-1);
     const wchar_t label[]={0x9999,0x6e2f,'e',0x301,0,27};

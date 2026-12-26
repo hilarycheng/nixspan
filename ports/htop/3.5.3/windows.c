@@ -15,6 +15,15 @@ static Times previous[65];
 static double userLoad[65],kernelLoad[65];
 static char username[256];
 static struct passwd account={username,NULL,1};
+/* PDCurses disables ENABLE_PROCESSED_INPUT. Deliver ETX to htop's own
+   SIGINT handler on the input thread so it can restore the screen. */
+int nx_wgetch(WINDOW *window){
+    int key=wgetch(window);
+    if(key!=3) return key;
+    raise(SIGINT);
+    return ERR;
+}
+
 struct passwd *getpwuid(unsigned id){return id==1?&account:NULL;}
 struct passwd *getpwnam(const char *name){return _stricmp(name,username)?NULL:&account;}
 

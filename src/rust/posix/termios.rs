@@ -78,6 +78,12 @@ pub fn tcgetattr(f: impl AsRawFd) -> Result<Termios> {
         if unsafe { SetConsoleCtrlHandler(Some(control), TRUE) } == 0 {
             return Err(Error::EIO);
         }
+        // Windows can inherit an ignore-Ctrl+C flag from the launching host.
+        // Only an interactive console owner should opt back into delivery.
+        if unsafe { SetConsoleCtrlHandler(None, FALSE) } == 0 {
+            unsafe { SetConsoleCtrlHandler(Some(control), FALSE) };
+            return Err(Error::EIO);
+        }
         Ok(())
     }))?;
     let _guard = MODES.lock().unwrap();

@@ -128,6 +128,9 @@ int wmain(int argc,WCHAR **argv)
         if(!ns_arm_interrupt(child)) goto done;
         controller=child;
         if(!SetConsoleCtrlHandler(control,TRUE)) goto done;
+        /* An SSH or process-group launcher can leave Ctrl+C ignored even
+           after registration. Re-enable it only for the interactive owner. */
+        if(!SetConsoleCtrlHandler(NULL,FALSE)) goto done;
         DWORD vt=ENABLE_PROCESSED_OUTPUT|ENABLE_VIRTUAL_TERMINAL_PROCESSING;
         if(!SetConsoleMode(h[1],mode[1]|vt) || !SetConsoleMode(h[2],mode[2]|vt)) goto done;
     }

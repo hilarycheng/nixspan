@@ -1,0 +1,106 @@
+"""Create a second portable ZIP with the full offline catalogue installed."""
+import json
+from pathlib import Path
+import subprocess
+import time
+import sys
+from contextlib import contextmanager
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+
+HERE = Path(__file__).resolve()
+sys.path.insert(0, str(HERE.parent))
+from release import bundle, checksum
+sys.path.insert(0, str(HERE.parents[2] / 'tests/lifecycle'))
+from offline import run
+
+
+@contextmanager
+def installation(archive, work):
+    with TemporaryDirectory(dir='build', prefix='pooltest-zip ') as tmp:
+        root = Path(tmp).resolve()
+        archive.extractall(work)
+        for item in (work / 'nixspan').iterdir():
+            item.rename(root / item.name)
+        try:
+            # Probe only shell startup. Never retry a package transaction.
+            for attempt in range(3):
+                probe = subprocess.run([root / 'bin/fish.exe', '-N', '-P', '-c', 'true'],
+                                       cwd=root / 'home', input=b'', capture_output=True,
+                                       creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+                if not probe.returncode and not probe.stderr:
+                    break
+                if (attempt == 2 or probe.returncode != 125 or
+                        probe.stderr.strip() != b'nixspan: session daemon unavailable'):
+                    raise RuntimeError(probe)
+                print('Session daemon unavailable during startup probe, retrying', flush=True)
+                time.sleep(2)
+            yield root
+        finally:
+            for _ in range(240):
+                status = subprocess.run([root / 'bin/nxpool.exe', 'status'], cwd=root / 'tmp',
+                                        input=b'', capture_output=True, timeout=8)
+                if status.returncode == 125:
+                    time.sleep(.5)
+                    break
+                time.sleep(.1)
+            else:
+                raise RuntimeError('Session pool did not shut down')
+
+
+def verify(root, manifest):
+    expected = {name + ' ' + info['VERSION'] for key in ('base', 'packages')
+                for name, info in manifest[key].items()}
+    actual = set(run(root, 'pacman -Q').decode().splitlines())
+    if actual != expected:
+        raise ValueError(actual ^ expected)
+    images = {p.relative_to(root).as_posix().lower() for p in root.rglob('*')
+              if p.suffix.lower() in ('.exe', '.dll')}
+    if images != set(manifest['executables']):
+        raise ValueError(images ^ set(manifest['executables']))
+    print('PASS', len(actual), 'installed packages and', len(images), 'images', flush=True)
+
+
+def build(folder):
+    source = folder / 'nixspan-windows-x64.zip'
+    target = folder / 'nixspan-full-windows-x64.zip'
+    if target.exists() or folder.parent != Path.cwd() / 'build' or not folder.name.startswith('releases'):
+        raise ValueError('Use a completed release under build/releases* without an existing full ZIP')
+    hashes = {name: sha for sha, name in (line.split() for line in
+              (folder / 'SHA256SUMS').read_text().splitlines())}
+    if checksum(source) != hashes[source.name]:
+        raise ValueError(source)
+    with TemporaryDirectory(dir='build', prefix='pooltest-full ') as tmp:
+        work = Path(tmp).resolve()
+        with ZipFile(source) as archive, installation(archive, work) as root:
+            if checksum(root / 'manifest.json') != hashes['manifest.json']:
+                raise ValueError('Embedded manifest mismatch')
+            manifest = json.loads((root / 'manifest.json').read_bytes())
+            run(root, 'pacman -S --noconfirm nixspan-tools', b'installing nixspan-tools', timeout=360)
+            verify(root, manifest)
+            # Restore the original home and empty cache, logs and temporary directory.
+            for directory in ('home', 'tmp', 'var/log', 'var/cache'):
+                sub = root / directory
+                if sub.exists():
+                    sub.rename(work / directory.replace('/', '-'))
+                prefix = 'nixspan/' + directory + '/'
+                for item in archive.infolist():
+                    if item.filename.startswith(prefix):
+                        archive.extract(item, work)
+                (work / 'nixspan' / directory).rename(sub)
+            output = work / target.name
+            bundle(root, output, 'nixspan')
+        with ZipFile(output) as archive, installation(archive, work) as moved:
+            if archive.testzip() is not None:
+                raise ValueError('Invalid ZIP')
+            verify(moved, manifest)
+            run(moved, 'pacman -Syu --noconfirm', b'nothing to do', shell='bash')
+            run(moved, 'git --version', b'git version')
+            run(moved, 'tmux -V', b'tmux', shell='bash')
+            run(moved, 'functions --details fish_prompt', b'/usr/share/omf/', interactive=True)
+        output.rename(target)
+    print('PASS relocated full installation and cleanup')
+
+
+if __name__ == '__main__':
+    build(Path(sys.argv[1]).resolve(strict=True))

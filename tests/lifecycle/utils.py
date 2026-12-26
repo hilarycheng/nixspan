@@ -13,7 +13,9 @@ if not __debug__ or root.parent != Path.cwd()/'build' or not root.name.startswit
 phase = int(sys.argv[2])
 if phase not in range(1, 7):
     raise SystemExit('Expected phase 1 through 6')
-cwd = Path(tempfile.mkdtemp(dir=root/'tmp'))
+scratch = tempfile.TemporaryDirectory(dir=root/'tmp')
+atexit.register(scratch.cleanup)
+cwd = Path(scratch.name)
 env = {k: v for k, v in os.environ.items() if k.upper() in
        ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
 env.update(PATH='/bin', TERM='xterm-256color', TMP=str(cwd), TEMP=str(cwd))
@@ -33,7 +35,18 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
 # Keep the shared pool alive across separate shell invocations.
 owner = sp.Popen([*fish, 'echo ready > owner; read -l done'], stdin=sp.PIPE,
                  stdout=sp.DEVNULL, **options)
-atexit.register(owner.communicate, b'done\n', timeout=10)
+
+
+def shutdown():
+    try:
+        owner.communicate(b'done\n', timeout=10)
+    except sp.TimeoutExpired:
+        owner.kill()
+        owner.communicate()
+        raise
+
+
+atexit.register(shutdown)
 for _ in range(200):
     if (cwd/'owner').exists():
         break
@@ -65,9 +78,17 @@ if phase == 1:
     check('command clear --invalid', code=2)
     check('/bin/ps -ef', b'bash-native', bash=True)
     check(f'command kill -0 {os.getpid()}', code=1)
+    # The pool authenticates this launcher by its exact basename. Scope
+    # both procps commands to the direct children of this test process.
+    probe = root / 'bin/fish-pool.exe'
+    if not probe.exists():
+        with probe.open('xb') as target:
+            atexit.register(probe.unlink, missing_ok=True)
+            target.write(fish[0].read_bytes())
+    selector = f'-P {os.getpid()} -x fish-pool'
     for name in ['kill', 'pkill']:
         gate = cwd/name
-        proc = sp.Popen([root/'bin/fish-pool.exe', '-N', '-P', '-c', f'echo ready > {name}; read -l done'],
+        proc = sp.Popen([probe, '-N', '-P', '-c', f'echo ready > {name}; read -l done'],
                         stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE, **options)
         try:
             for _ in range(200):
@@ -76,12 +97,16 @@ if phase == 1:
                 time.sleep(.02)
             assert gate.exists()
             check(f'command kill -0 {proc.pid}')
-            assert check('command pgrep -x fish-pool').split() == [str(proc.pid).encode()]
-            check(f'command kill {proc.pid}' if name == 'kill' else 'command pkill -x fish-pool')
+            assert check(f'command pgrep {selector}').split() == [str(proc.pid).encode()]
+            check(f'command kill {proc.pid}' if name == 'kill' else f'command pkill {selector}')
             assert proc.wait(timeout=5) == 143
         finally:
-            if proc.poll() is None:
-                proc.communicate(b'done\n', timeout=5)
+            try:
+                proc.communicate(b'done\n' if proc.poll() is None else None, timeout=5)
+            except sp.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise
 
 if phase == 2:
     check('command which --version', b'GNU which v2.21')
@@ -275,3 +300,7 @@ if phase == 6:
         (cwd/'payload').write_bytes(b'changed')
         check(cmd+' -c list',b'FAILED',1)
         (cwd/'payload').write_bytes(raw)
+
+shutdown()
+atexit.unregister(shutdown)
+scratch.cleanup()

@@ -145,8 +145,8 @@ remains separate.
       embedded terminals, external jobs and headless execution.
 - [x] Run vi, nano, Vim and Neovim directly and inside tmux. Check resizing,
       keyboard input and UTF-8 saves on a custom NTFS mount with spaces.
-      The Windows console builds use the mapped working directory and relative paths.
-- [ ] Resolve custom absolute mount paths in Windows Vim and Neovim operands.
+- [x] Resolve custom absolute mount paths in Windows Vim and Neovim operands.
+      Test nested mounts, command literals and option termination in both shells.
 
 ## 10. Zsh
 

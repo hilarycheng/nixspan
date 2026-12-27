@@ -12,14 +12,14 @@ from offline import wait_for_pool
 from tmux import eventually, finish
 
 
-def command(root, here, shell, text):
+def command(root, here, shell, text, *, expected=0):
     args = [root / 'bin' / (shell + '.exe')]
     if shell == 'fish':
         args.extend(['-N', '-P'])
     proc = subprocess.run([*args, '-c', text], cwd=here, env=env_for(root, here),
                           input=b'', capture_output=True, timeout=35,
                           creationflags=subprocess.CREATE_NO_WINDOW)
-    if proc.returncode or proc.stderr:
+    if proc.returncode != expected or (not expected and proc.stderr):
         raise AssertionError((shell, text, proc.returncode, proc.stdout[:240], proc.stderr[:500]))
     return proc.stdout
 

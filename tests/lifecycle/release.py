@@ -95,6 +95,7 @@ def verify(root):
     run('neovim')
     run('vi')
     run('editor_mounts')
+    run('editor_paths')
     run('groff')
     run('mandb')
     run('manuals')

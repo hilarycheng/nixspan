@@ -685,6 +685,8 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
         console_path(installed,session.entry[0].base,wget?L"wget":L"curl") && !_wcsicmp(installed,path);
     BOOL nvim=!helpers && session.count && !_wcsicmp(leaf,L"\\nvim.exe") &&
         console_path(installed,session.entry[0].base,L"nvim") && !_wcsicmp(installed,path);
+    BOOL vim=!helpers && session.count && !_wcsicmp(leaf,L"\\vim.exe") &&
+        console_path(installed,session.entry[0].base,L"vim") && !_wcsicmp(installed,path);
     const WCHAR *roff=helpers?NULL:roff_tool(path,leaf);
     BOOL formatter=roff && !wcscmp(roff,L"groff");
     BOOL inbox=!external && ((curl && !download) || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe"));
@@ -705,11 +707,14 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
     WCHAR *download_env=NULL,*download_line=NULL;
     if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_WINDOWS_CUI,inbox)) goto done;
-    if(external || unpack || nvim || roff){
-        download_env=nvim?editor_environment(parent):roff?roff_environment(parent):console_environment(env);
-        download_line=console_arguments(line,java);
-        if(!download_env || !download_line) goto done;
-        env=download_env;
+    if(external || unpack || nvim || vim || roff){
+        if(!vim){
+            download_env=nvim?editor_environment(parent):roff?roff_environment(parent):console_environment(env);
+            if(!download_env) goto done;
+            env=download_env;
+        }
+        download_line=console_arguments(line,java,nvim || vim);
+        if(!download_line) goto done;
         line=download_line;
     }else if(download){
         download_env=download_environment(parent,env);

@@ -138,15 +138,59 @@ static WCHAR *roff_environment(const WCHAR *ports)
     return NULL;
 }
 
+/* A quoted editor operand can name an existing session mount. Choose
+   the longest component match, including an exact directory argument.
+   The mount parser has already rejected quotes in the Windows base. */
+static BOOL editor_prefix(const WCHAR **src,WCHAR **out,WCHAR *end)
+{
+    const WCHAR *s=*src;
+    if(*s!='/') return TRUE;
+    const NsMount *best=NULL;
+    size_t matched=0;
+    for(ULONG i=1;i<session.count;i++){
+        const NsMount *m=&session.entry[i];
+        size_t n=wcslen(m->key);
+        if(n>matched && !wcsncmp(m->key,s,n) && (ns_slash(s[n]) || s[n]=='"')){
+            best=m;
+            matched=n;
+        }
+    }
+    if(!best) return console_prefix(src,out,end);
+    /* Avoid Win32 aliases and ambiguous components that can change the
+       selected mount after the prefix was matched. Allow a final slash. */
+    const WCHAR *tail=s+matched;
+    while(*tail=='/'){
+        ++tail;
+        size_t n=wcscspn(tail,L"/\"\\:");
+        if((!n && tail[n]!='"') || (n && (tail[n-1]=='.' || tail[n-1]==' ')) ||
+           tail[n]=='\\' || tail[n]==':') return FALSE;
+        tail+=n;
+    }
+    if(*tail!='"') return FALSE;
+    *src=s+matched;
+    return copy_text(out,end,best->base,wcslen(best->base));
+}
+
+static BOOL editor_literal(const WCHAR *arg)
+{
+    static const WCHAR *const names[]={L"-c",L"--cmd",L"-T",L"-t",L"--servername",
+        L"--remote-expr",L"--remote-send",L"--server",L"--listen"};
+    for(unsigned i=0;i<ARRAYSIZE(names);i++){
+        size_t n=wcslen(names[i]);
+        if(!wcsncmp(arg,names[i],n) && arg[n]=='"') return TRUE;
+    }
+    return FALSE;
+}
+
 /* Both SDK argument packers quote every word, including empty strings.
    Preserve escapes, URLs and literal option text. Java properties can carry
    paths after '='. The executable is supplied separately. */
-static WCHAR *console_arguments(const WCHAR *line,BOOL java)
+static WCHAR *console_arguments(const WCHAR *line,BOOL java,BOOL editor)
 {
     WCHAR *buf=calloc(CLIENT_UNITS,sizeof(WCHAR));
     if(!buf) return NULL;
     WCHAR *out=buf,*end=buf+CLIENT_UNITS-1;
-    BOOL quoted=FALSE,property=FALSE;
+    BOOL quoted=FALSE,property=FALSE,options=TRUE,literal=FALSE;
     unsigned slashes=0;
     while(*line){
         WCHAR ch=*line++;
@@ -155,7 +199,12 @@ static WCHAR *console_arguments(const WCHAR *line,BOOL java)
         if(ch=='"' && !(slashes&1)){
             quoted=!quoted;
             property=quoted && java && !wcsncmp(line,L"-D",2);
-            if(quoted && !console_prefix(&line,&out,end)) goto fail;
+            if(quoted && editor){
+                if(literal) literal=FALSE;
+                else if(options && !wcsncmp(line,L"--\"",3)) options=FALSE;
+                else if(options && *line=='-') literal=editor_literal(line);
+                else if(!editor_prefix(&line,&out,end)) goto fail;
+            }else if(quoted && !console_prefix(&line,&out,end)) goto fail;
         }else if(ch=='=' && property){
             if(!console_prefix(&line,&out,end)) goto fail;
             property=FALSE;

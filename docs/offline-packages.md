@@ -240,7 +240,7 @@ GNU nano uses the SDK build of wide-character ncurses with built-in terminal des
 Use Ctrl+F to search, Ctrl+S to save and Ctrl+X to exit.
 The package omits nanorc configuration, syntax highlighting and translated messages.
 
-The `fd`, `fzf`, `dos2unix`, `7zip` and `vim` packages use Windows console clients.
+The `fd`, `fzf`, `dos2unix` and `7zip` packages use Windows console clients.
 Use relative paths or Windows paths with these tools.
 The `7z` command can create and extract 7z archives. This build omits the RAR decoder.
 Vim locates its console runtime under `ports/vim91` after relocation.
@@ -254,8 +254,12 @@ Use `git -c core.editor=vi commit` for one commit. To keep the choice in this re
 Type `i` to start editing. Press Escape, type `:wq` and press Enter to save.
 Use `:cq` to cancel the commit with a nonzero exit status.
 To recover edits from a swap, use `vi -r 'file name'`. Check the recovered text before saving.
-When using custom NTFS mounts, `vi` understands absolute paths such as `/projects/test file.txt`.
-Use `cd /projects` and a relative path with the Windows console editors.
+On a custom NTFS mount, use `vi '/projects/test file.txt'`, `vim` or `nvim` with the same operand.
+Fish 4.9.3-8 and Bash 5.3.20-8 translate complete mount operands for the bundled Windows editors.
+The longest matching mount wins. Keep each component explicit and use forward slashes.
+The launcher rejects ambiguous components such as `..` on these mounts.
+It leaves command strings like `-c /projects` alone. Editor commands and scripts use the editor's own path syntax.
+Relative paths still work after `cd /projects`. These changes leave other Windows console clients alone.
 
 Pacman 7.1.0 and libalpm 16 run on the Nixspan SDK.
 The port confines changes to the current user's prefix.

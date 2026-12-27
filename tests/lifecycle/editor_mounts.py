@@ -25,8 +25,7 @@ def exercise(root, cwd, project, editor, pane):
     start = 'tmux -L ' + label + ' '
     target = project / 'test file.txt'
     target.write_bytes(b'NXFIXTURE\n')
-    file = '/projects/test file.txt' if editor in ('vi', 'nano') else 'test file.txt'
-    launch = EDITORS[editor] + " '" + file + "'"
+    launch = EDITORS[editor] + " '/projects/test file.txt'"
     shell = 'bash' if pane else 'fish'
     dims = project / 'size'
     rows = 25 if pane else 26

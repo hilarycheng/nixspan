@@ -147,6 +147,7 @@ On Base, install the separate data package to pull in the reader automatically.
 ```sh
 pacman -S nixspan-man-pages
 mandb -q
+man 7 nixspan
 man ls
 man git-status
 man 1 echo
@@ -274,6 +275,37 @@ This command never fetches a newer base.
 A locked installation target blocks the transaction before replacement.
 Power loss during an upgrade can still require a fresh extraction.
 Install a new base into an empty directory.
+
+### Updating an existing offline catalogue
+
+Use a fresh installation unless the release notes explicitly support the installed version.
+Release 091 supports the package update from 090 Full. The four base packages are byte-identical.
+Keep a separate backup of the entire old installation before updating.
+Close all shells, editors and tmux sessions. Extract the new ZIP separately.
+Move the old `repo` directory aside. Copy the complete new `repo` directory into the old prefix.
+Never merge the two directories. Leave `etc`, `home`, `var` and the base launchers alone.
+Start one shell in the old installation and run `pacman -Syu`.
+Run `mandb -q` to refresh manual searches. Check `pacman -Q nixspan-man-pages` and `man 7 nixspan`.
+The embedded manifest describes the original ZIP. Query pacman for the installed versions.
+
+Pacman authenticates its existing sync database before it fetches the replacement.
+The builder retains the verified signature of the previous database alongside the new signatures.
+It never copies older proof directories. Skipping releases can leave the installed database without a matching proof.
+If verification fails, preserve the error and use a fresh extraction or the complete backup.
+Never delete a live lock or disable signature checks.
+
+Run the upgrade test against two compatible release folders on the Windows builder.
+It uses disposable copies. It checks both shells, file ownership, mount settings, cancellation and file locking.
+
+```cmd
+python -B tests/lifecycle/upgrade.py build/releases-090 build/releases-091
+python -B tests/lifecycle/pacman.py build/pooltest-base-091 --packaged
+```
+
+The second test requires the builder's signing setup and OpenSSL on its build PATH.
+It tests dependency conflicts, existing files, locked readers, corrupted archives and untrusted signatures.
+The session can briefly retain a file lock after a shell exits.
+Wait for the old session to close before replacing its tools.
 
 ## Assemble and verify
 

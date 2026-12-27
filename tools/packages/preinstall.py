@@ -111,6 +111,8 @@ def build(folder):
             if 'nixspan-man-pages' in manifest['packages']:
                 run(moved, 'man -w 1fish echo', b'/usr/share/man/man1/echo.1fish')
                 run(moved, 'whatis ls', b'list directory contents', shell='bash')
+                if manifest['packages']['nixspan-man-pages']['VERSION'] != '1-1':
+                    run(moved, 'man -w 7 nixspan', b'/usr/share/man/man7/nixspan.7')
             if 'neovim' in manifest['packages']:
                 neovim.smoke(moved)
             if 'vi' in manifest['packages']:

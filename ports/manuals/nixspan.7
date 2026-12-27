@@ -1,0 +1,71 @@
+.TH NIXSPAN 7 "Nixspan" "Nixspan" "User Guide"
+.SH NAME
+nixspan \- portable shell and offline packages for Windows
+.SH STARTING A SHELL
+Extract the complete ZIP to a short, private NTFS path.
+Start
+.B fish.cmd
+or
+.B bash.cmd
+as the Windows user who owns the directory.
+Both shells use the same installed packages and home directory.
+Exit the shell to end your session.
+.SH PACKAGES
+Use pacman to list the local catalogue, install tools and check file ownership.
+.PP
+.EX
+pacman \-Sl
+pacman \-S coreutils git openssh
+pacman \-Q
+pacman \-Qo /bin/ls.exe
+.EE
+.PP
+Install
+.B nixspan-tools
+to get the entire catalogue.
+Restart Fish after installing Oh My Fish.
+Run
+.B mandb \-q
+after changing manuals to refresh keyword search.
+.SH UPDATES
+Use a fresh directory for a new base.
+Back up your home directory and mount settings first.
+Only replace the repository if the release notes explicitly support your installed version.
+Close other sessions and stop programs that use the files being replaced.
+.PP
+.EX
+pacman \-Syu
+mandb \-q
+.EE
+.PP
+Pacman checks signatures and updates installed packages from the bundled repository.
+It does not download a new base or contact external mirrors.
+Keep the complete repository and its proofs together.
+.SH FILES
+.TP
+.I /home
+Personal files and shell settings.
+.TP
+.I /etc/fstab
+Additional mounts for this installation.
+Restart all sessions after editing this file.
+.TP
+.I /etc/nixspan.conf
+Installation settings.
+.TP
+.I /etc/pacman.conf
+Fixed configuration for the signed local repository.
+.TP
+.I /repo
+Package archives, catalogue and signature proofs.
+.TP
+.I /var/lib/pacman
+Installed package records and the local copy of the catalogue.
+.TP
+.I /var/cache/pacman/pkg
+Downloaded package archives for this installation.
+.SH SEE ALSO
+.BR bash (1),
+.BR fish (1),
+.BR man (1),
+.BR mandb (8)

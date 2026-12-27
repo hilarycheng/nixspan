@@ -17,7 +17,7 @@ def check(root, shell):
         ('1', 'curl wget file tree gawk pkgconf bc dc python fd fzf bzip2 dos2unix'),
         ('1fish', 'echo'),
         ('5', 'ssh_config gitignore magic rsyncd.conf nanorc pc'),
-        ('7', 'gitcli gittutorial'),
+        ('7', 'gitcli gittutorial nixspan'),
     ):
         pages = run(root, f'man -w {section} {names}', shell=shell).decode().splitlines()
         for name in names.split():
@@ -31,10 +31,12 @@ def check(root, shell):
         ('htop', b'process viewer'),
         ('ssh', b'OpenSSH'),
         ('curl', b'transfer'),
+        ('7 nixspan', b'offline packages for Windows'),
     ):
         output = run(root, 'man ' + name, shell=shell)
         assert text.lower() in output.lower(), (name, output[:350])
     run(root, 'whatis ls', b'list directory contents', shell=shell)
+    run(root, 'whatis nixspan', b'offline packages for Windows', shell=shell)
     run(root, 'apropos git-status', b'git-status', shell=shell)
     run(root, 'man -f top', b'top', shell=shell)
     # Complex tables and long examples can produce layout diagnostics.

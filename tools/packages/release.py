@@ -438,8 +438,9 @@ def finish_catalogue(repo, work, include_downloads):
     for page in ('man1/ls.1', 'man1/git.1', 'man1/echo.1fish', 'man5/ssh_config.5', 'man7/gitcli.7'):
         if not (pages / 'man' / page).is_file():
             raise ValueError('Missing command manual ' + page)
-    repo.add('nixspan-man-pages', '1-1', 'Offline command manuals for Nixspan', 'custom',
-             tree(pages, 'usr/share'), [ABI, 'man-db'])
+    repo.add('nixspan-man-pages', '1-2', 'Offline command manuals for Nixspan', 'custom',
+             {**tree(pages, 'usr/share'), 'usr/share/man/man7/nixspan.7': Path('ports/manuals/nixspan.7')},
+             [ABI, 'man-db'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
     actual = {key[4:-4] for key in repo.owners if key.startswith('bin/') and key.endswith('.exe')}
     if not include_downloads:

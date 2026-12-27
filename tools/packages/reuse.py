@@ -23,9 +23,13 @@ def verified(path, key):
     return digest.hexdigest(), proof
 
 
-def records(path, key):
+def records(path, key, previous_proofs=None):
     database = path / 'nixspan.db'
-    verified(database, key)
+    _, proof = verified(database, key)
+    # The client authenticates its installed sync DB before fetching the new one.
+    # Carry just that verified proof across a complete repository replacement.
+    if previous_proofs is not None:
+        shutil.copyfile(proof, previous_proofs / proof.name)
     with tarfile.open(database) as tar:
         for item in tar:
             if item.isdir():
@@ -59,7 +63,7 @@ def reuse(source, repo, work, replace, prefix=None, *, abi=None):
     cache /= folder
     signatures = repo.path / 'proofs'
     signatures.mkdir(exist_ok=True)
-    for record in records(cache, repo.key):
+    for record in records(cache, repo.key, None if base else signatures):
         name = record['NAME']
         if name in replace:
             continue

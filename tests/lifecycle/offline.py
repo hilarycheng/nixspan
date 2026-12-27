@@ -86,8 +86,10 @@ def smoke(root):
     for page in ('ls.1', 'git.1', 'echo.1', 'echo.1fish'):
         run(root, 'pacman -Qo /usr/share/man/man1/' + page, b'owned by nixspan-man-pages')
     run(root, 'man -w git-status', b'/usr/share/man/man1/git-status.1')
+    run(root, 'pacman -Qo /usr/share/man/man7/nixspan.7', b'owned by nixspan-man-pages')
     run(root, 'pacman -R --noconfirm nixspan-man-pages', b'removing nixspan-man-pages')
     assert not (root / 'usr/share/man/man1/ls.1').exists()
+    assert not (root / 'usr/share/man/man7/nixspan.7').exists()
     assert (root / 'usr/share/man/man1/groff.1').exists()
     run(root, 'pacman -R --noconfirm man-db', b'removing man-db')
     for path in ('bin/man', 'bin/man-db.exe', 'bin/mandb.nx.dll', 'etc/man_db.conf', 'usr/share/man/man1/man.1'):

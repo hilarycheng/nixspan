@@ -22,6 +22,7 @@ Install terminal Vim and its console runtime
 Read manuals and refresh keyword search after package changes
     pacman -S nixspan-man-pages
     mandb -q
+    man 7 nixspan
     man groff
     man ls
     man git-status

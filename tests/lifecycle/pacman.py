@@ -5,19 +5,22 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import time
+import tarfile
 from tempfile import TemporaryDirectory
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/packages'))
+from offline import wait_for_pool
+from pair import verify
+from reuse import records, verified
 from store import Repository
 from sign import prepare, sign
 
 CONFIG = Path('ports/pacman/7.1.0/pacman.conf')
 KEY = Path('build/signing')
-BIN = Path('build/clang')
 
 
-def fixture(root, source):
+def fixture(root, source, packaged):
     for sub in ('tmp', 'home', 'bin', 'etc/fish', 'ports', 'repo', 'var/lib/pacman',
                 'var/log', 'var/cache/pacman/pkg', 'usr/share/libalpm/hooks', 'etc/pacman.d/hooks'):
         (root / sub).mkdir(parents=True, exist_ok=True)
@@ -25,12 +28,34 @@ def fixture(root, source):
         shutil.copyfile(source / 'bin' / name, root / 'bin' / name)
     for name in ('etc/fstab', 'etc/nixspan.conf', 'etc/fish/precreate.fish'):
         shutil.copyfile(source / name, root / name)
+    pacman = source / 'bin' if packaged else Path('build/pacman')
+    verify(pacman / 'pacman.exe', pacman / 'pacman.nx.dll')
     for name in ('pacman.exe', 'pacman.nx.dll'):
-        shutil.copyfile(Path('build/pacman') / name, root / 'bin' / name)
+        shutil.copyfile(pacman / name, root / 'bin' / name)
     shutil.copyfile(CONFIG, root / 'etc/pacman.conf')
+    if not packaged:
+        return Path('build/clang/utils')
+
+    # Use only signed inputs when the native build cache has been removed.
+    repo = source / 'repo'
+    record, = [item for item in records(repo, KEY) if item['NAME'] == 'util-linux']
+    archive = repo / record['FILENAME']
+    if verified(archive, KEY)[0] != record['SHA256SUM']:
+        raise ValueError(archive)
+    inputs = root / 'fixture'
+    inputs.mkdir()
+    with tarfile.open(archive) as files:
+        for name in ('rev.exe', 'rev.nx.dll'):
+            member = files.getmember('bin/' + name)
+            if not member.isfile():
+                raise ValueError(name)
+            with files.extractfile(member) as image:
+                (inputs / name).write_bytes(image.read())
+    verify(inputs / 'rev.exe', inputs / 'rev.nx.dll')
+    return inputs
 
 
-def exercise(root, shell):
+def exercise(root, shell, images):
     env = {k: v for k, v in os.environ.items()
            if k.upper() in ('SYSTEMROOT', 'WINDIR', 'SYSTEMDRIVE', 'USERNAME', 'COMSPEC')}
     env.update(PATH='/bin', TERM='xterm-256color', TMP=str(root / 'tmp'), TEMP=str(root / 'tmp'))
@@ -56,7 +81,7 @@ def exercise(root, shell):
         store = Repository(root / 'repo', KEY)
         base = store.add('trial-data', version, 'Test dependency', 'MIT', {'usr/share/trial/data': data})
         target = store.add('trial', version, 'Test utility', 'GPL-2.0-or-later',
-                           {'bin/rev' + ext: BIN / 'utils' / ('rev' + ext) for ext in ('.exe', '.nx.dll')},
+                           {'bin/rev' + ext: images / ('rev' + ext) for ext in ('.exe', '.nx.dll')},
                            ['trial-data=' + version])
         return store.database(), base, target
 
@@ -116,6 +141,7 @@ def exercise(root, shell):
     db, _, package = publish('2')
     # A reader that denies delete sharing must block the whole upgrade.
     # In particular, the dependency must not be replaced first.
+    wait_for_pool(root)
     with (root / 'bin/rev.nx.dll').open('rb') as reader:
         original = reader.read()
         check('pacman -Syu --noconfirm', b'rev.nx.dll', True)
@@ -123,10 +149,14 @@ def exercise(root, shell):
         assert (root / 'bin/rev.nx.dll').read_bytes() == original
         check('pacman -Q trial', b'trial 1.0-1')
         check('echo abc | rev', b'cba')
+    # The one-shot shell can exit before its session releases the image.
+    # Test recovery after both the reader and that session have closed.
+    wait_for_pool(root)
     check('pacman -Syu --noconfirm', b'upgrading trial')
     assert artifact.read_bytes() == b'2'
     check('pacman -Q trial', b'trial 1.0-2')
     check('echo cba | rev', b'abc')
+    wait_for_pool(root)
     check('pacman -R --noconfirm trial trial-data', b'removing trial')
     assert not any(p.exists() for p in (installed, root / 'bin/rev.nx.dll', artifact, lock))
     assert (root / 'etc/fstab').read_bytes() == fstab and not list(root.rglob('.nixspan-*'))
@@ -134,20 +164,13 @@ def exercise(root, shell):
 
 
 if __name__ == '__main__':
-    if not __debug__:
-        sys.exit('Requires assertions')
+    if not __debug__ or len(sys.argv) < 2 or sys.argv[2:] not in ([], ['--packaged']):
+        sys.exit('Use a test prefix and optionally --packaged with assertions enabled')
     for name in ('fish', 'bash'):
         with TemporaryDirectory(prefix='pooltest-pm-', dir='build') as folder:
             target = Path(folder).resolve()
-            fixture(target, Path(sys.argv[1]))
+            images = fixture(target, Path(sys.argv[1]), '--packaged' in sys.argv[2:])
             try:
-                exercise(target, name)
+                exercise(target, name, images)
             finally:
-                for _ in range(120):
-                    status = subprocess.run([target / 'bin/nxpool.exe', 'status'], cwd=target / 'tmp',
-                                            input=b'', capture_output=True, timeout=5)
-                    if status.returncode == 125:
-                        break
-                    time.sleep(.1)
-                else:
-                    raise AssertionError('Test pool did not shut down')
+                wait_for_pool(target)

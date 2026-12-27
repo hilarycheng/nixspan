@@ -27,12 +27,15 @@ remains separate.
       untrusted signatures, altered archives and incomplete downloads.
 - [x] Package each utility stub and its matching `.nx.dll` together. Verify the
       pair before activation. Track ownership of shared libraries and data files.
-- [ ] Keep pacman configuration, keys, package database and cache inside the
-      installation prefix. Preserve user configuration and custom `fstab` entries.
+- [x] Keep pacman configuration, public key, database and cache in the installation prefix.
+      Verify user settings and custom `fstab` entries after a signed repository update.
+      Release 091 tests both shells against 090 Full. Private keys stay on the builder.
 - [ ] Test a local repository with `pacman -S`, `-Q`, `-Qo`, `-Syu` and `-R`.
       Cover dependencies, conflicts, concurrent transactions, interrupted
       upgrades and files locked by active workers. Verify recovery leaves a
       usable installation with matching binaries and database records.
+      Release 091 covers conflicts, active readers, competing transactions and cancellation before commit.
+      Abrupt termination during extraction still needs recovery testing.
 
 ## 2. Extend the SDK as packages require it
 

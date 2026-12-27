@@ -701,6 +701,25 @@ static int resource_limits(void)
     return 0;
 }
 
+static int replace_open_file(void)
+{
+    int dir=open(".",O_DIRECTORY);
+    int old=open("replace-dst",O_CREAT|O_EXCL|O_RDWR,0600);
+    int src=open("replace-src",O_CREAT|O_EXCL|O_RDWR,0600);
+    CHECK(dir>=0 && old>=0 && src>=0);
+    CHECK(write(old,"old",3)==3 && write(src,"new",3)==3);
+    CHECK(!renameat(dir,"replace-src",dir,"replace-dst"));
+    CHECK(access("replace-src",F_OK)<0 && errno==ENOENT);
+    int now=open("replace-dst",O_RDONLY);
+    char buf[3];
+    CHECK(now>=0 && read(now,buf,3)==3 && !memcmp(buf,"new",3));
+    CHECK(lseek(old,0,SEEK_SET)==0 && read(old,buf,3)==3 && !memcmp(buf,"old",3));
+    CHECK(write(src,"+",1)==1 && read(now,buf,1)==1 && buf[0]=='+');
+    CHECK(!close(now) && !close(old) && !close(src) && !close(dir));
+    CHECK(!unlink("replace-dst"));
+    return 0;
+}
+
 static int repeated_io(void)
 {
     unsigned long before,after;
@@ -711,7 +730,7 @@ static int repeated_io(void)
     CHECK(!resource_counts(&before,&fds));
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
-        CHECK(!resource_limits());
+        CHECK(!resource_limits() && !replace_open_file());
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
         CHECK(!child_notifications() && !pipe_readiness() && !socket_flags() && !glob_paths() && !advisory_locks());
         CHECK(!sync_primitives() && !mapping_io() && !record_locks());
@@ -857,6 +876,7 @@ static int checked_strings(void)
     CHECK(strncat(out,"cdef",2)==out && !strcmp(out,"abcd") && out[5]=='!');
     CHECK(strncpy(out,"e",5)==out && !memcmp(out,"e\0\0\0\0!",6));
     CHECK(sprintf(out,"%s%d","xy",42)==4 && !strcmp(out,"xy42") && out[5]=='!');
+    CHECK((sprintf)(out,"%s%d","ab",23)==4 && !strcmp(out,"ab23") && out[5]=='!');
     char *formatted;
     CHECK(asprintf(&formatted,"%s%d","xy",42)==4 && !strcmp(formatted,"xy42"));
     free(formatted);
@@ -867,13 +887,16 @@ static int checked_strings(void)
     wchar_t dst[3];
     CHECK(wcscpy(dst,L"xy")==dst && !wcsncmp(dst,L"xz",1) && wcscoll(dst,L"xz")<0);
     CHECK(wmemchr(dst,'y',3)==dst+1 && wctob(0x9999)==-1);
+    CHECK(wcscat(dst,L"")==dst && !wcscmp(dst,L"xy"));
+    dst[1]=0;
+    CHECK(wcscat(dst,L"\x6e2f")==dst && !wcscmp(dst,L"x\x6e2f"));
     wchar_t word[6]={1,2,3,4,5,6};
     CHECK(wcsncpy(word,L"xy",4)==word && !wmemcmp(word,L"xy\0",4) && word[4]==5);
     CHECK(wcsncpy(word,L"abcdef",4)==word && word[4]==5 && word[5]==6);
     CHECK(wmemmove(word+1,word,4)==word+1 && !wmemcmp(word,L"aabcd",5));
     CHECK(wmemmove(word,word+1,4)==word && !wmemcmp(word,L"abcd",4));
     CHECK(wmemcmp(L"\0\x100",L"\0\xff",2)>0 && wmemcmp(L"b",L"c",0)==0);
-    for(int kind=0;kind<5;kind++){
+    for(int kind=0;kind<8;kind++){
         pid_t pid=fork();
         CHECK(pid>=0);
         if(!pid){
@@ -882,13 +905,16 @@ static int checked_strings(void)
             else if(kind==1) strncpy(tiny,"a",3);
             else if(kind==2){tiny[0]=0;strcat(tiny,"ab");}
             else if(kind==3) sprintf(tiny,"%s","ab");
-            else wcscpy(dst,L"xyz");
+            else if(kind==4) (sprintf)(tiny,"%s","ab");
+            else if(kind==5) wcscpy(dst,L"xyz");
+            else if(kind==6) wcscat(dst,L"z");
+            else {dst[2]='z';wcscat(dst,L"");}
             _exit(1);
         }
         int status;
         CHECK(wait(&status)==pid && WIFEXITED(status) && WEXITSTATUS(status)==134);
     }
-    puts("PASS bounded strings and five refused overflows");
+    puts("PASS bounded strings and eight refused overflows");
     return 0;
 }
 
@@ -1004,6 +1030,10 @@ static int search_tree(void)
 int main(int argc,char **argv)
 {
     CHECK(argc>=1 && argv[0] && sizeof(long)==4 && sizeof(void *)==8);
+    const char *program=argv[0];
+    for(const char *part=program;*part;part++)
+        if(*part=='/' || *part=='\\') program=part+1;
+    CHECK(!strcmp(getprogname(),program));
     CHECK(!search_tree());
     volatile int steps=0;
     switch(setjmp(basic)){

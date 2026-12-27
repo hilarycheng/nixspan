@@ -35,6 +35,8 @@ wchar_t *wmemcpy(wchar_t *restrict,const wchar_t *restrict,size_t);
 wint_t btowc(int);
 int wctob(wint_t);
 wchar_t *nx_wcscpy(wchar_t *,size_t,const wchar_t *);
+wchar_t *nx_wcscat(wchar_t *,size_t,const wchar_t *);
+#define wcscat(d,s) nx_wcscat((d),__builtin_object_size((d),1),(s))
 #define wcscpy(d,s) nx_wcscpy((d),__builtin_object_size((d),1),(s))
 
 struct nx_stream;

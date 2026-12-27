@@ -21,7 +21,7 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-8'
+RUNTIME_VERSION = '1-9'
 # ABI compatibility is independent of the runtime package release.
 ABI = 'nixspan-sdk-abi=1'
 FISH = Path('ports/fish/4.9.3')
@@ -391,6 +391,14 @@ def finish_catalogue(repo, work, include_downloads):
         **pairs(UTILS, commands),
         **tree(roff / 'ports', 'ports'),
         **tree(roff / 'usr', 'usr')}, [ABI, 'bash>=5.3.20-7', 'fish>=4.9.3-6'])
+    manuals = BUILD / 'man-db/stage'
+    port = Path('ports/man-db/2.13.3')
+    repo.add('man-db', '2.13.3-1', 'Manual lookup, indexing and keyword search', 'GPL-3.0-or-later', {
+        **pairs(manuals / 'bin', 'man-db manpath mandb whatis apropos lexgrog accessdb'),
+        **tree(manuals / 'usr', 'usr'),
+        'bin/man': port / 'man',
+        'etc/man_db.conf': port / 'man_db.conf'},
+        [ABI, 'nixspan-runtime>=1-9', 'bash>=5.3.20-7', 'fish>=4.9.3-6', 'groff', 'less', 'gzip'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
     actual = {key[4:-4] for key in repo.owners if key.startswith('bin/') and key.endswith('.exe')}
     if not include_downloads:
@@ -400,7 +408,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-8', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-9', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -444,7 +452,7 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
         if previous:
-            replaced = {'nixspan-tools', 'groff'}
+            replaced = {'nixspan-tools', 'groff', 'man-db'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

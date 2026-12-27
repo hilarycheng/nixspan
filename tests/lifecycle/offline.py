@@ -61,7 +61,7 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base.splitlines() for item in (b'bash 5.3.20-7', b'fish 4.9.3-6', b'nixspan-runtime 1-8'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-7', b'fish 4.9.3-6', b'nixspan-runtime 1-9'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-4')
     assert not (root / 'bin/ls.exe').exists()
@@ -77,6 +77,13 @@ def smoke(root):
     run(root, 'groff --version', b'1.25.0', shell='bash')
     run(root, 'pacman -Qo /usr/share/groff/font/devutf8/DESC', b'owned by groff 1.25.0-1')
     run(root, 'pacman -Qo /ports/troff.exe', b'owned by groff')
+    run(root, 'pacman -S --noconfirm man-db', b'installing man-db')
+    run(root, 'pacman -Qo /bin/man', b'owned by man-db 2.13.3-1')
+    run(root, 'pacman -Qo /bin/mandb.nx.dll', b'owned by man-db')
+    run(root, 'man 1 groff', b'front end')
+    run(root, 'pacman -R --noconfirm man-db', b'removing man-db')
+    for path in ('bin/man', 'bin/man-db.exe', 'bin/mandb.nx.dll', 'etc/man_db.conf', 'usr/share/man/man1/man.1'):
+        assert not (root / path).exists(), path
     run(root, 'pacman -R --noconfirm groff', b'removing groff')
     for path in ('bin/groff.exe', 'bin/groff.nx.dll', 'ports/troff.exe', 'usr/share/groff/tmac/man.tmac'):
         assert not (root / path).exists(), path

@@ -185,17 +185,9 @@ remains separate.
       loopback. Test Ctrl+C in top and htop in both shells.
 - [x] Package GNU groff for ASCII and UTF-8 terminals. Verify manual pages,
       tables, equations, diagrams, helper isolation and Ctrl+C in both shells.
-
-## Additional package candidates
-
-These are suggestions for prioritization. Check for an existing port before
-adding a recipe.
-
-| Priority | Packages | Use |
-| --- | --- | --- |
-| Medium | man-db | Find and read local manuals with groff |
-
-Move any required build dependency into the milestone that first needs it.
+- [x] Package man-db with GDBM and libpipeline. Verify lookup, keyword
+      search, index updates under file sharing restrictions, UTF-8 pages
+      and interactive pager cancellation in Fish and Bash.
 
 ## Release checks for each milestone
 

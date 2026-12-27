@@ -336,3 +336,12 @@ wchar_t *nx_wcscpy(wchar_t *out,size_t bytes,const wchar_t *src)
     if(n==cap) abort();
     return memcpy(out,src,(n+1)*sizeof *out);
 }
+
+wchar_t *nx_wcscat(wchar_t *out,size_t bytes,const wchar_t *src)
+{
+    size_t cap=bytes/sizeof *out,used=0;
+    while(used<cap && out[used]) ++used;
+    if(used==cap) abort();
+    nx_wcscpy(out+used,bytes-used*sizeof *out,src);
+    return out;
+}

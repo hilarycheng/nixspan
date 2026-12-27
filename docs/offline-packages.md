@@ -93,7 +93,39 @@ It also changes the date and prefix through F9, restarts the server and tries th
 
 ## Terminal manuals
 
-Install the formatter and pager with `pacman -S groff less`.
+Install `man-db` for offline manuals. Pacman also installs groff, gzip and less.
+The reader supports section numbers, path lookup and local files.
+Run `mandb -q` after adding or removing packages to refresh keyword search.
+
+```sh
+pacman -S man-db
+man groff
+man -w 5 manpath
+man -l /usr/share/man/man1/groff.1
+mandb -q
+whatis groff
+apropos formatter
+```
+
+Press `q` to leave less. Use `man -P cat groff` for plain text.
+The Bash entry point runs the upstream Native lookup engine with `-w`.
+It passes filenames to the installed groff and less through the shell's console adapters.
+Piped output uses plain UTF-8. Pager environment variables never run shell commands.
+The supported option set appears in `man --help`.
+
+The Native tools link GDBM and libpipeline statically. They run under the current user.
+The index lives under `/var/cache/man` in the installation. Rebuild it with `mandb -qc`.
+Only mandb and lexgrog need a 16-process job for their page readers.
+They share a 256 MiB aggregate limit and inherit the existing per-process limit.
+Neither tool can detach a service. The other database tools keep single-process jobs.
+
+Place the original man-db 2.13.3, GDBM 1.26 and libpipeline 1.5.8 archives in `build/win-tools-src`.
+Use the upstream tarballs from the Debian pools for [man-db](https://deb.debian.org/debian/pool/main/m/man-db/),
+[GDBM](https://deb.debian.org/debian/pool/main/g/gdbm/) and [libpipeline](https://deb.debian.org/debian/pool/main/libp/libpipeline/).
+Add [pkgconf 3.0.11-1](https://repo.msys2.org/msys/x86_64/pkgconf-3.0.11-1-x86_64.pkg.tar.zst) for configure on Windows.
+The port recipes verify the archives with SHA-256. The host pkgconf stays in the temporary build directory.
+
+For direct typesetting, install `pacman -S groff less`.
 Both Fish and Bash accept the same paths.
 
 ```sh

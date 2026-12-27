@@ -1663,12 +1663,12 @@ int rmdir(const char *name){return unlinkat(AT_FDCWD,name,AT_REMOVEDIR);}
 
 static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
 {
-    static struct {
-        BOOLEAN replace;
+    struct {
+        ULONG flags;
         HANDLE parent;
         ULONG bytes;
         WCHAR leaf[256];
-    } change;
+    } change={0};
     UNICODE_STRING u;
     HANDLE parent;
     if(fd==AT_FDCWD){
@@ -1678,7 +1678,10 @@ static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
     size_t n=u.Length/2,start=n;
     while(start && u.Buffer[start-1]!='\\') --start;
     if(n==start || n-start>255) return fail(EINVAL);
-    change.replace=(BOOLEAN)!hardlink;
+    /* FileRenameInformationEx keeps existing descriptors on the old file.
+       Windows still checks DELETE, sharing, and read-only attributes. */
+    enum {replace_existing=1,posix_semantics=2};
+    change.flags=hardlink?0:replace_existing|posix_semantics;
     change.bytes=(ULONG)(n-start)*2;
     copy_units(change.leaf,u.Buffer+start,n-start);
     change.parent=parent;
@@ -1694,7 +1697,13 @@ static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
         NTSTATUS s=NtOpenFile(&change.parent,FILE_TRAVERSE,&oa,&io,FILE_SHARE_READ|FILE_SHARE_WRITE,FILE_DIRECTORY_FILE);
         if(s<0) return error(s);
     }
-    NTSTATUS s=NtSetInformationFile(h,&io,&change,sizeof change,(FILE_INFORMATION_CLASS)(hardlink?11:10));
+    NTSTATUS s=NtSetInformationFile(h,&io,&change,sizeof change,(FILE_INFORMATION_CLASS)(hardlink?11:65));
+    /* Older filesystems may not implement FileRenameInformationEx.
+       Never retry access or sharing failures. */
+    if(!hardlink && ((ULONG)s==0xc0000003 || (ULONG)s==0xc00000bb)){
+        change.flags=replace_existing;
+        s=NtSetInformationFile(h,&io,&change,sizeof change,(FILE_INFORMATION_CLASS)10);
+    }
     if(start) NtClose(change.parent);
     return s<0?error(s):0;
 }

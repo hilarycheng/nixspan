@@ -86,6 +86,12 @@ def build(folder):
                     if item.filename.startswith(prefix):
                         archive.extract(item, work)
                 (work / 'nixspan' / directory).rename(sub)
+            if 'man-db' in manifest['packages']:
+                # Build from the final installed set. Only portable manual paths
+                # belong in the index. Verify it again after moving the ZIP.
+                run(root, 'mandb -qc', timeout=300)
+                run(root, 'whatis groff', b'front end')
+                wait_for_pool(root)
             output = work / target.name
             bundle(root, output, 'nixspan')
         with ZipFile(output) as archive, installation(archive, work) as moved:
@@ -97,6 +103,9 @@ def build(folder):
             run(moved, 'tmux -V', b'tmux', shell='bash')
             run(moved, 'functions --details fish_prompt', b'/usr/share/omf/', interactive=True)
             ssh_prompt(moved)
+            if 'man-db' in manifest['packages']:
+                run(moved, 'man -w groff', b'/usr/share/man/man1/groff.1')
+                run(moved, 'apropos multiplexer', b'tmux', shell='bash')
             if 'neovim' in manifest['packages']:
                 neovim.smoke(moved)
             if 'python' in manifest['packages']:

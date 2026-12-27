@@ -10,6 +10,11 @@ Install a few packages
     pacman -S coreutils procps-ng htop git openssh telnet
 Install the Python interpreter and the Neovim console editor
     pacman -S python neovim
+Read manuals and refresh keyword search after package changes
+    pacman -S man-db
+    mandb -q
+    man groff
+    whatis groff
 Install the complete bundled tool set
     pacman -S nixspan-tools
 Inspect installed packages and ownership

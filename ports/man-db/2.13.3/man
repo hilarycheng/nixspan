@@ -1,0 +1,103 @@
+#!/bin/bash
+# Let man-db select pages. Only the installed shell can start the console
+# formatter and pager. Pass filenames as arguments and never evaluate a
+# pager string as a shell command.
+set -o pipefail
+usage() {
+    printf '%s\n' 'Usage: man [-aw] [-M path] [-s sections] [-P less|cat] [section] page ...' \
+        '       man -l file ...' '       man -k keyword ... | man -f name ...' \
+        '       man -V | man -h'
+}
+where=0
+local_files=0
+pager=${MANPAGER:-"${PAGER:-less}"}
+options=()
+while (( $# )); do
+    case "$1" in
+        -w|--where|--path|--location) where=1 ;;
+        -l|--local-file) local_files=1 ;;
+        -a|--all|-i|--ignore-case|-I|--match-case|--regex|--wildcard) options+=("$1") ;;
+        -M|--manpath|-s|--sections)
+            (( $# > 1 )) || { usage >&2; exit 1; }
+            options+=("$1" "$2")
+            shift ;;
+        -P|--pager)
+            (( $# > 1 )) || { usage >&2; exit 1; }
+            pager=$2
+            shift ;;
+        -P?*) pager=${1#-P} ;;
+        --pager=*) pager=${1#--pager=} ;;
+        -k|--apropos) shift; exec /bin/apropos "${options[@]}" "$@" ;;
+        -f|--whatis) shift; exec /bin/whatis "${options[@]}" "$@" ;;
+        -V|--version) exec /bin/man-db --version ;;
+        -h|--help) usage; exit 0 ;;
+        --) shift; break ;;
+        -*) usage >&2; exit 1 ;;
+        *) break ;;
+    esac
+    shift
+done
+if (( local_files )); then
+    pages=("$@")
+elif (( where )); then
+    exec /bin/man-db -w "${options[@]}" -- "$@"
+else
+    (( $# )) || { usage >&2; exit 1; }
+    paths=$(/bin/man-db -w "${options[@]}" -- "$@") || exit $?
+    [[ -n "$paths" ]] || exit 16
+    mapfile -t pages <<< "$paths"
+fi
+(( ${#pages[@]} )) || { usage >&2; exit 1; }
+roff=(/bin/groff -Kutf8 -Tutf8 -P-cbu -t -mandoc)
+# Match man-db's terminal line length. Accept only decimal widths before
+# entering arithmetic expansion. Neither pager nor width is a command.
+width=${MANWIDTH:-${COLUMNS:-80}}
+case $width in
+    [1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) ;;
+    *) width=80 ;;
+esac
+roff+=("-rLL=$((width - 1))n" "-rLT=$((width - 1))n")
+for page in "${pages[@]}"; do
+    if (( where )); then
+        printf '%s\n' "$page"
+        continue
+    fi
+    case "$page" in
+        -) ;;
+        -*) page=./$page ;;
+    esac
+    if [[ ! -t 1 || $pager = cat || $pager = /bin/cat ]]; then
+        case "$page" in
+            *.gz) /bin/gzip -dc "$page" | "${roff[@]}" || exit $? ;;
+            *) "${roff[@]}" "$page" || exit $? ;;
+        esac
+    else
+        # Upstream keeps typesetter diagnostics out of the interactive
+        # pager unless MAN_KEEP_STDERR is set. Preserve pipeline status.
+        case "$page" in
+            *.gz)
+                if [[ -n $MAN_KEEP_STDERR ]]; then
+                    /bin/gzip -dc "$page" | "${roff[@]}" | /bin/less -FRX
+                    status=("${PIPESTATUS[@]}")
+                else
+                    /bin/gzip -dc "$page" | "${roff[@]}" 2>/dev/null | /bin/less -FRX
+                    status=("${PIPESTATUS[@]}")
+                fi ;;
+            *)
+                if [[ -n $MAN_KEEP_STDERR ]]; then
+                    "${roff[@]}" "$page" | /bin/less -FRX
+                    status=("${PIPESTATUS[@]}")
+                else
+                    "${roff[@]}" "$page" 2>/dev/null | /bin/less -FRX
+                    status=("${PIPESTATUS[@]}")
+                fi ;;
+        esac
+        # Quitting less can send SIGPIPE to a formatter with more data.
+        for code in "${status[@]}"; do
+            if (( code != 0 && code != 141 )); then
+                printf 'man: failed to display %s\n' "$page" >&2
+                exit "$code"
+            fi
+        done
+    fi
+done

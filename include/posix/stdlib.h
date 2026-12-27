@@ -5,6 +5,7 @@ static inline lldiv_t lldiv(long long n,long long d)
 {
     return (lldiv_t){n/d,n%d};
 }
+const char *getprogname(void);
 long labs(long);
 double atof(const char *);
 _Noreturn void _Exit(int);

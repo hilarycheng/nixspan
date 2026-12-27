@@ -10,7 +10,6 @@ sys.path.insert(0, str(HERE.parent))
 from refresh import extract
 from offline import run, wait_for_pool
 from release import KEY, bundle, checksum
-from store import Repository
 
 
 def split(source, target):
@@ -22,10 +21,9 @@ def split(source, target):
         root = extract(source, work)
         output = work / 'output'
         output.mkdir()
-        # pacman authenticates the sync DB even for local queries. Seed a
-        # signed, empty catalogue so the base is useful before extraction.
         sync = root / 'var/lib/pacman/sync/nixspan.db'
-        if checksum(sync) != checksum(root / 'repo/nixspan.db'):
+        digest = checksum(sync)
+        if digest != checksum(root / 'repo/nixspan.db'):
             raise ValueError('The initial sync database does not match the repository')
         if (KEY / 'repository.pub').read_bytes() != (root / 'etc/pacman.d/repository.pub').read_bytes():
             raise ValueError('The signing key does not match this base')
@@ -45,10 +43,11 @@ def split(source, target):
         manifest.write_bytes((json.dumps(report, indent=2, sort_keys=True) + '\n').encode())
         repo = work / 'repo'
         (root / 'repo').rename(repo)
-        empty = Repository(root / 'repo', KEY).database()
-        if (repo / 'proofs' / (checksum(empty) + '.sig')).exists():
-            raise ValueError('The two archives must not overlap')
-        empty.replace(sync)
+        # Keep the populated sync DB. Even local queries authenticate it, so
+        # its proof belongs in the base, with no duplicate file in the repo ZIP.
+        proofs = root / 'repo/proofs'
+        proofs.mkdir(parents=True)
+        (repo / 'proofs' / (digest + '.sig')).rename(proofs / (digest + '.sig'))
         # Only replace unowned defaults. Leave the signed Fish package intact.
         for name, template in [('START.txt', 'START-split.txt'), ('fish.cmd', 'fish.cmd')]:
             content = (HERE.parent / 'base' / template).read_text(encoding='utf-8')

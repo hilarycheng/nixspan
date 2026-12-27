@@ -22,6 +22,17 @@ def reject(root, command, reason):
     print('PASS refused', command, flush=True)
 
 
+def first_listing(root, packages):
+    prompt = subprocess.run(['cmd.exe', '/d', '/c', 'fish.cmd'], cwd=root,
+                            input=b'pacman -Sl\nexit $status\n', capture_output=True,
+                            creationflags=subprocess.CREATE_NO_WINDOW, timeout=45)
+    assert prompt.returncode == 0, (prompt.returncode, prompt.stdout[:400], prompt.stderr[:400])
+    rows = [line.split()[:3] for line in prompt.stdout.decode().splitlines() if line.startswith('nixspan ')]
+    expected = sorted(['nixspan', name, info['VERSION']] for name, info in packages.items())
+    assert sorted(rows) == expected, (len(rows), prompt.stdout[:400], prompt.stderr[:400])
+    print('PASS fish.cmd first command pacman -Sl lists', len(rows), 'packages', flush=True)
+
+
 def check(folder):
     base = folder / 'nixspan-base-windows-x64.zip'
     repo = folder / 'nixspan-repo-windows-x64.zip'
@@ -37,9 +48,9 @@ def check(folder):
     with TemporaryDirectory(dir='build') as tmp, ZipFile(base) as archive, installation(archive, Path(tmp), flat=True) as root:
         sync = root / 'var/lib/pacman/sync/nixspan.db'
         assert not (root / 'repo/nixspan.db').exists()
-        initial = checksum(sync)
-        assert initial != report['database_sha256']
-        assert (root / 'repo/proofs' / (initial + '.sig')).is_file()
+        assert checksum(sync) == report['database_sha256']
+        db_proof = root / 'repo/proofs' / (report['database_sha256'] + '.sig')
+        assert db_proof.is_file()
         assert not list(root.rglob('*.pkg.tar.gz'))
         assert (root / 'manifest.json').read_bytes() == manifest.read_bytes()
         assert set(run(root, 'pacman -Q').decode().splitlines()) == expected
@@ -72,13 +83,16 @@ def check(folder):
                         file.write(store.read(item))
         for pkg in packages.values():
             assert checksum(root / 'repo' / pkg['FILENAME']) == pkg['SHA256SUM']
-        assert checksum(sync) == initial
-        run(root, 'pacman -Sy', b'Synchronizing')
+        first_listing(root, packages)
         assert checksum(sync) == report['database_sha256']
         assert set(run(root, 'pacman -Slq', shell='bash').decode().splitlines()) == set(packages)
-        run(root, 'pacman -Sl', b'nixspan git ')
         run(root, 'pacman -Ss git', b'nixspan/git')
         run(root, 'pacman -Si htop', b'htop')
+        backup = db_proof.rename(Path(tmp) / 'missing-db.sig')
+        try:
+            reject(root, 'pacman -Sl', b'unable to authenticate')
+        finally:
+            backup.rename(db_proof)
         proof = root / 'repo/proofs' / (packages['htop']['SHA256SUM'] + '.sig')
         backup = proof.rename(Path(tmp) / 'missing.sig')
         try:
@@ -88,6 +102,8 @@ def check(folder):
         assert set(run(root, 'pacman -Q').decode().splitlines()) == expected
         run(root, 'pacman -S --noconfirm git htop', b'installing openssh')
         run(root, 'pacman -Qo /bin/htop.exe', b'owned by htop')
+        run(root, 'pacman -Sy', b'Synchronizing')
+        assert checksum(sync) == report['database_sha256']
         reject(root, 'pacman -R --noconfirm openssh', b'dependency')
         run(root, 'pacman -R --noconfirm htop', b'removing htop', shell='bash')
         for name in ('bin/htop.exe', 'bin/htop.nx.dll', 'ports/htop.exe'):

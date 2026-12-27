@@ -26,6 +26,7 @@ Defer performance comparisons and additional features. The remaining roadmap ret
 - [x] Export separate base and offline repository ZIPs. Release 093 tests
       catalogue sync, selective installation, removal, reinstallation and dependency protection.
       Release 094 extracts directly into a chosen folder and preinstalls GNU coreutils for both shells.
+      Release 095 ships the signed catalogue in the base. The first Fish command can be `pacman -Sl`.
 - [ ] Evaluate signed repository updates over HTTPS. The portable base
       currently accepts only its local repository.
 - [x] Use the existing host build tools to produce the first pacman package and

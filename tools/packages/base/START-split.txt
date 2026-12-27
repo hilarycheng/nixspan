@@ -5,12 +5,13 @@ Choose your own folder name. Both ZIPs extract directly into that folder.
 The base provides Fish, Bash, pacman, GNU coreutils and the Nixspan runtime.
 Open fish.cmd or bash.cmd without elevation. Try ls -la and uname.
 
-To add tools, extract nixspan-repo-windows-x64.zip into the SAME folder.
-Check for repo\nixspan.db. Keep the repository and its proofs together.
+To install tools, extract the matching nixspan-repo-windows-x64.zip into the SAME folder.
+Check for repo\nixspan.db. Keep the existing files in repo\proofs.
 
-Load the signed local catalogue and list available packages
-    pacman -Sy
+List the signed catalogue included in the base. No initial sync is needed.
     pacman -Sl
+Show only the package names
+    pacman -Slq
 Find packages or read their descriptions
     pacman -Ss git
     pacman -Si htop

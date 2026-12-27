@@ -4,16 +4,15 @@
 
 Extract `nixspan-base-windows-x64.zip` into a new, short, local NTFS path owned by your Windows account.
 Choose your own folder name. Open `fish.cmd` or `bash.cmd` directly inside it as an ordinary user.
-The base includes the Nixspan runtime, Fish, Bash, pacman, GNU coreutils and a signed empty catalogue.
-Try `ls -la`, `uname` and `pacman -Q` before adding the repository.
+The base includes the Nixspan runtime, Fish, Bash, pacman, GNU coreutils and the signed package catalogue.
+Use `pacman -Sl` to list the catalogue immediately. Use `pacman -Q` to see what is installed.
 No compiler, network access or MSYS2 installation is required.
 
 To add tools, extract the matching `nixspan-repo-windows-x64.zip` into the same folder.
-Release 094 omits the enclosing directory from both ZIPs. Check for `repo\nixspan.db` alongside `bin`.
-Use both ZIPs from the same release. Release 093 used an extra `nixspan\` directory.
-Keep the existing proof in `repo\proofs`. The archives do not overwrite each other's files.
-Run `pacman -Sy` once to load the local catalogue. Extraction alone installs no tools.
-The combined `nixspan-windows-x64.zip` from older releases already includes a populated catalogue.
+Both ZIPs extract directly into the chosen folder. Check for `repo\nixspan.db` alongside `bin`.
+Keep the existing catalogue proof in `repo\proofs`. The two ZIPs share no files.
+Release 095 needs no initial sync. The repository ZIP provides the archives for installation.
+Releases 093 and 094 still require an initial `pacman -Sy` after extracting their matching repository ZIP.
 
 List available packages, search by name, inspect dependencies and install individual tools.
 
@@ -370,18 +369,20 @@ The combined archive remains the builder input for the following exports.
 ## Separate base and repository
 
 Use a verified combined release and a fresh output directory under `build`.
-The builder needs OpenSSL on PATH and the original signing key to sign the empty catalogue.
+The builder checks the public key against the trusted release key. Splitting requires no new signatures.
 Existing package binaries, archives, repository database and signatures stay unchanged.
 
 ```cmd
-python -B tools/packages/split.py build/releases-092 build/releases-094
-python -B tests/lifecycle/split_packages.py build/releases-094
+python -B tools/packages/split.py build/releases-092 build/releases-095
+python -B tests/lifecycle/split_packages.py build/releases-095
 ```
 
 The split step installs the signed coreutils package through pacman before detaching the offline repository.
+It keeps the populated sync database and its proof in the base so both shells can list packages immediately.
 The manifest lists the initial installation under `preinstalled`. Coreutils also stays available for reinstallation in the catalogue.
 The test requires host Python with Paramiko and temporary loopback connections.
-It checks standalone queries, sync, missing proofs, selective installation, dependency checks and removal.
+It checks the first `pacman -Sl` in `fish.cmd` against every package name and version before any sync.
+It also checks standalone queries, missing proofs, selective installation, later sync, dependency checks and removal.
 It runs Git over SSH in both shells after removing an unrelated tool, then restores the five preinstalled packages.
 Copy both ZIPs, `manifest.json` and `SHA256SUMS` into the local `dist` release folder after verification.
 Use the combined release as the input for subsequent builder operations such as `--reuse`.

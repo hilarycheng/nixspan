@@ -138,11 +138,15 @@ remains separate.
 - [x] Package GNU nano first. Verify UTF-8 editing, search, save and terminal
       restoration after exit.
 - [x] Package Vim with its console runtime. Verify syntax highlighting, undo and UTF-8 saves.
-- [ ] Check Vim swap recovery and use as a Git commit editor.
+- [x] Build Vim 9.1.1230 as the native `vi` package. Recover preserved swaps
+      with both Vim builds. Save and cancel Git commits interactively with
+      `-c core.editor=vi` under Fish and Bash. Check the commit count and locks.
 - [x] Package Neovim with its runtime and dependencies. Test Lua configuration,
       embedded terminals, external jobs and headless execution.
-- [ ] Run each editor directly and inside tmux. Check resizing, keyboard input,
-      paths containing spaces and editing files on mapped Windows drives.
+- [x] Run vi, nano, Vim and Neovim directly and inside tmux. Check resizing,
+      keyboard input and UTF-8 saves on a custom NTFS mount with spaces.
+      The Windows console builds use the mapped working directory and relative paths.
+- [ ] Resolve custom absolute mount paths in Windows Vim and Neovim operands.
 
 ## 10. Zsh
 

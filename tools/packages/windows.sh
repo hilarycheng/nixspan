@@ -22,6 +22,7 @@ package_native()(
         echo "Building $recipe"
         bash "ports/$recipe/build.sh"
     done
+    bash ports/vim/9.1.1230/native.sh
     bash ports/openssl/3.6.3/build.sh socket
     bash ports/python/3.14.11/build.sh
     bash ports/git/2.56.1/windows.sh

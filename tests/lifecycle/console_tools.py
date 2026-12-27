@@ -58,8 +58,8 @@ def sevenzip(run, here):
     run("7z t 'test archive.7z'", reject=True)
 
 
-def vim(run, here):
-    assert b'Vi IMproved 9.1' in run('vim --version')
+def vim(run, here, editor='vim'):
+    assert b'Vi IMproved 9.1' in run(editor + ' --version')
     target = here / 'test script.py'
     target.write_bytes('def test():\n    return "\u9999\u6e2f"\n'.encode())
     (here / 'edit.vim').write_bytes(b'''set encoding=utf-8
@@ -73,7 +73,7 @@ normal! Goadded
 set fileformat=unix
 wq
 ''')
-    run("vim -Nu NONE -U NONE -i NONE -n -es -S edit.vim 'test script.py'")
+    run(editor + " -Nu NONE -U NONE -i NONE -n -es -S edit.vim 'test script.py'")
     runtime, group = (here / 'syntax.txt').read_text(encoding='utf-8').splitlines()
     assert Path(runtime).name == 'vim91' and group == 'pythonStatement', (runtime, group)
     assert (here / 'undo.txt').read_bytes() == 'def test():\n    return "\u9999\u6e2f"\n'.encode()
@@ -101,7 +101,8 @@ def exercise(root, shell, tool):
 
 
 if __name__ == '__main__':
-    tools = {'fd': fd, 'fzf': fzf, 'dos2unix': dos2unix, '7z': sevenzip, 'vim': vim}
+    tools = {'fd': fd, 'fzf': fzf, 'dos2unix': dos2unix, '7z': sevenzip, 'vim': vim,
+             'vi': lambda run, here: vim(run, here, 'vi')}
     root = Path(sys.argv[1]).resolve(strict=True)
     if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
         sys.exit('Use a private test installation')

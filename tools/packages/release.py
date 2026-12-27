@@ -362,6 +362,12 @@ def complete(repo, work, include_downloads):
 
 
 def finish_catalogue(repo, work, include_downloads):
+    # Keep the Win32 console editor and its runtime. Native vi shares the
+    # runtime files and can inherit a terminal directly from Git or tmux.
+    repo.add('vi', '9.1.1230-1', 'Vim for native terminals and Git', 'Vim', {
+        **pairs(BUILD / 'vim-native', 'vi'),
+        'usr/share/licenses/vi/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/vi/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'vim=9.1.1230-2'])
     ssh = BUILD / 'openssh'
     repo.add('openssh', '10.6p2-3', 'OpenSSH client suite', 'custom', {
         **pairs(ssh, 'ssh ssh-add ssh-agent ssh-keygen scp sftp'),
@@ -422,7 +428,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-12', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-13', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -467,7 +473,7 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         repo = Repository(prefix / 'repo', KEY)
         if previous:
             replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish',
-                        'openssh', 'rsync', 'tmux'}
+                        'openssh', 'rsync', 'tmux', 'vi'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

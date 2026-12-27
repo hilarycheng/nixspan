@@ -93,6 +93,8 @@ def verify(root):
     clients(root)
     run('coreutils')
     run('neovim')
+    run('vi')
+    run('editor_mounts')
     run('groff')
     run('mandb')
     run('manuals')

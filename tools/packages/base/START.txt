@@ -10,6 +10,9 @@ Install a few packages
     pacman -S coreutils procps-ng htop git openssh telnet
 Install the Python interpreter and the Neovim console editor
     pacman -S python neovim
+Install terminal Vim and its console runtime
+    pacman -S vi
+    git -c core.editor=vi commit
 Read manuals and refresh keyword search after package changes
     pacman -S nixspan-man-pages
     mandb -q

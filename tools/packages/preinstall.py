@@ -113,6 +113,8 @@ def build(folder):
                 run(moved, 'whatis ls', b'list directory contents', shell='bash')
             if 'neovim' in manifest['packages']:
                 neovim.smoke(moved)
+            if 'vi' in manifest['packages']:
+                run(moved, 'vi --version', b'Vi IMproved 9.1')
             if 'python' in manifest['packages']:
                 cpython.smoke(moved)
         digest = checksum(output)

@@ -5,6 +5,8 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 
+static int poll_with_resize(struct pollfd *,nfds_t,int);
+
 int select(int n,fd_set *reads,fd_set *writes,fd_set *except,struct timeval *timeout)
 {
     if(n<0 || n>FD_SETSIZE){errno=EINVAL;return -1;}
@@ -20,14 +22,14 @@ int select(int n,fd_set *reads,fd_set *writes,fd_set *except,struct timeval *tim
     struct pollfd fds[FD_SETSIZE];
     unsigned count=0;
     for(int fd=0;fd<n;fd++){
-        if(except && FD_ISSET(fd,except)){errno=ENOTSUP;return -1;}
         short events=0;
         if(reads && FD_ISSET(fd,reads)) events|=POLLIN;
         if(writes && FD_ISSET(fd,writes)) events|=POLLOUT;
+        if(except && FD_ISSET(fd,except)) events|=POLLPRI;
         if(events) fds[count++]=(struct pollfd){fd,events,0};
     }
-    if(poll(fds,count,ms)<0) return -1;
-    fd_set r={0},w={0};
+    if(poll_with_resize(fds,count,ms)<0) return -1;
+    fd_set r={0},w={0},x={0};
     int ready=0;
     for(unsigned i=0;i<count;i++){
         const struct pollfd *p=fds+i;
@@ -40,10 +42,14 @@ int select(int n,fd_set *reads,fd_set *writes,fd_set *except,struct timeval *tim
             FD_SET(p->fd,&w);
             ready++;
         }
+        if(p->events&p->revents&POLLPRI){
+            FD_SET(p->fd,&x);
+            ready++;
+        }
     }
     if(reads) *reads=r;
     if(writes) *writes=w;
-    if(except) FD_ZERO(except);
+    if(except) *except=x;
     return ready;
 }
 
@@ -58,6 +64,13 @@ int ppoll(struct pollfd *fds,nfds_t count,const struct timespec *t,const sigset_
     }
     sigset_t saved;
     if(mask && sigprocmask(SIG_SETMASK,mask,&saved)) return -1;
+    int rc=poll_with_resize(fds,count,ms);
+    if(mask && sigprocmask(SIG_SETMASK,&saved,NULL)) return -1;
+    return rc;
+}
+
+static int poll_with_resize(struct pollfd *fds,nfds_t count,int ms)
+{
     struct sigaction action;
     struct winsize size;
     int rc,prior=errno;
@@ -86,6 +99,5 @@ int ppoll(struct pollfd *fds,nfds_t count,const struct timespec *t,const sigset_
             if(ioctl(0,TIOCGWINSZ,&size)){rc=-1;break;}
         }
     }
-    if(mask && sigprocmask(SIG_SETMASK,&saved,NULL)) return -1;
     return rc;
 }

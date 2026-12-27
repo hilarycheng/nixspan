@@ -245,6 +245,18 @@ Use relative paths or Windows paths with these tools.
 The `7z` command can create and extract 7z archives. This build omits the RAR decoder.
 Vim locates its console runtime under `ports/vim91` after relocation.
 
+Install `vi` for the SDK build of Vim 9.1.1230. It shares runtime data with the Windows console build.
+The `vi` package depends on `vim`. Removing only `vi` keeps the console editor and its runtime.
+The native build uses wide ncurses, built-in terminal descriptions and the ordinary one-process worker.
+It omits the GUI, clipboard, embedded terminal, asynchronous timers and language interpreters.
+
+Use `git -c core.editor=vi commit` for one commit. To keep the choice in this repository, run `git config core.editor vi`.
+Type `i` to start editing. Press Escape, type `:wq` and press Enter to save.
+Use `:cq` to cancel the commit with a nonzero exit status.
+To recover edits from a swap, use `vi -r 'file name'`. Check the recovered text before saving.
+When using custom NTFS mounts, `vi` understands absolute paths such as `/projects/test file.txt`.
+Use `cd /projects` and a relative path with the Windows console editors.
+
 Pacman 7.1.0 and libalpm 16 run on the Nixspan SDK.
 The port confines changes to the current user's prefix.
 The synthetic UID remains 65534. Keep the installation private to your account.
@@ -428,7 +440,8 @@ python -B tools/packages/preinstall.py build/releases-076
 After clearing build caches, add `--keep-tools` to `--reuse` for a compatible signed release from 082 onward.
 The builder checks exact versions for coreutils, Byobu, Python, Neovim and ca-certificates.
 It takes the base launchers from current build outputs.
-Rebuild OpenSSH, rsync, tmux, groff and man-db before packaging the manuals and Oh My Fish.
+Rebuild OpenSSH, rsync, tmux, terminal Vim, groff and man-db before packaging the manuals and Oh My Fish.
+The terminal Vim recipe is `ports/vim/9.1.1230/native.sh`. Build ncurses and libm first.
 OpenSSH needs both OpenSSL and the SDK zlib from the libarchive build.
 Keep the OMF and default theme archives from [the pinned inputs](../ports/fish/4.9.3/interop.py) under `build/interop`.
 Keep the matching `build/win-tools-src/bobthefish.tar.gz`. The builder verifies all three SHA-256 hashes.

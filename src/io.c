@@ -1232,8 +1232,12 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
         for(nfds_t i=0;i<count;i++){
             int fd=set[i].fd;
             int result;
-            if(tcp_fd(fd)) result=tcp_request(fd,5,set[i].events,NULL,0);
-            else{
+            if(tcp_fd(fd)){
+                /* The stream bridge cannot report urgent TCP data. Do not
+                   leave an exception-only select waiting for it forever. */
+                if(object_kind[fd]!=RT_LOCAL && (set[i].events&POLLPRI)) return fail(ENOTSUP);
+                result=tcp_request(fd,5,set[i].events,NULL,0);
+            }else{
                 result=fd>=0 && !valid(fd)?POLLNVAL:0;
                 if(fd>=0 && (set[i].events&POLLIN)) result=readable(fd);
                 if(fd>=0 && result>=0 && (set[i].events&POLLOUT)) result|=writable(fd);

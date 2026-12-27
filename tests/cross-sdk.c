@@ -20,6 +20,7 @@
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/select.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/time.h>
@@ -196,7 +197,21 @@ static int pipe_readiness(void)
     CHECK(waitpid(child,&status,0)==child && WIFEXITED(status) && !WEXITSTATUS(status));
     CHECK(rc==1 && writer.revents==POLLOUT);
     CHECK(!pipe2(data,O_NONBLOCK));
+    /* An exception set alongside stdin is common in terminal programs.
+       Pipe data and EOF are readable, not exceptional. */
+    fd_set rd={0},wr={0},ex={0};
+    struct timeval zero={0};
+    int n=(data[0]>data[1]?data[0]:data[1])+1;
+    FD_SET(data[0],&rd);
+    FD_SET(data[1],&wr);
+    FD_SET(data[0],&ex);
+    CHECK(select(n,&rd,&wr,&ex,&zero)==1);
+    CHECK(!FD_ISSET(data[0],&rd) && FD_ISSET(data[1],&wr) && !FD_ISSET(data[0],&ex));
     CHECK(write(data[1],bytes,4096)==4096);
+    FD_SET(data[0],&rd);
+    FD_SET(data[0],&ex);
+    CHECK(select(n,&rd,&wr,&ex,&zero)==1);
+    CHECK(FD_ISSET(data[0],&rd) && !FD_ISSET(data[1],&wr) && !FD_ISSET(data[0],&ex));
     writer=(struct pollfd){data[1],POLLOUT,0};
     CHECK(!poll(&writer,1,0) && !writer.revents);
     CHECK(read(data[0],bytes,sizeof bytes)==4096);
@@ -212,7 +227,13 @@ static int pipe_readiness(void)
     CHECK(bytes[0]=='x' && bytes[3968]=='x' && bytes[3969]=='y' && bytes[4095]=='y');
     struct iovec parts[]={{bytes,4096},{bytes+4096,4096}};
     CHECK(writev(data[1],parts,2)==4096 && read(data[0],bytes,sizeof bytes)==4096);
-    CHECK(!close(data[0]) && !close(data[1]));
+    CHECK(!close(data[1]));
+    FD_SET(data[0],&rd);
+    FD_SET(data[0],&ex);
+    CHECK(select(n,&rd,NULL,&ex,&zero)==1 && FD_ISSET(data[0],&rd) && !FD_ISSET(data[0],&ex));
+    CHECK(!close(data[0]));
+    FD_SET(data[0],&ex);
+    CHECK(select(n,NULL,NULL,&ex,&zero)<0 && errno==EBADF && FD_ISSET(data[0],&ex));
 
     child=fork();
     CHECK(child>=0);

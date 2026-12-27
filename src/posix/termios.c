@@ -111,8 +111,9 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
         if(tcflush(fd,TCIFLUSH)) return -1;
         if(!(mode->c_lflag&ICANON)) console.c_iflag&=~(BRKINT|ICRNL);
         if(rt_set_console(fd,TCSADRAIN,&console,1)) return -1;
-    }else if(action==TCSADRAIN && !(console.c_lflag&ICANON)){
-        /* A foreground application needs brokered reads in raw mode. */
+    }else if(noncanonical){
+        /* TCSANOW changes the mode immediately. It needs the same
+           foreground read and poll path as TCSADRAIN. */
         if(rt_set_console(fd,action,&console,1)) return -1;
     }else if(tcsetattr(fd,action,&console)) return -1;
     input_signals=!!(mode->c_lflag&ISIG);

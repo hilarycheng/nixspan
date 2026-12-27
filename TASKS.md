@@ -74,8 +74,10 @@ remains separate.
       locking and configuration.
 - [x] Test clone, fetch, pull and push against controlled loopback HTTPS and
       SSH remotes using native Nixspan clients without host fallback.
-- [ ] Enable optional Perl, Python and Tcl/Tk components, including Git GUI
-      tools. Interactive HTTPS credential prompting remains unsupported.
+- [ ] Support interactive HTTPS credential prompts in the CLI.
+
+Perl and Tcl/Tk tools, including Git GUI, are outside the distribution scope.
+Python-based optional helpers are on hold. Build-only tools stay on the Windows builder.
 
 ## 4. OpenSSH Portable
 
@@ -90,12 +92,13 @@ remains separate.
       `ssh-agent -D -a /tmp/nixspan-agent`. Set `SSH_AUTH_SOCK` to the same path
       in Fish. Verify key loading, listing, removal and disconnection after
       terminating the launcher across independent Fish sessions.
-- [ ] Support automatic agent daemonization and verify graceful shutdown via
-      `ssh-agent -k`. The current test terminates the dedicated launcher.
 - [x] Link the SDK zlib into OpenSSH. Verify uncompressed defaults and
       delayed compression in both directions for SSH, SCP, SFTP and rsync.
       Keep strict host key checking in the loopback tests.
 - [ ] Enable DNS SSHFP verification. The SDK lacks DNS resource record lookup for SSHFP.
+
+Further ssh-agent work, including automatic startup and `ssh-agent -k`, is outside the current scope.
+Keep the existing client tools available.
 
 ## 5. tmux
 
@@ -116,11 +119,9 @@ remains separate.
       their Python subprocesses. Test UTF-8 names and spaces in both shells.
 - [x] Package PyPA installer for local pure Python libraries. Verify wheel
       records, environment isolation, collisions and concurrent installation.
-- [ ] Resolve pip memory pressure within the worker budget. Use
-      `venv --copies --without-pip` and `nxwheel` for local libraries.
-- [ ] Identify unsupported POSIX operations, including fork. Define extension
-      ABI and wheel compatibility before distributing native extensions.
-      Test a pure Python package and an extension built for Nixspan.
+
+Further Python changes are on hold, including pip memory use and extension support.
+Keep the release 090 interpreter and `nxwheel` for existing users and Byobu.
 
 ## 7. Byobu
 
@@ -165,9 +166,6 @@ remains separate.
 
 - [x] Package pngcrush. Test lossless PNG optimization with transparency,
       palette images and metadata. Compare decoded pixels before and after.
-- [ ] Identify the intended jpegcrush upstream project and license before
-      packaging it. Verify its CLI and whether it performs lossy or lossless
-      compression. Do not silently substitute a different JPEG utility.
 - [x] Package XZ Utils. Audit the existing xz console port and add missing
       commands including unxz, xzcat and xzdec. Avoid conflicting xz owners.
 - [x] Package the Brotli CLI and shared library. Test compression and
@@ -176,6 +174,8 @@ remains separate.
       pacman bootstrap if required for package archives.
 - [x] Test XZ, Brotli and Zstandard with byte-for-byte round trips, pipelines
       in Fish and Bash, truncated input and paths containing spaces.
+
+JPEG tools are on hold, including jpegtrans and the previously proposed jpegcrush.
 
 ## Additional packages
 

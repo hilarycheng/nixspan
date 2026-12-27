@@ -188,6 +188,9 @@ remains separate.
 - [x] Package man-db with GDBM and libpipeline. Verify lookup, keyword
       search, index updates under file sharing restrictions, UTF-8 pages
       and interactive pager cancellation in Fish and Bash.
+- [x] Ship offline command manuals, including Git, Fish and GNU coreutils.
+      Preserve both builtin and external pages. Test lookup, rendering and
+      paging in both shells after extracting the archive to a new location.
 
 ## Release checks for each milestone
 

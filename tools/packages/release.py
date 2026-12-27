@@ -399,6 +399,12 @@ def finish_catalogue(repo, work, include_downloads):
         'bin/man': port / 'man',
         'etc/man_db.conf': port / 'man_db.conf'},
         [ABI, 'nixspan-runtime>=1-9', 'bash>=5.3.20-7', 'fish>=4.9.3-6', 'groff', 'less', 'gzip'])
+    pages = BUILD / 'manuals/stage'
+    for page in ('man1/ls.1', 'man1/git.1', 'man1/echo.1fish', 'man5/ssh_config.5', 'man7/gitcli.7'):
+        if not (pages / 'man' / page).is_file():
+            raise ValueError('Missing command manual ' + page)
+    repo.add('nixspan-man-pages', '1-1', 'Offline command manuals for Nixspan', 'custom',
+             tree(pages, 'usr/share'), [ABI, 'man-db'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
     actual = {key[4:-4] for key in repo.owners if key.startswith('bin/') and key.endswith('.exe')}
     if not include_downloads:
@@ -408,7 +414,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-9', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-10', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -452,7 +458,7 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
         if previous:
-            replaced = {'nixspan-tools', 'groff', 'man-db'}
+            replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

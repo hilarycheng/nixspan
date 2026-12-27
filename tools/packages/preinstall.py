@@ -106,6 +106,9 @@ def build(folder):
             if 'man-db' in manifest['packages']:
                 run(moved, 'man -w groff', b'/usr/share/man/man1/groff.1')
                 run(moved, 'apropos multiplexer', b'tmux', shell='bash')
+            if 'nixspan-man-pages' in manifest['packages']:
+                run(moved, 'man -w 1fish echo', b'/usr/share/man/man1/echo.1fish')
+                run(moved, 'whatis ls', b'list directory contents', shell='bash')
             if 'neovim' in manifest['packages']:
                 neovim.smoke(moved)
             if 'python' in manifest['packages']:

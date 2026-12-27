@@ -1,0 +1,26 @@
+# SHA-256  build input  licence files  manual files (relative to the archive root)
+fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174  upstream/curl-8.24.0.tar.xz  COPYING
+7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd  upstream/diffutils_3.12.orig.tar.xz  COPYING man/cmp.1
+ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283  upstream/file-5.48.tar.gz  COPYING doc/file.man doc/magic.man
+bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd  upstream/findutils_4.11.0.orig.tar.xz  COPYING find/find.1
+0d3cfbda99a560b024006d785c9c4cc5605736948ce63b446776a278d58cbdab  upstream/gnu-which_2.21+dfsg.orig.tar.gz  COPYING which.1
+2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9  upstream/grep_3.12.orig.tar.xz  COPYING doc/grep.in.1
+2819f55564d86d542abbecafd82ff61e819a3eec967faa36cd3e68f1596a44b8  upstream/less_668.orig.tar.gz  LICENSE,COPYING less.nro
+22870d6feb2478adb617ce4f09a787addaf2d260c5a8aa7b17d889a962c5e42e  upstream/procps_4.0.4.orig.tar.xz  COPYING,COPYING.LIB man/ps.1 man/top.1 man/free.1 man/pgrep.1
+6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181  upstream/sed_4.9.orig.tar.xz  COPYING doc/sed.1
+68ac45dc78c0c311ada06200ffc3c285e74223ba208061f8d15ffac25e44b2ec  upstream/tree_2.2.1.orig.tar.gz  LICENSE doc/tree.1
+766e48423e79359ea31e41db9e5c289675947a7fcf2efdcedb726ac9d0da3784  upstream/wget-1.25.0.tar.gz  COPYING
+62adfca89b0a1c0164c2cdca59ca210c1d44c3ffc46daf9931cf4942664cb02a  win-tools-src/bc_1.07.1.orig.tar.gz  COPYING doc/bc.1 doc/dc.1
+ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269  win-tools-src/bzip2_1.0.8.orig.tar.gz  LICENSE bzip2.1
+669ee27120ae71589f638fe3a167d6ea54f8633f5ab1b282551bd7a7c9510dfa  win-tools-src/dos2unix_7.5.7.orig.tar.gz  COPYING.txt man/man1/dos2unix.1
+4167bf94b6adb280a53a467bc7a3ce3e4c9cfe34a6f03e89e557afa233c79309  win-tools-src/fzf_0.74.5.orig.tar.gz  LICENSE man/man1/fzf.1
+3b2a95bc6de68e2dc833ce547e366d62001274f8b892c6424f34f70d321cda70  win-tools-src/gawk_5.3.2.orig.tar.xz  COPYING doc/gawk.1
+71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  win-tools-src/jq_1.8.2.orig.tar.gz  COPYING jq.1
+dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3  win-tools-src/make-4.4.1.tar.gz  COPYING doc/make.1
+a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d  win-tools-src/nano_9.3.orig.tar.xz  COPYING,COPYING.DOC doc/nano.1 doc/nanorc.5
+cd05c9589b9f86ecf044c10a2269822bc9eb001eced2582cfffd658b0a50c243  win-tools-src/pkgconf_2.5.1.orig.tar.xz  COPYING man/pc.5 man/pkgconf-personality.5 man/pkgconf.1
+700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335  win-tools-src/python3.14_3.14.11.orig.tar.xz  LICENSE Misc/python.man
+a2cc02b428f109d15b0b60d859ae74e2dcbabd23254296df5399714f74cbbdff  win-tools-src/rsync_3.5.2+ds1.orig.tar.xz  COPYING rsync.1 rsyncd.conf.5
+f7e6acb754467c87dddb589ea068a0b07249da8b99231fec1c329419c9cfc72e  win-tools-src/rust-fd-find_10.5.2.orig.tar.gz  LICENSE-MIT,LICENSE-APACHE doc/fd.1
+203640cca8fa97603868ef42f34eeb723803ab15fd141b68b1cba54b7993b2bf  win-tools-src/vim_9.1.1230.orig.tar.xz  runtime/doc/uganda.txt runtime/doc/vim.1 runtime/doc/xxd.1
+bc6737138e68aba0647b4f776a8e2785c750fb545af6e6a7d6d554e72d1b4c37  win-tools-src/zsh_5.9.2.orig.tar.xz  LICENCE Doc/zsh*.1

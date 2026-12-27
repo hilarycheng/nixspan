@@ -93,6 +93,7 @@ def verify(root):
     run('neovim')
     run('groff')
     run('mandb')
+    run('manuals')
     run('cpython')
     run('console_modes')
     run('python_tls')

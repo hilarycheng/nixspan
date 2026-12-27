@@ -31,6 +31,7 @@ package_shells()(
     export NIXSPAN_BASH=$(cygpath -aw /usr/bin/bash.exe)
     export NIXSPAN_FISH_VENDOR=${NIXSPAN_FISH_VENDOR:-$(cygpath -aw build/fish/offline/config.toml)}
     python.exe -B ports/fish/4.9.3/shell.py
+    bash ports/manuals/build.sh
     source tools/package-runtime.sh
     [[ -s $out/utility-shells/fish-pool.exe && -s $out/utility-shells/bash.exe ]]
 )

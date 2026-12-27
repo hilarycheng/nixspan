@@ -101,6 +101,7 @@ def verify(root):
     run('manuals')
     run('omf')
     run('cpython')
+    run('wheels')
     run('console_modes')
     run('python_tls')
     for phase in range(1, 7):

@@ -117,6 +117,8 @@ def build(folder):
                 run(moved, 'vi --version', b'Vi IMproved 9.1')
             if 'python' in manifest['packages']:
                 cpython.smoke(moved)
+            if 'python-installer' in manifest['packages']:
+                run(moved, 'nxwheel --version', b'PyPA installer 1.1.0', shell='bash')
         digest = checksum(output)
         sums = folder / 'SHA256SUMS'
         updated = work / 'checks'

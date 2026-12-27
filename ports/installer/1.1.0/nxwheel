@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /bin/python3 -I -B -S /usr/libexec/nxwheel/install.py "$@"

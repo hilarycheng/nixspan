@@ -112,8 +112,12 @@ remains separate.
 - [x] Test imports, shebangs, pathlib, subprocess, binary pipes, child SIGKILL,
       socket pairs, verified loopback TLS and isolated virtual environments.
       Exercise `/home` and `/tmp` from Fish and Bash.
-- [ ] Test a mapped project directory. Resolve pip memory pressure within
-      the worker budget. Use `venv --copies --without-pip` for now.
+- [x] Create isolated virtual environments on a mounted project and run
+      their Python subprocesses. Test UTF-8 names and spaces in both shells.
+- [x] Package PyPA installer for local pure Python libraries. Verify wheel
+      records, environment isolation, collisions and concurrent installation.
+- [ ] Resolve pip memory pressure within the worker budget. Use
+      `venv --copies --without-pip` and `nxwheel` for local libraries.
 - [ ] Identify unsupported POSIX operations, including fork. Define extension
       ABI and wheel compatibility before distributing native extensions.
       Test a pure Python package and an extension built for Nixspan.

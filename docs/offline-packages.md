@@ -425,6 +425,32 @@ Subprocess cancellation uses handles retained for the original child. It does no
 The build uses the matching Windows host interpreter for generators and source-checked bytecode.
 It retains the target sources and uses portable filenames in tracebacks.
 
+### Install a local Python library
+
+Use `pacman -S python-installer` for the offline installer. It pulls in the matching Nixspan Python.
+The following example works in Fish or Bash without network access.
+Use a new environment name. A project directory mounted through `etc/fstab` also works.
+
+```sh
+python3 -B -m venv --copies --without-pip 'project env'
+nxwheel 'project env' /usr/libexec/nxwheel/packaging-26.4-py3-none-any.whl
+'project env/bin/python' -B -c 'import packaging; print(packaging.__version__)'
+```
+
+The example prints `26.4`. The global interpreter and other environments do not gain this package.
+Use trusted `py3-none-any` library wheels. Verify their source separately.
+RECORD checks detect mismatched contents but cannot authenticate the publisher.
+Install dependencies individually. The command does not resolve them or download anything.
+It excludes native extensions, entry points, installation schemes under `.data` and startup `.pth` files.
+Use a fresh environment for upgrades. Existing top-level modules and package directories block installation.
+
+The package contains [PyPA installer 1.1.0](https://pypi.org/project/installer/1.1.0/)
+and the [packaging 26.4 wheel](https://pypi.org/project/packaging/26.4/).
+Place `installer-1.1.0.tar.gz` and `packaging-26.4-py3-none-any.whl` under `build/win-tools-src`.
+The builder verifies the pinned SHA-256 values and excludes the Windows launchers.
+Run `python -B tests/lifecycle/wheels.py build/pooltest-example` in a disposable full installation.
+These tests stage a private project mount, restore its original fstab and check for leftover files.
+
 ## Reuse packages from a previous builder release
 
 Use this only for a compatible SDK with unchanged dependency packages.

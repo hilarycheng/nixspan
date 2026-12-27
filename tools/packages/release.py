@@ -361,7 +361,28 @@ def complete(repo, work, include_downloads):
     return finish_catalogue(repo, work, include_downloads)
 
 
+def wheel_installer(work):
+    source = work / 'pypa'
+    extract(BUILD / 'win-tools-src/installer-1.1.0.tar.gz',
+            '5adc0c01ce62d809989e246987cd68944fe5df8af562d0358f65b2ab15cb5de7',
+            source, lambda name: name == 'LICENSE' or
+            (name.startswith('src/installer/') and name.endswith(('.py', 'py.typed'))))
+    # The private copy of packaging validates wheel names and Python versions.
+    # Neither dependency installs a Windows launcher or a global site package.
+    wheel = BUILD / 'win-tools-src/packaging-26.4-py3-none-any.whl'
+    if checksum(wheel) != '81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2':
+        raise ValueError(wheel)
+    port = Path('ports/installer/1.1.0')
+    return {'bin/nxwheel': port / 'nxwheel',
+            'usr/libexec/nxwheel/install.py': port / 'install.py',
+            **tree(source / 'src/installer', 'usr/libexec/nxwheel/installer'),
+            'usr/libexec/nxwheel/' + wheel.name: wheel,
+            'usr/share/licenses/python-installer/LICENSE': source / 'LICENSE'}
+
+
 def finish_catalogue(repo, work, include_downloads):
+    repo.add('python-installer', '1.1.0-1', 'Offline pure Python wheel installation for a virtual environment',
+             'MIT AND (Apache-2.0 OR BSD-2-Clause)', wheel_installer(work), [ABI, 'python=3.14.11-2', 'bash'])
     # Keep the Win32 console editor and its runtime. Native vi shares the
     # runtime files and can inherit a terminal directly from Git or tmux.
     repo.add('vi', '9.1.1230-1', 'Vim for native terminals and Git', 'Vim', {
@@ -428,7 +449,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-13', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-14', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -473,7 +494,7 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         repo = Repository(prefix / 'repo', KEY)
         if previous:
             replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish',
-                        'openssh', 'rsync', 'tmux', 'vi'}
+                        'openssh', 'rsync', 'tmux', 'vi', 'python-installer'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

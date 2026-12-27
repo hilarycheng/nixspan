@@ -10,6 +10,12 @@ Install a few packages
     pacman -S coreutils procps-ng htop git openssh telnet
 Install the Python interpreter and the Neovim console editor
     pacman -S python neovim
+Try an offline pure Python wheel in a fresh virtual environment
+    pacman -S python-installer
+    python3 -m venv --copies --without-pip demo
+    nxwheel demo /usr/libexec/nxwheel/packaging-26.4-py3-none-any.whl
+    demo/bin/python -c 'import packaging; print(packaging.__version__)'
+Use trusted wheels only. nxwheel does not fetch dependencies or update existing files.
 Install terminal Vim and its console runtime
     pacman -S vi
     git -c core.editor=vi commit

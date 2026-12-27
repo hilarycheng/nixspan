@@ -52,6 +52,8 @@ enum { KIDS=8 };
    user signals have a separate, one-way event per direct clone. */
 typedef struct {HANDLE stop,resume,owner,foreground,notice[2];} Control;
 static Control parent_control;
+unsigned rt_pending_signals;
+int rt_native_waiter;
 static unsigned watched;
 static int (*receive_notice)(unsigned);
 static struct {
@@ -72,6 +74,14 @@ API NtTerminateJobObject(HANDLE,NTSTATUS);
 API NtResumeThread(HANDLE,PULONG);
 #define INTERRUPTED_STATUS ((NTSTATUS)0xc000013a) /* STATUS_CONTROL_C_EXIT */
 #define KILLED_STATUS ((NTSTATUS)0x40000009) /* Nixspan SIGKILL */
+/* Only Native waitpid consumers understand tagged termination. Console
+   launchers still expect the conventional eight-bit shell exit code. */
+#define SIGNAL_STATUS 0x4e580000u
+_Noreturn void rt_exit_signal(int n)
+{
+    if(!rt_native_waiter) _exit(128+n);
+    RtlExitUserProcess((NTSTATUS)(SIGNAL_STATUS+(unsigned)n));
+}
 static void drop_control(Control *c)
 {
     if(c->stop) NtClose(c->stop);
@@ -395,6 +405,8 @@ static pid_t clone_process(int jobs)
         /* Old parent and sibling handles were not inherited. */
         rt_interrupt_event=NULL;
         rt_nested_controller=0;
+        rt_native_waiter=1;
+        rt_pending_signals=0;
         rt_child_times(NULL);
         parent_control=control;
         for(int j=0;j<KIDS;++j){
@@ -492,7 +504,10 @@ pid_t waitpid(pid_t pid,int *status,int options)
     drop_control(&children[j].control);
     children[j].stopped=0;
     MARK(PROCESS_CLOSED);
-    if(status) *status=x.code==INTERRUPTED_STATUS?2:x.code==KILLED_STATUS?9:
-                       ((ULONG)x.code<=255?x.code<<8:0xffff);
+    if(status){
+        ULONG signal=(ULONG)x.code-SIGNAL_STATUS;
+        *status=x.code==INTERRUPTED_STATUS?2:x.code==KILLED_STATUS?9:
+                signal>=1 && signal<32?(int)signal:(ULONG)x.code<=255?x.code<<8:0xffff;
+    }
     return children[j].id;
 }

@@ -4,6 +4,33 @@ Use the [full build](../README.md#build). Run the following commands from the pr
 
 ## API checks
 
+### POSIX SDK and packaged shells
+
+Run these checks on Windows as the ordinary installation owner. Use a trusted split release.
+
+```cmd
+llvm.cmd posix-sdk
+python -B tests/lifecycle/sdk_session.py build/releases-096
+```
+
+The SDK probe repeats the file, signal and process checks four times.
+Each pass compares open descriptors, live heap allocations and Windows handle counts.
+It tests a renamed directory, partial unlocks, conflicts, table exhaustion and descriptor aliases.
+A fork inherits the signal mask and starts without the parent's pending signals.
+An exec closes descriptors with `FD_CLOEXEC`. Other pipe writers remain usable until the last close.
+Read-only handles still deny writes, truncation and exclusive record locks after fork, duplication and exec.
+The probe distinguishes `_exit(143)` from default `SIGTERM` termination, including through a direct Native exec.
+It checks default, blocked, caught and ignored `SIGPIPE` on a pipe without readers.
+
+The [session check](lifecycle/sdk_session.py) extracts the base into a temporary directory and adds a test-only Native module.
+It checks the worker's own SID, elevation and integrity in both Fish and Bash.
+It uses a temporary mount, a host sharing restriction and an independent byte lock.
+It also checks the inherited directory, pipelines, redirection and exit status.
+Both shells report `141 0` when `head` closes its input before `yes` finishes.
+It leaves Windows file ACLs unchanged. The test module stays outside the release.
+
+### Native runner
+
 ```powershell
 .\build\runner.exe
 .\build\nsh.exe --check

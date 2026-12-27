@@ -15,6 +15,7 @@ for arg; do
         -E|-S|-c|-M|-MM|--version|-dumpmachine) exec "$cc" "${args[@]}" "$@" ;;
     esac
 done
+args+=(-Wl,/include:rt_sigpipe)
 output=
 previous=
 for arg; do

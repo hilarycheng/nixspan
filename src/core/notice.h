@@ -6,3 +6,5 @@ enum {
 };
 void rt_watch_signals(unsigned,int (*)(unsigned));
 int rt_wait_signal(unsigned,int);
+extern unsigned rt_pending_signals;
+_Noreturn void rt_exit_signal(int);

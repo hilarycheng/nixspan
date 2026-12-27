@@ -17,6 +17,21 @@ import cpython
 import neovim
 
 
+def probe_startup(root):
+    """Retry a cold daemon connection before starting any package transaction."""
+    for attempt in range(3):
+        probe = subprocess.run([root / 'bin/fish.exe', '-N', '-P', '-c', 'true'],
+                               cwd=root / 'home', input=b'', capture_output=True,
+                               creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
+        if not probe.returncode and not probe.stderr:
+            return
+        if (attempt == 2 or probe.returncode != 125 or
+                probe.stderr.strip() != b'nixspan: session daemon unavailable'):
+            raise RuntimeError(probe)
+        print('Session daemon unavailable during startup probe, retrying', flush=True)
+        time.sleep(2)
+
+
 @contextmanager
 def installation(archive, work, *, flat=False):
     with TemporaryDirectory(dir='build', prefix='pooltest-zip ') as tmp:
@@ -26,18 +41,7 @@ def installation(archive, work, *, flat=False):
         for item in stage.iterdir():
             item.rename(root / item.name)
         try:
-            # Probe only shell startup. Never retry a package transaction.
-            for attempt in range(3):
-                probe = subprocess.run([root / 'bin/fish.exe', '-N', '-P', '-c', 'true'],
-                                       cwd=root / 'home', input=b'', capture_output=True,
-                                       creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
-                if not probe.returncode and not probe.stderr:
-                    break
-                if (attempt == 2 or probe.returncode != 125 or
-                        probe.stderr.strip() != b'nixspan: session daemon unavailable'):
-                    raise RuntimeError(probe)
-                print('Session daemon unavailable during startup probe, retrying', flush=True)
-                time.sleep(2)
+            probe_startup(root)
             yield root
         finally:
             wait_for_pool(root)

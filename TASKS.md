@@ -56,10 +56,14 @@ Defer performance comparisons and additional features. The remaining roadmap ret
       Implement shared platform behavior in the Nixspan SDK.
 - [ ] Keep upstream changes limited to build integration. Implement shared
       platform behavior in the SDK. Record blockers before proposing exceptions.
-- [ ] Test drive paths, custom mounts, relative paths, rename, locking and
+- [x] Test drive paths, custom mounts, relative paths, rename, locking and
       permissions. Preserve Windows ACL enforcement.
-- [ ] Cover process creation, descriptor inheritance, pipes, signals, exit codes
+      Release 096 tests anchored lookups, partial record locks and Windows sharing denials.
+      See [file access and locking limits](docs/sdk-file-io.md).
+- [x] Cover process creation, descriptor inheritance, pipes, signals, exit codes
       and the working directory inherited after `cd` in Fish and Bash.
+      Release 096 adds [SDK and shell checks](tests/README.md#posix-sdk-and-packaged-shells)
+      for signal status, close-on-exec, closed pipes, user identity and resource cleanup.
 - [x] Add DNS resolution, outbound IPv4 and IPv6 TCP connections, socket
       pairs and local streams within an authenticated worker pool.
 - [x] Support raw console input and window changes for interactive SSH under

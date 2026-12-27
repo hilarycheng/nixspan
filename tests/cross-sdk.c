@@ -677,10 +677,17 @@ static int record_locks(void)
     CHECK(!close(a) && !fcntl(alias,F_SETLK,&first));
     first.l_type=F_RDLCK;
     CHECK(!fcntl(alias,F_SETLK,&first));
-    q=(struct flock){.l_type=F_UNLCK,.l_whence=SEEK_SET,.l_start=12};
-    CHECK(fcntl(alias,F_SETLK,&q)==-1 && errno==ENOTSUP);
+    q=(struct flock){.l_type=F_UNLCK,.l_whence=SEEK_SET,.l_start=12,.l_len=1};
+    CHECK(!fcntl(alias,F_SETLK,&q));
+    struct flock probe=q;
+    probe.l_type=F_WRLCK;
+    CHECK(!fcntl(b,F_GETLK,&probe) && probe.l_type==F_UNLCK);
+    probe.l_start=11;
+    probe.l_type=F_WRLCK;
+    CHECK(!fcntl(b,F_GETLK,&probe) && probe.l_type==F_RDLCK);
     CHECK(fcntl(b,F_SETLK,&second)==-1 && errno==EAGAIN);
     q.l_start=0;
+    q.l_len=0;
     CHECK(!fcntl(alias,F_SETLK,&q) && !fcntl(alias,F_SETLK,&q));
     q.l_type=F_WRLCK;
     CHECK(!fcntl(b,F_GETLK,&q) && q.l_type==F_UNLCK);
@@ -693,11 +700,16 @@ static int record_locks(void)
         a=open("locks",O_RDWR);
         CHECK(a>=0);
         for(int i=0;i<=128;i++){
-            q=(struct flock){.l_type=F_RDLCK,.l_whence=SEEK_SET,.l_start=2*i,.l_len=1};
+            q=(struct flock){.l_type=F_RDLCK,.l_whence=SEEK_SET,.l_start=4*i,.l_len=3};
             int rc=fcntl(a,F_SETLK,&q);
             CHECK(i<128?rc==0:rc==-1 && errno==ENOLCK);
         }
-        CHECK(!close(a));
+        q=(struct flock){.l_type=F_UNLCK,.l_whence=SEEK_SET,.l_start=1,.l_len=1};
+        CHECK(fcntl(a,F_SETLK,&q)==-1 && errno==ENOLCK);
+        b=open("locks",O_RDWR);
+        q.l_type=F_WRLCK;
+        CHECK(b>=0 && !fcntl(b,F_GETLK,&q) && q.l_type==F_RDLCK);
+        CHECK(!close(b) && !close(a));
     }
     CHECK(!unlink("locks"));
     return 0;
@@ -780,6 +792,178 @@ static int replace_open_file(void)
     return 0;
 }
 
+static int relative_rename(void)
+{
+    CHECK(!mkdir("base",0700) && !mkdir("base/sub",0700));
+    int dir=open("base",O_DIRECTORY|O_CLOEXEC);
+    CHECK(dir>=0 && !rename("base","moved"));
+    int src=openat(dir,"./sub//./source",O_CREAT|O_EXCL|O_RDWR,0600);
+    CHECK(src>=0 && write(src,"test",4)==4);
+    CHECK(!faccessat(dir,"sub/./source",R_OK|W_OK,AT_EACCESS));
+    CHECK(faccessat(src,"source",R_OK,0)==-1 && errno==ENOTDIR);
+    CHECK(faccessat(dir,"./missing",R_OK,0)==-1 && errno==ENOENT);
+    CHECK(faccessat(dir,"../source",R_OK,0)==-1);
+    CHECK(renameat(dir,"sub/source",dir,"sub/../escape")==-1);
+    CHECK(renameat(dir,"sub/source",dir,"/../escape")==-1);
+    CHECK(renameat(dir,"sub/source",dir,"sub/./")==-1);
+    CHECK(!renameat(dir,"./sub//source",dir,"sub/./result"));
+    struct stat a,b;
+    CHECK(!fstat(src,&a) && !stat("moved/sub/result",&b) && a.st_ino==b.st_ino && b.st_size==4);
+    CHECK(!close(src) && !unlinkat(dir,"./sub//result",0));
+    CHECK(!close(dir) && !rmdir("moved/sub") && !rmdir("moved"));
+    return 0;
+}
+
+static int partial_unlock(void)
+{
+    int fd=open("partial",O_CREAT|O_EXCL|O_RDWR,0600),alias=dup(fd);
+    int other=open("partial",O_RDWR);
+    CHECK(fd>=0 && alias>=0 && other>=0);
+    for(int i=0;i<2;i++){
+        struct flock whole={.l_type=i?F_WRLCK:F_RDLCK,.l_whence=SEEK_SET,.l_start=2,.l_len=9};
+        CHECK(!fcntl(fd,F_SETLK,&whole));
+        struct flock gap={.l_type=F_UNLCK,.l_whence=SEEK_SET,.l_start=8,.l_len=-3};
+        CHECK(!fcntl(alias,F_SETLK,&gap));
+        gap.l_type=F_WRLCK;
+        CHECK(!fcntl(other,F_SETLK,&gap));
+        struct flock query=whole;
+        query.l_type=F_RDLCK;
+        CHECK(!fcntl(alias,F_GETLK,&query) && query.l_type==F_WRLCK);
+        /* Conflict in the middle must preserve both original tails. */
+        whole.l_type=F_WRLCK;
+        CHECK(fcntl(alias,F_SETLK,&whole)==-1 && errno==EAGAIN);
+        for(int pos=4;pos<=8;pos+=4){
+            struct flock part={.l_type=F_WRLCK,.l_whence=SEEK_SET,.l_start=pos,.l_len=1};
+            CHECK(fcntl(other,F_SETLK,&part)==-1 && errno==EAGAIN);
+        }
+        gap.l_type=F_UNLCK;
+        CHECK(!fcntl(other,F_SETLK,&gap) && !fcntl(alias,F_SETLK,&whole));
+        whole.l_type=F_UNLCK;
+        CHECK(!fcntl(alias,F_SETLK,&whole));
+        whole.l_type=F_WRLCK;
+        CHECK(!fcntl(other,F_SETLK,&whole));
+        whole.l_type=F_UNLCK;
+        CHECK(!fcntl(other,F_SETLK,&whole));
+    }
+    CHECK(!close(fd) && !close(alias) && !close(other) && !unlink("partial"));
+    return 0;
+}
+
+static int fork_pending(void)
+{
+    sigset_t set,old,pending;
+    struct sigaction saved,act={.sa_handler=record_user};
+    CHECK(!sigaction(SIGUSR1,&act,&saved));
+    CHECK(!sigemptyset(&set) && !sigaddset(&set,SIGUSR1) && !sigprocmask(SIG_BLOCK,&set,&old));
+    CHECK(!raise(SIGUSR1));
+    pid_t pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        sigset_t mask;
+        if(sigprocmask(SIG_SETMASK,NULL,&mask) || !sigismember(&mask,SIGUSR1)) _exit(81);
+        if(sigpending(&pending) || sigismember(&pending,SIGUSR1)) _exit(82);
+        _exit(0);
+    }
+    int status;
+    CHECK(waitpid(pid,&status,0)==pid);
+    CHECK(!sigpending(&pending) && sigismember(&pending,SIGUSR1)==1);
+    CHECK(!sigprocmask(SIG_SETMASK,&old,NULL) && !sigaction(SIGUSR1,&saved,NULL));
+    CHECK(WIFEXITED(status) && !WEXITSTATUS(status));
+    return 0;
+}
+
+static int signal_status(void)
+{
+    int status;
+    for(int i=0;i<3;i++){
+        pid_t pid=fork();
+        CHECK(pid>=0);
+        if(!pid){
+            if(!i) _exit(128+SIGTERM);
+            if(i==2){
+                char *args[]={"probe.exe","--term",NULL};
+                execve("./probe.exe",args,environ);
+                _exit(86);
+            }
+            raise(SIGTERM);
+            _exit(85);
+        }
+        CHECK(waitpid(pid,&status,0)==pid);
+        if(!i) CHECK(WIFEXITED(status) && WEXITSTATUS(status)==128+SIGTERM);
+        else CHECK(WIFSIGNALED(status) && WTERMSIG(status)==SIGTERM);
+        CHECK(waitpid(pid,&status,WNOHANG)==-1 && errno==ECHILD);
+    }
+    return 0;
+}
+
+static int broken_pipe(void)
+{
+    int pair[2],status;
+    CHECK(!pipe2(pair,O_CLOEXEC) && !close(pair[0]));
+    pid_t pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        if(signal(SIGPIPE,SIG_DFL)==SIG_ERR) _exit(82);
+        write(pair[1],"!",1);
+        _exit(83);
+    }
+    CHECK(waitpid(pid,&status,0)==pid);
+    struct sigaction saved,act={.sa_handler=record_user};
+    CHECK(!sigaction(SIGPIPE,&act,&saved));
+    notice=0;
+    CHECK(write(pair[1],"",0)==0 && !notice);
+    sigset_t mask,old,pending;
+    CHECK(!sigemptyset(&mask) && !sigaddset(&mask,SIGPIPE) && !sigprocmask(SIG_BLOCK,&mask,&old));
+    CHECK(write(pair[1],"!",1)==-1 && errno==EPIPE && !notice);
+    CHECK(!sigpending(&pending) && sigismember(&pending,SIGPIPE)==1);
+    CHECK(!sigprocmask(SIG_SETMASK,&old,NULL) && notice==SIGPIPE);
+    notice=0;
+    CHECK(write(pair[1],"!",1)==-1 && errno==EPIPE && notice==SIGPIPE);
+    CHECK(signal(SIGPIPE,SIG_IGN)!=SIG_ERR);
+    notice=0;
+    CHECK(write(pair[1],"!",1)==-1 && errno==EPIPE && !notice);
+    CHECK(!close(pair[1]) && !sigaction(SIGPIPE,&saved,NULL));
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status)==SIGPIPE);
+    return 0;
+}
+
+static int readonly_descriptor(int fd)
+{
+    struct flock wr={.l_type=F_WRLCK,.l_whence=SEEK_SET};
+    CHECK((fcntl(fd,F_GETFL)&O_ACCMODE)==O_RDONLY);
+    CHECK(write(fd,"!",1)==-1 && errno==EBADF);
+    CHECK(ftruncate(fd,0)==-1 && errno==EBADF);
+    CHECK(fcntl(fd,F_SETLK,&wr)==-1 && errno==EBADF);
+    return 0;
+}
+
+static int exec_descriptors(void)
+{
+    int pair[2],status;
+    int fd=open("read-only",O_WRONLY|O_CREAT|O_EXCL,0600);
+    CHECK(fd>=0 && write(fd,"R",1)==1 && !close(fd));
+    fd=open("read-only",O_RDONLY|O_CLOEXEC);
+    CHECK(fd>=0);
+    CHECK(!pipe2(pair,O_CLOEXEC));
+    pid_t pid=fork();
+    CHECK(pid>=0);
+    if(!pid){
+        if(fcntl(pair[1],F_GETFD)!=FD_CLOEXEC || dup2(pair[1],14)!=14 ||
+           fcntl(14,F_GETFD) || fcntl(14,F_DUPFD_CLOEXEC,15)!=15 ||
+           dup2(15,15)!=15 || fcntl(15,F_GETFD)!=FD_CLOEXEC) _exit(84);
+        if(readonly_descriptor(fd) || dup2(fd,16)!=16) _exit(86);
+        char *args[]={"probe.exe","--check-fds",NULL};
+        execve("./probe.exe",args,environ);
+        _exit(85);
+    }
+    CHECK(!close(pair[1]));
+    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==37);
+    char c;
+    CHECK(read(pair[0],&c,1)==1 && c=='X' && read(pair[0],&c,1)==0 && !close(pair[0]));
+    CHECK(read(fd,&c,1)==1 && c=='R' && !close(fd) && !unlink("read-only"));
+    return 0;
+}
+
 static int repeated_io(void)
 {
     unsigned long before,after;
@@ -790,6 +974,8 @@ static int repeated_io(void)
     CHECK(!resource_counts(&before,&fds));
     size_t live=rt_heap_live();
     for(int i=0;i<4;i++){
+        CHECK(!relative_rename() && !partial_unlock());
+        CHECK(!fork_pending() && !signal_status() && !broken_pipe() && !exec_descriptors());
         CHECK(!resource_limits() && !replace_open_file());
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
         CHECK(!child_notifications() && !pipe_readiness() && !socket_flags() && !glob_paths() && !advisory_locks());
@@ -1089,6 +1275,16 @@ static int search_tree(void)
 
 int main(int argc,char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"--term")){
+        raise(SIGTERM);
+        return 87;
+    }
+    if(argc==2 && !strcmp(argv[1],"--check-fds")){
+        CHECK(fcntl(15,F_GETFD)==-1 && errno==EBADF);
+        CHECK(!readonly_descriptor(16) && !close(16));
+        CHECK(!fcntl(14,F_GETFD) && write(14,"X",1)==1);
+        return 37;
+    }
     CHECK(argc>=1 && argv[0] && sizeof(long)==4 && sizeof(void *)==8);
     const char *program=argv[0];
     for(const char *part=program;*part;part++)

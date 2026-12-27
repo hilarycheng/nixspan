@@ -363,6 +363,7 @@ static int error(NTSTATUS s)
     switch((ULONG)s){
     case 0xc0000034: case 0xc000003a: return fail(ENOENT);
     case 0xc0000035: return fail(EEXIST);
+    case 0xc00000d4: return fail(EXDEV); /* STATUS_NOT_SAME_DEVICE */
     case 0xc0000103: return fail(ENOTDIR);
     case 0xc00000ba: return fail(EISDIR);
     /* OBJ_DONT_REPARSE can report a policy denial for an untrusted junction. */
@@ -994,6 +995,15 @@ int stat(const char *name,struct stat *st)
 /* Probe actual NT rights without opening for creation or truncation.
    FILE_EXECUTE, FILE_READ_DATA and FILE_WRITE_DATA share their bits with
    directory traverse, list and add-file. Never infer rights from display IDs. */
+static ULONG access_rights(int mode)
+{
+    ULONG rights=FILE_READ_ATTRIBUTES;
+    if(mode&R_OK) rights|=FILE_READ_DATA;
+    if(mode&W_OK) rights|=FILE_WRITE_DATA;
+    if(mode&X_OK) rights|=FILE_EXECUTE;
+    return rights;
+}
+
 static int check_access(const char *name,int mode,int follow)
 {
     if(mode&~(X_OK|W_OK|R_OK)) return fail(EINVAL);
@@ -1010,12 +1020,8 @@ static int check_access(const char *name,int mode,int follow)
         return 0;
     }
     if(installed(name)) return command_info(name,NULL,mode);
-    ULONG rights=FILE_READ_ATTRIBUTES;
-    if(mode&R_OK) rights|=FILE_READ_DATA;
-    if(mode&W_OK) rights|=FILE_WRITE_DATA;
-    if(mode&X_OK) rights|=FILE_EXECUTE;
     HANDLE h;
-    if(acquire_mode(name,&h,rights,FILE_OPEN,0,follow)){
+    if(acquire_mode(name,&h,access_rights(mode),FILE_OPEN,0,follow)){
         int saved=errno;
         if(follow && mode==X_OK && (saved==ENOENT || saved==EACCES) && rt_console_image(name,NULL,NULL)) return 0;
         errno=saved;
@@ -1042,14 +1048,6 @@ static int check_access(const char *name,int mode,int follow)
 
 int access(const char *name,int mode){return check_access(name,mode,1);}
 
-int faccessat(int fd,const char *name,int mode,int flags)
-{
-    if(flags&~(AT_EACCESS|AT_SYMLINK_NOFOLLOW)) return fail(EINVAL);
-    /* Real and effective IDs refer to the same Windows token. */
-    if(fd!=AT_FDCWD && (!name || *name!='/')) return fail(ENOTSUP);
-    return check_access(name,mode,!(flags&AT_SYMLINK_NOFOLLOW));
-}
-
 /* Native processes have one Windows token for both checks. */
 int eaccess(const char *name,int mode){return access(name,mode);}
 
@@ -1071,14 +1069,23 @@ static int child_name(int fd,const char *name,HANDLE *parent,UNICODE_STRING *chi
         if(bytes>=CAP) return fail(ENAMETOOLONG);
     }
     if(convert(name,bytes,&n)) return -1;
+    /* Compact interior separators and "." in place. Never turn an absolute
+       path or a trailing separator into a relative leaf for mutation. */
+    if(!n || input[0]=='/' || input[0]=='\\') return fail(EINVAL);
+    ULONG out=0;
     for(ULONG start=0,i=0;i<=n;i++){
         if(i<n && input[i]!='/' && input[i]!='\\') continue;
+        if(i<n && (i==start || (i==start+1 && input[start]=='.'))){
+            start=i+1;
+            continue;
+        }
         if(i==start || input[i-1]=='.' || input[i-1]==' ' || reserved(input+start,i-start)) return fail(EINVAL);
         if(i-start>255) return fail(ENAMETOOLONG);
-        if(i<n) input[i]='\\';
+        if(out) input[out++]='\\';
+        while(start<i) input[out++]=input[start++];
         start=i+1;
     }
-    input[n]=0;
+    input[out]=0;
     RtlInitUnicodeString(child,input);
     return 0;
 }
@@ -1110,6 +1117,30 @@ static int open_child(int fd,const char *name,HANDLE *h,ULONG rights,ULONG optio
         options|=FILE_DIRECTORY_FILE;
     }else if(child_name(fd,name,&parent,&child)) return -1;
     return acquire_child(parent,&child,h,rights,options);
+}
+
+int faccessat(int fd,const char *name,int mode,int flags)
+{
+    if((flags&~(AT_EACCESS|AT_SYMLINK_NOFOLLOW)) || (mode&~(R_OK|W_OK|X_OK))) return fail(EINVAL);
+    if(!name) return fail(EFAULT);
+    if(fd==AT_FDCWD || *name=='/') return check_access(name,mode,!(flags&AT_SYMLINK_NOFOLLOW));
+    if(prefix_only) return fail(EACCES);
+    /* Probe from the caller's directory, even after a rename. Never resolve
+       a descriptor-relative script or simulated link through the cwd. */
+    HANDLE h;
+    if(open_child(fd,name,&h,access_rights(mode),0)) return -1;
+    int rc=0;
+    FILE_STANDARD_INFORMATION data;
+    if(info(h,&data)) rc=-1;
+    else if(!data.Directory){
+        int marked=system_file(h);
+        if(marked<0) rc=-1;
+        else if(marked && !(flags&AT_SYMLINK_NOFOLLOW)) rc=fail(ELOOP);
+        else if((mode&W_OK) && (data.links!=1 || marked)) rc=fail(EACCES);
+        else if((mode&X_OK) && rt_mounts.count && !ns_handle_exe(h)) rc=fail(ENOTSUP);
+    }
+    NtClose(h);
+    return rc;
 }
 
 static int create_child(int fd,const char *name,HANDLE *file,ULONG rights,ULONG how,ULONG options)
@@ -1144,7 +1175,8 @@ int openat(int fd,const char *name,int flags,...)
             if(!rt_available()) return fail(EMFILE);
             ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
             ULONG rights=(flags&O_ACCMODE)==O_WRONLY?0:FILE_READ_DATA;
-            if(flags&O_ACCMODE) rights|=(flags&O_APPEND?FILE_APPEND_DATA:FILE_WRITE_DATA)|FILE_WRITE_ATTRIBUTES;
+            if(flags&O_ACCMODE) rights|=(flags&O_APPEND)?FILE_APPEND_DATA:FILE_WRITE_DATA;
+            if((flags&O_ACCMODE) && (flags&O_CREAT)) rights|=FILE_WRITE_ATTRIBUTES;
             HANDLE opened;
             /* Use one handle for the no-follow open, link checks and truncation.
                Never resolve an existing link between checking and writing. */
@@ -1624,7 +1656,7 @@ int mkdir(const char *name,unsigned mode)
 
 int mkdirat(int fd,const char *name,unsigned mode)
 {
-    if(fd==AT_FDCWD) return mkdir(name,mode);
+    if(fd==AT_FDCWD || (name && name[0]=='/')) return mkdir(name,mode);
     HANDLE h;
     if(create_child(fd,name,&h,0,FILE_CREATE,FILE_DIRECTORY_FILE)) return -1;
     NtClose(h);

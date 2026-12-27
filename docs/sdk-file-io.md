@@ -1,7 +1,18 @@
-# SDK file mappings and record locks
+# SDK file access, mappings and record locks
 
-The Native x64 SDK uses the open file handle for both operations.
-It never reopens a path to acquire more rights.
+The Native x64 SDK uses the caller's Windows token. Synthetic POSIX IDs never grant Windows privileges.
+The kernel checks the requested access and sharing mode on each open.
+The SDK uses the existing handle for mappings, truncation and locks.
+
+## Directory-relative operations
+
+`openat`, `faccessat` and `renameat` accept intermediate `.` components and repeated separators.
+The directory handle still identifies the same directory after a rename.
+Absolute POSIX paths use mount resolution and ignore the directory descriptor.
+Relative names cannot traverse `..` or Windows reparse points through a directory descriptor.
+Write checks reject multiply linked files. A sharing denial leaves the file and its name intact.
+For descriptor-relative script execution checks, `faccessat` can return `ENOTSUP`.
+The SDK never retries these checks against the working directory.
 
 ## Memory mappings
 
@@ -26,9 +37,9 @@ Duplicates share the description. Independent opens can conflict even within one
 A forked child has its own record table.
 
 Windows requires [matching ranges for unlocking](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-unlockfileex).
-An unlock may cover several complete records.
-The SDK rejects partial splits and overlapping replacements with `ENOTSUP`.
-Conversions work on one exact record.
+An unlock or replacement can span several grants or split one grant into two retained ranges.
+The SDK reserves table space first. A split that exceeds capacity returns `ENOLCK` with the original grant intact.
+`F_GETLK` checks gaps and ignores locks held through duplicates of the same open file description.
 
 The SDK reserves the upper half of the signed offset space for coordination.
 One byte serializes lock changes. Shared locks also cover a corresponding high interval.
@@ -36,7 +47,10 @@ This lets a reader test for other Nixspan readers while keeping its data locked.
 The query cannot identify unrelated Win32 readers when the caller holds that same read lock.
 Actual acquisition still checks the original file bytes.
 Conversions are serialized among participating Nixspan processes.
-External programs do not participate in the conversion protocol.
+External programs do not participate in the conversion protocol. Shared tails can stay locked throughout a shared conversion.
+An exclusive conversion can have a gap between NT unlock and relock.
+On failure the SDK tries to restore the prior grants. An external conflict during restoration returns `EIO`.
+After that error the caller must reestablish the affected locks before relying on them.
 
 The SDK reports the tested interval and `l_pid = -1` for a conflict.
 It does not enumerate other processes. A free interval returns `F_UNLCK`.

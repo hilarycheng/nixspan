@@ -339,62 +339,103 @@ static int probe_range(HANDLE h,struct flock *q,off_t start,off_t len)
     return 0;
 }
 
+/* Probe only the gaps between our own grants. For a write query over
+   our read grant, temporarily remove just its mirror under RANGE_GUARD.
+   The real read lock stays in place throughout the query. */
+static int query_range(HANDLE h,unsigned long long group,struct flock *q,
+                       off_t start,off_t end)
+{
+    while(start<end){
+        const Record *held=NULL;
+        off_t next=end;
+        for(int i=0;i<MAX_RECORDS;i++){
+            const Record *r=records+i;
+            if(r->group!=group || r->end<=start) continue;
+            if(r->start>start){
+                if(r->start<next) next=r->start;
+            }else{
+                held=r;
+                if(r->end<next) next=r->end;
+                break;
+            }
+        }
+        if(!held || (held->type==F_RDLCK && q->l_type==F_WRLCK)){
+            struct flock part=*q;
+            if(held) release_bytes(h,RANGE_END+held->start,held->end-held->start);
+            int rc=probe_range(h,&part,held?RANGE_END+start:start,next-start);
+            int saved=errno;
+            if(held && lock_bytes(h,F_RDLCK,RANGE_END+held->start,held->end-held->start,TRUE))
+                _exit(118);
+            if(rc) return fail(saved);
+            if(part.l_type!=F_UNLCK){
+                part.l_start=start;
+                part.l_len=next==RANGE_END?0:next-start;
+                *q=part;
+                return 0;
+            }
+        }
+        start=next;
+    }
+    q->l_type=F_UNLCK;
+    return 0;
+}
+
+/* Records in one group never overlap. A replacement therefore leaves at
+   most two tails. Reserve all slots before releasing a single NT range. */
 static int change_range(HANDLE h,unsigned long long group,struct flock *q,
                         off_t start,off_t len,int query)
 {
     off_t end=start+len;
-    Record *held=NULL,*vacant=NULL;
+    if(query) return query_range(h,group,q,start,end);
+    Record *old[MAX_RECORDS],parts[3];
+    int count=0,used=0,available=0;
     for(int i=0;i<MAX_RECORDS;i++){
         Record *r=records+i;
-        if(!r->group){vacant=r;continue;}
+        if(!r->group){available++;continue;}
         if(r->group!=group || r->end<=start || r->start>=end) continue;
-        /* Reject an unsupported split before dropping any existing lock. */
-        if(q->l_type==F_UNLCK){
-            if(r->start<start || r->end>end) return fail(ENOTSUP);
-        }else if(r->start==start && r->end==end) held=r;
-        else return fail(ENOTSUP);
+        if(r->type==q->l_type && r->start<=start && r->end>=end) return 0;
+        old[count++]=r;
+        if(r->start<start) parts[used++]=(Record){group,r->start,start,r->type};
+        if(r->end>end) parts[used++]=(Record){group,end,r->end,r->type};
     }
-    if(query){
-        if(!held) return probe_range(h,q,start,len);
-        if(held->type==F_RDLCK && q->l_type==F_WRLCK){
-            release_bytes(h,RANGE_END+start,len);
-            int rc=probe_range(h,q,RANGE_END+start,len);
-            int saved=errno;
-            if(lock_bytes(h,F_RDLCK,RANGE_END+start,len,TRUE)) _exit(118);
-            if(rc) return fail(saved);
-            if(q->l_type!=F_UNLCK){
-                q->l_start=start;
-                q->l_len=end==RANGE_END?0:len;
-            }
-            return 0;
-        }
-        q->l_type=F_UNLCK;
-        return 0;
+    if(q->l_type!=F_UNLCK) parts[used++]=(Record){group,start,end,q->l_type};
+    if(used>available+count) return fail(ENOLCK);
+    if(count && q->l_type!=F_UNLCK){
+        /* Refuse a known conflict while all the original locks are intact. */
+        struct flock probe=*q;
+        if(query_range(h,group,&probe,start,end)) return -1;
+        if(probe.l_type!=F_UNLCK) return fail(EAGAIN);
     }
-    if(q->l_type==F_UNLCK){
-        for(int i=0;i<MAX_RECORDS;i++){
-            Record *r=records+i;
-            if(r->group==group && r->start>=start && r->end<=end){
-                release_record(h,r);
-                r->group=0;
-            }
-        }
-        return 0;
-    }
-    if(held){
-        if(held->type==q->l_type) return 0;
-        release_record(h,held);
-    }else if(!vacant) return fail(ENOLCK);
-    if(grant_record(h,q->l_type,start,len)){
+
+    /* Windows requires unlocks to match a previous grant exactly. Keep
+       the original table intact until every replacement is held. */
+    /* Shared replacements can overlap our reads. Acquire these first so
+       a non-Nixspan writer cannot slip into either retained tail. */
+    int keep_reads=q->l_type!=F_WRLCK;
+    for(int i=0;i<count;i++) if(old[i]->type!=F_RDLCK) keep_reads=0;
+    if(!keep_reads) for(int i=0;i<count;i++) release_record(h,old[i]);
+    for(int i=0;i<used;i++){
+        Record *r=parts+i;
+        if(!grant_record(h,r->type,r->start,r->end-r->start)) continue;
         int saved=errno;
-        /* A conflicting reader must leave the caller's old lock intact. */
-        if(held && grant_record(h,held->type,start,len)){
-            held->group=0;
-            return fail(EIO);
+        while(i) release_record(h,&parts[--i]);
+        if(keep_reads) return fail(saved);
+        for(int j=0;j<count;j++){
+            Record *prior=old[j];
+            if(grant_record(h,prior->type,prior->start,prior->end-prior->start)){
+                /* A non-participating NT client may have raced the conversion. */
+                prior->group=0;
+                saved=EIO;
+            }
         }
         return fail(saved);
     }
-    *(held?held:vacant)=(Record){group,start,end,q->l_type};
+    for(int i=0;i<count;i++){
+        if(keep_reads) release_record(h,old[i]);
+        old[i]->group=0;
+    }
+    for(int i=0;used && i<MAX_RECORDS;i++)
+        if(!records[i].group) records[i]=parts[--used];
     return 0;
 }
 
@@ -990,7 +1031,9 @@ int rt_import_fds(NsBinding **late_data)
         shell_session=1;
         return 0;
     }
-    return import_map((FdMap *)p->data.Buffer,p->data.Length);
+    if(import_map((FdMap *)p->data.Buffer,p->data.Length)) return -1;
+    rt_native_waiter=1;
+    return 0;
 }
 
 /* Git transports and Python virtual environments can re-enter through a
@@ -1295,6 +1338,11 @@ ssize_t read(int f,void *buf,size_t count)
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
     return (ssize_t)io.Information;
 }
+/* The minimal Native library can also be linked without POSIX signals. */
+void rt_sigpipe(void);
+void rt_no_sigpipe(void){}
+#pragma comment(linker,"/alternatename:rt_sigpipe=rt_no_sigpipe")
+
 ssize_t write(int f,const void *buf,size_t count)
 {
     static IO_STATUS_BLOCK io;
@@ -1319,7 +1367,10 @@ ssize_t write(int f,const void *buf,size_t count)
            info.remaining && info.remaining<count && info.remaining<=MAXLONG)
             s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,info.remaining,NULL,NULL);
     }
-    if(broken(s)) return fail(EPIPE);
+    if(broken(s)){
+        if(rt_pipe_handle(f) && !rt_is_socketpair(f)) rt_sigpipe();
+        return fail(EPIPE);
+    }
     if((ULONG)s==0xc00000ae || (!s && !io.Information && !object_kind[f])) return fail(EAGAIN);
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
     return (ssize_t)io.Information;

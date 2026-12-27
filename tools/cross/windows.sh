@@ -11,6 +11,10 @@ shell clang-launcher
     bash tools/cross/bootstrap.sh
 )
 check_native "$sys/lib/probe.exe"
+# Only the lifecycle fixture stages this tool in an unpacked test prefix.
+"${cc[@]}" "${platform[@]}" /Fo"$obj/sdk-session.obj" tests/lifecycle/sdk-session.c
+link_tool sdk-session "$obj/sdk-session.obj" "$sys/lib/crt0.obj" "$sys/lib/posix.lib" \
+    "$sys/lib/libc.lib" "$sys/lib/jump.lib" ntdll.lib libcmt.lib libvcruntime.lib
 (
     probe=$(mktemp -d "$out/sdk-test.XXXXXXXX")
     trap 'rm -rf -- "$probe"' EXIT

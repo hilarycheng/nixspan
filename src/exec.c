@@ -3,6 +3,7 @@
 #include "core/tool-exec.h"
 #include "core/client-send.h"
 #include "core/shebang.h"
+#include "core/notice.h"
 API NtResumeThread(HANDLE,PULONG);
 NTSYSAPI BOOLEAN NTAPI RtlEqualUnicodeString(PCUNICODE_STRING,PCUNICODE_STRING,BOOLEAN);
 int rt_pack(char *const [],char *const [],UNICODE_STRING *,WCHAR **);
@@ -52,6 +53,14 @@ int rt_service_detach(void)
     rt_tty_detach();
     rt_drop_control();
     return 0;
+}
+
+static _Noreturn void wait_image(pid_t id)
+{
+    int status;
+    if(waitpid(id,&status,0)!=id) _exit(126);
+    if(WIFSIGNALED(status)) rt_exit_signal(WTERMSIG(status));
+    _exit(WIFEXITED(status)?WEXITSTATUS(status):126);
 }
 
 static int launch_image(const char *name,char *const argv[],char *const envp[],int spawn,const TtyPort *tty)
@@ -119,9 +128,7 @@ prepare:
         rt_unlock_image();
         if(id<0 || spawn) return id;
         rt_drop_fds();
-        int status;
-        if(waitpid(id,&status,0)!=id || !WIFEXITED(status)) _exit(126);
-        _exit(WEXITSTATUS(status));
+        wait_image(id);
     }
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
     static NativeProcessInfo child;
@@ -174,9 +181,7 @@ prepare:
     NtClose(child.thread);
     rt_unlock_image();
     if(spawn) return id;
-    int status;
-    if(waitpid(id,&status,0)!=id || !WIFEXITED(status)) _exit(126);
-    _exit(WEXITSTATUS(status));
+    wait_image(id);
 }
 
 /* Launch an installed module with copied stdio, retaining the caller's

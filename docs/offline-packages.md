@@ -11,7 +11,7 @@ No compiler, network access or MSYS2 installation is required.
 To add tools, extract the matching `nixspan-repo-windows-x64.zip` into the same folder.
 Both ZIPs extract directly into the chosen folder. Check for `repo\nixspan.db` alongside `bin`.
 Keep the existing catalogue proof in `repo\proofs`. The two ZIPs share no files.
-Release 095 needs no initial sync. The repository ZIP provides the archives for installation.
+Releases from 095 onward need no initial sync. The repository ZIP provides the archives for installation.
 Releases 093 and 094 still require an initial `pacman -Sy` after extracting their matching repository ZIP.
 
 List available packages, search by name, inspect dependencies and install individual tools.
@@ -217,7 +217,7 @@ See the [coreutils recipe](../ports/coreutils/9.7/build.sh) for the exact list.
 The process view and signal targets reflect the current Nixspan session.
 Windows still checks the account token and file permissions.
 
-Coreutils 9.7-4 includes 88 GNU programs. Install it with `pacman -S coreutils`.
+Coreutils 9.7-5 includes 88 GNU programs. The split base already includes this package.
 Use `/bin/test` to select the GNU utility explicitly. Shell builtins can take precedence.
 The `logname` command requires a terminal. The displayed account is the Nixspan session identity.
 Use `dd conv=fdatasync` for a file flush. Direct and synchronous open flags are unavailable.
@@ -268,7 +268,7 @@ Type `i` to start editing. Press Escape, type `:wq` and press Enter to save.
 Use `:cq` to cancel the commit with a nonzero exit status.
 To recover edits from a swap, use `vi -r 'file name'`. Check the recovered text before saving.
 On a custom NTFS mount, use `vi '/projects/test file.txt'`, `vim` or `nvim` with the same operand.
-Fish 4.9.3-8 and Bash 5.3.20-8 translate complete mount operands for the bundled Windows editors.
+Fish 4.9.3-8 and Bash 5.3.20-9 translate complete mount operands for the bundled Windows editors.
 The longest matching mount wins. Keep each component explicit and use forward slashes.
 The launcher rejects ambiguous components such as `..` on these mounts.
 It leaves command strings like `-c /projects` alone. Editor commands and scripts use the editor's own path syntax.
@@ -373,11 +373,13 @@ The builder checks the public key against the trusted release key. Splitting req
 Existing package binaries, archives, repository database and signatures stay unchanged.
 
 ```cmd
-python -B tools/packages/split.py build/releases-092 build/releases-095
-python -B tests/lifecycle/split_packages.py build/releases-095
+python -B tools/packages/split.py build/releases-combined-096 build/releases-096
+python -B tests/lifecycle/split_packages.py build/releases-096
+python -B tests/lifecycle/sdk_session.py build/releases-096
 ```
 
-The split step installs the signed coreutils package through pacman before detaching the offline repository.
+The builder probes Fish startup before installing the signed coreutils package through pacman.
+Only the startup probe retries a daemon connection failure. The builder never retries a package transaction.
 It keeps the populated sync database and its proof in the base so both shells can list packages immediately.
 The manifest lists the initial installation under `preinstalled`. Coreutils also stays available for reinstallation in the catalogue.
 The test requires host Python with Paramiko and temporary loopback connections.
@@ -537,7 +539,7 @@ python -B tools/packages/release.py build/pooltest-base-076 --output build/relea
 python -B tools/packages/preinstall.py build/releases-076
 ```
 
-After clearing build caches, add `--keep-tools` to `--reuse` for a compatible signed release from 082 onward.
+After clearing build caches, add `--keep-tools` to `--reuse` only for a compatible signed builder release.
 The builder checks exact versions for coreutils, Byobu, Python, Neovim and ca-certificates.
 It takes the base launchers from current build outputs.
 Rebuild OpenSSH, rsync, tmux, terminal Vim, groff and man-db before packaging the manuals and Oh My Fish.
@@ -551,6 +553,11 @@ The preinstallation check installs, queries and removes Python and Neovim before
 It runs the interpreter and editor checks again in the relocated full installation.
 
 ## Session startup and foreground cancellation
+
+Release 096 rebuilds runtime 1-11, Bash 5.3.20-9 and coreutils 9.7-5 with the updated SDK.
+It reuses Fish, pacman and the other signed utility archives from 095.
+Native modules link libc statically. Existing modules retain their original libc until rebuilt.
+Use a new directory for both ZIPs. See the [SDK regression checks](../tests/README.md#posix-sdk-and-packaged-shells).
 
 Build the runtime and shell archives first. Run these checks on the Windows builder.
 Use an isolated full installation under `build/pooltest-*`.

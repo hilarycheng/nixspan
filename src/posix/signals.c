@@ -16,7 +16,7 @@ int rt_notify_user(pid_t,int);
 _Static_assert(SIGSTOP==19,"Native wait status ABI");
 
 static struct sigaction action[NSIG];
-static sigset_t blocked,pending;
+static sigset_t blocked;
 static int invalid(void){errno=EINVAL;return -1;}
 static int valid(int n){return n>0 && n<NSIG;}
 static unsigned bit(int n){return 1u<<n;}
@@ -55,7 +55,7 @@ int sigfillset(sigset_t *s){if(!s) return invalid();*s=~1u;return 0;}
 int sigaddset(sigset_t *s,int n){if(!s || !valid(n)) return invalid();*s|=bit(n);return 0;}
 int sigdelset(sigset_t *s,int n){if(!s || !valid(n)) return invalid();*s&=~bit(n);return 0;}
 int sigismember(const sigset_t *s,int n){return s && valid(n)?!!(*s&bit(n)):invalid();}
-int sigpending(sigset_t *s){if(!s) return invalid();*s=pending;return 0;}
+int sigpending(sigset_t *s){if(!s) return invalid();*s=rt_pending_signals;return 0;}
 
 int sigaction(int n,const struct sigaction *in,struct sigaction *out)
 {
@@ -66,7 +66,7 @@ int sigaction(int n,const struct sigaction *in,struct sigaction *out)
         if(in->sa_flags & ~(SA_RESTART|SA_RESETHAND|SA_NOCLDSTOP|SA_NODEFER)){errno=ENOTSUP;return -1;}
         action[n]=*in;
         watch_signals(n);
-        if(in->sa_handler==SIG_IGN) pending&=~bit(n);
+        if(in->sa_handler==SIG_IGN) rt_pending_signals&=~bit(n);
     }
     if(out) *out=old;
     return 0;
@@ -80,14 +80,14 @@ nx_handler_t signal(int n,nx_handler_t handler)
 
 static void deliver(void)
 {
-    while(pending & ~blocked){
-        int n=__builtin_ctz(pending & ~blocked);
-        pending&=~bit(n);
+    while(rt_pending_signals & ~blocked){
+        int n=__builtin_ctz(rt_pending_signals & ~blocked);
+        rt_pending_signals&=~bit(n);
         struct sigaction a=action[n];
         if(a.sa_handler==SIG_IGN) continue;
         if(a.sa_handler==SIG_DFL){
             if(n==SIGCHLD || n==SIGWINCH) continue;
-            _exit(128+n);
+            rt_exit_signal(n);
         }
         unsigned saved=blocked;
         if(a.sa_flags&SA_RESETHAND){
@@ -111,7 +111,7 @@ int sigprocmask(int op,const sigset_t *in,sigset_t *out)
         else return invalid();
     }
     if(out) *out=old;
-    if((old & ~blocked & bit(SIGCHLD)) && caught(SIGCHLD) && !(pending&bit(SIGCHLD))){
+    if((old & ~blocked & bit(SIGCHLD)) && caught(SIGCHLD) && !(rt_pending_signals&bit(SIGCHLD))){
         int saved=errno;
         rt_wait_signal(RT_CHILD|RT_CHILD_STOP,0);
         errno=saved;
@@ -128,10 +128,12 @@ int raise(int n)
         errno=ENOTSUP;
         return -1;
     }
-    if(action[n].sa_handler!=SIG_IGN) pending|=bit(n);
+    if(action[n].sa_handler!=SIG_IGN) rt_pending_signals|=bit(n);
     deliver();
     return 0;
 }
+
+void rt_sigpipe(void){raise(SIGPIPE);}
 
 int killpg(pid_t group,int n)
 {
@@ -169,7 +171,7 @@ int sigsuspend(const sigset_t *mask)
     if(!mask) return invalid();
     const unsigned old=blocked,temporary=maskable(*mask);
     blocked=temporary;
-    if(pending & ~temporary) deliver();
+    if(rt_pending_signals & ~temporary) deliver();
     else{
         unsigned allow=0;
         if(!(temporary&bit(SIGUSR1))) allow|=RT_USER1;

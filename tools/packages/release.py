@@ -21,7 +21,7 @@ UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
 KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-10'
+RUNTIME_VERSION = '1-11'
 # ABI compatibility is independent of the runtime package release.
 ABI = 'nixspan-sdk-abi=1'
 FISH = Path('ports/fish/4.9.3')
@@ -187,7 +187,7 @@ def bootstrap(prefix, work, packages, previous=None):
     extract(BUILD / 'bash/upstream/bash-5.3.tar.gz',
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
-    install('bash', '5.3.20-8', 'GNU Bash', 'GPL-3.0-or-later', {
+    install('bash', '5.3.20-9', 'GNU Bash', 'GPL-3.0-or-later', {
         'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
@@ -318,7 +318,7 @@ def complete(repo, work, include_downloads):
              [ABI, 'nixspan-runtime>=1-8', 'bash>=5.3.20-6', 'fish>=4.9.3-5', 'tmux>=3.8a-3',
               'coreutils>=9.7-4', 'python>=3.14.11-2', 'awk', 'grep', 'sed', 'findutils', 'less'])
     core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
-    repo.add('coreutils', '9.7-4', 'GNU core utilities', 'GPL-3.0-or-later', {
+    repo.add('coreutils', '9.7-5', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
         'usr/share/licenses/coreutils/COPYING.coreutils': UTILS / 'COPYING.coreutils'}, [ABI])
     cert = BUILD / 'upstream/cacert-2026-12-03.pem'
@@ -474,7 +474,7 @@ def bundle(root, archive, folder):
 
 # These tools can be carried forward together after clearing the build tree.
 # Match the authenticated database records before using the installed versions.
-REUSABLE_TOOLS = {'byobu': '7.25-2', 'coreutils': '9.7-4',
+REUSABLE_TOOLS = {'byobu': '7.25-2', 'coreutils': '9.7-5',
                   'ca-certificates': '20261203-2', 'python': '3.14.11-2', 'neovim': '0.12.7-2'}
 
 

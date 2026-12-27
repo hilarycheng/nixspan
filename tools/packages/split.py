@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
 from refresh import extract
+from preinstall import probe_startup
 from offline import run, wait_for_pool
 from release import KEY, bundle, checksum
 
@@ -30,6 +31,7 @@ def split(source, target):
         # Fish also calls uname while rendering a failed command's status.
         # Install the entire signed package, with real pacman ownership.
         try:
+            probe_startup(root)
             run(root, 'pacman -S --noconfirm coreutils', b'installing coreutils')
             run(root, 'pacman -Qo /bin/uname.exe', b'owned by coreutils')
         finally:

@@ -46,6 +46,7 @@ int rt_receive_tty(const TtyPort *);
 void rt_tty_inherit(const TtyPort *,BOOLEAN);
 const TtyPort *rt_tty_port(void);
 int rt_clean_handles(void);
+extern int rt_native_waiter;
 int rt_bind_cwd(const WCHAR *);
 enum { RT_PATH_UNITS=4096, RT_FDS=32 };
 extern const UNICODE_STRING *rt_shell_image;

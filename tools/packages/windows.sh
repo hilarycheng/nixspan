@@ -97,6 +97,7 @@ package_windows()(
     python.exe -B tests/lifecycle/release.py "$release"
     python.exe -B tools/packages/split.py "$release" "$split"
     python.exe -B tests/lifecycle/split_packages.py "$split"
+    python.exe -B tests/lifecycle/sdk_session.py "$split"
     echo "Verified base and offline repository in $split"
 )
 

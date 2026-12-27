@@ -3,12 +3,14 @@
 ## Use the prebuilt installation
 
 Extract `nixspan-base-windows-x64.zip` into a new, short, local NTFS path owned by your Windows account.
-Open `nixspan\fish.cmd` or `nixspan\bash.cmd` as an ordinary user.
-The base includes the Nixspan runtime, Fish, Bash, pacman and a signed empty catalogue.
+Choose your own folder name. Open `fish.cmd` or `bash.cmd` directly inside it as an ordinary user.
+The base includes the Nixspan runtime, Fish, Bash, pacman, GNU coreutils and a signed empty catalogue.
+Try `ls -la`, `uname` and `pacman -Q` before adding the repository.
 No compiler, network access or MSYS2 installation is required.
 
-To add tools, extract the matching `nixspan-repo-windows-x64.zip` into the same parent folder.
-Both archives contain paths under `nixspan\`. Check for `nixspan\repo\nixspan.db`.
+To add tools, extract the matching `nixspan-repo-windows-x64.zip` into the same folder.
+Release 094 omits the enclosing directory from both ZIPs. Check for `repo\nixspan.db` alongside `bin`.
+Use both ZIPs from the same release. Release 093 used an extra `nixspan\` directory.
 Keep the existing proof in `repo\proofs`. The archives do not overwrite each other's files.
 Run `pacman -Sy` once to load the local catalogue. Extraction alone installs no tools.
 The combined `nixspan-windows-x64.zip` from older releases already includes a populated catalogue.
@@ -19,7 +21,7 @@ List available packages, search by name, inspect dependencies and install indivi
 pacman -Sl
 pacman -Ss git
 pacman -Si htop
-pacman -S coreutils procps-ng htop telnet
+pacman -S procps-ng htop telnet
 pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
 pacman -S rsync
@@ -37,7 +39,7 @@ pacman -Qo /bin/ls.exe
 
 Use `pacman -R htop` to remove htop. Use `pacman -S htop` to install it again.
 Plain `-R` leaves dependencies installed. Use `pacman -Rs git` to also remove unneeded automatic dependencies.
-Review the proposed changes before confirming. Keep the four base packages.
+Review the proposed changes before confirming. Keep all five preinstalled packages. Fish uses `uname` from coreutils when displaying errors.
 
 Use `pacman -S nixspan-tools` to install the entire catalogue.
 Removing this metapackage leaves its dependencies installed.
@@ -372,13 +374,15 @@ The builder needs OpenSSL on PATH and the original signing key to sign the empty
 Existing package binaries, archives, repository database and signatures stay unchanged.
 
 ```cmd
-python -B tools/packages/split.py build/releases-092 build/releases-093
-python -B tests/lifecycle/split_packages.py build/releases-093
+python -B tools/packages/split.py build/releases-092 build/releases-094
+python -B tests/lifecycle/split_packages.py build/releases-094
 ```
 
+The split step installs the signed coreutils package through pacman before detaching the offline repository.
+The manifest lists the initial installation under `preinstalled`. Coreutils also stays available for reinstallation in the catalogue.
 The test requires host Python with Paramiko and temporary loopback connections.
 It checks standalone queries, sync, missing proofs, selective installation, dependency checks and removal.
-It runs Git over SSH in both shells after removing an unrelated tool, then restores the four base packages.
+It runs Git over SSH in both shells after removing an unrelated tool, then restores the five preinstalled packages.
 Copy both ZIPs, `manifest.json` and `SHA256SUMS` into the local `dist` release folder after verification.
 Use the combined release as the input for subsequent builder operations such as `--reuse`.
 

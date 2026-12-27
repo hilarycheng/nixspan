@@ -1,12 +1,12 @@
 Nixspan for Windows x64
 
 Extract nixspan-base-windows-x64.zip into a new, short local NTFS folder.
-The base provides Fish, Bash, pacman and the Nixspan runtime.
-Open nixspan\fish.cmd or nixspan\bash.cmd without elevation.
+Choose your own folder name. Both ZIPs extract directly into that folder.
+The base provides Fish, Bash, pacman, GNU coreutils and the Nixspan runtime.
+Open fish.cmd or bash.cmd without elevation. Try ls -la and uname.
 
-To add tools, extract nixspan-repo-windows-x64.zip into the SAME parent
-folder as the base. You should see nixspan\repo\nixspan.db next to the
-nixspan\bin directory. Keep the repository and its proofs together.
+To add tools, extract nixspan-repo-windows-x64.zip into the SAME folder.
+Check for repo\nixspan.db. Keep the repository and its proofs together.
 
 Load the signed local catalogue and list available packages
     pacman -Sy

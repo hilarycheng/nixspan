@@ -18,11 +18,12 @@ import neovim
 
 
 @contextmanager
-def installation(archive, work):
+def installation(archive, work, *, flat=False):
     with TemporaryDirectory(dir='build', prefix='pooltest-zip ') as tmp:
         root = Path(tmp).resolve()
         archive.extractall(work)
-        for item in (work / 'nixspan').iterdir():
+        stage = work if flat else work / 'nixspan'
+        for item in stage.iterdir():
             item.rename(root / item.name)
         try:
             # Probe only shell startup. Never retry a package transaction.

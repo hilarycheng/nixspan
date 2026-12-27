@@ -25,8 +25,9 @@ Full job control is not yet available.
 
 ## Get started
 
-Extract `nixspan-base-windows-x64.zip` into a new folder and open `nixspan\fish.cmd`.
-For extra tools, extract `nixspan-repo-windows-x64.zip` into the same parent folder.
+Extract `nixspan-base-windows-x64.zip` into a new folder of your choice and open `fish.cmd`.
+The base includes GNU coreutils. Run `ls -la` or `uname` immediately.
+For extra tools, extract `nixspan-repo-windows-x64.zip` into the same folder.
 Run `pacman -Sy` once, then `pacman -Sl` to list the [offline packages](docs/offline-packages.md).
 Use `pacman -S git openssh htop` to install selected tools and `pacman -R htop` to remove one.
 

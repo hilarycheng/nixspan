@@ -30,9 +30,11 @@ def check(folder):
     assert hashes == {p.name: checksum(p) for p in (base, repo, manifest)}
     report = json.loads(manifest.read_bytes())
     packages = report['packages']
-    expected = {name + ' ' + pkg['VERSION'] for name, pkg in report['base'].items()}
     assert set(report['base']) == {'nixspan-runtime', 'pacman', 'fish', 'bash'}
-    with TemporaryDirectory(dir='build') as tmp, ZipFile(base) as archive, installation(archive, Path(tmp)) as root:
+    assert set(report['preinstalled']) == set(report['base']) | {'coreutils'}
+    records = report['base'] | packages
+    expected = {name + ' ' + records[name]['VERSION'] for name in report['preinstalled']}
+    with TemporaryDirectory(dir='build') as tmp, ZipFile(base) as archive, installation(archive, Path(tmp), flat=True) as root:
         sync = root / 'var/lib/pacman/sync/nixspan.db'
         assert not (root / 'repo/nixspan.db').exists()
         initial = checksum(sync)
@@ -41,21 +43,30 @@ def check(folder):
         assert not list(root.rglob('*.pkg.tar.gz'))
         assert (root / 'manifest.json').read_bytes() == manifest.read_bytes()
         assert set(run(root, 'pacman -Q').decode().splitlines()) == expected
-        assert not (root / 'bin/uname.exe').exists()
+        run(root, 'pacman -Qo /bin/ls.exe', b'owned by coreutils')
+        run(root, 'pacman -Qo /bin/uname.exe', b'owned by coreutils')
+        for shell in ('fish', 'bash'):
+            run(root, 'ls -la', b'.bashrc', shell=shell)
+            run(root, 'uname', b'Windows_NT', shell=shell)
+            run(root, 'mkdir trial && cd trial && pwd && echo ok > a && cp a b && mv b c '
+                      '&& cat c && rm a c && cd .. && rmdir trial', b'ok', shell=shell)
+        # A failed command makes Fish render its status through a separate
+        # signal helper. A successful initial prompt alone misses this path.
         prompt = subprocess.run(['cmd.exe', '/d', '/c', 'fish.cmd'], cwd=root,
-                                input=b'fish_prompt\necho BOOT-$status\nexit\n', capture_output=True,
+                                input=b'ls -la\necho LS-$status\nfalse; fish_prompt\nuname\nexit\n', capture_output=True,
                                 creationflags=subprocess.CREATE_NO_WINDOW, timeout=30)
-        assert not prompt.returncode and b'BOOT-0' in prompt.stdout and b'Unknown command' not in (
+        assert not prompt.returncode and all(s in prompt.stdout for s in (b'LS-0', b'.bashrc', b'Windows_NT'))
+        assert b'Unknown command' not in (
             prompt.stdout + prompt.stderr), (prompt.returncode, prompt.stdout[:400], prompt.stderr[:400])
-        print('PASS Fish prompt before installing coreutils', flush=True)
+        print('PASS standalone Fish, coreutils and error prompt', flush=True)
         user = root / 'home/keep.txt'
         user.write_bytes(b'personal data')
         with ZipFile(repo) as store:
-            assert all(n.startswith('nixspan/repo/') and '..' not in Path(n).parts for n in store.namelist())
+            assert all(n.startswith('repo/') and '..' not in Path(n).parts for n in store.namelist())
             assert store.testzip() is None
             for item in store.infolist():
                 if not item.is_dir():
-                    dest = root / item.filename.removeprefix('nixspan/')
+                    dest = root / item.filename
                     dest.parent.mkdir(exist_ok=True, parents=True)
                     with dest.open('xb') as file:
                         file.write(store.read(item))
@@ -89,7 +100,7 @@ def check(folder):
         run(root, 'pacman -Q htop', b'htop ')
         run(root, 'pacman -R --noconfirm git htop', b'removing git')
         run(root, 'ssh -G -T -F /dev/null localhost', b'hostname localhost')
-        run(root, 'pacman -R --noconfirm openssh ca-certificates coreutils', b'removing openssh')
+        run(root, 'pacman -R --noconfirm openssh ca-certificates', b'removing openssh')
         assert set(run(root, 'pacman -Q', shell='bash').decode().splitlines()) == expected
         # Explicitly installed OpenSSH must survive recursive removal of Git.
         run(root, 'pacman -S --noconfirm openssh', b'installing openssh', shell='bash')

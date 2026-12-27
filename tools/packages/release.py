@@ -459,7 +459,7 @@ def bundle(root, archive, folder):
     # Stable metadata also keeps Windows permissions out of ZIP attributes.
     with zipfile.ZipFile(archive, 'x', compression=zipfile.ZIP_DEFLATED) as output:
         for item in sorted(root.rglob('*')):
-            path = folder + '/' + item.relative_to(root).as_posix()
+            path = (Path(folder) / item.relative_to(root)).as_posix()
             if item.is_symlink() or item.is_junction():
                 raise ValueError(item)
             if item.is_dir():

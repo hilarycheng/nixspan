@@ -239,14 +239,14 @@ ssize_t recvmsg(int fd,struct msghdr *msg,int flags)
     if(rc<=0) return rc;
     if(rc<=32 || rc>n+32 || data[16]>1) return reject(EBADMSG);
     if(data[16]){
-        if(!msg->msg_control || msg->msg_controllen<CMSG_SPACE(sizeof(int))) return reject(EMSGSIZE);
+        struct cmsghdr *h=CMSG_FIRSTHDR(msg);
+        if(!h || msg->msg_controllen<CMSG_SPACE(sizeof(int))) return reject(EMSGSIZE);
         int stream=relay_end(1,1,data);
         if(stream<0) return -1;
         struct terminal *t=&nx_terminals[stream];
         t->role=NX_REMOTE;
         t->mode=(struct termios){.c_iflag=ICRNL,.c_cflag=CS8,.c_lflag=ICANON|ECHO,
             .c_cc={1,0,0,0,4,0,127,21,3,17,19}};
-        struct cmsghdr *h=CMSG_FIRSTHDR(msg);
         h->cmsg_len=CMSG_LEN(sizeof stream);
         h->cmsg_level=SOL_SOCKET;
         h->cmsg_type=SCM_RIGHTS;

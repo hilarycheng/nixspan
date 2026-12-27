@@ -108,11 +108,21 @@ def smoke(root):
     assert not (root / 'bin/tmux.exe').exists() and not (root / 'bin/tmux.nx.dll').exists()
     assert not (root / 'bin/zsh.exe').exists() and not (root / 'bin/zsh.nx.dll').exists()
     assert profile.read_bytes() == saved
+    run(root, 'pacman -S --noconfirm rsync', b'installing openssh')
+    run(root, 'pacman -Q rsync', b'rsync 3.5.2-3')
+    for name in ('openssl', 'zlib'):
+        run(root, 'pacman -Qo /usr/share/licenses/openssh/' + name, b'owned by openssh 10.6p2-3')
+    run(root, 'ssh -G -T -F /dev/null localhost', b'compression no')
+    # The upstream 10.6p2 formatter only knows the config value for delayed
+    # compression. verify.py tests the -C flag against a real SSH peer.
+    run(root, 'ssh -G -T -o Compression=yes -F /dev/null localhost', b'compression yes', shell='bash')
+    run(root, 'pacman -R --noconfirm rsync openssh', b'removing openssh')
+    assert not (root / 'bin/ssh.nx.dll').exists() and not (root / 'bin/rsync.exe').exists()
     run(root, 'pacman -S --noconfirm byobu', b'installing byobu', timeout=240)
     run(root, 'pacman -Qo /bin/byobu', b'owned by byobu 7.25-2')
     run(root, 'pacman -Qo /usr/libexec/byobu/byobu', b'owned by byobu 7.25-2')
     run(root, 'pacman -Qo /usr/lib/python3.14/snack.py', b'owned by python 3.14.11-2')
-    run(root, 'pacman -Q tmux python', b'tmux 3.8a-3')
+    run(root, 'pacman -Q tmux python', b'tmux 3.8a-4')
     run(root, 'pacman -R --noconfirm byobu', b'removing byobu')
     assert not (root / 'bin/byobu').exists() and not (root / 'usr/libexec/byobu/byobu').exists()
     run(root, 'pacman -S --noconfirm oh-my-fish', b'installing oh-my-fish')

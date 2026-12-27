@@ -68,6 +68,8 @@ def clients(root):
 
             check('ssh -V', b'10.6p2')
             check('ssh -G -F /dev/null -o ConnectTimeout=3 localhost', b'connecttimeout 3')
+            check('ssh -G -T -F /dev/null localhost', b'compression no')
+            check('ssh -G -T -o Compression=yes -F /dev/null localhost', b'compression yes')
             check("ssh-keygen -q -t ed25519 -N '' -f ./testkey")
             check('ssh-keygen -lf ./testkey.pub', b'ED25519')
             check('git --version', b'2.56.1')

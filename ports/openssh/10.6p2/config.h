@@ -9,6 +9,12 @@
 #define HAVE_FSTATVFS 1
 #define HAVE_SETRLIMIT 1
 #define HAVE_REALPATH 1
+/* The Nixspan TCP bridge does not implement IP_TOS. Select OpenSSH's
+   portability path rather than requesting unsupported traffic classes. */
+#define IP_TOS_IS_BROKEN 1
+/* monitor_fdpass needs the wire tag. SDK sendmsg rejects control
+   messages and recvmsg returns no descriptors on ordinary streams. */
+#define SCM_RIGHTS 1
 #define ST_RDONLY 1
 #define ST_NOSUID 2
 #define SO_REUSEADDR 4

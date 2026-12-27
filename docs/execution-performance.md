@@ -144,3 +144,21 @@ Compare the separate libc profiles for buffered output and metadata lookups. [li
 | all Nt API | 1,080 | 1,014 |
 
 The 138 lstat calls used 345 nested NT calls instead of 391. Cumulative P50 fell from 16.98 to 12.98 ms.
+
+## 087 · Fish + OMF Git prompt
+
+The Windows VM installed tools through pacman on Base 087. Each theme used three warmups and 21 measurements. Times use milliseconds.
+
+| Tracked files | default P50 | default P90 | bobthefish P50 | bobthefish P90 |
+|---:|---:|---:|---:|---:|
+| 32 | 66.084 | 67.696 | 129.584 | 133.445 |
+| 1,000 | 252.498 | 257.727 | 320.705 | 328.429 |
+| 10,000 | 2,087.291 | 2,123.905 | 2,121.410 | 2,226.739 |
+
+Fish --profile recorded prompt functions within a shared measurement function.
+
+Run the following commands in a separate full installation on the Windows builder.
+
+```cmd
+python -B tests/lifecycle/prompt_render.py build/pooltest-base-087 --files 32 1000 10000 --rounds 21
+```

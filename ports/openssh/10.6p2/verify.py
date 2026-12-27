@@ -1,4 +1,5 @@
-"""Loopback-only SSH fixture. Requires Paramiko and Git for the server side."""
+"""Use a loopback Paramiko peer with Nixspan Git on both ends."""
+from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
 import socket
@@ -73,59 +74,115 @@ class Subsystem(paramiko.SFTPServer):
         super().finish_subsystem()
 
 
-def git_service(channel, command, root):
-    programs = {b"git-upload-pack '/test.git'": 'upload-pack',
-                b"git-receive-pack '/test.git'": 'receive-pack'}
-    with subprocess.Popen(['git', programs[command], 'test.git'], cwd=root,
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0) as proc:
+def finish_channel(channel, code):
+    channel.send_exit_status(code)
+    channel.shutdown_write()
+    channel.close()
+    # Give the client a chance to close its transport after reading the
+    # channel status. An immediate socket close looks like a dropped link.
+    for _ in range(50):
+        if not channel.get_transport().is_active():
+            break
+        time.sleep(.05)
+
+
+def serve_process(channel, args, root, env):
+    """Pump the fixed Git or rsync service in both directions with a deadline."""
+    with subprocess.Popen(args, cwd=root, env=env, creationflags=subprocess.CREATE_NO_WINDOW,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, bufsize=0) as proc:
         def feed():
             try:
-                while data := channel.recv(8192):
-                    proc.stdin.write(data)
+                while data := channel.recv(16384):
+                    view = memoryview(data)
+                    while view:
+                        written = proc.stdin.write(view)
+                        if not written:
+                            raise BrokenPipeError
+                        view = view[written:]
+            except (BrokenPipeError, EOFError):
+                pass
             finally:
                 proc.stdin.close()
-        threading.Thread(target=feed, daemon=True).start()
-        while data := proc.stdout.read(8192):
-            channel.sendall(data)
-        channel.send_exit_status(proc.wait(timeout=12))
+
+        def drain():
+            errors = bytearray()
+            while data := proc.stderr.read(4096):
+                errors.extend(data[:max(0, 8192 - len(errors))])
+            return bytes(errors)
+
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            channel.settimeout(30)
+            timer = threading.Timer(35, proc.kill)
+            timer.start()
+            try:
+                output = workers.submit(drain)
+                sender = workers.submit(feed)
+                while data := proc.stdout.read(16384):
+                    channel.sendall(data)
+                code = proc.wait(timeout=10)
+                err = output.result(timeout=5)
+                if err:
+                    channel.sendall_stderr(err)
+                finish_channel(channel, code)
+                sender.result(timeout=5)
+                assert code == 0, (code, err[:600])
+            finally:
+                timer.cancel()
+                timer.join()
+                # Unblock recv before joining either of the pump threads.
+                channel.close()
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait()
 
 
-def serve(listener, key, public, root, reject):
+def git_service(channel, command, root, fish, env):
+    programs = {b"git-upload-pack '/test.git'": 'upload-pack',
+                b"git-receive-pack '/test.git'": 'receive-pack'}
+    # Only the two literal commands above can reach the server shell.
+    args = [*fish, '-c', '/bin/git ' + programs[command] + ' test.git']
+    serve_process(channel, args, root, env)
+
+
+def serve(listener, key, public, root, reject, compress, fish, env):
     sock, _ = listener.accept()
     with sock, paramiko.Transport(sock) as transport:
+        # Advertise compression even to default clients. Verify both
+        # negotiated directions after login, including the negative case.
+        transport.use_compression(True)
         transport.add_server_key(key)
         transport.set_subsystem_handler('sftp', Subsystem, Files, root)
         peer = Peer(public)
         try:
             transport.start_server(server=peer)
-        except EOFError:
+        except (EOFError, ConnectionResetError):
             if reject:
                 return
             raise
         channel = transport.accept(12)
-        if not channel or not peer.ready.wait(5):
+        if reject:
+            assert not channel
             return
+        assert channel and peer.ready.wait(5)
+        expected = 'zlib@openssh.com' if compress else 'none'
+        assert transport.local_compression == expected, transport.local_compression
+        assert transport.remote_compression == expected, transport.remote_compression
         if peer.command is None:
             for _ in range(250):
-                if channel.closed or not transport.is_active():
+                if not transport.is_active():
                     break
                 time.sleep(.1)
             return
         if peer.command == b'probe':
             channel.sendall(b'peer-ok\n')
-            channel.send_exit_status(0)
+            finish_channel(channel, 0)
         else:
-            git_service(channel, peer.command, root)
-        channel.shutdown_write()
-        for _ in range(20):
-            if channel.closed or not transport.is_active():
-                break
-            time.sleep(.05)
-        channel.close()
+            git_service(channel, peer.command, root, fish, env)
 
 
 def verify(lab):
-    if not __debug__ or lab.parent != Path.cwd() / 'build' or not lab.name.startswith('shared.'):
+    if not __debug__ or lab.parent != Path.cwd() / 'build' or not lab.name.startswith(('shared.', 'pooltest-zip ')):
         raise SystemExit('Use a disposable shared pool build')
     env = {k: v for k, v in os.environ.items() if k.upper() in
            ('SYSTEMROOT', 'WINDIR', 'USERNAME', 'COMSPEC', 'SYSTEMDRIVE')}
@@ -138,32 +195,37 @@ def verify(lab):
         listener.settimeout(20)
         port = listener.getsockname()[1]
         key = paramiko.RSAKey.generate(2048)
+        fish = [lab / 'bin/fish.exe', '-N', '-P']
+        env.update(TMP=tmp, TEMP=tmp, LANG='C.UTF-8')
 
         def run(command, reject=False):
-            p = subprocess.run([lab / 'bin/fish.exe', '-N', '-P', '-c', '/bin/' + command],
+            p = subprocess.run([*fish, '-c', '/bin/' + command],
                                input=b'', capture_output=True, timeout=25, cwd=root, env=env,
                                creationflags=subprocess.CREATE_NO_WINDOW)
             if reject:
                 assert p.returncode and b'Host key verification failed' in p.stderr, p
-            elif p.returncode or b'fatal:' in p.stderr:
+            elif p.returncode or any(msg in p.stderr for msg in
+                                     (b'fatal:', b'IP_TOS', b'closed by remote host')):
                 raise RuntimeError(p)
             return p.stdout.strip()
 
-        def request(command, reject=False):
-            from concurrent.futures import ThreadPoolExecutor
+        def request(command, reject=False, compress=False):
             with ThreadPoolExecutor(max_workers=1) as pool:
-                future = pool.submit(serve, listener, key, public, root, reject)
-                result = run(command, reject)
+                future = pool.submit(serve, listener, key, public, root, reject, compress, fish, env)
+                try:
+                    result = run(command, reject)
+                except Exception as client_error:
+                    try:
+                        future.result(timeout=25)
+                    except Exception as peer_error:
+                        raise client_error from peer_error
+                    raise
                 future.result(timeout=25)
                 return result
 
-        def fixture(*args):
-            return subprocess.run(['git', *args], cwd=root, capture_output=True,
-                                  timeout=15, check=True).stdout.strip()
-
         def commit(text):
-            fixture('-C', 'test.git', '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
-                    'commit', '--allow-empty', '-m', text)
+            run('git -C test.git -c user.name=Test -c user.email=test@example.invalid '
+                'commit --allow-empty -m ' + text)
 
         run('ssh-keygen -q -t ed25519 -N "" -f id_test')
         public = (root / 'id_test.pub').read_text().split()[1]
@@ -180,23 +242,25 @@ def verify(lab):
             request('ssh test@127.0.0.1 probe', reject=True)
             (root / 'known').write_text(f'[127.0.0.1]:{port} {key.get_name()} {key.get_base64()}\n')
             assert request('ssh test@127.0.0.1 probe') == b'peer-ok'
-            (root / 'source').write_bytes(bytes(range(256)) * 12)
+            assert request('ssh -C test@127.0.0.1 probe', compress=True) == b'peer-ok'
+            assert request('ssh -o Compression=yes test@127.0.0.1 probe', compress=True) == b'peer-ok'
+            (root / 'source').write_bytes(bytes(range(256)) * 1025)
             (root / 'batch').write_text('put source /payload\nget /payload target\n')
-            request('sftp -b batch test@127.0.0.1')
-            request('scp -B test@127.0.0.1:/payload copied')
+            request('sftp -C -b batch test@127.0.0.1', compress=True)
+            request('scp -C -B test@127.0.0.1:/payload copied', compress=True)
             for name in ('target', 'copied'):
                 assert (root / name).read_bytes() == (root / 'source').read_bytes()
-            fixture('init', '-b', 'main', 'test.git')
+            run('git init -b main test.git')
             commit('first')
             request(f'git clone ssh://test@127.0.0.1:{port}/test.git copy')
             commit('next')
             request('git -C copy fetch origin')
             request('git -C copy pull --ff-only')
             request('git -C copy push origin HEAD:refs/heads/webpush')
-            assert fixture('-C', 'test.git', 'rev-parse', 'webpush') == run('git -C copy rev-parse HEAD')
+            assert run('git -C test.git rev-parse webpush') == run('git -C copy rev-parse HEAD')
         finally:
             config.unlink()
-        print('PASS host key checks, public key login, SFTP, SCP and Git over SSH')
+        print('PASS host keys, public key login, default and compressed SSH, SFTP, SCP and Git over SSH')
 
 
 if __name__ == '__main__':

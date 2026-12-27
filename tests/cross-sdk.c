@@ -201,6 +201,17 @@ static int pipe_readiness(void)
     CHECK(!poll(&writer,1,0) && !writer.revents);
     CHECK(read(data[0],bytes,sizeof bytes)==4096);
     CHECK(poll(&writer,1,0)==1 && writer.revents==POLLOUT);
+    memset(bytes,'x',sizeof bytes);
+    CHECK(write(data[1],bytes,sizeof bytes)==4096);
+    CHECK(write(data[1],bytes,sizeof bytes)<0 && errno==EAGAIN);
+    CHECK(read(data[0],bytes,127)==127);
+    CHECK(write(data[1],bytes,PIPE_BUF)<0 && errno==EAGAIN);
+    memset(bytes,'y',sizeof bytes);
+    CHECK(write(data[1],bytes,sizeof bytes)==127);
+    CHECK(read(data[0],bytes,sizeof bytes)==4096);
+    CHECK(bytes[0]=='x' && bytes[3968]=='x' && bytes[3969]=='y' && bytes[4095]=='y');
+    struct iovec parts[]={{bytes,4096},{bytes+4096,4096}};
+    CHECK(writev(data[1],parts,2)==4096 && read(data[0],bytes,sizeof bytes)==4096);
     CHECK(!close(data[0]) && !close(data[1]));
 
     child=fork();
@@ -239,9 +250,37 @@ static int socket_flags(void)
     CHECK(recv(copy,data,sizeof data,0)==1 && data[0]=='s');
     struct iovec out[]={{"abc",3},{"def",3}};
     struct iovec in[]={{data,2},{data+10,9}};
-    struct msghdr msg={.msg_iov=out,.msg_iovlen=2,.msg_control=data,.msg_controllen=4};
+    union {
+        struct cmsghdr header;
+        unsigned char bytes[2*CMSG_SPACE(sizeof(int))];
+    } control={0};
+    struct msghdr msg={.msg_iov=out,.msg_iovlen=2,.msg_control=control.bytes,
+                       .msg_controllen=sizeof control};
+    struct cmsghdr *first=CMSG_FIRSTHDR(&msg);
+    CHECK(first==&control.header);
+    first->cmsg_len=CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(first),&copy,sizeof copy);
+    struct cmsghdr *second=CMSG_NXTHDR(&msg,first);
+    CHECK(second && (unsigned char *)second==control.bytes+CMSG_SPACE(sizeof(int)));
+    second->cmsg_len=CMSG_LEN(sizeof(int));
+    CHECK(!CMSG_NXTHDR(&msg,second));
     CHECK(sendmsg(pair[1],&msg,0)<0 && errno==ENOTSUP);
     CHECK(recvmsg(copy,&msg,0)<0 && errno==EAGAIN);
+    msg.msg_controllen=CMSG_SPACE(sizeof(int))+sizeof *first-1;
+    CHECK(!CMSG_NXTHDR(&msg,first));
+    msg.msg_controllen=sizeof control;
+    first->cmsg_len=SIZE_MAX;
+    CHECK(!CMSG_NXTHDR(&msg,first));
+    first->cmsg_len=sizeof *first-1;
+    CHECK(!CMSG_NXTHDR(&msg,first));
+    msg.msg_controllen=sizeof *first-1;
+    CHECK(!CMSG_FIRSTHDR(&msg));
+    msg.msg_controllen=sizeof *first;
+    msg.msg_control=control.bytes+1;
+    CHECK(!CMSG_FIRSTHDR(&msg));
+    msg.msg_control=NULL;
+    CHECK(!CMSG_FIRSTHDR(&msg) && !CMSG_NXTHDR(&msg,first));
+    msg.msg_control=data;
     msg.msg_controllen=0;
     CHECK(sendmsg(pair[1],&msg,MSG_NOSIGNAL)==6);
     msg.msg_iov=in;

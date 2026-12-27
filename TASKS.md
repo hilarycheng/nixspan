@@ -65,8 +65,10 @@ remains separate.
 - [x] Match all 33 prompt query cases. In a warm Fish session, median time
       for `symbolic-ref --quiet --short HEAD` and `rev-parse --git-dir` together
       fell from 56.2 ms to 40.6 ms on an empty repository.
-- [ ] Measure end-to-end Fish prompt latency with a theme and a populated
-      repository. The two-query benchmark covers only part of prompt rendering.
+- [x] Measure both prompt functions with default and bobthefish themes.
+      [Release 087 timings](docs/execution-performance.md) include nested Git
+      commands on clean repositories with 32, 1,000 and 10,000 tracked files.
+      Fish startup and terminal painting are outside this measurement.
 - [x] Test init, add, commit, status, diff, checkout, merge and rebase in
       disposable repositories under Fish and Bash. Cover helpers, hooks,
       locking and configuration.
@@ -90,8 +92,10 @@ remains separate.
       terminating the launcher across independent Fish sessions.
 - [ ] Support automatic agent daemonization and verify graceful shutdown via
       `ssh-agent -k`. The current test terminates the dedicated launcher.
-- [ ] Enable SSH compression and DNS SSHFP verification. The current build
-      omits zlib for SSH and the SDK lacks DNS resource record lookup for SSHFP.
+- [x] Link the SDK zlib into OpenSSH. Verify uncompressed defaults and
+      delayed compression in both directions for SSH, SCP, SFTP and rsync.
+      Keep strict host key checking in the loopback tests.
+- [ ] Enable DNS SSHFP verification. The SDK lacks DNS resource record lookup for SSHFP.
 
 ## 5. tmux
 

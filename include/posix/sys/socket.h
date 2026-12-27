@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
 #include <sys/types.h>
 #include <sys/uio.h>
@@ -41,6 +42,35 @@ struct msghdr {
     size_t msg_controllen;
     int msg_flags;
 };
+
+/* Control buffer layout only. Ordinary streams cannot send descriptors.
+   Keep SCM_RIGHTS private to ports that need to parse that message type. */
+struct cmsghdr { size_t cmsg_len; int cmsg_level,cmsg_type; };
+#define CMSG_ALIGN(n) (((size_t)(n)+sizeof(size_t)-1)&~(sizeof(size_t)-1))
+#define CMSG_LEN(n) (CMSG_ALIGN(sizeof(struct cmsghdr))+(n))
+#define CMSG_SPACE(n) (CMSG_ALIGN(sizeof(struct cmsghdr))+CMSG_ALIGN(n))
+#define CMSG_DATA(h) ((unsigned char *)(h)+CMSG_LEN(0))
+
+static inline struct cmsghdr *nx_cmsg_first(const struct msghdr *msg)
+{
+    if(msg->msg_controllen<sizeof(struct cmsghdr) ||
+       (uintptr_t)msg->msg_control%_Alignof(struct cmsghdr)) return NULL;
+    return (struct cmsghdr *)msg->msg_control;
+}
+
+static inline struct cmsghdr *nx_cmsg_next(const struct msghdr *msg,const struct cmsghdr *c)
+{
+    if(!msg->msg_control || !c) return NULL;
+    uintptr_t pos=(uintptr_t)c,base=(uintptr_t)msg->msg_control;
+    if(pos<base || pos-base>msg->msg_controllen || pos%_Alignof(struct cmsghdr)) return NULL;
+    size_t left=msg->msg_controllen-(pos-base);
+    if(left<sizeof *c || c->cmsg_len<sizeof *c || c->cmsg_len>left-sizeof *c) return NULL;
+    size_t step=CMSG_ALIGN(c->cmsg_len);
+    if(step<c->cmsg_len || step>left-sizeof *c || step>UINTPTR_MAX-pos) return NULL;
+    return (struct cmsghdr *)(pos+step);
+}
+#define CMSG_FIRSTHDR(m) nx_cmsg_first(m)
+#define CMSG_NXTHDR(m,c) nx_cmsg_next((m),(c))
 
 int socket(int,int,int);
 int socketpair(int,int,int,int [2]);

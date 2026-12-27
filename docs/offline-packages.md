@@ -224,6 +224,15 @@ The build omits ACLs, extended attributes and character set conversion.
 Ownership and permissions follow the Nixspan single-user model.
 Rsync daemon mode and arbitrary remote server versions remain unverified.
 
+OpenSSH 10.6p2-3 links the SDK build of zlib. Compression remains off by default.
+Use `ssh -C`, `sftp -C`, `scp -C` or `rsync -e 'ssh -C'` to request it.
+The server must offer a compatible algorithm. These options retain normal host key checks.
+Inspect the client preference with `ssh -G -T -o Compression=yes -F /dev/null localhost`.
+OpenSSH 10.6p2 prints `compression UNKNOWN` with `-G -C` alone.
+Its short option stores 1, while the configuration printer recognizes 2 for delayed compression.
+Use `ssh -vv -C` to check the negotiated algorithms on an actual connection.
+The loopback tests check the negotiated algorithm after login and compare the received files byte for byte.
+
 Use `gawk` for GNU extensions including CSV mode. The `awk` package provides One True AWK.
 GNU Awk runs as a single process without loadable extensions or shell pipelines.
 
@@ -417,8 +426,10 @@ python -B tools/packages/preinstall.py build/releases-076
 ```
 
 After clearing build caches, add `--keep-tools` to `--reuse` for a compatible signed release from 082 onward.
-The builder checks exact versions for coreutils, tmux, Byobu, Python, Neovim and ca-certificates.
-It still takes the base launchers from current build outputs and packages groff, man-db, manuals and Oh My Fish.
+The builder checks exact versions for coreutils, Byobu, Python, Neovim and ca-certificates.
+It takes the base launchers from current build outputs.
+Rebuild OpenSSH, rsync, tmux, groff and man-db before packaging the manuals and Oh My Fish.
+OpenSSH needs both OpenSSL and the SDK zlib from the libarchive build.
 Keep the OMF and default theme archives from [the pinned inputs](../ports/fish/4.9.3/interop.py) under `build/interop`.
 Keep the matching `build/win-tools-src/bobthefish.tar.gz`. The builder verifies all three SHA-256 hashes.
 Keep both original ZIPs for bootstrap packages and the base. Keep the signing key on the Windows builder.

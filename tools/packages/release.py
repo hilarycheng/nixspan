@@ -301,16 +301,6 @@ def catalogue(repo, work, include_downloads):
         **pairs(git, 'git git-upload-pack git-receive-pack git-upload-archive git-remote-http git-remote-https'),
         **tree(git / 'templates', 'usr/share/git-core/templates'),
         'usr/share/licenses/git/COPYING': git / 'COPYING'}, [ABI, 'ca-certificates', 'openssh', 'coreutils'])
-    ssh = BUILD / 'openssh'
-    repo.add('openssh', '10.6p2-2', 'OpenSSH client suite', 'custom', {
-        **pairs(ssh, 'ssh ssh-add ssh-agent ssh-keygen scp sftp'),
-        'etc/ssh/ssh_config': ssh / 'ssh_config', 'usr/share/licenses/openssh/LICENCE': ssh / 'LICENCE'}, [ABI])
-    repo.add('rsync', '3.5.2-2', 'Local and SSH file synchronization', 'GPL-3.0-or-later', {
-        **pairs(BUILD / 'rsync', 'rsync'),
-        'usr/share/licenses/rsync/COPYING': BUILD / 'rsync/COPYING',
-        'usr/share/licenses/rsync/popt': BUILD / 'popt/COPYING',
-        'usr/share/licenses/rsync/zlib': BUILD / 'libarchive/zlib-README',
-        'usr/share/licenses/rsync/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'openssh'])
     repo.add('bash-completion', '2.16.0-2', 'Programmable completions for Bash', 'GPL-2.0-or-later',
              bash_completion(work), [ABI, 'bash', 'coreutils', 'grep', 'sed', 'gawk'])
     zsh = BUILD / 'zsh'
@@ -323,15 +313,6 @@ def catalogue(repo, work, include_downloads):
 
 
 def complete(repo, work, include_downloads):
-    tmux = BUILD / 'tmux'
-    repo.add('tmux', '3.8a-3', 'Terminal multiplexer', 'ISC', {
-        **pairs(tmux, 'tmux'),
-        'usr/share/doc/tmux/example_tmux.conf': tmux / 'example_tmux.conf',
-        'usr/share/man/man1/tmux.1': tmux / 'tmux.1',
-        'usr/share/licenses/tmux/COPYING': tmux / 'COPYING',
-        'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
-        'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
-        'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
     repo.add('byobu', '7.25-2', 'Byobu with tmux and F9 configuration', 'GPL-3.0-only',
              build_byobu(work, extract),
              [ABI, 'nixspan-runtime>=1-8', 'bash>=5.3.20-6', 'fish>=4.9.3-5', 'tmux>=3.8a-3',
@@ -381,6 +362,28 @@ def complete(repo, work, include_downloads):
 
 
 def finish_catalogue(repo, work, include_downloads):
+    ssh = BUILD / 'openssh'
+    repo.add('openssh', '10.6p2-3', 'OpenSSH client suite', 'custom', {
+        **pairs(ssh, 'ssh ssh-add ssh-agent ssh-keygen scp sftp'),
+        'etc/ssh/ssh_config': ssh / 'ssh_config',
+        'usr/share/licenses/openssh/LICENCE': ssh / 'LICENCE',
+        'usr/share/licenses/openssh/zlib': ssh / 'zlib-README',
+        'usr/share/licenses/openssh/openssl': BUILD / 'openssl/LICENSE.txt'}, [ABI])
+    repo.add('rsync', '3.5.2-3', 'Local and SSH file synchronization', 'GPL-3.0-or-later', {
+        **pairs(BUILD / 'rsync', 'rsync'),
+        'usr/share/licenses/rsync/COPYING': BUILD / 'rsync/COPYING',
+        'usr/share/licenses/rsync/popt': BUILD / 'popt/COPYING',
+        'usr/share/licenses/rsync/zlib': BUILD / 'libarchive/zlib-README',
+        'usr/share/licenses/rsync/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'openssh>=10.6p2-3'])
+    tmux = BUILD / 'tmux'
+    repo.add('tmux', '3.8a-4', 'Terminal multiplexer', 'ISC', {
+        **pairs(tmux, 'tmux'),
+        'usr/share/doc/tmux/example_tmux.conf': tmux / 'example_tmux.conf',
+        'usr/share/man/man1/tmux.1': tmux / 'tmux.1',
+        'usr/share/licenses/tmux/COPYING': tmux / 'COPYING',
+        'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
+        'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
     repo.add('oh-my-fish', '1.043699af-3', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish>=4.9.3-7', 'bash', 'git', 'grep', 'sed',
                                'coreutils', 'findutils', 'awk', 'gawk'], ['omf'])
@@ -419,7 +422,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-11', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-12', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -443,7 +446,7 @@ def bundle(root, archive, folder):
 
 # These tools can be carried forward together after clearing the build tree.
 # Match the authenticated database records before using the installed versions.
-REUSABLE_TOOLS = {'tmux': '3.8a-3', 'byobu': '7.25-2', 'coreutils': '9.7-4',
+REUSABLE_TOOLS = {'byobu': '7.25-2', 'coreutils': '9.7-4',
                   'ca-certificates': '20261203-2', 'python': '3.14.11-2', 'neovim': '0.12.7-2'}
 
 
@@ -463,7 +466,8 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
         if previous:
-            replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish'}
+            replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish',
+                        'openssh', 'rsync', 'tmux'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

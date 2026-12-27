@@ -11,6 +11,7 @@ API NtUnmapViewOfSection(HANDLE,PVOID);
 #include <stdlib.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/pipe.h>
 #include <poll.h>
 #include <sys/random.h>
 API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULONG,ULONG,
@@ -1303,6 +1304,17 @@ ssize_t write(int f,const void *buf,size_t count)
     if(terminal[f]==STREAM_OUT || terminal[f]==STREAM_ERR) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);
     if(terminal[f]) return output?output(tty_output(terminal[f])-1,buf,count):fail(EBADF);
     NTSTATUS s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,(ULONG)min(count,MAXLONG),NULL,NULL);
+    /* A nonblocking byte pipe may complete an oversized write with zero
+       bytes even when POLLOUT is set. Retry only when no bytes were sent.
+       Keep small writes atomic and let the caller handle any short count.
+       Another writer can consume the quota, so never loop here. */
+    if(!object_kind[f] && count>NX_PIPE_ATOMIC &&
+       ((!s && !io.Information) || (ULONG)s==0xc00000ae)){
+        PipeInfo info={0};
+        if(!pipe_info(files[f],&info) && info.state==3 && !info.type &&
+           info.remaining && info.remaining<count && info.remaining<=MAXLONG)
+            s=NtWriteFile(files[f],NULL,NULL,NULL,&io,(PVOID)buf,info.remaining,NULL,NULL);
+    }
     if(broken(s)) return fail(EPIPE);
     if((ULONG)s==0xc00000ae || (!s && !io.Information && !object_kind[f])) return fail(EAGAIN);
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);

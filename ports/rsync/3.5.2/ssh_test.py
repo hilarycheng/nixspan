@@ -7,23 +7,23 @@ import socket
 import subprocess
 import sys
 import tempfile
-import threading
 
 import paramiko
 
 sys.path.insert(0, str(Path('ports/openssh/10.6p2').resolve()))
-from verify import Peer
+from verify import Peer, serve_process
 
 
-def serve(listener, key, public, root, remote, env, reject):
+def serve(listener, key, public, root, remote, env, reject, compress):
     listener.settimeout(12)
     client, _ = listener.accept()
     with client, paramiko.Transport(client) as transport:
         peer = Peer(public)
+        transport.use_compression(True)
         transport.add_server_key(key)
         try:
             transport.start_server(server=peer)
-        except EOFError:
+        except (EOFError, ConnectionResetError):
             if reject:
                 return
             raise
@@ -32,57 +32,14 @@ def serve(listener, key, public, root, remote, env, reject):
             assert not channel
             return
         assert channel and peer.ready.wait(5)
-        print('Peer request', peer.command, flush=True)
+        expected = 'zlib@openssh.com' if compress else 'none'
+        assert transport.local_compression == expected, transport.local_compression
+        assert transport.remote_compression == expected, transport.remote_compression
+        print('Peer request', peer.command, expected, flush=True)
         assert re.fullmatch(rb'rsync --server (?:--sender )?-[a-zA-Z.]+ \. received/', peer.command)
         # Only the fixed test directory and alphabetic rsync server options are allowed.
         args = [root / 'bin/fish.exe', '-N', '-P', '-c', peer.command.decode('ascii')]
-        with subprocess.Popen(
-                args, env=env, cwd=remote, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE, bufsize=0, creationflags=subprocess.CREATE_NO_WINDOW) as proc:
-            def feed():
-                try:
-                    while data := channel.recv(16384):
-                        view = memoryview(data)
-                        while view:
-                            view = view[proc.stdin.write(view):]
-                except (BrokenPipeError, EOFError):
-                    pass
-                finally:
-                    proc.stdin.close()
-
-            channel.settimeout(30)
-            errors = bytearray()
-
-            def drain():
-                while data := proc.stderr.read(4096):
-                    errors.extend(data[:max(0, 8192 - len(errors))])
-
-            output = threading.Thread(target=drain)
-            sender = threading.Thread(target=feed)
-            timer = threading.Timer(38, proc.kill)
-            output.start()
-            sender.start()
-            timer.start()
-            try:
-                while data := proc.stdout.read(16384):
-                    channel.sendall(data)
-                code = proc.wait(timeout=10)
-                output.join()
-                err = bytes(errors)
-                if err:
-                    channel.sendall_stderr(err)
-                channel.send_exit_status(code)
-                channel.shutdown_write()
-                assert not code, (code, err[:600])
-            finally:
-                timer.cancel()
-                timer.join()
-                channel.close()
-                if proc.poll() is None:
-                    proc.kill()
-                    proc.wait()
-                sender.join()
-                output.join()
+        serve_process(channel, args, remote, env)
 
 
 def exercise(root, shell):
@@ -118,11 +75,12 @@ def exercise(root, shell):
             f'Host 127.0.0.1\n  User test\n  Port {port}\n  IdentityFile {path}/id_test\n'
             f'  UserKnownHostsFile {path}/known\n  StrictHostKeyChecking yes\n  BatchMode yes\n')
         (here / 'known').touch()
-        rsync = f"rsync -rt -e 'ssh -F {path}/client.cfg' "
 
-        def transfer(paths, reject=False):
+        def transfer(paths, reject=False, compress=False):
+            ssh = 'ssh -C' if compress else 'ssh'
+            rsync = f"rsync -rt -e '{ssh} -F {path}/client.cfg' "
             with ThreadPoolExecutor(max_workers=1) as pool:
-                done = pool.submit(serve, listener, key, public, root, server, env, reject)
+                done = pool.submit(serve, listener, key, public, root, server, env, reject, compress)
                 p = run(rsync + paths)
                 if p.returncode and not reject:
                     print(shell, p.returncode, p.stdout[:200], p.stderr[:640], flush=True)
@@ -130,17 +88,21 @@ def exercise(root, shell):
                 if reject:
                     assert p.returncode and b'Host key verification failed' in p.stderr, p
                 else:
-                    assert not p.returncode, p
+                    assert not p.returncode and not p.stderr, p
 
         push = 'source/ test@127.0.0.1:received/'
         transfer(push, True)
         assert not list((server / 'received').iterdir())
         (here / 'known').write_text(f'[127.0.0.1]:{port} {key.get_name()} {key.get_base64()}\n')
-        transfer(push)
-        assert (server / 'received/data').read_bytes() == payload
-        transfer('test@127.0.0.1:received/ target/')
-        assert (here / 'target/data').read_bytes() == payload
-        print('PASS', shell, 'rsync host key rejection, upload and download over SSH', flush=True)
+        for compress in (False, True):
+            transfer(push, compress=compress)
+            assert (server / 'received/data').read_bytes() == payload
+            transfer('test@127.0.0.1:received/ target/', compress=compress)
+            assert (here / 'target/data').read_bytes() == payload
+            # Do not let the next rsync skip identical files.
+            (server / 'received/data').unlink()
+            (here / 'target/data').unlink()
+        print('PASS', shell, 'rsync host key rejection, plain and compressed SSH transfers', flush=True)
 
 
 if __name__ == '__main__':

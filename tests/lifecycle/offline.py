@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/cross'))
@@ -61,7 +62,7 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base.splitlines() for item in (b'bash 5.3.20-7', b'fish 4.9.3-6', b'nixspan-runtime 1-9'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-7', b'fish 4.9.3-7', b'nixspan-runtime 1-9'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-4')
     assert not (root / 'bin/ls.exe').exists()
@@ -114,6 +115,16 @@ def smoke(root):
     run(root, 'pacman -Q tmux python', b'tmux 3.8a-3')
     run(root, 'pacman -R --noconfirm byobu', b'removing byobu')
     assert not (root / 'bin/byobu').exists() and not (root / 'usr/libexec/byobu/byobu').exists()
+    run(root, 'pacman -S --noconfirm oh-my-fish', b'installing oh-my-fish')
+    run(root, 'pacman -Qo /usr/libexec/omf/query.awk', b'owned by oh-my-fish 1.043699af-3')
+    run(root, 'omf list', b'bobthefish', interactive=True)
+    with tempfile.TemporaryDirectory(dir=root / 'home/.config/omf') as folder:
+        marker = Path(folder) / 'personal'
+        marker.write_bytes(b'user-owned')
+        run(root, 'pacman -R --noconfirm oh-my-fish', b'removing oh-my-fish')
+        assert marker.read_bytes() == b'user-owned'
+        for path in ('usr/share/omf/init.fish', 'usr/libexec/omf/query.awk', 'etc/fish/omf/omf.fish'):
+            assert not (root / path).exists(), path
     run(root, 'pacman -S --noconfirm nixspan-tools', b'installing nixspan-tools', timeout=360)
     run(root, 'pacman -Q', b'oh-my-fish', shell='bash')
     run(root, 'pacman -Syu --noconfirm', b'nothing to do', shell='bash')

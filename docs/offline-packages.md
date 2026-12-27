@@ -33,12 +33,25 @@ Removing this metapackage leaves its dependencies installed.
 Remove individual packages with `pacman -R` after removing their dependents.
 Close active tools before upgrading or removing them.
 
-Restart Fish to load Oh My Fish. The default theme works offline.
-To select bobthefish, run the following and reopen Fish.
+Restart Fish to load Oh My Fish. Both bundled themes work offline.
+Use the first two commands to inspect the installation. The last two switch themes immediately.
 
 ```fish
-echo bobthefish > /home/.config/omf/theme
+omf --help
+omf list
+omf theme bobthefish
+omf theme default
 ```
+
+Run `omf search NAME` to search the package index. The first search needs access to the configured Git repositories.
+Install trusted packages with `omf install NAME`. Their hooks run as your Windows account.
+Use `omf update NAME` and `omf remove NAME` to manage your own packages.
+Use pacman for the framework and bundled themes. The configured channel is `pacman`.
+An installed theme still loads when its repository becomes unavailable.
+
+The Fish profile registers the installed function paths without interpreting double slashes as local paths.
+The index reader streams filenames to GNU Awk to avoid the Windows command line limit.
+The shell's regular `awk` and its working directory restrictions are unchanged.
 
 This portable Fish profile explicitly loads `/home/.config/fish/config.fish`.
 It uses `-N`, so avoid relying on universal variables.
@@ -405,7 +418,9 @@ python -B tools/packages/preinstall.py build/releases-076
 
 After clearing build caches, add `--keep-tools` to `--reuse` for a compatible signed release from 082 onward.
 The builder checks exact versions for coreutils, tmux, Byobu, Python, Neovim and ca-certificates.
-It still rebuilds the base launchers from current build outputs and packages the terminal formatter.
+It still takes the base launchers from current build outputs and packages groff, man-db, manuals and Oh My Fish.
+Keep the OMF and default theme archives from [the pinned inputs](../ports/fish/4.9.3/interop.py) under `build/interop`.
+Keep the matching `build/win-tools-src/bobthefish.tar.gz`. The builder verifies all three SHA-256 hashes.
 Keep both original ZIPs for bootstrap packages and the base. Keep the signing key on the Windows builder.
 
 The preinstallation check installs, queries and removes Python and Neovim before installing the complete catalogue.

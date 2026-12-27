@@ -3,3 +3,5 @@
 *.md text eol=lf
 *.mk text eol=lf
 *.patch text eol=lf
+ports/oh-my-fish/** text eol=lf
+tools/packages/base/nixspan.fish text eol=lf

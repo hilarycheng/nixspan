@@ -14,4 +14,10 @@ if status is-interactive; and test -f /usr/share/omf/init.fish
     set -gx OMF_PATH /usr/share/omf
     set -gx OMF_CONFIG $XDG_CONFIG_HOME/omf
     source $OMF_PATH/init.fish
+    # OMF may form //usr/... for its nested autoload paths. Register
+    # the installed directories explicitly. Keep the user's paths first.
+    set -l omf_functions $OMF_PATH/pkg/omf/functions
+    set -g fish_function_path $fish_function_path[1] /etc/fish/omf \
+        $omf_functions/{compat,core,index,packages,themes,bundle,util,repo,cli,search} \
+        $fish_function_path[2..-1]
 end

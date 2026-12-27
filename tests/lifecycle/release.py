@@ -94,6 +94,7 @@ def verify(root):
     run('groff')
     run('mandb')
     run('manuals')
+    run('omf')
     run('cpython')
     run('console_modes')
     run('python_tls')

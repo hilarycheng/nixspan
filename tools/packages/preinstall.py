@@ -103,6 +103,8 @@ def build(folder):
             run(moved, 'tmux -V', b'tmux', shell='bash')
             run(moved, 'functions --details fish_prompt', b'/usr/share/omf/', interactive=True)
             ssh_prompt(moved)
+            if (moved / 'usr/libexec/omf/query.awk').is_file():
+                run(moved, 'omf list', b'bobthefish', interactive=True)
             if 'man-db' in manifest['packages']:
                 run(moved, 'man -w groff', b'/usr/share/man/man1/groff.1')
                 run(moved, 'apropos multiplexer', b'tmux', shell='bash')

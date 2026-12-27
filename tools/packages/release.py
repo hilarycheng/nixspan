@@ -106,7 +106,7 @@ def build_omf(work):
     extract(BUILD / 'interop/omf.tar.gz',
             '58ddf98db4c3be02908047384e4e39b01b332396028d047fab7c13b41e82cc06', omf,
             lambda s: s in ('init.fish', 'repositories', 'LICENSE', 'AUTHORS') or
-            s.startswith(('lib/', 'pkg/omf/', 'templates/', 'bin/')))
+            s.startswith(('lib/', 'pkg/omf/', 'templates/', 'bin/', 'docs/cli/')))
     extract(BUILD / 'interop/theme.tar.gz',
             'df59d8c33f14d757f0969eeed2ad497fa3a5e1167929f88f6160713cbe445b91',
             omf / 'themes/default', lambda s: True)
@@ -115,7 +115,11 @@ def build_omf(work):
             omf / 'themes/bobthefish', lambda s: True)
     if not (omf / 'repositories').is_file():
         raise ValueError('Missing OMF repository list')
-    return tree(omf, 'usr/share/omf')
+    port = Path('ports/oh-my-fish/043699af')
+    return {**tree(omf, 'usr/share/omf'),
+            'etc/fish/omf/omf.fish': port / 'omf.fish',
+            'usr/libexec/omf/awk': port / 'awk',
+            'usr/libexec/omf/query.awk': port / 'query.awk'}
 
 
 def register(prefix, record, files):
@@ -189,7 +193,7 @@ def bootstrap(prefix, work, packages, previous=None):
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    install('fish', '4.9.3-6', 'Fish shell', 'GPL-2.0-only', {
+    install('fish', '4.9.3-7', 'Fish shell', 'GPL-2.0-only', {
         'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
@@ -315,8 +319,6 @@ def catalogue(repo, work, include_downloads):
         'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
         'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
-    repo.add('oh-my-fish', '1.043699af-2', 'Oh My Fish with default and bobthefish themes', 'MIT',
-             build_omf(work), [ABI, 'fish', 'git', 'grep', 'sed', 'findutils'], ['omf'])
     return complete(repo, work, include_downloads)
 
 
@@ -379,6 +381,9 @@ def complete(repo, work, include_downloads):
 
 
 def finish_catalogue(repo, work, include_downloads):
+    repo.add('oh-my-fish', '1.043699af-3', 'Oh My Fish with default and bobthefish themes', 'MIT',
+             build_omf(work), [ABI, 'fish>=4.9.3-7', 'bash', 'git', 'grep', 'sed',
+                               'coreutils', 'findutils', 'awk', 'gawk'], ['omf'])
     roff = BUILD / 'groff/stage'
     commands = 'groff troff grotty tbl preconv eqn pic soelim'
     images = {name + '.exe' for name in commands.split()}
@@ -414,7 +419,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-10', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-11', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -458,7 +463,7 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
         if previous:
-            replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages'}
+            replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

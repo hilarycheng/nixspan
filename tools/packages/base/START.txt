@@ -28,6 +28,11 @@ Refresh from the bundled signed repo and apply upgrades
 
 Restart Fish after installing Oh My Fish. Keep personal themes under
 /home/.config/omf. The default and bobthefish themes ship with oh-my-fish.
+    omf list
+    omf theme bobthefish
+    omf theme default
+The bundled themes work offline. Searching new indexes and installing other
+themes require access to their Git repositories. Use only trusted sources.
 The package repository is local. Custom mirrors, arbitrary package files,
 hooks and install scripts are disabled. Keep repo/proofs with its archives.
 Do not overwrite a running installation. Use a fresh directory for a new

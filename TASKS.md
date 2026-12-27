@@ -125,7 +125,7 @@ remains separate.
 
 - [x] Package OMF and the bundled default and bobthefish themes. Preserve
       `/usr/share/omf/repositories` as a repository list file.
-- [ ] Verify theme discovery, index refresh, installation, switching, updates
+- [x] Verify theme discovery, index refresh, installation, switching, updates
       and removal with Nixspan Git. Keep user-installed themes separate from
       files owned by pacman. Verify offline startup with an installed theme.
 

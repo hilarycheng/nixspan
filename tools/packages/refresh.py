@@ -10,19 +10,23 @@ from release import bundle, checksum, defaults
 from preinstall import build
 
 
-def refresh(source, target):
-    if (not __debug__ or source.parent != Path.cwd() / 'build' or target.parent != source.parent
-            or not all(p.name.startswith('releases-') for p in (source, target)) or target.exists()):
-        raise ValueError('Use an existing and a new build/releases-* directory')
+def extract(source, destination):
     # Use the lifecycle test's archive validation before changing any files.
     import importlib.util
     spec = importlib.util.spec_from_file_location('release_check', HERE.parents[2] / 'tests/lifecycle/release.py')
     check = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(check)
+    return check.extract(source, destination)
+
+
+def refresh(source, target):
+    if (not __debug__ or source.parent != Path.cwd() / 'build' or target.parent != source.parent
+            or not all(p.name.startswith('releases-') for p in (source, target)) or target.exists()):
+        raise ValueError('Use an existing and a new build/releases-* directory')
     with TemporaryDirectory(dir='build', prefix='releases-refresh-') as staging:
         folder = Path(staging).resolve()
         with TemporaryDirectory(dir='build') as scratch:
-            root = check.extract(source, Path(scratch))
+            root = extract(source, Path(scratch))
             defaults(root)
             bundle(root, folder / 'nixspan-windows-x64.zip', 'nixspan')
         for name in ('manifest.json', 'nixspan-bootstrap-packages.zip'):

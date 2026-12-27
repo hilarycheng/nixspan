@@ -1,0 +1,36 @@
+Nixspan for Windows x64
+
+Extract nixspan-base-windows-x64.zip into a new, short local NTFS folder.
+The base provides Fish, Bash, pacman and the Nixspan runtime.
+Open nixspan\fish.cmd or nixspan\bash.cmd without elevation.
+
+To add tools, extract nixspan-repo-windows-x64.zip into the SAME parent
+folder as the base. You should see nixspan\repo\nixspan.db next to the
+nixspan\bin directory. Keep the repository and its proofs together.
+
+Load the signed local catalogue and list available packages
+    pacman -Sy
+    pacman -Sl
+Find packages or read their descriptions
+    pacman -Ss git
+    pacman -Si htop
+Install only the packages you want, including their required dependencies
+    pacman -S git openssh
+    pacman -S htop
+    pacman -S oh-my-fish
+Restart Fish to load Oh My Fish.
+
+List installed packages and check which package owns a file
+    pacman -Q
+    pacman -Qo /bin/htop.exe
+Close the program first, then remove it
+    pacman -R htop
+Reinstall it later from the same local repository
+    pacman -S htop
+
+Removal leaves dependencies installed. Remove dependent packages first.
+Keep the base packages. Choose individual tools for easy removal.
+The nixspan-tools metapackage depends on every optional package.
+If installed, remove nixspan-tools before removing individual tools.
+
+Keep your home directory and settings. Use a fresh folder for a new base.

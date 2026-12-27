@@ -23,6 +23,8 @@ Defer performance comparisons and additional features. The remaining roadmap ret
 
 - [x] Build upstream pacman 7.1.0 and libalpm 16 on the SDK. Verify the
       signed local database and archives using the embedded public key.
+- [x] Export separate base and offline repository ZIPs. Release 093 tests
+      catalogue sync, selective installation, removal, reinstallation and dependency protection.
 - [ ] Evaluate signed repository updates over HTTPS. The portable base
       currently accepts only its local repository.
 - [x] Use the existing host build tools to produce the first pacman package and

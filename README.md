@@ -25,10 +25,10 @@ Full job control is not yet available.
 
 ## Get started
 
-With a prebuilt [offline package bundle](docs/offline-packages.md), extract the ZIP and open `fish.cmd`.
-Install the bundled tools with `pacman -S nixspan-tools` and restart Fish.
-For local distribution, copy the verified ZIPs, `manifest.json` and `SHA256SUMS` into the ignored `dist/` directory.
-Only `nixspan-windows-x64.zip` is needed on the target PC.
+Extract `nixspan-base-windows-x64.zip` into a new folder and open `nixspan\fish.cmd`.
+For extra tools, extract `nixspan-repo-windows-x64.zip` into the same parent folder.
+Run `pacman -Sy` once, then `pacman -Sl` to list the [offline packages](docs/offline-packages.md).
+Use `pacman -S git openssh htop` to install selected tools and `pacman -R htop` to remove one.
 
 ### Developer shell
 

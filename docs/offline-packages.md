@@ -2,16 +2,23 @@
 
 ## Use the prebuilt installation
 
-Extract `nixspan-windows-x64.zip` into a new, short, local NTFS path owned by your Windows account.
-Open `fish.cmd` or `bash.cmd` from the extracted directory as an ordinary user.
-The base contains the Nixspan runtime, Fish, Bash and pacman.
-The archive includes a signed offline repository and the initial database.
+Extract `nixspan-base-windows-x64.zip` into a new, short, local NTFS path owned by your Windows account.
+Open `nixspan\fish.cmd` or `nixspan\bash.cmd` as an ordinary user.
+The base includes the Nixspan runtime, Fish, Bash, pacman and a signed empty catalogue.
 No compiler, network access or MSYS2 installation is required.
 
-List the available packages and select individual tools.
+To add tools, extract the matching `nixspan-repo-windows-x64.zip` into the same parent folder.
+Both archives contain paths under `nixspan\`. Check for `nixspan\repo\nixspan.db`.
+Keep the existing proof in `repo\proofs`. The archives do not overwrite each other's files.
+Run `pacman -Sy` once to load the local catalogue. Extraction alone installs no tools.
+The combined `nixspan-windows-x64.zip` from older releases already includes a populated catalogue.
+
+List available packages, search by name, inspect dependencies and install individual tools.
 
 ```sh
 pacman -Sl
+pacman -Ss git
+pacman -Si htop
 pacman -S coreutils procps-ng htop telnet
 pacman -S git openssh oh-my-fish
 pacman -S make pkgconf gawk
@@ -27,6 +34,10 @@ pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
 pacman -Qo /bin/ls.exe
 ```
+
+Use `pacman -R htop` to remove htop. Use `pacman -S htop` to install it again.
+Plain `-R` leaves dependencies installed. Use `pacman -Rs git` to also remove unneeded automatic dependencies.
+Review the proposed changes before confirming. Keep the four base packages.
 
 Use `pacman -S nixspan-tools` to install the entire catalogue.
 Removing this metapackage leaves its dependencies installed.
@@ -326,8 +337,9 @@ set NIXSPAN_RELEASE_TAG=local01
 llvm.cmd packages
 ```
 
-This command builds the packages, assembles the ZIP and tests an extracted installation.
-The tag selects the new directories `build/pooltest-base-local01` and `build/releases-local01`.
+This command builds the packages and tests both the combined installation and the split ZIPs.
+The tag selects `build/pooltest-base-local01` for staging and `build/releases-local01` for the combined builder release.
+Distribute the two ZIPs in `build/releases-local01-split`.
 Choose a fresh tag each time or omit it for a UTC timestamp.
 Recipes use the Windows processor count for supported parallel builds.
 
@@ -351,7 +363,24 @@ Fish and Bash must reject unknown hosts and complete authenticated SSH, SFTP and
 Git must clone, fetch, pull and push over SSH. The test compares commit IDs and binary content in both directions.
 The jq tests require the matching source archive on the build host.
 The separate `nixspan-bootstrap-packages.zip` contains the builder's signed base packages.
-For a minimal installation, distribute only `nixspan-windows-x64.zip`.
+The combined archive remains the builder input for the following exports.
+
+## Separate base and repository
+
+Use a verified combined release and a fresh output directory under `build`.
+The builder needs OpenSSL on PATH and the original signing key to sign the empty catalogue.
+Existing package binaries, archives, repository database and signatures stay unchanged.
+
+```cmd
+python -B tools/packages/split.py build/releases-092 build/releases-093
+python -B tests/lifecycle/split_packages.py build/releases-093
+```
+
+The test requires host Python with Paramiko and temporary loopback connections.
+It checks standalone queries, sync, missing proofs, selective installation, dependency checks and removal.
+It runs Git over SSH in both shells after removing an unrelated tool, then restores the four base packages.
+Copy both ZIPs, `manifest.json` and `SHA256SUMS` into the local `dist` release folder after verification.
+Use the combined release as the input for subsequent builder operations such as `--reuse`.
 
 ## Optional preinstalled archive
 

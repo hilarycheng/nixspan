@@ -1,5 +1,5 @@
 # Sourced by llvm.cmd packages inside the Windows build environment.
-# Each invocation gets fresh host tools, a new installation and a new ZIP.
+# Each invocation gets fresh host tools, a new installation and new ZIPs.
 package_sdk()(
     runtime
     source tools/cross/windows.sh
@@ -64,7 +64,8 @@ package_windows()(
     local tag=${NIXSPAN_RELEASE_TAG:-$(date -u +%Y%m%d-%H%M%S)}
     [[ $tag =~ ^[A-Za-z0-9_-]+$ ]]
     local prefix=build/pooltest-base-$tag release=build/releases-$tag
-    [[ ! -e $prefix && ! -L $prefix && ! -e $release && ! -L $release ]] ||
+    local split=$release-split
+    [[ ! -e $prefix && ! -L $prefix && ! -e $release && ! -L $release && ! -e $split && ! -L $split ]] ||
         { echo "Use a new NIXSPAN_RELEASE_TAG" >&2; exit 1; }
     export NIXSPAN_LLVM_HOST=${NIXSPAN_LLVM_HOST:-build/llvm-host}
     export RUSTUP_NO_UPDATE_CHECK=1 CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1 LC_ALL=C
@@ -94,7 +95,9 @@ package_windows()(
     package_console
     python.exe -B tools/packages/release.py "$prefix" --output "$release"
     python.exe -B tests/lifecycle/release.py "$release"
-    echo "Verified $release/nixspan-windows-x64.zip"
+    python.exe -B tools/packages/split.py "$release" "$split"
+    python.exe -B tests/lifecycle/split_packages.py "$split"
+    echo "Verified base and offline repository in $split"
 )
 
 package_windows

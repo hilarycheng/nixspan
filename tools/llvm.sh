@@ -432,6 +432,7 @@ case ${1:-all} in
     worker-pool|pool-timing) source tests/lifecycle/worker-pool.sh ;;
     session-daemon) source tests/lifecycle/session-daemon.sh ;;
     shared-pool) source tools/shared-pool.sh ;;
+    pool-runtime) source tools/package-runtime.sh pool-only ;;
     package-runtime) source tools/package-runtime.sh ;;
     packages) source tools/packages/windows.sh ;;
     profile-libc) source tests/profile-libc/build.sh ;;

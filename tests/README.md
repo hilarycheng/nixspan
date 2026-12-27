@@ -105,6 +105,49 @@ Run `llvm.cmd package-runtime` after this check.
 It builds the pool and worker in `build/clang/pool` and runs the daemon tests.
 It also builds shell launchers in `build/clang/utility-shells`.
 Fish requires both Windows libraries in `build/fish`. Bash needs a separate Native shell image.
+Use `llvm.cmd pool-runtime` to rebuild just the daemon and worker against the existing SDK.
+
+### Worker image release
+
+Use an isolated Full installation on Windows. Keep other sessions out of the test directory.
+
+```cmd
+python -B tests/lifecycle/leases.py build/pooltest-full
+```
+
+The test keeps a shell open while another runs `rev` or `git hash-object --stdin`.
+It checks both images while the command waits for input.
+After exit, both files must allow an exclusive open. The probe never writes file data.
+The release suite checks output, handle counts, worker reuse and shutdown without benchmarking.
+For optional timing measurements, add `--rounds 24`. Pool status queries run outside the timed section.
+Use `--rounds 24 --baseline` for older builds that release the pins on the periodic sweep.
+The isolation check also runs concurrent Fish and Bash commands in separate directories.
+Their input pipes, output files and environment variables must stay independent.
+
+### Java and Maven on Windows
+
+Use the same private installation to exercise a Windows JDK without a system installation.
+Store these four original ZIPs in one directory on the builder.
+
+- [Microsoft OpenJDK 25.0.5.1 for Windows x64](https://aka.ms/download-jdk/microsoft-jdk-25.0.5.1-1-windows-x64.zip)
+- [Apache Maven 3.9.16 binaries](https://archive.apache.org/dist/maven/maven-3/3.9.16/binaries/apache-maven-3.9.16-bin.zip)
+- [Maven Wrapper 3.3.4 script distribution](https://repo.maven.apache.org/maven2/org/apache/maven/wrapper/maven-wrapper-distribution/3.3.4/maven-wrapper-distribution-3.3.4-only-script.zip)
+- [Maven Wrapper 3.3.4 source release](https://archive.apache.org/dist/maven/wrapper/maven-wrapper-3.3.4-source-release.zip)
+
+```cmd
+python -B tests/lifecycle/windows-exec.py build/pooltest-full --offline build/java-fixtures
+```
+
+The [fixture](lifecycle/java_fixture.py) checks all four hashes before extraction.
+It verifies the released wrapper against the source template and stages a private Maven cache.
+The wrapper runs offline with both shells. No global configuration is needed.
+The test also accepts a JDK directory and trusted wrapper directory instead of `--offline` and its cache path.
+
+The Java launcher can lose characters outside the Windows code page in command line arguments.
+The test reports that limitation and compares each shell to a direct Windows launch.
+It separately requires a Chinese environment value and UTF-8 output to survive unchanged.
+
+### SDK export
 
 Use `llvm.cmd cross-sdk` on the Windows build host with its installed x64 Visual Studio and Windows kits.
 The [export step](../tools/cross/export.sh) collects the same nine compiler support objects as the Native utility link.

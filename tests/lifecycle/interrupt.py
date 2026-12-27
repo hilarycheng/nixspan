@@ -228,19 +228,24 @@ def interrupt_make(term):
           round((time.monotonic() - start) * 1000), 'ms', flush=True)
 
 
+def pool_status(term):
+    result = sp.run([term.root / 'bin/nxpool.exe', 'status'], cwd=term.cwd, env=term.env,
+                    input=b'', capture_output=True, timeout=5, check=True)
+    return {k: int(v) for k, v in (field.split('=') for field in result.stdout.decode().split())}
+
+
+def idle_pool(term):
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        s = pool_status(term)
+        if s['ready'] == s['capacity'] and not (s['active'] or s['running'] or s['starting']):
+            return s
+        time.sleep(.05)
+    raise AssertionError(s)
+
+
 def owner_cleanup(term):
     """Reuse pool slots after normal exits and interrupted parallel jobs."""
-    def idle():
-        deadline = time.monotonic() + 12
-        while time.monotonic() < deadline:
-            result = sp.run([term.root / 'bin/nxpool.exe', 'status'], cwd=term.cwd, env=term.env,
-                            input=b'', capture_output=True, timeout=5, check=True)
-            s = {k: int(v) for k, v in (field.split('=') for field in result.stdout.decode().split())}
-            if s['ready'] == s['capacity'] and not (s['active'] or s['running'] or s['starting']):
-                return s
-            time.sleep(.05)
-        raise AssertionError(s)
-
     counts = []
     for _ in range(5):
         interrupt_make(term)
@@ -249,8 +254,8 @@ def owner_cleanup(term):
         for _ in range(16):
             assert b'git version ' in term.run('git --version')
         # One status request can itself reap finished leases.
-        idle()
-        counts.append(idle())
+        idle_pool(term)
+        counts.append(idle_pool(term))
     handles = [s['handles'] for s in counts]
     assert counts[-1]['leased'] - counts[0]['leased'] >= 68, counts
     assert handles[-1] <= handles[0] + 4, handles

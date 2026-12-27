@@ -149,14 +149,11 @@ def exercise(root, shell, images):
         assert (root / 'bin/rev.nx.dll').read_bytes() == original
         check('pacman -Q trial', b'trial 1.0-1')
         check('echo abc | rev', b'cba')
-    # The one-shot shell can exit before its session releases the image.
-    # Test recovery after both the reader and that session have closed.
-    wait_for_pool(root)
+    # Exercise immediate recovery while the old session can still be alive.
     check('pacman -Syu --noconfirm', b'upgrading trial')
     assert artifact.read_bytes() == b'2'
     check('pacman -Q trial', b'trial 1.0-2')
     check('echo cba | rev', b'abc')
-    wait_for_pool(root)
     check('pacman -R --noconfirm trial trial-data', b'removing trial')
     assert not any(p.exists() for p in (installed, root / 'bin/rev.nx.dll', artifact, lock))
     assert (root / 'etc/fstab').read_bytes() == fstab and not list(root.rglob('.nixspan-*'))

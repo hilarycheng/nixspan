@@ -10,6 +10,15 @@ and known limitations. The [offline package bundle](docs/offline-packages.md)
 installs Git and OpenSSH through pacman. The existing developer installation
 remains separate.
 
+## Current release scope
+
+Focus on SDK and libc correctness, worker cleanup and portable packaging.
+Keep Windows ACLs, process limits and upstream sources unchanged.
+Require Git and OpenSSH in both the pacman installation and the Full ZIP.
+Verify host key rejection, public key login, SCP and SFTP in Fish and Bash.
+Run Git clone, fetch, pull and push over SSH using the packaged client.
+Defer performance comparisons and additional features. The remaining roadmap retains those items for later.
+
 ## 1. Bootstrap pacman and the package repository
 
 - [x] Build upstream pacman 7.1.0 and libalpm 16 on the SDK. Verify the
@@ -58,8 +67,9 @@ remains separate.
       certificate checks, including rejection of an untrusted certificate.
 - [ ] Package shared dependencies through pacman, including zlib, OpenSSL,
       libcurl, libarchive, ncurses and libevent.
-- [ ] Preserve the worker pool for short commands. Test isolation of process
+- [x] Preserve the worker pool for short commands. Test isolation of process
       state and handles. Keep persistent services independent of shell cleanup.
+      Release 092 checks concurrent shell isolation, active image locks, handle counts and detached tmux sessions.
 
 ## 3. Full upstream Git
 
@@ -211,8 +221,8 @@ JPEG tools are on hold, including jpegtrans and the previously proposed jpegcrus
 
 - [ ] Build from pinned upstream sources and run package-specific checks in
       an isolated prefix. Exercise both Fish and Bash without host tools on PATH.
-- [ ] Check startup latency, worker cleanup, persistent services and upgrades
-      from the previous package. Recheck Java and Maven after SDK changes.
+- [ ] Check worker cleanup, persistent services and upgrades from the previous package.
+      Recheck Java and Maven after SDK changes. Defer startup latency measurements.
 - [ ] After tests pass, install into `nixspan_bin` and repeat smoke tests.
       Commit the recipes, SDK changes and tests with an English Conventional
       Commit message. Push and verify the remote revision.

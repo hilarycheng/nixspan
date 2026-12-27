@@ -100,6 +100,8 @@ def build(folder):
             verify(moved, manifest)
             run(moved, 'pacman -Syu --noconfirm', b'nothing to do', shell='bash')
             run(moved, 'git --version', b'git version')
+            peer = HERE.parents[2] / 'ports/openssh/10.6p2/verify.py'
+            subprocess.run([sys.executable, '-B', peer, moved], check=True, timeout=600)
             run(moved, 'tmux -V', b'tmux', shell='bash')
             run(moved, 'functions --details fish_prompt', b'/usr/share/omf/', interactive=True)
             ssh_prompt(moved)

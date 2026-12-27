@@ -3,12 +3,53 @@
 static SRWLOCK clients_lock=SRWLOCK_INIT;
 typedef struct {
     HANDLE process,image,module,helpers,owner,server;
-    PTP_WAIT owner_wait;
+    PTP_WAIT owner_wait,exit_wait;
     DWORD pid;
     BOOL tmux;
 } Lease;
 static Lease leases[64];
 static BYTE session_key[NX_KEY];
+
+static void unpin_images(Lease *lease)
+{
+    if(lease->image) CloseHandle(lease->image);
+    if(lease->module) CloseHandle(lease->module);
+    lease->image=lease->module=NULL;
+}
+
+/* An idle pool can sleep between sweeps. Release the two file pins as
+   soon as their worker exits. Only this callback touches these fields
+   until sweep drains the wait. Never acquire clients_lock from here. */
+static void CALLBACK worker_exited(PTP_CALLBACK_INSTANCE instance,void *context,
+                                   PTP_WAIT wait,TP_WAIT_RESULT result)
+{
+    (void)instance;
+    (void)wait;
+    Lease *lease=context;
+    if(result!=WAIT_OBJECT_0) return;
+    if(lease->helpers){
+        /* The process can signal just before the last job count drops.
+           Check once more in that case. A live helper keeps both pins. */
+        for(unsigned attempt=0;;attempt++){
+            JOBOBJECT_BASIC_ACCOUNTING_INFORMATION job;
+            if(!QueryInformationJobObject(lease->helpers,JobObjectBasicAccountingInformation,
+                                          &job,sizeof job,NULL)) return;
+            if(!job.ActiveProcesses) break;
+            if(job.ActiveProcesses>1 || attempt) return;
+            Sleep(1);
+        }
+    }
+    unpin_images(lease);
+}
+
+static void drain_wait(PTP_WAIT *wait)
+{
+    if(!*wait) return;
+    SetThreadpoolWait(*wait,NULL,NULL);
+    WaitForThreadpoolWaitCallbacks(*wait,TRUE);
+    CloseThreadpoolWait(*wait);
+    *wait=NULL;
+}
 
 /* A shell stage can die before the leased worker sees its interrupt.
    Do not wait for the next pool refill to cancel the worker's whole job.
@@ -44,17 +85,12 @@ static void sweep(BOOL all)
             /* The caller died. Our membership check must not keep its job alive. */
             TerminateJobObject(leases[i].helpers,125);
         }
-        if(leases[i].owner_wait){
-            SetThreadpoolWait(leases[i].owner_wait,NULL,NULL);
-            WaitForThreadpoolWaitCallbacks(leases[i].owner_wait,TRUE);
-            CloseThreadpoolWait(leases[i].owner_wait);
-            leases[i].owner_wait=NULL;
-        }
+        drain_wait(&leases[i].exit_wait);
+        drain_wait(&leases[i].owner_wait);
         if(leases[i].owner) CloseHandle(leases[i].owner);
         leases[i].owner=NULL;
         if(leases[i].process) CloseHandle(leases[i].process);
-        CloseHandle(leases[i].image);
-        CloseHandle(leases[i].module);
+        unpin_images(&leases[i]);
         if(leases[i].helpers) CloseHandle(leases[i].helpers);
         leases[i].helpers=NULL;
         leases[i].process=NULL;
@@ -260,6 +296,11 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
             leases[i].module=lib;
             /* A detached tmux server deliberately outlives its client. */
             if(leases[i].owner_wait) SetThreadpoolWait(leases[i].owner_wait,leases[i].owner,NULL);
+            if(!tmux){
+                /* Keep the normal sweep as the fallback if resources are low. */
+                leases[i].exit_wait=CreateThreadpoolWait(worker_exited,&leases[i],NULL);
+                if(leases[i].exit_wait) SetThreadpoolWait(leases[i].exit_wait,leases[i].process,NULL);
+            }
             exe=lib=NULL;
         }
         break;

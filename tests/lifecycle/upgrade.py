@@ -3,7 +3,6 @@ from contextlib import contextmanager
 from hashlib import file_digest
 import json
 from pathlib import Path
-import subprocess
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
@@ -15,8 +14,8 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1] / 'tools/packages'))
 from preinstall import installation, verify
 from release import checksum
-from interrupt import env_for, in_use
-from offline import run
+from interrupt import in_use
+from offline import launch, run
 from pair import verify as verify_pair
 from store import safe_target
 from vi import project_mount
@@ -52,20 +51,6 @@ def stage(root, newer, manifest):
         assert {p.name for p in (prepared / 'proofs').iterdir()} == {h + '.sig' for h in wanted}
         old.rename(Path(work) / 'previous')
         prepared.rename(old)
-
-
-@contextmanager
-def launch(root, shell, command):
-    flags = ['-N', '-P'] if shell == 'fish' else []
-    with subprocess.Popen([root / 'bin' / (shell + '.exe'), *flags, '-c', command], cwd=root / 'home',
-                          env=env_for(root, root / 'tmp'), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW) as process:
-        try:
-            yield process
-        finally:
-            if process.poll() is None:
-                process.kill()
-                process.communicate(timeout=15)
 
 
 @contextmanager

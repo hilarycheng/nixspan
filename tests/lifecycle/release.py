@@ -91,6 +91,9 @@ def verify(root):
         subprocess.run([sys.executable, '-B', path, root, *args], check=True, timeout=600)
     run('offline')
     clients(root)
+    peer = Path(__file__).resolve().parents[2] / 'ports/openssh/10.6p2/verify.py'
+    subprocess.run([sys.executable, '-B', peer, root], check=True, timeout=600)
+    run('leases')
     run('coreutils')
     run('neovim')
     run('vi')

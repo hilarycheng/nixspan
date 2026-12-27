@@ -181,12 +181,15 @@ def serve(listener, key, public, root, reject, compress, fish, env):
             git_service(channel, peer.command, root, fish, env)
 
 
-def verify(lab):
+def verify(lab, shell='fish'):
     if not __debug__ or lab.parent != Path.cwd() / 'build' or not lab.name.startswith(('shared.', 'pooltest-zip ')):
         raise SystemExit('Use a disposable shared pool build')
+    if shell not in ('fish', 'bash'):
+        raise ValueError(shell)
     env = {k: v for k, v in os.environ.items() if k.upper() in
            ('SYSTEMROOT', 'WINDIR', 'USERNAME', 'COMSPEC', 'SYSTEMDRIVE')}
-    env.update(PATH='/bin', HOME='/home', GIT_SSH='/bin/ssh', GIT_SSH_VARIANT='ssh',
+    # Let Git find the installed client without a GIT_SSH override.
+    env.update(PATH='/bin', HOME='/home', GIT_TERMINAL_PROMPT='0',
                GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null')
     with tempfile.TemporaryDirectory(dir=lab / 'tmp') as tmp, socket.socket() as listener:
         root = Path(tmp)
@@ -196,10 +199,11 @@ def verify(lab):
         port = listener.getsockname()[1]
         key = paramiko.RSAKey.generate(2048)
         fish = [lab / 'bin/fish.exe', '-N', '-P']
+        client = fish if shell == 'fish' else [lab / 'bin/bash.exe']
         env.update(TMP=tmp, TEMP=tmp, LANG='C.UTF-8')
 
-        def run(command, reject=False):
-            p = subprocess.run([*fish, '-c', '/bin/' + command],
+        def run(command, reject=False, *, binary=False):
+            p = subprocess.run([*client, '-c', '/bin/' + command],
                                input=b'', capture_output=True, timeout=25, cwd=root, env=env,
                                creationflags=subprocess.CREATE_NO_WINDOW)
             if reject:
@@ -207,7 +211,7 @@ def verify(lab):
             elif p.returncode or any(msg in p.stderr for msg in
                                      (b'fatal:', b'IP_TOS', b'closed by remote host')):
                 raise RuntimeError(p)
-            return p.stdout.strip()
+            return p.stdout if binary else p.stdout.strip()
 
         def request(command, reject=False, compress=False):
             with ThreadPoolExecutor(max_workers=1) as pool:
@@ -223,9 +227,11 @@ def verify(lab):
                 future.result(timeout=25)
                 return result
 
-        def commit(text):
-            run('git -C test.git -c user.name=Test -c user.email=test@example.invalid '
-                'commit --allow-empty -m ' + text)
+        def commit(repo, text):
+            (root / repo / 'payload.bin').write_bytes(text.encode() + bytes(range(256)))
+            run(f'git -C {repo} add payload.bin')
+            run(f'git -C {repo} -c user.name=Test -c user.email=test@example.invalid commit -m {text}')
+            return run(f'git -C {repo} rev-parse HEAD')
 
         run('ssh-keygen -q -t ed25519 -N "" -f id_test')
         public = (root / 'id_test.pub').read_text().split()[1]
@@ -251,17 +257,27 @@ def verify(lab):
             for name in ('target', 'copied'):
                 assert (root / name).read_bytes() == (root / 'source').read_bytes()
             run('git init -b main test.git')
-            commit('first')
+            first = commit('test.git', 'first')
             request(f'git clone ssh://test@127.0.0.1:{port}/test.git copy')
-            commit('next')
+            assert run('git -C copy rev-parse HEAD') == first
+            second = commit('test.git', 'next')
             request('git -C copy fetch origin')
+            assert run('git -C copy rev-parse origin/main') == second != first
+            assert run('git -C copy rev-parse HEAD') == first
             request('git -C copy pull --ff-only')
+            assert run('git -C copy rev-parse HEAD') == second
+            assert (root / 'copy/payload.bin').read_bytes() == (root / 'test.git/payload.bin').read_bytes()
+            # Push an object that does not already exist on the server.
+            third = commit('copy', 'from-client')
             request('git -C copy push origin HEAD:refs/heads/webpush')
-            assert run('git -C test.git rev-parse webpush') == run('git -C copy rev-parse HEAD')
+            assert run('git -C test.git rev-parse webpush') == third != second
+            received = run('git -C test.git show webpush:payload.bin --', binary=True)
+            assert received == (root / 'copy/payload.bin').read_bytes()
         finally:
             config.unlink()
-        print('PASS host keys, public key login, default and compressed SSH, SFTP, SCP and Git over SSH')
+        print('PASS', shell, 'host keys, public key login, default and compressed SSH, SFTP, SCP and Git over SSH')
 
 
 if __name__ == '__main__':
-    verify(Path(sys.argv[1]).resolve(strict=True))
+    for shell in ('fish', 'bash'):
+        verify(Path(sys.argv[1]).resolve(strict=True), shell)

@@ -345,6 +345,10 @@ python -B tests/lifecycle/release.py build/releases
 The second command validates the checksums and extracts the actual ZIP into a disposable path containing spaces.
 It installs the catalogue through pacman and exercises Fish and Bash without host utilities on PATH.
 The suite also checks interactive Ctrl+C, package ownership, client loopback transfers and shell cleanup.
+The Windows builder's Python needs Paramiko for the SSH test peer. Neither ZIP includes that dependency.
+Both the Base installation test and the relocated Full test use temporary keys on loopback.
+Fish and Bash must reject unknown hosts and complete authenticated SSH, SFTP and SCP transfers.
+Git must clone, fetch, pull and push over SSH. The test compares commit IDs and binary content in both directions.
 The jq tests require the matching source archive on the build host.
 The separate `nixspan-bootstrap-packages.zip` contains the builder's signed base packages.
 For a minimal installation, distribute only `nixspan-windows-x64.zip`.
@@ -536,3 +540,15 @@ Windows notifies the pool when a helper's owner exits.
 The pool cancels that job through its existing handle and drains the callback before reusing the slot.
 Detached tmux servers retain their separate lifetime.
 Windows can still delay image loading and file release during cold startup.
+
+### Locks after a command exits
+
+Runtime 1-10 watches the leased worker process to release its executable and DLL handles after exit.
+For helper jobs it first checks whether the job still has active processes.
+If one process remains, it waits briefly and checks again. It never treats a timer as evidence of exit.
+Existing cleanup handles busy jobs, unavailable watches and detached tmux servers.
+The pool drains callbacks before reusing a lease slot or closing the watched handles.
+This change keeps the same Windows tokens, access checks and job limits.
+
+Use a fresh installation for 092. Replacing only the 091 repository leaves its previous runtime installed.
+See the [Windows measurements](execution-performance.md) for the lock tests and prompt timings.

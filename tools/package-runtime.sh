@@ -12,5 +12,6 @@
     export TEMP=$TMP TMPDIR=$TMP RUSTUP_NO_UPDATE_CHECK=1
     source tools/pool-runtime.sh
 )
+if [[ ${1:-} == pool-only ]]; then return 0; fi
 source tools/utility-shells.sh
 utility_shells

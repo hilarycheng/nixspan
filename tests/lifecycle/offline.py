@@ -1,4 +1,5 @@
 """Test pacman against a freshly unpacked release, with no host search path."""
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import subprocess
@@ -9,7 +10,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/cross'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pair import verify
-from interrupt import in_use
+from interrupt import env_for, in_use
 
 
 def wait_for_pool(root):
@@ -26,6 +27,20 @@ def wait_for_pool(root):
                 return
         time.sleep(.1)
     raise AssertionError('Session pool or shell is still in use')
+
+
+@contextmanager
+def launch(root, shell, command):
+    flags = ['-N', '-P'] if shell == 'fish' else []
+    with subprocess.Popen([root / 'bin' / (shell + '.exe'), *flags, '-c', command], cwd=root / 'home',
+                          env=env_for(root, root / 'tmp'), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW) as process:
+        try:
+            yield process
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.communicate(timeout=15)
 
 
 def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90):
@@ -62,7 +77,7 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base.splitlines() for item in (b'bash 5.3.20-8', b'fish 4.9.3-8', b'nixspan-runtime 1-9'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-8', b'fish 4.9.3-8', b'nixspan-runtime 1-10'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-4')
     assert not (root / 'bin/ls.exe').exists()

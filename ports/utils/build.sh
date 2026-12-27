@@ -8,6 +8,7 @@ utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 diff patch less more column nl tac xxd od base64 rg fd fzf vim nvim dos2unix unix2dos 7z
                 id groups uptime free nproc lsof curl wget ping nc telnet
                 tar gzip gunzip zip unzip xz unxz xzcat xzdec lzmadec lzmainfo brotli zstd unzstd zstdcat
+                groff troff grotty tbl preconv eqn pic soelim
                 awk md5sum sha256sum
                 arch b2sum base32 basenc cksum csplit dd dir dircolors fmt install logname numfmt pr
                 sha1sum sha224sum sha384sum sha512sum shuf sum test truncate vdir)
@@ -27,6 +28,7 @@ local_source(){
         clear) echo terminal ;;
         reset) echo reset ;;
         tar|gzip|gunzip|zip|unzip|xz|unxz|xzcat|xzdec|lzmadec|lzmainfo|brotli|zstd|unzstd|zstdcat) echo console ;;
+        groff|troff|grotty|tbl|preconv|eqn|pic|soelim) echo console ;;
         awk) echo console ;;
         curl|wget|ping|nc|telnet|htop) echo console ;;
         diff|patch|less|rg|fd|fzf|vim|nvim|dos2unix|unix2dos|7z) echo console ;;

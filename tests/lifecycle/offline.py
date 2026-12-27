@@ -61,7 +61,7 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base.splitlines() for item in (b'bash 5.3.20-6', b'fish 4.9.3-5', b'nixspan-runtime 1-8'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-7', b'fish 4.9.3-6', b'nixspan-runtime 1-8'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-4')
     assert not (root / 'bin/ls.exe').exists()
@@ -73,6 +73,13 @@ def smoke(root):
     run(root, 'pacman -Qo /bin/install.exe', b'owned by coreutils 9.7-4')
     run(root, 'command arch', b'x86_64')
     run(root, 'printf abc | base32 | base32 -d', b'abc', shell='bash')
+    run(root, 'pacman -S --noconfirm groff', b'installing groff')
+    run(root, 'groff --version', b'1.25.0', shell='bash')
+    run(root, 'pacman -Qo /usr/share/groff/font/devutf8/DESC', b'owned by groff 1.25.0-1')
+    run(root, 'pacman -Qo /ports/troff.exe', b'owned by groff')
+    run(root, 'pacman -R --noconfirm groff', b'removing groff')
+    for path in ('bin/groff.exe', 'bin/groff.nx.dll', 'ports/troff.exe', 'usr/share/groff/tmac/man.tmac'):
+        assert not (root / path).exists(), path
     profile = root / 'home/.zshrc'
     saved = profile.read_bytes()
     run(root, 'pacman -S --noconfirm zsh', b'installing zsh')

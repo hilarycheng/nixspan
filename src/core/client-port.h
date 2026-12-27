@@ -45,7 +45,10 @@ static const struct { const char *command; const WCHAR *leaf; } client_names[]={
     {"/bin/xzdec",L"xzdec"},{"/bin/lzmadec",L"lzmadec"},{"/bin/lzmainfo",L"lzmainfo"},
     {"/bin/brotli",L"brotli"},{"/bin/zstd",L"zstd"},{"/bin/unzstd",L"unzstd"},
     {"/bin/zstdcat",L"zstdcat"},{"/bin/unxz",L"unxz"},{"/bin/xzcat",L"xzcat"},
-    {"/bin/nvim",L"nvim"}
+    {"/bin/nvim",L"nvim"},
+    {"/bin/groff",L"groff"},{"/bin/troff",L"troff"},{"/bin/grotty",L"grotty"},
+    {"/bin/tbl",L"tbl"},{"/bin/preconv",L"preconv"},{"/bin/eqn",L"eqn"},{"/bin/pic",L"pic"},
+    {"/bin/soelim",L"soelim"}
 };
 
 static inline int client_command(const char *name)

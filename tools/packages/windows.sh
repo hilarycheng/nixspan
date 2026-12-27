@@ -47,7 +47,7 @@ package_console()(
     python.exe -B ports/neovim/0.12.7/build.py
     unset MSYS2_ARG_CONV_EXCL
     local recipe
-    for recipe in htop/3.5.3 downloads 7zip/26.06 dos2unix/7.5.7 vim/9.1.1230; do
+    for recipe in groff/1.25.0 htop/3.5.3 downloads 7zip/26.06 dos2unix/7.5.7 vim/9.1.1230; do
         echo "Building $recipe"
         bash "ports/$recipe/build.sh"
     done

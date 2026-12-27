@@ -192,7 +192,11 @@ class Terminal:
 
 
 def in_use(path):
-    h = K.CreateFileW(str(path), 0x80000000, 0, None, 3, 0, None)
+    # A mapped PE can outlive the loader's file handle. An exclusive read
+    # then succeeds even while Windows refuses to replace the image. Ask
+    # for write access on disposable images, without writing or truncating.
+    access = 0x40000000 if path.suffix.lower() in ('.dll', '.exe') else 0x80000000
+    h = K.CreateFileW(str(path), access, 0, None, 3, 0, None)
     if h == H(-1).value:
         error = c.get_last_error()
         if error == 32:  # sharing violation while another handle is open

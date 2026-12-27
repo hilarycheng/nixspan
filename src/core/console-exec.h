@@ -106,6 +106,38 @@ static WCHAR *editor_environment(const WCHAR *ports)
     return NULL;
 }
 
+/* Only installed tools use the terminal formatter's packaged data.
+   The command line and the user's environment cannot select helpers. */
+static const WCHAR *roff_tool(const WCHAR *path,const WCHAR *leaf)
+{
+    static const WCHAR *const names[]={L"groff",L"troff",L"grotty",L"tbl",L"preconv",L"eqn",L"pic",L"soelim"};
+    WCHAR installed[MAX_PATH];
+    if(!session.count) return NULL;
+    for(unsigned i=0;i<ARRAYSIZE(names);i++)
+        if(!_wcsnicmp(leaf+1,names[i],wcslen(names[i])) &&
+           console_path(installed,session.entry[0].base,names[i]) && !_wcsicmp(installed,path))
+            return names[i];
+    return NULL;
+}
+
+static WCHAR *roff_environment(const WCHAR *ports)
+{
+    WCHAR windows[MAX_PATH];
+    UINT n=GetWindowsDirectoryW(windows,MAX_PATH);
+    if(!n || n>=MAX_PATH || wcschr(ports,';')) return NULL;
+    WCHAR *block=calloc(CLIENT_UNITS,sizeof(WCHAR));
+    if(!block) return NULL;
+    const WCHAR *root=session.entry[0].base;
+    int size=swprintf_s(block,CLIENT_UNITS-1,
+        L"GROFF_BIN_PATH=%ls%lcGROFF_FONT_PATH=%ls\\usr\\share\\groff\\font%lc"
+        L"GROFF_TMAC_PATH=%ls\\usr\\share\\groff\\tmac%lcGROFF_TYPESETTER=utf8%lc"
+        L"LANG=C.UTF-8%lcPATH=%ls%lcSystemRoot=%ls%lcTEMP=%ls\\tmp%lcTMP=%ls\\tmp",
+        ports,0,root,0,root,0,0,0,ports,0,windows,0,root,0,root);
+    if(size>0) return block;
+    free(block);
+    return NULL;
+}
+
 /* Both SDK argument packers quote every word, including empty strings.
    Preserve escapes, URLs and literal option text. Java properties can carry
    paths after '='. The executable is supplied separately. */

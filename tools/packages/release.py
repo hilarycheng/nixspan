@@ -183,13 +183,13 @@ def bootstrap(prefix, work, packages, previous=None):
     extract(BUILD / 'bash/upstream/bash-5.3.tar.gz',
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
-    install('bash', '5.3.20-6', 'GNU Bash', 'GPL-3.0-or-later', {
+    install('bash', '5.3.20-7', 'GNU Bash', 'GPL-3.0-or-later', {
         'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    install('fish', '4.9.3-5', 'Fish shell', 'GPL-2.0-only', {
+    install('fish', '4.9.3-6', 'Fish shell', 'GPL-2.0-only', {
         'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
@@ -375,6 +375,22 @@ def complete(repo, work, include_downloads):
         **tree(nv / 'lib/nvim', 'lib/nvim'),
         **tree(nv / 'licenses', 'usr/share/licenses/neovim')},
         [ABI, 'fish>=4.9.3-2', 'bash>=5.3.20-2'], ['nvim'])
+    return finish_catalogue(repo, work, include_downloads)
+
+
+def finish_catalogue(repo, work, include_downloads):
+    roff = BUILD / 'groff/stage'
+    commands = 'groff troff grotty tbl preconv eqn pic soelim'
+    images = {name + '.exe' for name in commands.split()}
+    if {p.name for p in (roff / 'ports').iterdir()} != images:
+        raise ValueError('Unexpected groff helper set')
+    for path in ('font/devutf8/DESC', 'font/devascii/DESC', 'tmac/eqnrc', 'tmac/troffrc', 'tmac/mandoc.tmac'):
+        if not (roff / 'usr/share/groff' / path).is_file():
+            raise ValueError('Missing groff data ' + path)
+    repo.add('groff', '1.25.0-1', 'GNU troff and terminal formatting tools', 'GPL-3.0-or-later', {
+        **pairs(UTILS, commands),
+        **tree(roff / 'ports', 'ports'),
+        **tree(roff / 'usr', 'usr')}, [ABI, 'bash>=5.3.20-7', 'fish>=4.9.3-6'])
     wanted = set(names('ports/utils/build.sh', 'utility_programs'))
     actual = {key[4:-4] for key in repo.owners if key.startswith('bin/') and key.endswith('.exe')}
     if not include_downloads:
@@ -384,7 +400,7 @@ def complete(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-7', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-8', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 
@@ -406,7 +422,15 @@ def bundle(root, archive, folder):
     print(archive, checksum(archive), flush=True)
 
 
-def assemble(prefix, trial, output, previous=None):
+# These tools can be carried forward together after clearing the build tree.
+# Match the authenticated database records before using the installed versions.
+REUSABLE_TOOLS = {'tmux': '3.8a-3', 'byobu': '7.25-2', 'coreutils': '9.7-4',
+                  'ca-certificates': '20261203-2', 'python': '3.14.11-2', 'neovim': '0.12.7-2'}
+
+
+def assemble(prefix, trial, output, previous=None, keep_tools=False):
+    if keep_tools and not previous:
+        raise ValueError('--keep-tools requires --reuse')
     if previous and (previous.parent != BUILD or not previous.name.startswith('releases-')
                      or previous.resolve() != previous.absolute() or trial):
         raise ValueError('Use a trusted release directly under build')
@@ -420,11 +444,19 @@ def assemble(prefix, trial, output, previous=None):
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
         if previous:
-            replaced = {'nixspan-tools', 'neovim', 'python', 'ca-certificates', 'coreutils', 'tmux', 'byobu'}
+            replaced = {'nixspan-tools', 'groff'}
+            if not keep_tools:
+                replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):
                 if ABI not in repo.records[name]['DEPENDS'].splitlines():
                     raise ValueError('Incompatible runtime dependency for ' + name)
-            db = complete(repo, work, True)
+            if keep_tools:
+                for name, version in REUSABLE_TOOLS.items():
+                    if repo.records.get(name, {}).get('VERSION') != version:
+                        raise ValueError('Missing or incompatible signed package ' + name)
+                db = finish_catalogue(repo, work, True)
+            else:
+                db = complete(repo, work, True)
         else:
             db = catalogue(repo, work, not trial)
         if set(repo.owners) & set(base.owners):
@@ -455,5 +487,7 @@ if __name__ == '__main__':
     parser.add_argument('--trial', action='store_true',
                         help='Build a test tree without the optional wget and curl clients')
     parser.add_argument('--reuse', type=Path, help='Reuse unchanged, signed packages from a previous release')
+    parser.add_argument('--keep-tools', action='store_true',
+                        help='Reuse matching signed tool versions without their build caches')
     args = parser.parse_args()
-    assemble(args.prefix, args.trial, args.output, args.reuse)
+    assemble(args.prefix, args.trial, args.output, args.reuse, args.keep_tools)

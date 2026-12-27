@@ -91,6 +91,7 @@ def verify(root):
     clients(root)
     run('coreutils')
     run('neovim')
+    run('groff')
     run('cpython')
     run('console_modes')
     run('python_tls')

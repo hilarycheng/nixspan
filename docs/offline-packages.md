@@ -91,6 +91,32 @@ Run `python -B tests/lifecycle/byobu.py build/pooltest-example` against a dispos
 The test uses real function keys and checks for open images and locks after the last pane closes.
 It also changes the date and prefix through F9, restarts the server and tries the new prefix.
 
+## Terminal manuals
+
+Install the formatter and pager with `pacman -S groff less`.
+Both Fish and Bash accept the same paths.
+
+```sh
+groff -Tutf8 -P-cbu -t -mandoc /usr/share/man/man1/groff.1 | less
+```
+
+Choose `-Tascii` for ASCII. Omit `-P-cbu` to preserve terminal formatting.
+Use `pic -n input.pic | groff -Tutf8` for simple diagrams without line thickness instructions.
+This package contains groff, troff, grotty, tbl, preconv, eqn, pic and soelim.
+It includes their manual pages, terminal fonts and macros. It omits print devices and external spoolers.
+
+The Native adapters launch Windows console binaries built from GNU groff 1.25.0.
+Only the installed groff driver receives a 16-process job with a 256 MiB aggregate limit.
+The driver resolves seven fixed sibling names and passes only the three standard streams to each stage.
+No shell or working-directory search selects these helpers.
+The individual console tools keep their single-process jobs.
+The launcher supplies the installed font and macro paths. There is no MSYS2 runtime dependency.
+
+Put [groff 1.25.0](https://deb.debian.org/debian/pool/main/g/groff/groff_1.25.0.orig.tar.gz) in `build/win-tools-src`.
+The [Windows recipe](../ports/groff/1.25.0/build.sh) checks the source archive before extracting it.
+Run `python -B tests/lifecycle/groff.py build/pooltest-example` on a disposable Full installation.
+The test uses a private terminal and checks that all pipeline images become replaceable after Ctrl+C.
+
 ## Scope
 
 Native commands pair a signed-package executable stub with a matching `.nx.dll`.
@@ -312,6 +338,11 @@ Use a new prefix. Never merge the two repositories.
 python -B tools/packages/release.py build/pooltest-base-076 --output build/releases-076 --reuse build/releases-075
 python -B tools/packages/preinstall.py build/releases-076
 ```
+
+After clearing build caches, add `--keep-tools` to `--reuse` for a compatible signed release from 082 onward.
+The builder checks exact versions for coreutils, tmux, Byobu, Python, Neovim and ca-certificates.
+It still rebuilds the base launchers from current build outputs and packages the terminal formatter.
+Keep both original ZIPs for bootstrap packages and the base. Keep the signing key on the Windows builder.
 
 The preinstallation check installs, queries and removes Python and Neovim before installing the complete catalogue.
 It runs the interpreter and editor checks again in the relocated full installation.

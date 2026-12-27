@@ -183,6 +183,8 @@ remains separate.
       Run the upstream jq tests in both Fish and Bash.
 - [x] Ship curl, wget, ripgrep, telnet and nc. Verify client transfers on
       loopback. Test Ctrl+C in top and htop in both shells.
+- [x] Package GNU groff for ASCII and UTF-8 terminals. Verify manual pages,
+      tables, equations, diagrams, helper isolation and Ctrl+C in both shells.
 
 ## Additional package candidates
 
@@ -191,7 +193,7 @@ adding a recipe.
 
 | Priority | Packages | Use |
 | --- | --- | --- |
-| Medium | man-db, groff | Read local manuals |
+| Medium | man-db | Find and read local manuals with groff |
 
 Move any required build dependency into the milestone that first needs it.
 

@@ -685,6 +685,8 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
         console_path(installed,session.entry[0].base,wget?L"wget":L"curl") && !_wcsicmp(installed,path);
     BOOL nvim=!helpers && session.count && !_wcsicmp(leaf,L"\\nvim.exe") &&
         console_path(installed,session.entry[0].base,L"nvim") && !_wcsicmp(installed,path);
+    const WCHAR *roff=helpers?NULL:roff_tool(path,leaf);
+    BOOL formatter=roff && !wcscmp(roff,L"groff");
     BOOL inbox=!external && ((curl && !download) || !_wcsicmp(leaf,L"\\tar.exe") || !_wcsicmp(leaf,L"\\ping.exe"));
     BOOL unpack=session.count && !_wcsicmp(leaf,L"\\unzip.exe");
     BOOL java=!_wcsicmp(leaf,L"\\java.exe");
@@ -703,8 +705,8 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits={0};
     WCHAR *download_env=NULL,*download_line=NULL;
     if(!image || !compatible_image(image,IMAGE_SUBSYSTEM_WINDOWS_CUI,inbox)) goto done;
-    if(external || unpack || nvim){
-        download_env=nvim?editor_environment(parent):console_environment(env);
+    if(external || unpack || nvim || roff){
+        download_env=nvim?editor_environment(parent):roff?roff_environment(parent):console_environment(env);
         download_line=console_arguments(line,java);
         if(!download_env || !download_line) goto done;
         env=download_env;
@@ -719,11 +721,11 @@ static Launch *prepare_windows(const WCHAR *path,int helpers,WCHAR *line,WCHAR *
     child=calloc(1,sizeof *child);
     if(!child) goto done;
     child->job=CreateJobObjectW(NULL,NULL);
-    /* Git and the installed editor can start helpers. Bound their tree on
+    /* The editor, formatter and selected clients start helpers. Bound their tree on
        cancellation or when the shell releases the stage. */
     limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    limits.BasicLimitInformation.ActiveProcessLimit=(helpers && !curl) || nvim?16:1;
-    if(nvim){
+    limits.BasicLimitInformation.ActiveProcessLimit=(helpers && !curl) || nvim || formatter?16:1;
+    if(nvim || formatter){
         limits.BasicLimitInformation.LimitFlags|=JOB_OBJECT_LIMIT_JOB_MEMORY;
         limits.JobMemoryLimit=256U*1024*1024;
     }

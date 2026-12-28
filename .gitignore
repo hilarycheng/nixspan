@@ -12,3 +12,4 @@
 # Local development environment
 /.vs/
 *.vcxproj.user
+/.codex/

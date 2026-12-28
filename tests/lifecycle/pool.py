@@ -29,11 +29,18 @@ def report(path):
               f'peak_rss_KiB={statistics.median(v[2] for v in values) or "-"}')
 
 
-for mode in ('check', 'check-parallel', 'stall', 'stall-parallel', 'p2', 'parallel', 'generic'):
+# The low-integrity token cannot traverse a user-private build tree.
+# Only true/date run here. Use a fixed, already traversable directory.
+system=ctypes.create_unicode_buffer(260)
+if not 0 < ctypes.windll.kernel32.GetSystemDirectoryW(system,len(system)) < len(system):
+    raise ctypes.WinError()
+
+for mode in ('check-cwd','check', 'check-parallel', 'stall', 'stall-parallel', 'p2', 'parallel', 'generic'):
     exe = lab/('stall' if mode.startswith('stall') else 'bin')/'compare.exe'
     path = lab/(mode+'.csv')
     with path.open('xb') as out:
-        subprocess.run([exe, mode], cwd=lab/'home', env=env, stdin=subprocess.DEVNULL, stdout=out,
+        cwd=system.value if mode in ('check','check-parallel','p2','parallel') else lab/'home'
+        subprocess.run([exe, mode], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
                        check=True, timeout=50)
     report(path)
 

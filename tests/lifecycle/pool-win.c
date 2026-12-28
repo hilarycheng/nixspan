@@ -91,6 +91,32 @@ static void check_pool(int mode)
     puts("PASS restricted access, cancellation, sibling isolation and refill");
 }
 
+/* Verify the private cwd separately so a denied chdir cannot masquerade
+   as a cancellation or refill failure. Never change the directory ACL. */
+static void check_cwd(void)
+{
+    NxPool *p=open_pool(1,2);
+    CHECK(p && nx_pool_fill(p));
+    HANDLE token,copy;
+    CHECK(OpenProcessToken(p->slots[1].worker->process,TOKEN_QUERY|TOKEN_DUPLICATE,&token));
+    CHECK(DuplicateToken(token,SecurityImpersonation,&copy));
+    CloseHandle(token);
+    CHECK(ImpersonateLoggedOnUser(copy));
+    HANDLE dir=CreateFileW(home,FILE_TRAVERSE|SYNCHRONIZE,
+        FILE_SHARE_READ|FILE_SHARE_WRITE,NULL,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,NULL);
+    DWORD error=GetLastError();
+    CHECK(RevertToSelf());
+    CloseHandle(copy);
+    BOOL accessible=dir!=INVALID_HANDLE_VALUE;
+    if(accessible) CloseHandle(dir);
+    else CHECK(error==ERROR_ACCESS_DENIED);
+    NxSource kind;
+    DWORD rc=nx_pool_run(p,NX_TRUE,yes,env,home,NULL,0,NULL,2000,&kind);
+    CHECK(kind==NX_HIT && rc==(accessible?0u:125u));
+    nx_pool_close(p);
+    printf("PASS private cwd NX_HIT rc=%lu\n",rc);
+}
+
 static DWORD active_workers(NxPool *p)
 {
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION info;
@@ -257,6 +283,7 @@ int main(int argc,char **argv)
     int pooled=!strcmp(argv[1],"parallel")?2:!strcmp(argv[1],"p2");
     if(!strcmp(argv[1],"stall")){stall(1);return 0;}
     if(!strcmp(argv[1],"stall-parallel")){stall(2);return 0;}
+    if(!strcmp(argv[1],"check-cwd")){check_cwd();return 0;}
     if(!strcmp(argv[1],"check")){check_pool(1);return 0;}
     if(!strcmp(argv[1],"check-parallel")){check_pool(2);check_parallel();return 0;}
     CHECK(pooled || (!strcmp(argv[1],"generic") && ns_session()==1));

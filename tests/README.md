@@ -29,6 +29,25 @@ It also checks the inherited directory, pipelines, redirection and exit status.
 Both shells report `141 0` when `head` closes its input before `yes` finishes.
 It leaves Windows file ACLs unchanged. The test module stays outside the release.
 
+### Fish working directories and pool recovery
+
+Use a disposable installation with Git, coreutils, the default OMF theme and the default home.
+Close its shells first. The test temporarily replaces `etc/fstab` and stops its private daemon.
+Run from a Visual Studio x64 developer prompt.
+
+```cmd
+cl /nologo /std:c17 /utf-8 /W4 /WX /MT /Isrc /Fo:build\cwd-paths.obj /Fe:build\cwd-paths.exe tests\lifecycle\cwd-paths.c
+build\cwd-paths.exe
+python -B tests/lifecycle/fish_cwd.py build/pooltest-cwd
+```
+
+Add `--launcher fish-pool.exe` to test a side-by-side launcher.
+Use `--rounds 500 --external E:\` for 1,000 switches to and from a second writable NTFS drive.
+The test checks Git status, OMF output and relative reads with one and twelve custom mounts.
+It also checks an image sharing violation and a daemon restart in a live Fish session.
+Set `NIXSPAN_POOL_TRACE=1` before launching Fish to log failed stages, error codes and paths to stderr.
+Review directory names before sharing diagnostics.
+
 ### Native runner
 
 ```powershell

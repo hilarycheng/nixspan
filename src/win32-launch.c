@@ -342,7 +342,7 @@ static BOOL bind_native(Launch *child,LaunchOffer *offer,const ULONG kind[3],con
                     &child->streams[i],0,FALSE,DUPLICATE_SAME_ACCESS)) return FALSE;
                 k=NS_STREAM_IN+(ULONG)i;
             }else{
-                if(type!=((k==NS_READER || k==NS_WRITER)?FILE_TYPE_PIPE:FILE_TYPE_DISK)) return FALSE;
+                if(type!=(DWORD)((k==NS_READER || k==NS_WRITER)?FILE_TYPE_PIPE:FILE_TYPE_DISK)) return FALSE;
                 if(!duplicate(child,handles[i],&offer->stdio[i])) return FALSE;
             }
         }

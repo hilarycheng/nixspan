@@ -313,7 +313,7 @@ BOOL client_host_step(ClientHost *host,HANDLE ready)
             return listen_local(host);
         }
         if(ready!=s->io.hEvent) continue;
-        DWORD size;
+        DWORD size=0;
         if((s->state==ACCEPT && !s->pending) || GetOverlappedResult(s->pipe,&s->io,&size,FALSE)){
             s->pending=FALSE;
             if(s->state==ACCEPT){

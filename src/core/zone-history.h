@@ -33,7 +33,7 @@ int ns_zone_history(const WCHAR *id,int year,void *data)
     InitializeObjectAttributes(&oa,&name,OBJ_CASE_INSENSITIVE,NULL,NULL);
     HANDLE h;
     if(NtOpenKey(&h,KEY_QUERY_VALUE,&oa)!=0) return 0;
-    DWORD first,last;
+    DWORD first=0,last=0;
     int ok=ns_zone_value(h,L"FirstEntry",REG_DWORD,&first,4) &&
            ns_zone_value(h,L"LastEntry",REG_DWORD,&last,4) &&
            first>=1601 && last>=first && last<=9999;

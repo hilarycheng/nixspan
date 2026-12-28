@@ -143,7 +143,11 @@ pub(crate) fn start(
             )
         }
     };
-    let launch = Arc::new(Launch(NonNull::new(raw).ok_or(Error::EACCES)?));
+    // The pool launcher returns -errno in the pid slot on failure.
+    // Other backends leave it at zero when they reject an image.
+    let launch = Arc::new(Launch(NonNull::new(raw).ok_or_else(|| {
+        if pid < 0 { Error::from_raw(-pid) } else { Error::EACCES }
+    })?));
     let pgid = match group {
         Some(0) => pid,
         Some(id) => id,

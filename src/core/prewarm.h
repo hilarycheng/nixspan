@@ -133,7 +133,7 @@ static int bind_warm_at(Launch *child,const WCHAR *const argv[],const WCHAR *con
             handles[i]=f.handle;
         }else{
             if(f.kind<NS_READER || f.kind>NS_APPEND_FILE ||
-               GetFileType(f.handle)!=(f.kind<=NS_WRITER?FILE_TYPE_PIPE:FILE_TYPE_DISK) ||
+               GetFileType(f.handle)!=(DWORD)(f.kind<=NS_WRITER?FILE_TYPE_PIPE:FILE_TYPE_DISK) ||
                !duplicate(child,f.handle,&b->extra[i-3].handle)) goto done;
             b->extra[i-3].kind=f.kind;
         }

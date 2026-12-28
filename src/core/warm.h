@@ -30,21 +30,29 @@ static inline int ns_utf16(const WCHAR *s,size_t length)
     return 1;
 }
 
-static inline int ns_valid_cwd(const WCHAR *s,const NsMounts *mounts)
+/* Ordinary tools can start at a drive root or outside the session mounts.
+   Restricted warm jobs must additionally match an authorised mount. */
+static inline int ns_drive_cwd(const WCHAR *s)
 {
-    if(s[0]<'A' || s[0]>'Z' || s[1]!=':' || s[2]!='\\' || !s[3]) return 0;
+    if(s[0]<'A' || s[0]>'Z' || s[1]!=':' || s[2]!='\\') return 0;
+    if(!s[3]) return 1;
+    size_t start=3;
     for(size_t i=3;i<NS_BASE;i++){
         WCHAR c=s[i];
         if(!c || c=='\\'){
-            if(s[i-1]=='\\' || s[i-1]=='.' || s[i-1]==' ') return 0;
-            if(!c){
-                int n;
-                return ns_utf16(s,i) && ns_find(mounts,s,1,&n)>=0;
-            }
+            if(i==start || i-start>255 || s[i-1]=='.' || s[i-1]==' ') return 0;
+            if(!c) return ns_utf16(s,i);
+            start=i+1;
         }else if(c<32 || c==':' || c=='/' || c=='*' || c=='?' ||
                  c=='"' || c=='<' || c=='>' || c=='|') return 0;
     }
     return 0;
+}
+
+static inline int ns_valid_cwd(const WCHAR *s,const NsMounts *mounts)
+{
+    int n;
+    return ns_drive_cwd(s) && s[3] && ns_find(mounts,s,1,&n)>=0;
 }
 
 static inline int ns_valid_vectors(const NsBinding *b)

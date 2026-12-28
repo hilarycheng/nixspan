@@ -1,6 +1,21 @@
 #pragma once
-HANDLE shared_fish_connect(const WCHAR *);
+HANDLE nx_session_connect(const WCHAR *,NxEndpoint *);
 BOOL shared_transfer(HANDLE,BYTE *,DWORD,BOOL,DWORD);
+
+static int tool_error(DWORD error)
+{
+    switch(error){
+    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: return ENOENT;
+    case ERROR_DIRECTORY: return ENOTDIR;
+    case ERROR_FILENAME_EXCED_RANGE: return ENAMETOOLONG;
+    case ERROR_SHARING_VIOLATION: case ERROR_LOCK_VIOLATION: return EBUSY;
+    case ERROR_ACCESS_DENIED: return EACCES;
+    case ERROR_NOT_ENOUGH_MEMORY: case ERROR_OUTOFMEMORY: return ENOMEM;
+    case ERROR_PIPE_BUSY: case ERROR_TIMEOUT: case ERROR_NO_SYSTEM_RESOURCES: return EAGAIN;
+    case ERROR_BROKEN_PIPE: case ERROR_PIPE_NOT_CONNECTED: case ERROR_NO_DATA: return EPIPE;
+    default: return EIO;
+    }
+}
 
 static Launch *nx_dispatch(const WCHAR *name,const WCHAR *line,WCHAR *env,
                            const ULONG kind[3],const HANDLE handles[3],int *pid)
@@ -14,27 +29,60 @@ static Launch *nx_dispatch(const WCHAR *name,const WCHAR *line,WCHAR *env,
         req[16+i]=(BYTE)name[i];
     }
     WCHAR image[MAX_PATH],cwd[NS_BASE]={0},path[MAX_PATH];
-    DWORD len=GetCurrentDirectoryW(NS_BASE,cwd);
-    if(cwd[0]>='a' && cwd[0]<='z') cwd[0]-=32;
-    if(!len || len>=NS_BASE ||
-       swprintf_s(image,MAX_PATH,L"%ls\\bin\\%ls.exe",session.entry[0].base,name)<0 ||
-       swprintf_s(path,MAX_PATH,L"%ls\\bin\\nxworker.exe",session.entry[0].base)<0) return NULL;
-    Launch *child=calloc(1,sizeof *child);
-    if(!child) return NULL;
+    const char *stage="cwd";
+    int error=0;
+    DWORD winerr=0;
     HANDLE pipe=NULL;
-    child->tool_exe=lock_path(image,FALSE);
-    child->late_image=lock_path(path,FALSE);
-    child->late_dir=lock_path_sharing(cwd,TRUE,0,FILE_SHARE_READ|FILE_SHARE_WRITE);
-    if(!child->tool_exe || !child->late_image || !child->late_dir ||
-       !verified_pe(child->tool_exe,IMAGE_SUBSYSTEM_NATIVE,FALSE) ||
-       !verified_pe(child->late_image,IMAGE_SUBSYSTEM_NATIVE,FALSE)) goto fail;
-    pipe=shared_fish_connect(session.entry[0].base);
+    Launch *child=NULL;
     NxLease r={0};
-    ULONG server=0;
-    if(!pipe || !GetNamedPipeServerProcessId(pipe,&server) || server!=nx_endpoint.server ||
-       !shared_transfer(pipe,req,sizeof req,TRUE,1000) ||
-       !shared_transfer(pipe,(BYTE *)&r,sizeof r,FALSE,4000) || r.magic!=NS_TOOL ||
-       r.caller!=GetCurrentProcessId() || r.server!=server || memcmp(r.key,nx_endpoint.key,NX_KEY)) goto fail;
+    DWORD len=GetCurrentDirectoryW(NS_BASE,cwd);
+    if(!len) goto fail;
+    if(len>=NS_BASE){error=ENAMETOOLONG;goto fail;}
+    if(cwd[0]>='a' && cwd[0]<='z') cwd[0]-=32;
+    if(!ns_drive_cwd(cwd)){error=EINVAL;goto fail;}
+    stage="image-path";
+    if(swprintf_s(image,MAX_PATH,L"%ls\\bin\\%ls.exe",session.entry[0].base,name)<0 ||
+       swprintf_s(path,MAX_PATH,L"%ls\\bin\\nxworker.exe",session.entry[0].base)<0){
+        error=ENAMETOOLONG;
+        goto fail;
+    }
+    child=calloc(1,sizeof *child);
+    if(!child){error=ENOMEM;goto fail;}
+    stage="tool-open";
+    child->tool_exe=lock_path(image,FALSE);
+    if(!child->tool_exe) goto fail;
+    stage="worker-open";
+    child->late_image=lock_path(path,FALSE);
+    if(!child->late_image) goto fail;
+    stage="cwd-open";
+    child->late_dir=lock_path_sharing(cwd,TRUE,0,FILE_SHARE_READ|FILE_SHARE_WRITE);
+    if(!child->late_dir) goto fail;
+    stage="image-check";
+    if(!verified_pe(child->tool_exe,IMAGE_SUBSYSTEM_NATIVE,FALSE) ||
+       !verified_pe(child->late_image,IMAGE_SUBSYSTEM_NATIVE,FALSE)){
+        error=ENOEXEC;
+        goto fail;
+    }
+    /* A dropped claim has no runnable worker. Only the later ack and
+       ns_resume release it. Retry once here, never after a lease arrives. */
+    for(int attempt=0;;attempt++){
+        stage="connect";
+        pipe=nx_session_connect(session.entry[0].base,&nx_endpoint);
+        if(!pipe) goto fail;
+        stage="claim";
+        if(shared_transfer(pipe,req,sizeof req,TRUE,1000) &&
+           shared_transfer(pipe,(BYTE *)&r,sizeof r,FALSE,4000)) break;
+        if(attempt || tool_error(GetLastError())!=EPIPE) goto fail;
+        CloseHandle(pipe);
+        pipe=NULL;
+        Sleep(10);
+    }
+    stage="lease";
+    if(r.magic!=NS_TOOL || r.caller!=GetCurrentProcessId() ||
+       r.server!=nx_endpoint.server || memcmp(r.key,nx_endpoint.key,NX_KEY)){
+        error=EACCES;
+        goto fail;
+    }
     child->joined=child->leased=TRUE;
     child->job=r.job;
     child->pi.hProcess=r.process;
@@ -45,17 +93,25 @@ static Launch *nx_dispatch(const WCHAR *name,const WCHAR *line,WCHAR *env,
     WCHAR actual[MAX_PATH];
     BOOL member=FALSE;
     LaunchUser user={0};
+    stage="worker-check";
+    error=EACCES;
     if(!r.pid || r.pid>INT_MAX || GetProcessId(r.process)!=r.pid ||
        !QueryFullProcessImageNameW(r.process,0,actual,&cap) || _wcsicmp(path,actual) ||
        !IsProcessInJob(r.process,r.job,&member) || !member ||
        WaitForSingleObject(r.process,0)!=WAIT_TIMEOUT ||
        !ordinary_user(&user,GetCurrentProcess(),TRUE) || !ordinary_user(&user,r.process,FALSE)) goto fail;
+    stage="map";
+    error=0;
     NxToolMailbox *box=MapViewOfFile(r.section,FILE_MAP_WRITE,0,0,sizeof *box);
     if(!box) goto fail;
     child->box=&box->warm.launch;
+    stage="binding";
+    error=EINVAL;
     if(box->caller!=r.caller || box->tool[64] || wcscmp(box->tool,name) ||
        !nx_tool_args(&box->warm.binding,line,env,cwd)) goto fail;
     LaunchOffer offer={.magic=NS_LAUNCH,.parent=r.caller,.child=r.pid};
+    stage="stdio";
+    error=EBADF;
     if(!bind_native(child,&offer,kind,handles)) goto fail;
     /* For an interactive pager the pipe carries the document. Console
        keystrokes still travel over the foreground tty, never through fd 0. */
@@ -67,18 +123,10 @@ static Launch *nx_dispatch(const WCHAR *name,const WCHAR *line,WCHAR *env,
     }
     box->warm.launch.offer=offer;
     box->warm.launch.mounts=session;
-    NsMounts *mounts=&box->warm.launch.mounts;
-    int matched;
-    if(len>3 && ns_find(mounts,cwd,1,&matched)<0){
-        if(mounts->count>=NS_MOUNTS || cwd[0]<'A' || cwd[0]>'Z' || cwd[1]!=':' ||
-           cwd[2]!='\\') goto fail;
-        NsMount *m=&mounts->entry[mounts->count++];
-        if(wcscpy_s(m->base,NS_BASE,cwd) || wcscpy_s(m->key,NS_POINT,cwd)) goto fail;
-        m->key[0]='/';
-        m->key[1]=cwd[0]+('a'-'A');
-        for(WCHAR *p=m->key+2;*p;p++) if(*p=='\\') *p='/';
-        if(!components(m->key+3)) goto fail;
-    }
+    /* nx_tool_args already carries cwd. The runtime resolves unmapped
+       paths through its drive handles without consuming a mount slot. */
+    stage="ack";
+    error=0;
     box->endpoint=nx_endpoint;
     BYTE ack=1;
     if(!shared_transfer(pipe,&ack,1,TRUE,1000)) goto fail;
@@ -86,10 +134,18 @@ static Launch *nx_dispatch(const WCHAR *name,const WCHAR *line,WCHAR *env,
     InterlockedExchange(&child->late_state,2);
     *pid=(int)r.pid;
     if(GetEnvironmentVariableW(L"NIXSPAN_POOL_TRACE",NULL,0))
-        fprintf(stderr,"pool-tool %ls %lu %lu\n",name,server,r.pid);
+        fprintf(stderr,"pool-tool %ls %lu %lu\n",name,r.server,r.pid);
     return child;
 fail:
+    if(!error){
+        winerr=GetLastError();
+        error=tool_error(winerr);
+    }
     if(pipe) CloseHandle(pipe);
-    ns_release(child);
+    if(child) ns_release(child);
+    *pid=-error;
+    if(GetEnvironmentVariableW(L"NIXSPAN_POOL_TRACE",NULL,0))
+        fprintf(stderr,"pool-fail %ls stage=%s errno=%d win32=%lu server=%lu worker=%lu cwd=%ls\n",
+                name,stage,error,winerr,nx_endpoint.server,r.pid,len && len<NS_BASE?cwd:L"<unavailable>");
     return NULL;
 }

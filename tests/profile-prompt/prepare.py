@@ -38,8 +38,8 @@ edit('win32-launch.c',
 #endif'''),
      ('            return code;','            FLOW(17); return code;'))
 edit('core/tool-client.h',
-     before("BYTE req[536]",1),before('pipe=shared_fish_connect',2),
-     ('NxLease r={0};','current->connected=tick(); NxLease r={0};'),
+     before("BYTE req[536]",1),before('pipe=nx_session_connect',2),
+     ('stage="claim";', 'current->connected=tick(); stage="claim";'),
      before('child->joined=child->leased',3),before('LaunchOffer offer=',4),
      ('*pid=(int)r.pid;', '''*pid=(int)r.pid;
     current->pid=r.pid;

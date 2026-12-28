@@ -208,8 +208,10 @@ static BOOL complete(HANDLE pipe,OVERLAPPED *io,DWORD timeout,DWORD *n)
     HANDLE events[]={io->hEvent,shutdown_event};
     DWORD status=WaitForMultipleObjects(shutdown_event?2:1,events,FALSE,timeout);
     if(status==WAIT_OBJECT_0) return GetOverlappedResult(pipe,io,n,FALSE);
+    DWORD error=status==WAIT_FAILED?GetLastError():status==WAIT_TIMEOUT?ERROR_TIMEOUT:ERROR_OPERATION_ABORTED;
     CancelIoEx(pipe,io);
     GetOverlappedResult(pipe,io,n,TRUE);
+    SetLastError(error);
     return FALSE;
 }
 
@@ -242,8 +244,11 @@ HANDLE shared_connect(void)
         FILE_FLAG_OVERLAPPED|SECURITY_SQOS_PRESENT|SECURITY_IDENTIFICATION,NULL);
     if(pipe==INVALID_HANDLE_VALUE) return NULL;
     DWORD mode=PIPE_READMODE_MESSAGE;
-    if(!peer(pipe,FALSE) || !SetNamedPipeHandleState(pipe,&mode,NULL,NULL)){
+    BOOL trusted=peer(pipe,FALSE);
+    if(!trusted || !SetNamedPipeHandleState(pipe,&mode,NULL,NULL)){
+        DWORD error=trusted?GetLastError():ERROR_ACCESS_DENIED;
         CloseHandle(pipe);
+        SetLastError(error);
         return NULL;
     }
     return pipe;
@@ -258,7 +263,9 @@ BOOL shared_transfer(HANDLE pipe,BYTE *data,DWORD size,BOOL write,DWORD timeout)
     DWORD n=0;
     BOOL ok=write?WriteFile(pipe,data,size,&n,&io):ReadFile(pipe,data,size,&n,&io);
     if(!ok && GetLastError()==ERROR_IO_PENDING) ok=complete(pipe,&io,timeout,&n);
+    DWORD error=ok?ERROR_INVALID_DATA:GetLastError();
     CloseHandle(io.hEvent);
+    if(!ok || n!=size) SetLastError(error);
     return ok && n==size;
 }
 
@@ -284,15 +291,13 @@ HANDLE shared_client(HANDLE pipe)
     return NULL;
 }
 #else
-HANDLE shared_fish_connect(const WCHAR *root)
+static HANDLE connect_pool(void)
 {
-    (void)root;
-    for(unsigned i=0;i<50;i++){
+    for(unsigned i=0;;i++){
         HANDLE port=shared_connect();
-        if(port || GetLastError()!=ERROR_PIPE_BUSY) return port;
+        if(port || GetLastError()!=ERROR_PIPE_BUSY || i==49) return port;
         Sleep(2);
     }
-    return NULL;
 }
 
 static BOOL start_pool(const WCHAR *root)
@@ -309,16 +314,16 @@ static BOOL start_pool(const WCHAR *root)
     PROCESS_INFORMATION child={0};
     BOOL ok=CreateProcessW(image,command,NULL,NULL,FALSE,CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,
                            env,root,&si,&child);
+    DWORD error=GetLastError();
     CloseHandle(pin);
-    if(!ok) return FALSE;
+    if(!ok){SetLastError(error);return FALSE;}
     CloseHandle(child.hThread);
     CloseHandle(child.hProcess);
     return TRUE;
 }
 
-BOOL nx_session_start(const WCHAR *root,NxEndpoint *ep)
+static BOOL session_hello(const WCHAR *root,NxEndpoint *ep)
 {
-    if(!shared_init(FALSE,FALSE)) return FALSE;
     BYTE hello[536]={'N','X','P','1',NX_HELLO,1};
     if(swprintf_s(ep->pipe,ARRAYSIZE(ep->pipe),L"\\Device\\NamedPipe\\%ls",name+9)<0) return FALSE;
     ULONGLONG start=GetTickCount64();
@@ -343,6 +348,35 @@ BOOL nx_session_start(const WCHAR *root,NxEndpoint *ep)
         /* The previous pool may still be closing its pipe. */
         Sleep(10);
     }while(GetTickCount64()-start<5000);
+    SetLastError(ERROR_TIMEOUT);
     return FALSE;
+}
+
+BOOL nx_session_start(const WCHAR *root,NxEndpoint *ep)
+{
+    return shared_init(FALSE,FALSE) && session_hello(root,ep);
+}
+
+/* Re-register before issuing a claim. Never replay a launch after handoff. */
+HANDLE nx_session_connect(const WCHAR *root,NxEndpoint *ep)
+{
+    for(int attempt=0;attempt<2;attempt++){
+        HANDLE pipe=connect_pool();
+        if(pipe){
+            ULONG server=0;
+            BOOL known=GetNamedPipeServerProcessId(pipe,&server);
+            if(known && server && server==ep->server) return pipe;
+            CloseHandle(pipe);
+            if(!known || !server){SetLastError(ERROR_ACCESS_DENIED);return NULL;}
+        }else if(GetLastError()!=ERROR_FILE_NOT_FOUND) return NULL;
+        if(attempt) break;
+        NxEndpoint fresh={0};
+        if(!session_hello(root,&fresh)) return NULL;
+        if(GetEnvironmentVariableW(L"NIXSPAN_POOL_TRACE",NULL,0))
+            fprintf(stderr,"pool-reconnect old=%lu new=%lu\n",ep->server,fresh.server);
+        *ep=fresh;
+    }
+    SetLastError(ERROR_PIPE_NOT_CONNECTED);
+    return NULL;
 }
 #endif

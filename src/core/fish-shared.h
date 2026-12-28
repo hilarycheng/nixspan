@@ -6,9 +6,6 @@ struct PromptResult {
     char text[4096];
 };
 
-HANDLE shared_fish_connect(const WCHAR *);
-BOOL shared_transfer(HANDLE,BYTE *,DWORD,BOOL,DWORD);
-
 static Launch *shared_prompt(size_t query,const WCHAR *cwd,const WCHAR *ceiling,
                              const ULONG kind[3],const HANDLE handles[3],int *pid,BOOL trace)
 {
@@ -27,9 +24,9 @@ static Launch *shared_prompt(size_t query,const WCHAR *cwd,const WCHAR *ceiling,
     request[6]=(BYTE)bytes;
     request[7]=(BYTE)(bytes>>8);
     memcpy(request+16,cwd,bytes);
-    port=shared_fish_connect(session.entry[0].base);
-    if(!port || !GetNamedPipeServerProcessId(port,&server) || !server || server!=nx_endpoint.server ||
-       server>INT_MAX || server==GetCurrentProcessId()) goto done;
+    port=nx_session_connect(session.entry[0].base,&nx_endpoint);
+    server=nx_endpoint.server;
+    if(!port || server>INT_MAX || server==GetCurrentProcessId()) goto done;
     child=calloc(1,sizeof *child);
     if(!child || !(child->result=calloc(1,sizeof *child->result))) goto done;
     struct PromptResult *r=child->result;

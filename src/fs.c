@@ -1664,6 +1664,20 @@ int mkdirat(int fd,const char *name,unsigned mode)
     return 0;
 }
 
+/* Like MSYS2, use read-only operation flags only on local NTFS with file IDs.
+   Query the volume through the open file to avoid resolving the path again. */
+static int local_ntfs_posix(HANDLE h)
+{
+    IO_STATUS_BLOCK io;
+    struct { ULONG type,flags; } device;
+    struct { ULONG flags,max,length; WCHAR type[64]; } attrs;
+    if(NtQueryVolumeInformationFile(h,&io,&device,sizeof device,4) ||
+       device.type!=FILE_DEVICE_DISK || (device.flags&0x10 /* FILE_REMOTE_DEVICE */)) return 0;
+    return !NtQueryVolumeInformationFile(h,&io,&attrs,sizeof attrs,5) &&
+           (attrs.flags&FILE_SUPPORTS_OPEN_BY_FILE_ID) &&
+           attrs.length==4*sizeof(WCHAR) && !memcmp(attrs.type,L"NTFS",attrs.length);
+}
+
 int unlinkat(int fd,const char *name,int flags)
 {
     if(flags && flags!=AT_REMOVEDIR) return fail(EINVAL);
@@ -1678,9 +1692,18 @@ int unlinkat(int fd,const char *name,int flags)
         if(child_name(fd,name,&parent,&child) || acquire_child(parent,&child,&h,DELETE,options)) return -1;
     }
     IO_STATUS_BLOCK io;
-    ULONG disposition=3;
+    enum {delete_file=1,posix_semantics=2,ignore_readonly_attribute=0x10};
+    ULONG disposition=delete_file|posix_semantics;
+    /* Remove only this name. Preserve attributes shared by other hard links. Directories, installation prefixes,
+       system files and reparse points retain their existing behavior. */
+    FileStat d;
+    if(!flags && !prefix_only && !query_stat(h,&d) &&
+       (d.attrs&(FILE_ATTRIBUTE_READONLY|FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_REPARSE_POINT|
+                 FILE_ATTRIBUTE_DIRECTORY))==FILE_ATTRIBUTE_READONLY && local_ntfs_posix(h))
+        disposition|=ignore_readonly_attribute;
     NTSTATUS s=NtSetInformationFile(h,&io,&disposition,sizeof disposition,(FILE_INFORMATION_CLASS)64);
     NtClose(h);
+    if((ULONG)s==0xc0000121) return fail(EACCES); /* STATUS_CANNOT_DELETE */
     return s<0?error(s):0;
 }
 
@@ -1693,20 +1716,6 @@ int remove(const char *name)
 
 int unlink(const char *name){return unlinkat(AT_FDCWD,name,0);}
 int rmdir(const char *name){return unlinkat(AT_FDCWD,name,AT_REMOVEDIR);}
-
-/* Like MSYS2, replace read-only targets only on local NTFS with file IDs.
-   Rename stays on one volume. Query the open source directly to avoid resolving the target again. */
-static int can_replace_readonly(HANDLE h)
-{
-    IO_STATUS_BLOCK io;
-    struct { ULONG type,flags; } device;
-    struct { ULONG flags,max,length; WCHAR type[64]; } attrs;
-    if(NtQueryVolumeInformationFile(h,&io,&device,sizeof device,4) ||
-       device.type!=FILE_DEVICE_DISK || (device.flags&0x10 /* FILE_REMOTE_DEVICE */)) return 0;
-    return !NtQueryVolumeInformationFile(h,&io,&attrs,sizeof attrs,5) &&
-           (attrs.flags&FILE_SUPPORTS_OPEN_BY_FILE_ID) &&
-           attrs.length==4*sizeof(WCHAR) && !memcmp(attrs.type,L"NTFS",attrs.length);
-}
 
 static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
 {
@@ -1728,7 +1737,7 @@ static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
     /* Let the kernel replace atomically while enforcing DELETE, target attribute access and sharing checks. */
     enum {replace_existing=1,posix_semantics=2,ignore_readonly_attribute=0x40};
     change.flags=hardlink?0:replace_existing|posix_semantics;
-    if(!hardlink && !prefix_only && can_replace_readonly(h))
+    if(!hardlink && !prefix_only && local_ntfs_posix(h))
         change.flags|=ignore_readonly_attribute;
     change.bytes=(ULONG)(n-start)*2;
     copy_units(change.leaf,u.Buffer+start,n-start);

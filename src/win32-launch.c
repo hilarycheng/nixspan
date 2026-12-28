@@ -430,8 +430,10 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
        descendants, including Native exec wrappers. */
     limits.BasicLimitInformation.ActiveProcessLimit=shell?TTY_MEMBERS:1;
 #ifdef NX_SHARED_HOST
-    limits.BasicLimitInformation.LimitFlags|=JOB_OBJECT_LIMIT_PROCESS_MEMORY;
-    limits.ProcessMemoryLimit=32*1024*1024;
+    if(worker_memory_bytes){
+        limits.BasicLimitInformation.LimitFlags|=JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        limits.ProcessMemoryLimit=worker_memory_bytes;
+    }
 #endif
     UNICODE_STRING data={sizeof ticket,sizeof ticket,(PWSTR)&ticket};
 #ifdef NIXSPAN_CLIENTS

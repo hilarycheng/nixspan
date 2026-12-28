@@ -3,6 +3,23 @@
 
 static NsMounts session;
 static WCHAR home[1024],host_home[MAX_PATH];
+static SIZE_T worker_memory_bytes,pool_memory_bytes;
+
+/* Unset or zero means unlimited. Check for overflow before converting to bytes. */
+static int parse_memory_mib(const WCHAR *s,SIZE_T *bytes)
+{
+    const SIZE_T mib=1024*1024;
+    SIZE_T value=0;
+    if(!*s) return 0;
+    for(;*s;s++){
+        if(*s<'0' || *s>'9') return 0;
+        SIZE_T digit=(SIZE_T)(*s-'0');
+        if(value>(SIZE_MAX/mib-digit)/10) return 0;
+        value=value*10+digit;
+    }
+    *bytes=value*mib;
+    return 1;
+}
 
 static int append_mount(const WCHAR *key,const WCHAR *base)
 {
@@ -80,6 +97,7 @@ static int read_config(const WCHAR *root,int mounts)
     if(!MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,bytes,-1,data,ARRAYSIZE(data))) return 0;
     WCHAR *state=NULL;
     int user=0,performance=0,in_performance=0,seen_precreate=0,seen_prewarm=0;
+    int seen_worker=0,seen_pool=0;
     for(WCHAR *s=wcstok_s(data,L"\r\n",&state);s;s=wcstok_s(NULL,L"\r\n",&state)){
         s+=wcsspn(s,L" \t");
         if(!*s || *s=='#') continue;
@@ -90,28 +108,29 @@ static int read_config(const WCHAR *root,int mounts)
         if(!user && !wcscmp(s,L"[user]")){user=1;in_performance=0;continue;}
         if(!performance && !wcscmp(s,L"[performance]")){performance=in_performance=1;continue;}
         if(in_performance){
-            /* Accept legacy settings without starting a separate Git pool. */
-            const WCHAR key[]=L"git_precreate",warm[]=L"git_prewarm";
-            int prewarm=!wcsncmp(s,warm,ARRAYSIZE(warm)-1);
-            if(prewarm){
-                if(seen_prewarm) return 0;
-                seen_prewarm=1;
-                s+=ARRAYSIZE(warm)-1;
-            }else{
-                if(seen_precreate || wcsncmp(s,key,ARRAYSIZE(key)-1)) return 0;
-                seen_precreate=1;
-                s+=ARRAYSIZE(key)-1;
-            }
+            WCHAR *key=s;
+            s+=wcscspn(s,L" \t=");
+            WCHAR *end=s;
             s+=wcsspn(s,L" \t");
             if(*s++!='=') return 0;
+            *end=0;
             s+=wcsspn(s,L" \t");
             size_t len=wcslen(s);
             while(len && (s[len-1]==' ' || s[len-1]=='\t')) s[--len]=0;
-            if(prewarm){
-                if(len!=1 || (*s!='0' && *s!='1')) return 0;
-                continue;
-            }
-            if((len!=1 || *s<'0' || *s>'4') && wcscmp(s,L"native")) return 0;
+            if(!wcscmp(key,L"worker_memory_mib")){
+                if(seen_worker || !parse_memory_mib(s,&worker_memory_bytes)) return 0;
+                seen_worker=1;
+            }else if(!wcscmp(key,L"pool_memory_mib")){
+                if(seen_pool || !parse_memory_mib(s,&pool_memory_bytes)) return 0;
+                seen_pool=1;
+            }else if(!wcscmp(key,L"git_prewarm")){
+                /* Accept legacy settings without starting a separate Git pool. */
+                if(seen_prewarm || len!=1 || (*s!='0' && *s!='1')) return 0;
+                seen_prewarm=1;
+            }else if(!wcscmp(key,L"git_precreate")){
+                if(seen_precreate || ((len!=1 || *s<'0' || *s>'4') && wcscmp(s,L"native"))) return 0;
+                seen_precreate=1;
+            }else return 0;
             continue;
         }
         if(!user || home[0] || wcsncmp(s,L"home",4)) return 0;

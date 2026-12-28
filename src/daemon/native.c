@@ -35,9 +35,12 @@ BOOL pool_start(DWORD capacity)
        SDDL_REVISION_1,&private_acl,NULL)) return FALSE;
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION info={0};
     info.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_ACTIVE_PROCESS|
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_JOB_MEMORY;
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     info.BasicLimitInformation.ActiveProcessLimit=64;
-    info.JobMemoryLimit=256U*1024*1024;
+    if(pool_memory_bytes){
+        info.BasicLimitInformation.LimitFlags|=JOB_OBJECT_LIMIT_JOB_MEMORY;
+        info.JobMemoryLimit=pool_memory_bytes;
+    }
     group_job=CreateJobObjectW(NULL,NULL);
     return group_job && SetInformationJobObject(group_job,JobObjectExtendedLimitInformation,&info,sizeof info);
 }

@@ -261,10 +261,6 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
         if(!QueryInformationJobObject(c->job,JobObjectExtendedLimitInformation,
                                       &limits,sizeof limits,NULL)) goto done;
         limits.BasicLimitInformation.ActiveProcessLimit=16;
-        if(tmux || manuals){
-            limits.BasicLimitInformation.LimitFlags|=JOB_OBJECT_LIMIT_JOB_MEMORY;
-            limits.JobMemoryLimit=256U*1024*1024;
-        }
         if(!SetInformationJobObject(c->job,JobObjectExtendedLimitInformation,
                                     &limits,sizeof limits)) goto done;
     }

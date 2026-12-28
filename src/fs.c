@@ -10,6 +10,7 @@ extern HANDLE rt_anchors[NS_ANCHORS];
 #include <stdint.h>
 #include <dirent.h>
 #include <stdlib.h>
+#include <string.h>
 
 NTSYSAPI ULONG NTAPI RtlGetCurrentDirectory_U(ULONG,PWSTR);
 API RtlUTF8ToUnicodeN(PWSTR,ULONG,PULONG,const char *,ULONG);
@@ -1693,6 +1694,20 @@ int remove(const char *name)
 int unlink(const char *name){return unlinkat(AT_FDCWD,name,0);}
 int rmdir(const char *name){return unlinkat(AT_FDCWD,name,AT_REMOVEDIR);}
 
+/* Like MSYS2, replace read-only targets only on local NTFS with file IDs.
+   Rename stays on one volume. Query the open source directly to avoid resolving the target again. */
+static int can_replace_readonly(HANDLE h)
+{
+    IO_STATUS_BLOCK io;
+    struct { ULONG type,flags; } device;
+    struct { ULONG flags,max,length; WCHAR type[64]; } attrs;
+    if(NtQueryVolumeInformationFile(h,&io,&device,sizeof device,4) ||
+       device.type!=FILE_DEVICE_DISK || (device.flags&0x10 /* FILE_REMOTE_DEVICE */)) return 0;
+    return !NtQueryVolumeInformationFile(h,&io,&attrs,sizeof attrs,5) &&
+           (attrs.flags&FILE_SUPPORTS_OPEN_BY_FILE_ID) &&
+           attrs.length==4*sizeof(WCHAR) && !memcmp(attrs.type,L"NTFS",attrs.length);
+}
+
 static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
 {
     struct {
@@ -1710,10 +1725,11 @@ static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
     size_t n=u.Length/2,start=n;
     while(start && u.Buffer[start-1]!='\\') --start;
     if(n==start || n-start>255) return fail(EINVAL);
-    /* FileRenameInformationEx keeps existing descriptors on the old file.
-       Windows still checks DELETE, sharing, and read-only attributes. */
-    enum {replace_existing=1,posix_semantics=2};
+    /* Let the kernel replace atomically while enforcing DELETE, target attribute access and sharing checks. */
+    enum {replace_existing=1,posix_semantics=2,ignore_readonly_attribute=0x40};
     change.flags=hardlink?0:replace_existing|posix_semantics;
+    if(!hardlink && !prefix_only && can_replace_readonly(h))
+        change.flags|=ignore_readonly_attribute;
     change.bytes=(ULONG)(n-start)*2;
     copy_units(change.leaf,u.Buffer+start,n-start);
     change.parent=parent;

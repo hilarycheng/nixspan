@@ -296,11 +296,6 @@ def catalogue(repo, work, include_downloads):
         for name, version in [('wget', '1.25.0'), ('curl', '8.24.0')]:
             utility(name, version, name, name + ' for Windows', console=name + '.exe ' + name + '-LICENSE',
                     deps=['ca-certificates'], extras={f'usr/share/licenses/{name}/openssl': PORTS / 'openssl-LICENSE'})
-    git = BUILD / 'git'
-    repo.add('git', '2.56.1-2', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
-        **pairs(git, 'git git-upload-pack git-receive-pack git-upload-archive git-remote-http git-remote-https'),
-        **tree(git / 'templates', 'usr/share/git-core/templates'),
-        'usr/share/licenses/git/COPYING': git / 'COPYING'}, [ABI, 'ca-certificates', 'openssh', 'coreutils'])
     repo.add('bash-completion', '2.16.0-2', 'Programmable completions for Bash', 'GPL-2.0-or-later',
              bash_completion(work), [ABI, 'bash', 'coreutils', 'grep', 'sed', 'gawk'])
     zsh = BUILD / 'zsh'
@@ -381,6 +376,12 @@ def wheel_installer(work):
 
 
 def finish_catalogue(repo, work, include_downloads):
+    # Git links libc statically. Rebuild it to include the pipe read fix.
+    git = BUILD / 'git'
+    repo.add('git', '2.56.1-3', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
+        **pairs(git, 'git git-upload-pack git-receive-pack git-upload-archive git-remote-http git-remote-https'),
+        **tree(git / 'templates', 'usr/share/git-core/templates'),
+        'usr/share/licenses/git/COPYING': git / 'COPYING'}, [ABI, 'ca-certificates', 'openssh', 'coreutils'])
     repo.add('python-installer', '1.1.0-1', 'Offline pure Python wheel installation for a virtual environment',
              'MIT AND (Apache-2.0 OR BSD-2-Clause)', wheel_installer(work), [ABI, 'python=3.14.11-2', 'bash'])
     # Keep the Win32 console editor and its runtime. Native vi shares the
@@ -495,7 +496,7 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         repo = Repository(prefix / 'repo', KEY)
         if previous:
             replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish',
-                        'openssh', 'rsync', 'tmux', 'vi', 'python-installer'}
+                        'git', 'openssh', 'rsync', 'tmux', 'vi', 'python-installer'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

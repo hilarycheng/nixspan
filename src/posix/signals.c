@@ -10,6 +10,7 @@
 int rt_job_pause(void);
 int rt_job_group(pid_t,int);
 int rt_job_continue(pid_t);
+pid_t rt_job_tcgetpgrp(int,int);
 int rt_job_tcsetpgrp(int,pid_t,int);
 int rt_stop_child(pid_t,int);
 int rt_notify_user(pid_t,int);
@@ -45,10 +46,17 @@ static void watch_signals(int changed)
     }
     rt_watch_signals(mask,receive_signal);
 }
+static int ttou_blocked(void)
+{
+    return (blocked&bit(SIGTTOU)) || action[SIGTTOU].sa_handler==SIG_IGN;
+}
+pid_t nx_tcgetpgrp(int fd)
+{
+    return rt_job_tcgetpgrp(fd,ttou_blocked());
+}
 int nx_tcsetpgrp(int fd,pid_t group)
 {
-    int allowed=(blocked&bit(SIGTTOU)) || action[SIGTTOU].sa_handler==SIG_IGN;
-    return rt_job_tcsetpgrp(fd,group,allowed);
+    return rt_job_tcsetpgrp(fd,group,ttou_blocked());
 }
 int sigemptyset(sigset_t *s){if(!s) return invalid();*s=0;return 0;}
 int sigfillset(sigset_t *s){if(!s) return invalid();*s=~1u;return 0;}

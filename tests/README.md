@@ -29,6 +29,32 @@ It also checks the inherited directory, pipelines, redirection and exit status.
 Both shells report `141 0` when `head` closes its input before `yes` finishes.
 It leaves Windows file ACLs unchanged. The test module stays outside the release.
 
+### Interactive Fish, Git and Zsh
+
+Use a fresh `build/pooltest-*` installation with Git, Zsh, coreutils and Oh My Fish.
+Keep the default theme and the initial shell profiles. Run each test on Windows.
+
+```cmd
+python -B tests/lifecycle/fish_input.py build/pooltest-input
+python -B tests/lifecycle/fish_input.py build/pooltest-input --paths 1
+python -B tests/lifecycle/git_gc.py build/pooltest-input
+python -B tests/lifecycle/git_gc.py build/pooltest-input --files 15000
+python -B tests/lifecycle/zsh.py build/pooltest-input
+```
+
+The input test adds 15,000 files across a 300-entry PATH, including the host's absolute drive paths.
+Use `--paths 1` to concentrate the files in one extra directory. Use `--files` to change the file count.
+ConPTY sends `git gc` four times without Enter. It times cursor advances so grey suggestions cannot count as input.
+It checks history acceptance, actual Tab completion and a custom Git command at the end of PATH.
+The Fish profiler measures the first and second `$PATH/git-*` scans and explicit completion requests separately.
+
+The Git test creates a separate repository and runs garbage collection twice in Fish, then in Bash and Zsh.
+It checks the pack, HEAD, clean status, full object integrity and leftover locks after every run.
+The release test also exercises Git's HTTP transport against a temporary loopback repository.
+
+The Zsh test opens all three launchers. It checks the prompt, job control, keyboard shortcuts, Tab, history and Ctrl+C.
+The split ZIP test also checks the missing-package message and the launcher after installing Zsh alone.
+
 ### Fish working directories and pool recovery
 
 Use a disposable installation with Git, coreutils, the default OMF theme and the default home.

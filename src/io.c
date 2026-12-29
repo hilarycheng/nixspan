@@ -1276,9 +1276,11 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
             int fd=set[i].fd;
             int result;
             if(tcp_fd(fd)){
-                /* The stream bridge cannot report urgent TCP data. Do not
-                   leave an exception-only select waiting for it forever. */
-                if(object_kind[fd]!=RT_LOCAL && (set[i].events&POLLPRI)) return fail(ENOTSUP);
+                /* The bridge supports ordinary reads and writes. libcurl
+                   requests POLLPRI alongside them. Only an exception-only
+                   wait would have no supported event to wake it. */
+                if(object_kind[fd]!=RT_LOCAL && (set[i].events&POLLPRI) &&
+                   !(set[i].events&(POLLIN|POLLOUT))) return fail(ENOTSUP);
                 result=tcp_request(fd,5,set[i].events,NULL,0);
             }else{
                 result=fd>=0 && !valid(fd)?POLLNVAL:0;

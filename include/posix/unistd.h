@@ -14,9 +14,12 @@ int execl(const char *,const char *,...);
 int execlp(const char *,const char *,...);
 int setuid(uid_t);
 int setgid(gid_t);
+int getgroups(int,gid_t *);
 int chroot(const char *);
 #define fork rt_job_fork
 pid_t rt_job_fork(void);
+#define tcgetpgrp nx_tcgetpgrp
+pid_t nx_tcgetpgrp(int);
 #define tcsetpgrp nx_tcsetpgrp
 int nx_tcsetpgrp(int,pid_t);
 #define alarm nx_alarm

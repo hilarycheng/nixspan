@@ -19,11 +19,12 @@ export LDFLAGS="-L$root/build/ncurses -L$root/build/libm" LIBS="-lm"
 # The SDK exposes a fixed descriptor count. It cannot set Unix resource limits.
 # Select the upstream O_EXCL history lock. A /pid-*/host-* symlink points
 # outside the mounted namespace. No change to filesystem permissions is needed.
+# Keep getpwuid for %n and USERNAME. The SDK supplies a static display identity.
 ac_cv_func_getrlimit=no zsh_cv_sys_link=no \
     sh configure --prefix=/usr --bindir=/bin --enable-etcdir=/etc \
     --build=x86_64-pc-msys --host=x86_64-unknown-none --enable-multibyte \
     --disable-dynamic --disable-gdbm --disable-cap --disable-pcre \
-    --with-term-lib=ncursesw --disable-dynamic-nss --disable-zsh-mem
+    --with-term-lib=ncursesw --disable-zsh-mem
 if grep -q "^#define HAVE_LINK 1" config.h; then exit 1; fi
 # Select modules through the standard post-configure config.modules file.
 sed -i '/^name=zsh\/rlimits /{s/link=static/link=no/; s/load=yes/load=no/;}' config.modules

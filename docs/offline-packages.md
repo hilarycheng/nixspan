@@ -67,6 +67,10 @@ The shell's regular `awk` and its working directory restrictions are unchanged.
 
 This portable Fish profile explicitly loads `/home/.config/fish/config.fish`.
 It uses `-N`, so avoid relying on universal variables.
+The launcher starts with `/bin` on PATH. Add trusted search directories in your personal profile.
+Fish loads the full Git completion script when you press Tab or run `complete -C`.
+Typing `git gc` with autosuggestions enabled no longer starts that script's search for `git-*` commands.
+Your own completion files under `/home/.config/fish/completions` still take precedence.
 Keep personal themes under `/home/.config/omf`.
 Back up `home`, `etc/fstab` and `etc/nixspan.conf` before moving to a fresh base.
 
@@ -75,7 +79,12 @@ The initial `/home/.bashrc` loads completions for interactive sessions.
 Pacman never replaces this personal file. Keep its initialization if you migrate a previous home.
 GNU Awk reads the completion helpers through Nixspan paths. Your usual `awk` command remains unchanged.
 
-Start Zsh with `zsh -i` from either shell. The initial `/home/.zshrc` enables history and completion.
+After installing Zsh, open `zsh.cmd` or type `zsh` in Fish or Bash. Use `exit` to return.
+The initial `/home/.zshrc` enables history and completion. Its home prompt reads `nixspan:~%`.
+The name comes from the SDK display identity. Windows still checks permissions using your account.
+Use Tab to complete, Up to recall and Ctrl+A or Ctrl+E to move across the line.
+Home, End, Delete and Ctrl+Left or Ctrl+Right also work in Windows terminals.
+When moving an existing profile, merge the new key bindings into your own `.zshrc`.
 The package includes built-in modules and matching Zsh 5.9.2 functions under `/usr/share/zsh`.
 Removing Zsh keeps your profile and history. The default shell remains unchanged.
 
@@ -268,7 +277,7 @@ Type `i` to start editing. Press Escape, type `:wq` and press Enter to save.
 Use `:cq` to cancel the commit with a nonzero exit status.
 To recover edits from a swap, use `vi -r 'file name'`. Check the recovered text before saving.
 On a custom NTFS mount, use `vi '/projects/test file.txt'`, `vim` or `nvim` with the same operand.
-Fish 4.9.3-8 and Bash 5.3.20-9 translate complete mount operands for the bundled Windows editors.
+Fish 4.9.3-9 and Bash 5.3.20-9 translate complete mount operands for the bundled Windows editors.
 The longest matching mount wins. Keep each component explicit and use forward slashes.
 The launcher rejects ambiguous components such as `..` on these mounts.
 It leaves command strings like `-c /projects` alone. Editor commands and scripts use the editor's own path syntax.
@@ -527,6 +536,7 @@ These tests stage a private project mount, restore its original fstab and check 
 
 Use this only for a compatible SDK with unchanged dependency packages.
 Build the SDK, runtime, shells, coreutils, Python and editor first.
+Rebuild Git and Zsh against the current SDK. Both link it statically, even with `--keep-tools`.
 The builder needs the same private signing key and pinned certificate bundle.
 The signed database, archive proofs, SHA-256 digests, architecture, runtime dependency and Native pairs are checked again.
 The runtime provides `nixspan-sdk-abi=1`. Packages requiring newer behavior also specify a minimum runtime version.
@@ -554,10 +564,14 @@ It runs the interpreter and editor checks again in the relocated full installati
 
 ## Session startup and foreground cancellation
 
-Release 096 rebuilds runtime 1-11, Bash 5.3.20-9 and coreutils 9.7-5 with the updated SDK.
-It reuses Fish, pacman and the other signed utility archives from 095.
+Release 097 includes Fish 4.9.3-9, Git 2.56.1-3 and Zsh 5.9.2-3.
+It keeps runtime 1-11, Bash 5.3.20-9 and coreutils 9.7-5.
+The signed Fish package includes the working directory and reconnect fixes from 096.1.
+The launcher opens `bin\fish.exe`. Point shortcuts for the new installation at `fish.cmd`.
+Git now handles repeated repacks on local NTFS. Zsh can take control of a foreground pipeline started from Fish.
 Native modules link libc statically. Existing modules retain their original libc until rebuilt.
-Use a new directory for both ZIPs. See the [SDK regression checks](../tests/README.md#posix-sdk-and-packaged-shells).
+Use a new directory for both ZIPs. See the [SDK checks](../tests/README.md#posix-sdk-and-packaged-shells)
+and [interactive shell tests](../tests/README.md#interactive-fish-git-and-zsh).
 
 Build the runtime and shell archives first. Run these checks on the Windows builder.
 Use an isolated full installation under `build/pooltest-*`.

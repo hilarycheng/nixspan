@@ -1,4 +1,5 @@
 """Run installed Zsh in each interactive Windows shell and in redirected jobs."""
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -51,9 +52,14 @@ def until_file(path, expected, timeout=5):
     raise AssertionError((path, expected))
 
 
+def clean(text):
+    assert not re.search(rb"zsh:|locking failed|can't set tty pgrp|comp(init|def|audit):|\.zshrc:", text), text[-750:]
+
+
 def prompt(term):
     text, match = term.until(rb'ZSH_READY[%#]>|' + term.prompt, 14)
-    assert match != term.prompt and b'zsh:' not in text and b'locking failed' not in text, text[-450:]
+    assert match != term.prompt, text[-450:]
+    clean(text)
     # ConPTY can display the prompt before ZLE switches from cooked to raw input.
     time.sleep(.15)
     return text
@@ -121,6 +127,46 @@ print -r -- RC-$NX_RC-$options[zle]-$options[monitor]-${#_comps}-END
     print('PASS', shell, 'Zsh startup, Tab, history and foreground Ctrl+C', flush=True)
 
 
+def launcher(root, shell):
+    """Start the actual .cmd, including the user's default prompt and settings."""
+    zprompt = rb'nixspan:~%'
+    parent = rb'\xe2\x8b\x8a> ~' if shell == 'fish' else rb'\$'
+    term = Terminal(root, root, shell, command=[os.environ['COMSPEC'], '/d', '/c', shell + '.cmd'],
+                    ready=zprompt if shell == 'zsh' else parent)
+    with term.stack:
+        clean(term.startup)
+        if shell != 'zsh':
+            term.send('zsh' if shell == 'fish' else 'zsh -i')
+            clean(term.until(zprompt, 25)[0])
+
+        def check(keys, expected):
+            time.sleep(.12)
+            term.write(keys + b'\r')
+            text = term.until(zprompt)[0]
+            clean(text)
+            assert expected in text.splitlines(), (shell, keys, text[-500:])
+
+        check(b'print READY-$USERNAME-$options[monitor]-$options[zle]', b'READY-nixspan-on-on')
+        check(b'print -r -- A | read v; print PIPE-$v', b'PIPE-A')
+        check(b'HOME\x1b[Hprint \x1b[F-END', b'HOME-END')
+        check(b'SS3\x1bOHprint \x1bOF-END', b'SS3-END')
+        check(b'CTRL\x01print \x05-END', b'CTRL-END')
+        check(b'print DELXETE\x1b[D\x1b[D\x1b[D\x1b[D\x1b[3~', b'DELETE')
+        check(b'print drop-me\x17WRITTEN', b'WRITTEN')
+        check(b'print NEXT\x01\x1b[1;5CWORD-', b'WORD-NEXT')
+        check(b'print BACK\x1b[1;5DGO-', b'GO-BACK')
+        check(b'print OLD\x15print NEW-$((6*7))', b'NEW-42')
+        check(b'\x1b[A', b'NEW-42')
+        check(b'\x12NEW-\x1b[F', b'NEW-42')
+        check(b'cat /etc/nixspan.con\t', b'home = /home')
+        term.send('exit 0')
+        if shell != 'zsh':
+            clean(term.until(parent)[0])
+            term.send('exit 0')
+        assert K.WaitForSingleObject(term.process, 6000) == 0
+    print('PASS', shell + '.cmd', 'Zsh prompt, shortcuts, history, Tab and exit', flush=True)
+
+
 def shared_history(root, cwd):
     (cwd / '.zshenv').write_bytes(b'NX_RC=yes\n')
     (cwd / '.zshrc').write_bytes((root / 'home/.zshrc').read_bytes() + b"""
@@ -152,6 +198,8 @@ if __name__ == '__main__':
     prefix = Path(sys.argv[1]).resolve(strict=True)
     if not __debug__ or prefix.parent != Path.cwd() / 'build' or not prefix.name.startswith('pooltest-'):
         sys.exit('Use a disposable test prefix')
+    for name in ('fish', 'bash', 'zsh'):
+        launcher(prefix, name)
     for name in ('fish', 'bash'):
         with tempfile.TemporaryDirectory(dir=prefix / 'tmp', prefix='zsh ') as directory:
             scripts(prefix, Path(directory), name)

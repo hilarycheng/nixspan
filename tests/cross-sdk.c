@@ -1526,6 +1526,9 @@ int main(int argc,char **argv)
     CHECK(!close(disk) && !unlink("nonblocking"));
     CHECK(open("nonblocking",O_WRONLY|O_CREAT|O_NONBLOCK|0x40000000,0600)<0 && errno==EINVAL);
     CHECK(access("nonblocking",F_OK)<0 && errno==ENOENT);
+    gid_t supplementary=123;
+    CHECK(getgroups(0,NULL)==0 && getgroups(1,&supplementary)==0 && supplementary==123);
+    CHECK(getgroups(-1,&supplementary)<0 && errno==EINVAL);
     CHECK(setuid(0)<0 && errno==EPERM && setgid(0)<0 && errno==EPERM);
     CHECK(setgroups(0,NULL)<0 && errno==EPERM && chroot(".")<0 && errno==EPERM);
     CHECK(fchmod(0,0600)<0 && errno==ENOTSUP);

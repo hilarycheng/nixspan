@@ -45,8 +45,9 @@ def env_for(root, cwd):
 
 
 class Terminal:
-    def __init__(self, root, cwd, shell):
+    def __init__(self, root, cwd, shell, *, command=None, ready=None):
         self.root, self.cwd, self.shell = root, cwd, shell
+        self.command, self.ready = command, ready
         self.env = env_for(root, cwd)
         self.stack = contextlib.ExitStack()
         self.pending = b''
@@ -99,10 +100,14 @@ class Terminal:
         si, pi = Startup(), Process()
         si.cb, si.attributes = c.sizeof(si), c.addressof(buf)
         assert si.cb == 112
-        exe = str(self.root/'bin'/(self.shell+'.exe'))
-        args = [exe, '-i']
-        if self.shell == 'fish':
-            args += ['-N', '-P', '-C', "function fish_prompt; echo NXRD$fish_pid'>'; end"]
+        if self.command is None:
+            exe = str(self.root/'bin'/(self.shell+'.exe'))
+            args = [exe, '-i']
+            if self.shell == 'fish':
+                args += ['-N', '-P', '-C', "function fish_prompt; echo NXRD$fish_pid'>'; end"]
+        else:
+            args = self.command
+            exe = str(args[0])
         cmd = c.create_unicode_buffer(sp.list2cmdline(args))
         env = c.create_unicode_buffer('\0'.join(f'{k}={v}' for k, v in sorted(self.env.items()))+'\0')
         saved = {k: H(K.GetStdHandle(k)) for k in (-10, -11, -12)}
@@ -118,6 +123,9 @@ class Terminal:
         self.process = H(pi.process)
         self.stack.callback(K.CloseHandle, self.process)
         self.stack.callback(self.finish)
+        if self.ready is not None:
+            self.startup, self.prompt = self.until(self.ready, 30)
+            return
         if self.shell == 'bash':
             # ConPTY may draw the final space using cursor movement.
             # After removing CSI sequences the prompt then ends at '$'.

@@ -19,6 +19,7 @@ https://github.com/user-attachments/assets/bf346e3d-f0e9-4708-b4e3-27bbb2d4da2b
 
 Fish is the main interactive shell. It supports tab completion and pipelines.
 Bash is also available with GNU Readline.
+Install Zsh with `pacman -S zsh`. Open `zsh.cmd` or type `zsh` in Fish or Bash.
 
 The runtime supports a subset of POSIX for single-threaded programs.
 Full job control is not yet available.

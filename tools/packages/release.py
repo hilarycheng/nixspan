@@ -136,7 +136,7 @@ def register(prefix, record, files):
 
 def defaults(prefix):
     """Seed unowned launchers and shell defaults in a fresh release tree."""
-    for name in ('fish.cmd', 'bash.cmd', 'START.txt'):
+    for name in ('fish.cmd', 'bash.cmd', 'zsh.cmd', 'START.txt'):
         content = (BASE / name).read_text(encoding='utf-8')
         (prefix / name).write_bytes(content.replace('\n', '\r\n').encode())
     shutil.copyfile(BASE / 'hostname.fish', prefix / 'home/.config/fish/functions/hostname.fish')
@@ -193,11 +193,12 @@ def bootstrap(prefix, work, packages, previous=None):
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    install('fish', '4.9.3-8', 'Fish shell', 'GPL-2.0-only', {
+    install('fish', '4.9.3-9', 'Fish shell', 'GPL-2.0-only', {
         'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
         'etc/fish/interactive.fish': FISH / 'interactive.fish',
+        'etc/fish/completions/git.fish': FISH / 'git.fish',
         **tree(work / 'fish/share', 'usr/share/fish')}, [ABI])
     packages.database()
 
@@ -298,12 +299,6 @@ def catalogue(repo, work, include_downloads):
                     deps=['ca-certificates'], extras={f'usr/share/licenses/{name}/openssl': PORTS / 'openssl-LICENSE'})
     repo.add('bash-completion', '2.16.0-2', 'Programmable completions for Bash', 'GPL-2.0-or-later',
              bash_completion(work), [ABI, 'bash', 'coreutils', 'grep', 'sed', 'gawk'])
-    zsh = BUILD / 'zsh'
-    repo.add('zsh', '5.9.2-2', 'Z shell with ZLE and programmable completion', 'custom', {
-        **pairs(zsh, 'zsh'), **tree(zsh / 'share', 'usr/share/zsh'),
-        'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
-        'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
-        'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
     return complete(repo, work, include_downloads)
 
 
@@ -375,13 +370,23 @@ def wheel_installer(work):
             'usr/share/licenses/python-installer/LICENSE': source / 'LICENSE'}
 
 
-def finish_catalogue(repo, work, include_downloads):
-    # Git links libc statically. Rebuild it to include the pipe read fix.
+def add_git_and_zsh(repo):
+    # Both tools link the SDK statically. Rebuild them even when reusing a signed catalogue.
+    zsh = BUILD / 'zsh'
+    repo.add('zsh', '5.9.2-3', 'Z shell with ZLE and programmable completion', 'custom', {
+        **pairs(zsh, 'zsh'), **tree(zsh / 'share', 'usr/share/zsh'),
+        'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
+        'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
+        'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
     git = BUILD / 'git'
     repo.add('git', '2.56.1-3', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
         **pairs(git, 'git git-upload-pack git-receive-pack git-upload-archive git-remote-http git-remote-https'),
         **tree(git / 'templates', 'usr/share/git-core/templates'),
         'usr/share/licenses/git/COPYING': git / 'COPYING'}, [ABI, 'ca-certificates', 'openssh', 'coreutils'])
+
+
+def finish_catalogue(repo, work, include_downloads):
+    add_git_and_zsh(repo)
     repo.add('python-installer', '1.1.0-1', 'Offline pure Python wheel installation for a virtual environment',
              'MIT AND (Apache-2.0 OR BSD-2-Clause)', wheel_installer(work), [ABI, 'python=3.14.11-2', 'bash'])
     # Keep the Win32 console editor and its runtime. Native vi shares the
@@ -496,7 +501,7 @@ def assemble(prefix, trial, output, previous=None, keep_tools=False):
         repo = Repository(prefix / 'repo', KEY)
         if previous:
             replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish',
-                        'git', 'openssh', 'rsync', 'tmux', 'vi', 'python-installer'}
+                        'git', 'zsh', 'openssh', 'rsync', 'tmux', 'vi', 'python-installer'}
             if not keep_tools:
                 replaced.update(REUSABLE_TOOLS)
             for name, _ in reuse(previous, repo, work, replaced, abi=ABI):

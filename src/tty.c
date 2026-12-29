@@ -188,6 +188,7 @@ void rt_tty_detach(void)
     if(rt_read_ready && NtClose(rt_read_ready)) _exit(118);
     rt_read_ready=NULL;
     confirmed_foreground=exec_foreground=delegated_foreground=0;
+    rt_nested_controller=0;
     detached_group=self;
 }
 
@@ -234,12 +235,20 @@ int setpgid(pid_t pid,pid_t group)
     return groups_done(0);
 }
 
-pid_t tcgetpgrp(int fd)
+pid_t rt_job_tcgetpgrp(int fd,int blocked)
 {
     if(!isatty(fd) || groups_lock()) return -1;
     pid_t group=message->foreground;
+    /* A shell launched in its own foreground group may skip tcsetpgrp.
+       Recognize its job-control probe before the first startup pipeline.
+       Require the private foreground exec record and leave the tty alone. */
+    if(blocked && !rt_interrupt_event && group==exec_foreground &&
+       group==getpid() && group!=message->leader && rt_stage_group(group)==group)
+        rt_nested_controller=1;
     return groups_done(group>0?group:fail(EIO));
 }
+
+pid_t tcgetpgrp(int fd){return rt_job_tcgetpgrp(fd,0);}
 
 int rt_job_tcsetpgrp(int fd,pid_t group,int blocked)
 {

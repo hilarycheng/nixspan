@@ -12,6 +12,7 @@ sys.path[:0] = [str(HERE.parents[2] / 'tools/packages'), str(HERE.parent)]
 from preinstall import installation
 from release import checksum
 from offline import launch, run
+from zsh import launcher
 
 
 def reject(root, command, reason):
@@ -54,6 +55,9 @@ def check(folder):
         assert not list(root.rglob('*.pkg.tar.gz'))
         assert (root / 'manifest.json').read_bytes() == manifest.read_bytes()
         assert set(run(root, 'pacman -Q').decode().splitlines()) == expected
+        missing = subprocess.run(['cmd.exe', '/d', '/c', 'zsh.cmd'], cwd=root, input=b'', capture_output=True,
+                                 creationflags=subprocess.CREATE_NO_WINDOW, timeout=10)
+        assert missing.returncode == 1 and b'pacman -S zsh' in missing.stderr, missing
         run(root, 'pacman -Qo /bin/ls.exe', b'owned by coreutils')
         run(root, 'pacman -Qo /bin/uname.exe', b'owned by coreutils')
         for shell in ('fish', 'bash'):
@@ -88,6 +92,9 @@ def check(folder):
         assert set(run(root, 'pacman -Slq', shell='bash').decode().splitlines()) == set(packages)
         run(root, 'pacman -Ss git', b'nixspan/git')
         run(root, 'pacman -Si htop', b'htop')
+        run(root, 'pacman -S --noconfirm zsh', b'installing zsh')
+        launcher(root, 'zsh')
+        run(root, 'pacman -R --noconfirm zsh', b'removing zsh')
         backup = db_proof.rename(Path(tmp) / 'missing-db.sig')
         try:
             reject(root, 'pacman -Sl', b'unable to authenticate')

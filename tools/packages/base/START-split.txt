@@ -20,6 +20,9 @@ Install only the packages you want, including their required dependencies
     pacman -S htop
     pacman -S oh-my-fish
 Restart Fish to load Oh My Fish.
+Install Zsh and open zsh.cmd, or type zsh in Fish or Bash
+    pacman -S zsh
+Use Tab for completion and Up for history. Type exit to return to the parent shell.
 
 List installed packages and check which package owns a file
     pacman -Q

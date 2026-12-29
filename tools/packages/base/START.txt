@@ -8,6 +8,8 @@ Show the offline package catalogue
     pacman -Sl
 Install a few packages
     pacman -S coreutils procps-ng htop git openssh telnet
+Install Zsh and open zsh.cmd, or type zsh in Fish or Bash
+    pacman -S zsh
 Install the Python interpreter and the Neovim console editor
     pacman -S python neovim
 Try an offline pure Python wheel in a fresh virtual environment

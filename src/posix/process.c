@@ -18,6 +18,14 @@ struct group *getgrent(void)
     return getgrgid(getgid());
 }
 
+/* The display identity has a primary GID and no supplementary groups. */
+int getgroups(int n,gid_t *groups)
+{
+    (void)groups;
+    if(n<0){errno=EINVAL;return -1;}
+    return 0;
+}
+
 int setuid(uid_t uid){(void)uid;errno=EPERM;return -1;}
 int setgid(gid_t gid){(void)gid;errno=EPERM;return -1;}
 int setgroups(size_t n,const gid_t *v){(void)n;(void)v;errno=EPERM;return -1;}

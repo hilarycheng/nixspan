@@ -1,11 +1,14 @@
 """Unpack the Windows distribution and test the installed packages in place."""
+from functools import partial
 import hashlib
+from http.server import HTTPServer, SimpleHTTPRequestHandler
 import json
 import os
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import zipfile
 
 
@@ -80,6 +83,17 @@ def clients(root):
             check('git -c user.name=Tester -c user.email=nixspan@example.invalid commit -m test')
             check('git symbolic-ref --short HEAD', b'main')
             check('git rev-parse --git-dir', b'.git')
+            # Git's libcurl asks for normal socket readiness together with POLLPRI.
+            check('git update-server-info')
+            handler = partial(SimpleHTTPRequestHandler, directory=Path(folder) / '.git')
+            with HTTPServer(('127.0.0.1', 0), handler) as server:
+                thread = Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    check(f'git ls-remote --refs http://127.0.0.1:{server.server_port}/', b'refs/heads/main')
+                finally:
+                    server.shutdown()
+                    thread.join()
             file.write_bytes(b'two\n')
             check('git status --porcelain', b' M test.txt')
             check('git diff -- test.txt', b'+two')
@@ -91,6 +105,8 @@ def verify(root):
         subprocess.run([sys.executable, '-B', path, root, *args], check=True, timeout=600)
     run('offline')
     clients(root)
+    run('git_gc')
+    run('fish_input')
     peer = Path(__file__).resolve().parents[2] / 'ports/openssh/10.6p2/verify.py'
     subprocess.run([sys.executable, '-B', peer, root], check=True, timeout=600)
     run('leases')

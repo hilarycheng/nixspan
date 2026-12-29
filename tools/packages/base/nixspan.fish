@@ -5,7 +5,7 @@ set -gx XDG_CONFIG_HOME $HOME/.config
 set -gx XDG_DATA_HOME $HOME/.local/share
 set -gx XDG_CACHE_HOME $HOME/.cache
 set -g fish_function_path $XDG_CONFIG_HOME/fish/functions /usr/share/fish/functions
-set -g fish_complete_path $XDG_CONFIG_HOME/fish/completions /usr/share/fish/completions
+set -g fish_complete_path $XDG_CONFIG_HOME/fish/completions /etc/fish/completions /usr/share/fish/completions
 source /etc/fish/interactive.fish
 if test -f $XDG_CONFIG_HOME/fish/config.fish
     source $XDG_CONFIG_HOME/fish/config.fish

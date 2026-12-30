@@ -77,7 +77,7 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base.splitlines() for item in (b'bash 5.3.20-9', b'fish 4.9.3-8', b'nixspan-runtime 1-11'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-9', b'fish 4.9.3-8', b'nixspan-runtime 1-12'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-5')
     assert not (root / 'bin/ls.exe').exists()

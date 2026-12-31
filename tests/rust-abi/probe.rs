@@ -31,12 +31,29 @@ macro_rules! check {
     };
 }
 
+// Force real code generation for stack probing and compiler arithmetic
+// intrinsics. Constant folding would otherwise hide missing linker inputs.
+#[inline(never)]
+fn intrinsics() -> bool {
+    let mut buffer = [0u8; 32768];
+    for page in buffer.chunks_mut(4096) {
+        page[0] = 17;
+    }
+    let n = (1u128 << 116) + core::hint::black_box(buffer)[0] as u128;
+    let d = core::hint::black_box((1u128 << 65) + 19);
+    n / d == 2_251_799_813_685_247 && n % d == 36_850_703_950_959_083_556
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn main(argc: c_int, _: *const *const c_char) -> c_int {
     if argc == 2 {
         check!(native::output(b"PASS child\n"));
         return 37;
     }
+    check!(intrinsics());
+    check!(native::output(
+        b"PASS stack and u128 division and remainder\n"
+    ));
     let fields = [
         size_of::<c_long>(),
         size_of::<c_ulong>(),

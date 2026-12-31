@@ -446,7 +446,15 @@ The [Native bindings](../src/rust/native-libc/lib.rs) use the SDK's 32-bit C lon
 The experimental Unix target still uses a 64-bit `core::ffi::c_long`.
 Use the binding crate's types when calling the Native SDK.
 
-On MINI Linux, run `bash tests/rust-abi/build.sh` with Rust 1.97.1 and matching rust-src.
+On MINI Linux, use Rust 1.97.1 with matching rust-src. Choose one build method.
+
+- `bash tests/rust-abi/build.sh` calls rustc directly.
+- `bash tests/rust-abi/cargo.sh` runs Cargo with `-Zbuild-std=core,alloc` and requires the sysroot dependencies.
+
+For Nixspan only, the Cargo wrapper omits the compiler-builtins feature that emits the Unix stack probe.
+The MSVC archive provides exported arithmetic helpers. The Native linker supplies Windows stack probing.
+The probe exercises a 32 KiB stack allocation and dynamic 128-bit division and remainder.
+
 Copy these build artifacts to the same paths in the Windows VM.
 
 - `build/rust-abi/x86_64-unknown-nixspan/probe.lib`
@@ -455,6 +463,11 @@ Copy these build artifacts to the same paths in the Windows VM.
 
 Run `llvm.cmd rust-abi` there. The Native launcher runs each probe in a temporary directory.
 Both probes use core and alloc. They test the SDK independently of Fish and Rust std.
+
+For a separate compile diagnostic, run `bash tests/rust-abi/cargo.sh std`.
+This command maps Rust 1.97.1's libc dependency to the local bindings for this experiment only.
+The private manifest uses the sysroot's locked libc version for dependency resolution.
+The full std build currently fails on missing Unix platform modules and libc interfaces.
 
 ## Native Fish component checks
 

@@ -11,6 +11,6 @@ for target in x86_64-unknown-nixspan x86_64-pc-windows-msvc; do
             build/rust-abi/x86_64-pc-windows-msvc/libcompiler_builtins.rlib
         result=$(cd "$native"; ../nsh.exe -c './probe.exe') || { printf '%s\n' "$result"; exit 1; }
         printf '%s\n' "$result"
-        [[ $(grep -c '^PASS ' <<< "$result") == 4 && ! -e $native/abi.tmp ]]
+        [[ $(grep -c '^PASS ' <<< "$result") == 5 && ! -e $native/abi.tmp ]]
     )
 done

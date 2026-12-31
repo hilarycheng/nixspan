@@ -1,0 +1,22 @@
+[package]
+name = "nixspan-abi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "probe.rs"
+crate-type = ["staticlib"]
+test = false
+doctest = false
+
+[dependencies]
+nixspan-native-libc = { path = "../../src/rust/native-libc" }
+
+[profile.dev]
+debug = 0
+opt-level = "s"
+panic = "abort"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(nixspan_native)'] }

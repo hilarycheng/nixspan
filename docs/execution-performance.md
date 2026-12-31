@@ -1,5 +1,11 @@
 # Windows execution benchmarks
 
+Current acceptance criteria for lightweight interactive latency, heavy Git
+operations, stress checks and installed `nxpool` upgrade identity are defined
+in [performance-acceptance.md](performance-acceptance.md). The historical
+measurements below retain their original methods and do not establish
+acceptance under the current criteria.
+
 MINI ran Windows x64 with four vCPUs and 4 GiB RAM. The baseline was 98ce63e. Both variants used Clang 23.1.8 and identical Git 2.56.1 objects. Each linked its own runtime and built its daemon and worker.
 
 ## Git queries

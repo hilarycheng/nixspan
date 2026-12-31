@@ -17,7 +17,9 @@ Keep Windows ACLs, process limits and upstream sources unchanged.
 Require Git and OpenSSH in both the pacman installation and the Full ZIP.
 Verify host key rejection, public key login, SCP and SFTP in Fish and Bash.
 Run Git clone, fetch, pull and push over SSH using the packaged client.
-Defer performance comparisons and additional features. The remaining roadmap retains those items for later.
+Use the [performance acceptance criteria](docs/performance-acceptance.md) for
+future latency and upgrade-identity results. The current executable gates need
+updates before they can report acceptance against those criteria.
 
 ## 1. Bootstrap pacman and the package repository
 
@@ -230,7 +232,8 @@ JPEG tools are on hold, including jpegtrans and the previously proposed jpegcrus
 - [ ] Build from pinned upstream sources and run package-specific checks in
       an isolated prefix. Exercise both Fish and Bash without host tools on PATH.
 - [ ] Check worker cleanup, persistent services and upgrades from the previous package.
-      Recheck Java and Maven after SDK changes. Defer startup latency measurements.
+      Recheck Java and Maven after SDK changes. Implement the documented
+      lightweight latency protocol and installed `nxpool` upgrade-identity check.
 - [ ] After tests pass, install into `nixspan_bin` and repeat smoke tests.
       Commit the recipes, SDK changes and tests with an English Conventional
       Commit message. Push and verify the remote revision.

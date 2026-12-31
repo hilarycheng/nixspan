@@ -256,7 +256,12 @@ def growth(samples, mib):
 
 
 def identity():
+    if __package__:
+        from . import upstream
+    else:
+        import upstream
     info = json.loads(Path('build/identity.json').read_bytes())
+    upstream.tree(Path('.'), info.pop('upstream', []))
     require(os.name == 'nt' and __debug__ and info['builder'] == 'MINI' and
             os.environ.get('COMPUTERNAME', '').lower() == 'win' and Path.home().name == 'builder' and
             'SSH_CONNECTION' in os.environ and

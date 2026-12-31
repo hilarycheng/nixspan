@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rules import current, require
+import upstream
 
 
 def main(commit, job):
@@ -18,6 +19,10 @@ def main(commit, job):
     require(os.environ.get('COMPUTERNAME', '').lower() == 'win' and
             Path.home().name == 'builder' and 'SSH_CONNECTION' in os.environ, 'Expected the MINI release VM')
     version = current()
+    approved = json.load(sys.stdin)
+    require(isinstance(approved, list) and all(isinstance(key, str) and re.fullmatch('[0-9a-f]{64}', key)
+                                             for key in approved), 'Invalid upstream approvals')
+    upstream.tree(Path('.'), approved)
     build = Path('build')
     build.mkdir()
     # Copy only the builder's offline inputs. Never clone a previous build tree.
@@ -42,7 +47,7 @@ def main(commit, job):
         target = build / source.relative_to(cache)
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
-    identity = dict(version=version, commit=commit, build=job, builder='MINI')
+    identity = dict(version=version, commit=commit, build=job, builder='MINI', upstream=approved)
     (build / 'identity.json').write_text(json.dumps(identity), encoding='ascii')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('NX_', 'NIXSPAN_', 'PYTHONOPTIMIZE'))}
     env.update(NIXSPAN_RELEASE_TAG=version, NIXSPAN_BUILD_ID=job, NIXSPAN_SIGNING=str(signing))

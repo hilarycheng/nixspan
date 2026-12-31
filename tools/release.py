@@ -14,7 +14,7 @@ import time
 from tempfile import TemporaryDirectory
 
 sys.dont_write_bytecode = True
-from packages import rules
+from packages import rules, upstream
 from packages.rules import require
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +67,7 @@ def previous():
 
 
 def preflight():
+    upstream.tree(ROOT, upstream.approvals())
     version = rules.current()
     old, folder = previous()
     rules.advance(old, version)
@@ -126,7 +127,9 @@ def build():
                 with archive.open('rb') as stream:
                     remote(f'cd /d {dest} && tar.exe -xf -', stdin=stream)
                 cd = f'cd /d {dest} && set "PATH=%USERPROFILE%\\python312;%PATH%" && '
-                remote(cd + f'python.exe -B tools/packages/mini.py {commit} {job}')
+                # Send only exception IDs. Discussion records stay on the controller.
+                remote(cd + f'python.exe -B tools/packages/mini.py {commit} {job}',
+                       input=json.dumps(sorted(upstream.approvals())).encode('ascii'))
                 # Previous binaries are unavailable during compilation or packaging.
                 remote(cd + 'mkdir previous')
                 for name in sorted(rules.FILES):
@@ -154,6 +157,12 @@ def main():
     commands.add_parser('message').add_argument('file', type=Path)
     commands.add_parser('install', help='Enable the commit message hook in this checkout')
     commands.add_parser('history', help='Audit every message reachable from HEAD')
+    commands.add_parser('upstream', help='Check upstream patches and build recipes')
+    record = commands.add_parser('record-upstream', help='Record an explicit verbal exception after discussion')
+    record.add_argument('path', type=Path)
+    record.add_argument('expected', help='Exact path-bound patch ID from the upstream check')
+    record.add_argument('--discussion', required=True)
+    record.add_argument('--verbal-approval', required=True)
     commands.add_parser('test', help='Run the release policy tests')
     commands.add_parser('check', help='Check local release inputs without contacting MINI')
     commands.add_parser('build', help='Build and verify on MINI, then update dist/latest')
@@ -163,8 +172,13 @@ def main():
     if args.command == 'message':
         msg = sp.check_output(['git', 'stripspace', '--strip-comments'], input=args.file.read_bytes())
         require(english(msg.decode()), 'Write the commit subject and body in English')
+        upstream.staged()
         if git('diff', '--cached', '--name-only', '--', 'VERSION').strip():
             rules.version(git('show', ':VERSION').decode('ascii').removesuffix('\n'))
+    elif args.command == 'record-upstream':
+        upstream.record(args.path, args.expected, args.discussion, args.verbal_approval)
+    elif args.command == 'upstream':
+        upstream.tree(ROOT, upstream.approvals())
     elif args.command == 'history':
         history()
     elif args.command == 'install':

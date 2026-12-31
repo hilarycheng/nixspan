@@ -17,7 +17,67 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import release
 sys.path.insert(0, str(ROOT / "tests/lifecycle"))
 import developer_repo
-from packages import rules
+from packages import rules, upstream
+
+
+class Upstream(unittest.TestCase):
+    source = b'--- a/src/main.c\n+++ b/src/main.c\n@@ -1 +1 @@\n-old\n+new\n'
+    build = b'--- a/Makefile\n+++ b/Makefile\n@@ -1 +1 @@\n-CFLAGS=-O1\n+CFLAGS=-O2\n'
+
+    def test_build_only(self):
+        upstream.enforce([('ports/sample.patch', self.build),
+                          ('ports/build.sh', b'cc src/main.c -o tool\n')])
+        for bad in (self.source, self.build + self.source, b'invalid', self.build.split(b'+CFLAGS')[0],
+                    self.build.replace(b'Makefile', b'../Makefile')):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                upstream.enforce([('ports/sample.patch', bad)])
+
+    def test_disguised_patch(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            Path('ports').mkdir()
+            Path('ports/hidden.txt').write_bytes(self.source)
+            with self.assertRaisesRegex(ValueError, 'upstream target'):
+                upstream.tree(Path('.'))
+
+    def test_no_embedded_patch_even_with_approval(self):
+        for command in (b'sed -i s/old/new/ src/main.c', b'echo code >src/main.rs',
+                        b'cat <<EOF >> src/main.cpp', b'git apply hidden.bin',
+                        b'Path("src/main.c").write_text("new")',
+                        b'file(WRITE "main.c" "code")', b'int main(void) {return 0;}'):
+            for name, data in [('ports/build.py', command),
+                               ('tools/port.diff', self.source + self.build.replace(b'CFLAGS=-O2', command))]:
+                with self.subTest(command=command, name=name), self.assertRaises(ValueError):
+                    upstream.enforce([(name, data)], {upstream.fingerprint(name, data)})
+
+    def test_verbal_exception(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            sp.run(['git', 'init', '-q'], check=True)
+            path = Path('sample.patch')
+            path.write_bytes(self.source)
+            key = upstream.fingerprint(path.name, self.source)
+            sp.run(['git', 'add', path], check=True)
+            path.write_bytes(self.build)
+            with self.assertRaisesRegex(ValueError, 'requires verbal approval'):
+                upstream.staged()
+            path.write_bytes(self.source)
+            for args in [(key, '', 'yes'), (key, 'reviewed', ' '), ('*', 'reviewed', 'yes')]:
+                with self.assertRaises(ValueError):
+                    upstream.record(path, *args)
+            self.assertFalse(upstream.approvals())
+            upstream.record(path, key, 'Test discussion', 'Approved for this fixture')
+            upstream.staged()
+            upstream.tree(Path('.'), upstream.approvals())
+            for name, data in [('other.patch', self.source), (path.name, self.source.replace(b'new', b'other'))]:
+                with self.assertRaises(ValueError):
+                    upstream.enforce([(name, data)], upstream.approvals())
+
+    def test_release_blocks_before_mini(self):
+        with TemporaryDirectory() as tmp, patch.object(release, 'ROOT', Path(tmp)), \
+                patch.object(release, 'start_mini') as start, patch.object(upstream, 'approvals', return_value=set()):
+            (Path(tmp) / 'bad.patch').write_bytes(self.source)
+            with self.assertRaisesRegex(ValueError, 'upstream target'):
+                release.preflight()
+            start.assert_not_called()
 
 
 class Policy(unittest.TestCase):

@@ -373,7 +373,7 @@ def maven(root):
 def main():
     info = json.loads(Path('build/identity.json').read_bytes())
     os.environ.update(NIXSPAN_RELEASE_TAG=rules.current(), NIXSPAN_BUILD_ID=info['build'])
-    rules.identity()
+    info = rules.identity()
     rules.verify_pool()
     folder = Path('build') / ('releases-' + rules.current() + '-split')
     rules.checksums(Path('previous'))

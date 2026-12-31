@@ -440,6 +440,22 @@ With `--verbose`, each command reports elapsed time and the session's peak commi
 The Windows job includes the Native shell and children. It excludes the broker.
 The peak is cumulative across the session and does not measure resident RAM.
 
+## Native Rust ABI checks
+
+The [Native bindings](../src/rust/native-libc/lib.rs) use the SDK's 32-bit C long on both x64 targets.
+The experimental Unix target still uses a 64-bit `core::ffi::c_long`.
+Use the binding crate's types when calling the Native SDK.
+
+On MINI Linux, run `bash tests/rust-abi/build.sh` with Rust 1.97.1 and matching rust-src.
+Copy these build artifacts to the same paths in the Windows VM.
+
+- `build/rust-abi/x86_64-unknown-nixspan/probe.lib`
+- `build/rust-abi/x86_64-pc-windows-msvc/probe.lib`
+- `build/rust-abi/x86_64-pc-windows-msvc/libcompiler_builtins.rlib`
+
+Run `llvm.cmd rust-abi` there. The Native launcher runs each probe in a temporary directory.
+Both probes use core and alloc. They test the SDK independently of Fish and Rust std.
+
 ## Native Fish component checks
 
 The [recipe](../ports/fish/4.9.3/build.py) builds four libraries from [Fish 4.9.3](https://github.com/fish-shell/fish-shell/releases/tag/4.9.3).

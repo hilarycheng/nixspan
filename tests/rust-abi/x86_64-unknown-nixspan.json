@@ -1,0 +1,16 @@
+{
+  "arch": "x86_64",
+  "os": "nixspan",
+  "target-family": ["unix"],
+  "target-pointer-width": 64,
+  "llvm-target": "x86_64-pc-windows-msvc",
+  "data-layout": "e-m:w-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128",
+  "binary-format": "coff",
+  "archive-format": "coff",
+  "exe-suffix": ".exe",
+  "abi-return-struct-as-int": true,
+  "requires-uwtable": true,
+  "panic-strategy": "abort",
+  "max-atomic-width": 64,
+  "linker-flavor": "gnu-lld"
+}

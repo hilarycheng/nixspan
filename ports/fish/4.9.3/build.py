@@ -122,9 +122,10 @@ def build(work):
     }
     for name, deps in modules.items():
         compile_lib('fish_' + name, '2024', fish / 'crates' / name / 'src/lib.rs', deps)
+    compile_lib('nixspan_native_libc', '2024', ROOT / 'src/rust/native-libc/lib.rs')
     args = common + ['--edition=2024', '--crate-type=staticlib', '--cfg=nixspan_native', '-Clto=fat',
                      ROOT / 'tests/fish-probe.rs', '-o', work / 'fish-probe.lib']
-    for dep in ['fish_widestring', 'fish_fallback', 'fish_wgetopt', 'unix_path', 'unix_str']:
+    for dep in ['nixspan_native_libc', 'fish_widestring', 'fish_fallback', 'fish_wgetopt', 'unix_path', 'unix_str']:
         args.extend(['--extern', f'{dep}={work}/lib{dep}.rlib'])
     subprocess.run(args, check=True, env={**os.environ, 'NIXSPAN_FISH_SRC': str(fish / 'src')})
     (work / 'fish-probe.lib').replace(OUT / 'fish-probe.lib')

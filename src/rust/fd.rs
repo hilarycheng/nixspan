@@ -98,46 +98,38 @@ mod backend {
 #[cfg(nixspan_native)]
 mod backend {
     use super::*;
-    mod abi {
-        unsafe extern "C" {
-            pub fn read(fd: i32, bytes: *mut u8, count: usize) -> isize;
-            pub fn write(fd: i32, bytes: *const u8, count: usize) -> isize;
-            pub fn _errno() -> *mut i32;
-            pub fn tcgetpgrp(fd: i32) -> i32;
-            pub fn tcsetpgrp(fd: i32, group: i32) -> i32;
-        }
-    }
+    use nixspan_native_libc as abi;
 
     fn error() -> Error {
         // SAFETY: Nixspan's error slot is live for this single-threaded image.
         match unsafe { *abi::_errno() } {
-            4 => Error::Interrupted,
-            9 => Error::BadFd,
-            11 => Error::WouldBlock,
+            abi::EINTR => Error::Interrupted,
+            abi::EBADF => Error::BadFd,
+            abi::EAGAIN => Error::WouldBlock,
             e => Error::Io(e),
         }
     }
 
     pub fn read(fd: RawFd, buf: &mut [u8]) -> Result<usize> {
         // SAFETY: the exclusive slice is live through this synchronous call.
-        let n = unsafe { abi::read(fd, buf.as_mut_ptr(), buf.len()) };
+        let n = unsafe { abi::read(fd, buf.as_mut_ptr().cast(), buf.len()) };
         if n < 0 {
             return Err(error());
         }
         if n as usize > buf.len() {
-            return Err(Error::Io(5));
+            return Err(Error::Io(abi::EIO));
         }
         Ok(n as usize)
     }
 
     pub fn write(fd: RawFd, buf: &[u8]) -> Result<usize> {
         // SAFETY: no pointer escapes the synchronous call.
-        let n = unsafe { abi::write(fd, buf.as_ptr(), buf.len()) };
+        let n = unsafe { abi::write(fd, buf.as_ptr().cast(), buf.len()) };
         if n < 0 {
             return Err(error());
         }
         if n as usize > buf.len() || (n == 0 && !buf.is_empty()) {
-            return Err(Error::Io(5));
+            return Err(Error::Io(abi::EIO));
         }
         Ok(n as usize)
     }
@@ -159,21 +151,10 @@ pub use backend::*;
 
 #[cfg(nixspan_native)]
 pub mod pipes {
-    pub const POLLIN: i16 = 1;
-    pub const POLLHUP: i16 = 16;
-
-    #[repr(C)]
-    #[allow(non_camel_case_types)]
-    pub struct pollfd {
-        pub fd: i32,
-        pub events: i16,
-        pub revents: i16,
-    }
+    use nixspan_native_libc::poll;
+    pub use nixspan_native_libc::{pollfd, POLLHUP, POLLIN};
 
     pub fn poll_for_fish(fds: &mut [pollfd], timeout: i32) -> i32 {
-        unsafe extern "C" {
-            fn poll(fds: *mut pollfd, count: u32, timeout: i32) -> i32;
-        }
         let Ok(count) = u32::try_from(fds.len()) else {
             return -1;
         };

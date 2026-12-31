@@ -70,6 +70,50 @@ pub struct stat {
     pub st_birthtim: timespec,
 }
 
+// Rust std reads the flat Unix field names. Keep the public C timespec
+// fields and expose a read-only view of the same four timestamp pairs.
+#[repr(C)]
+pub struct StatTimes {
+    pub st_atime: time_t,
+    pub st_atime_nsec: c_long,
+    pub st_mtime: time_t,
+    pub st_mtime_nsec: c_long,
+    pub st_ctime: time_t,
+    pub st_ctime_nsec: c_long,
+    pub st_birthtime: time_t,
+    pub st_birthtime_nsec: c_long,
+}
+
+const _: () = {
+    use core::mem::{align_of, offset_of, size_of};
+    assert!(align_of::<StatTimes>() == align_of::<timespec>());
+    assert!(size_of::<StatTimes>() == 4 * size_of::<timespec>());
+    assert!(offset_of!(StatTimes, st_atime_nsec) == offset_of!(timespec, tv_nsec));
+    assert!(
+        offset_of!(stat, st_mtim) == offset_of!(stat, st_atim) + offset_of!(StatTimes, st_mtime)
+    );
+    assert!(
+        offset_of!(stat, st_ctim) == offset_of!(stat, st_atim) + offset_of!(StatTimes, st_ctime)
+    );
+    assert!(
+        offset_of!(stat, st_birthtim)
+            == offset_of!(stat, st_atim) + offset_of!(StatTimes, st_birthtime)
+    );
+};
+
+impl core::ops::Deref for stat {
+    type Target = StatTimes;
+    fn deref(&self) -> &StatTimes {
+        // SAFETY: repr(C) preserves the pair layout checked above. Derive
+        // the pointer from the entire stat, without reading any padding.
+        unsafe {
+            &*core::ptr::from_ref(self)
+                .byte_add(core::mem::offset_of!(stat, st_atim))
+                .cast()
+        }
+    }
+}
+
 #[repr(C)]
 #[derive(Default, Copy, Clone)]
 pub struct winsize {
@@ -121,6 +165,8 @@ pub const _SC_OPEN_MAX: c_int = 4;
 pub const _SC_NPROCESSORS_CONF: c_int = 83;
 pub const _SC_NPROCESSORS_ONLN: c_int = 84;
 pub const _SC_PAGESIZE: c_int = 30;
+pub const _SC_GETPW_R_SIZE_MAX: c_int = 70;
+pub const _SC_HOST_NAME_MAX: c_int = 180;
 pub const _SC_LOGIN_NAME_MAX: c_int = 256;
 pub const EXIT_SUCCESS: c_int = 0;
 pub const EXIT_FAILURE: c_int = 1;
@@ -187,6 +233,8 @@ pub const ETXTBSY: c_int = 139;
 pub const ENOTSUP: c_int = 129;
 pub const EOPNOTSUPP: c_int = ENOTSUP;
 pub const EOVERFLOW: c_int = 132;
+pub const EDQUOT: c_int = 142;
+pub const ESTALE: c_int = 143;
 pub const EWOULDBLOCK: c_int = EAGAIN;
 
 unsafe extern "C" {
@@ -209,6 +257,10 @@ unsafe extern "C" {
     pub fn setgid(id: gid_t) -> c_int;
     pub fn setgroups(count: size_t, groups: *const gid_t) -> c_int;
     pub fn getppid() -> pid_t;
+    pub fn posix_memalign(ptr: *mut *mut c_void, alignment: size_t, size: size_t) -> c_int;
+    pub fn mkfifo(path: *const c_char, mode: mode_t) -> c_int;
+    pub fn setsid() -> pid_t;
+    pub fn getsid(pid: pid_t) -> pid_t;
     pub fn getpgrp() -> pid_t;
     pub fn getpgid(pid: pid_t) -> pid_t;
     pub fn setpgid(pid: pid_t, group: pid_t) -> c_int;

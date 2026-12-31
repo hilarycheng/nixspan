@@ -93,7 +93,7 @@ int getrlimit(int resource,struct rlimit *limit)
     return 0;
 }
 static HANDLE files[FDS];
-enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5, RT_LOCAL=6, RT_UDP4=7, RT_UDP6=8 };
+enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5, RT_LOCAL=6, RT_UDP4=7, RT_UDP6=8, RT_FIFO=9 };
 static int object_kind[FDS];
 typedef struct { SRWLOCK lock; LONGLONG timeout[2]; int refs; } Channel;
 static Channel channel_pool[FDS],*channels[FDS];
@@ -140,6 +140,7 @@ static int tty_output(int port)
 static int terminal[FDS]={1,2,3};
 API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 #define SELF ((HANDLE)(LONG_PTR)-1)
+#include "core/fifo.h"
 static rt_input_fn input;
 static rt_output_fn output;
 static int has_tty;
@@ -164,6 +165,7 @@ int close(int f)
 {
     if(!valid(f)) return fail(EBADF);
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
+    if(fifos[f]){fifo_release(fifos[f]);fifos[f]=NULL;}
     if(channels[f]){--channels[f]->refs;channels[f]=NULL;}
     forget_records(f);
     files[f]=NULL;
@@ -222,6 +224,8 @@ int dup2(int fd,int to)
     }
     terminal[to]=terminal[fd];
     object_kind[to]=object_kind[fd];
+    fifos[to]=fifos[fd];
+    if(fifos[to]) ++fifos[to]->refs;
     channels[to]=channels[fd];
     if(channels[to]) ++channels[to]->refs;
     access_flags[to]=access_flags[fd];
@@ -494,6 +498,7 @@ int fcntl(int fd,int cmd,...)
 {
     if(!valid(fd)) return fail(EBADF);
     if(cmd==F_GETFD) return descriptor_flags[fd];
+    if(cmd==F_GETFL && fifos[fd]) return fifos[fd]->flags;
     if(cmd==F_GETFL) return rt_pipe_handle(fd)?pipe_flags(fd,0,0):access_flags[fd];
     if(cmd==F_GETLK || cmd==F_SETLK || cmd==F_SETLKW){
         va_list args;
@@ -509,6 +514,10 @@ int fcntl(int fd,int cmd,...)
     va_end(args);
     if(cmd==F_SETFL){
         if(arg&~(O_NONBLOCK|O_ACCMODE)) return fail(EINVAL);
+        if(fifos[fd]){
+            fifos[fd]->flags=(access_flags[fd]&O_ACCMODE)|(arg&O_NONBLOCK);
+            return 0;
+        }
         if(rt_pipe_handle(fd)) return pipe_flags(fd,1,arg);
         if(!tcp_fd(fd)) return fail(EINVAL);
         access_flags[fd]=O_RDWR|(arg&O_NONBLOCK);
@@ -548,6 +557,7 @@ int rt_available(void)
    Never turn a redirected byte stream into a console or acquire a new one. */
 int rt_open_tty(int flags)
 {
+    if(rt_separate_session()) return fail(ENXIO);
     int access=flags&O_ACCMODE;
     if((flags&~(O_ACCMODE|O_CLOEXEC)) || access==O_ACCMODE) return fail(EINVAL);
     int in=0,out=0;
@@ -579,6 +589,30 @@ static int attach(HANDLE h,int flags,int kind)
     return fail(EMFILE);
 }
 
+static Fifo *new_fifo(int flags,const BYTE *key,const struct stat *st,int importing)
+{
+    Fifo *f=calloc(1,sizeof *f);
+    if(!f){errno=ENOMEM;return NULL;}
+    f->refs=1;
+    f->flags=flags&(O_ACCMODE|O_NONBLOCK);
+    f->info=*st;
+    if(fifo_name(f,key) || fifo_join(f,importing)){
+        fifo_release(f);
+        return NULL;
+    }
+    return f;
+}
+
+int rt_attach_fifo(HANDLE h,int flags,const BYTE *key,const struct stat *st)
+{
+    Fifo *f=new_fifo(flags,key,st,0);
+    if(!f){NtClose(h);return -1;}
+    int fd=attach(h,flags,RT_FIFO);
+    if(fd<0) fifo_release(f);
+    else fifos[fd]=f;
+    return fd;
+}
+
 int rt_attach(HANDLE h,int flags){return attach(h,flags,RT_REGULAR);}
 int rt_attach_random(void){return attach(NULL,O_RDONLY|O_CLOEXEC,RT_RANDOM);}
 int rt_attach_null(int flags){return attach(NULL,flags,RT_NULL);}
@@ -608,6 +642,11 @@ enum { FD_MAP=0x3544464e, FD_SHELL_MAP=0x5344464e, MAP_NULL=2+STREAM_ERR };
    extension out of ordinary descriptor maps and worker mailboxes. */
 typedef struct { FdMap fds; NxEndpoint endpoint; } ShellMap;
 static ShellMap outgoing;
+/* Keep the queue and its live endpoints across image replacement. The
+   receiving runtime derives their names independently from the marker. */
+typedef struct { FdMap base; ULONG length; HANDLE hold[FDS][3]; } FifoMap;
+typedef struct { FifoMap map; NxEndpoint endpoint; } FifoShellMap;
+static FifoShellMap fifo_out;
 static int shell_session;
 
 static int installed_bash(void)
@@ -624,8 +663,14 @@ static int installed_bash(void)
 
 void rt_continue_shell(UNICODE_STRING *data)
 {
-    if(!shell_session || !rt_endpoint.server || data->Length!=sizeof(FdMap) ||
+    if(!shell_session || !rt_endpoint.server ||
        outgoing.fds.magic!=FD_SHELL_MAP || !installed_bash()) return;
+    if(data->Length==sizeof(FifoMap) && fifo_out.map.length==sizeof(FdMap)){
+        fifo_out.endpoint=rt_endpoint;
+        data->MaximumLength=data->Length=sizeof fifo_out;
+        return;
+    }
+    if(data->Length!=sizeof(FdMap)) return;
     outgoing.endpoint=rt_endpoint;
     data->Buffer=(PWSTR)&outgoing;
     data->MaximumLength=data->Length=sizeof outgoing;
@@ -640,28 +685,32 @@ static int send_fd(HANDLE child,HANDLE *value)
 
 int rt_copy_map(NxToolMailbox *box,HANDLE child,const UNICODE_STRING *data)
 {
-    _Static_assert(sizeof(FdMap)<=sizeof box->transfer,"descriptor map");
-    FdMap temp={0};
+    _Static_assert(sizeof(FifoMap)<=sizeof box->transfer,"descriptor map");
+    FifoMap full={0};
+    FdMap *temp=&full.base;
     if(data->Length==sizeof(TtyPort)){
-        temp.magic=FD_MAP;
-        temp.parent=(ULONG)getpid();
-        temp.mounts=rt_mounts;
-        temp.tty=*(TtyPort *)data->Buffer;
-        temp.tty.magic=TTY_MAGIC;
-        temp.tty.parent=temp.parent;
-        for(int i=0;i<3;i++) temp.fd[i].file=2+i;
+        temp->magic=FD_MAP;
+        temp->parent=(ULONG)getpid();
+        temp->mounts=rt_mounts;
+        temp->tty=*(TtyPort *)data->Buffer;
+        temp->tty.magic=TTY_MAGIC;
+        temp->tty.parent=temp->parent;
+        for(int i=0;i<3;i++) temp->fd[i].file=2+i;
         box->size=offsetof(FdMap,read_ready);
     }else{
-        if(data->Length>sizeof temp) return 0;
-        memcpy(&temp,data->Buffer,data->Length);
+        if(data->Length>sizeof(FdMap) && data->Length!=sizeof full) return 0;
+        memcpy(&full,data->Buffer,data->Length);
         box->size=data->Length;
     }
-    for(int i=0;i<FDS;i++) if(!send_fd(child,&temp.fd[i].h)) return 0;
-    TtyPort *t=&temp.tty;
+    for(int i=0;i<FDS;i++) if(!send_fd(child,&temp->fd[i].h)) return 0;
+    TtyPort *t=&temp->tty;
     if(t->magic && (!send_fd(child,&t->section) || !send_fd(child,&t->request) ||
        !send_fd(child,&t->reply) || !send_fd(child,&t->guard) || !send_fd(child,&t->groups) ||
-       !send_fd(child,&temp.read_ready))) return 0;
-    memcpy(box->transfer,&temp,box->size);
+       !send_fd(child,&temp->read_ready))) return 0;
+    if(box->size==sizeof full)
+        for(int i=0;i<FDS;i++) for(int j=0;j<3;j++)
+            if(!send_fd(child,&full.hold[i][j])) return 0;
+    memcpy(box->transfer,&full,box->size);
     return 1;
 }
 
@@ -693,6 +742,11 @@ static void inherit_terminal(const TtyPort *port,HANDLE reader,BOOLEAN enable)
 
 void rt_end_transfer(void)
 {
+    if(fifo_out.map.length){
+        for(int i=0;i<FDS;i++) for(int j=0;j<3;j++)
+            if(fifo_out.map.hold[i][j]) NtClose(fifo_out.map.hold[i][j]);
+        RtlSecureZeroMemory(&fifo_out,sizeof fifo_out);
+    }
     if(outgoing.endpoint.server) RtlSecureZeroMemory(&outgoing.endpoint,sizeof outgoing.endpoint);
     if(outgoing.fds.tty.magic){
         inherit_terminal(&outgoing.fds.tty,outgoing.fds.read_ready,FALSE);
@@ -732,12 +786,23 @@ int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
             continue;
         }
         if(!files[i]) continue;
+        if(fifos[i]){
+            Fifo *f=fifos[i];
+            HANDLE pins[]={f->section,f->end[0],f->end[1]};
+            fifo_out.map.length=sizeof(FdMap);
+            for(int j=0;j<3;j++) if(pins[j] &&
+               NtDuplicateObject(SELF,pins[j],SELF,&fifo_out.map.hold[i][j],
+                                 0,OBJ_INHERIT,DUPLICATE_SAME_ACCESS)<0){
+                rt_end_transfer();
+                return fail(EIO);
+            }
+        }
         if(rt_inherit(files[i],TRUE)){
             rt_end_transfer();
             return fail(EIO);
         }
         outgoing.fds.fd[i].h=files[i];
-        outgoing.fds.fd[i].access=access_flags[i];
+        outgoing.fds.fd[i].access=fifos[i]?fifos[i]->flags:access_flags[i];
         outgoing.fds.fd[i].file=object_kind[i];
         any=1;
     }
@@ -754,6 +819,12 @@ int rt_begin_transfer(UNICODE_STRING *data,int same,const char *name)
         if(!tty) outgoing.fds.tty=(TtyPort){0};
         outgoing.fds.clients=clients;
         size=sizeof outgoing.fds;
+    }
+    if(fifo_out.map.length){
+        memcpy(&fifo_out.map.base,&outgoing.fds,size);
+        fifo_out.map.length=size;
+        data->Buffer=(PWSTR)&fifo_out;
+        size=sizeof(FifoMap);
     }
     data->MaximumLength=data->Length=size;
     return any;
@@ -923,7 +994,7 @@ static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
     rt_mounts=((volatile const LaunchMailbox *)view)->mounts;
     LaunchOffer offer=((volatile const LaunchMailbox *)view)->offer;
     ULONG parent=ticket->parent;
-    FdMap map;
+    FifoMap map;
     ULONG transfer_size=0;
     if(tool){
         const volatile NxToolMailbox *box=view;
@@ -932,7 +1003,7 @@ static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
         rt_endpoint=box->endpoint;
         transfer_size=box->size;
         if(transfer_size){
-            if(transfer_size!=sizeof map && transfer_size!=offsetof(FdMap,tty) &&
+            if(transfer_size!=sizeof map && transfer_size!=sizeof(FdMap) && transfer_size!=offsetof(FdMap,tty) &&
                transfer_size!=offsetof(FdMap,clients) && transfer_size!=offsetof(FdMap,read_ready)) return -1;
             for(ULONG i=0;i<transfer_size;i++) ((BYTE *)&map)[i]=box->transfer[i];
         }
@@ -964,7 +1035,7 @@ static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
         *late_data=binding;
     }
     if(tool && rt_endpoint.server && remember_shell()) return -1;
-    if(transfer_size) return import_map(&map,transfer_size);
+    if(transfer_size) return import_map(&map.base,transfer_size);
     if(offer.magic==NS_SHELL && remember_shell()) return -1;
     if((offer.interrupt || offer.read_ready) && (!rt_shell_image || offer.kind[0]!=NS_INPUT ||
        offer.kind[1]!=NS_OUTPUT || offer.kind[2]!=NS_ERROR ||
@@ -1030,13 +1101,16 @@ int rt_import_fds(NsBinding **late_data)
         has_tty=1;
         return 0;
     }
-    if(p->data.Length==sizeof(ShellMap)){
-        ShellMap *map=(ShellMap *)p->data.Buffer;
-        if(map->fds.magic!=FD_SHELL_MAP || !map->endpoint.server ||
-           map->endpoint.pipe[ARRAYSIZE(map->endpoint.pipe)-1] ||
-           import_map(&map->fds,sizeof(FdMap)) || !installed_bash()) return -1;
-        rt_endpoint=map->endpoint;
-        RtlSecureZeroMemory(&map->endpoint,sizeof map->endpoint);
+    if(p->data.Length==sizeof(ShellMap) || p->data.Length==sizeof(FifoShellMap)){
+        int fifo=p->data.Length==sizeof(FifoShellMap);
+        FdMap *map=(FdMap *)p->data.Buffer;
+        NxEndpoint *endpoint=fifo?&((FifoShellMap *)map)->endpoint:&((ShellMap *)map)->endpoint;
+        if(map->magic!=FD_SHELL_MAP || !endpoint->server ||
+           endpoint->pipe[ARRAYSIZE(endpoint->pipe)-1] ||
+           (fifo && ((FifoMap *)map)->length!=sizeof(FdMap)) ||
+           import_map(map,fifo?sizeof(FifoMap):sizeof(FdMap)) || !installed_bash()) return -1;
+        rt_endpoint=*endpoint;
+        RtlSecureZeroMemory(endpoint,sizeof *endpoint);
         shell_session=1;
         return 0;
     }
@@ -1071,6 +1145,8 @@ static void installed_tool_lookup(void)
 
 static int import_map(FdMap *map,ULONG length)
 {
+    FifoMap *full=length==sizeof(FifoMap)?(FifoMap *)map:NULL;
+    if(full) length=full->length;
     int bridge=length==sizeof(FdMap);
     int reader=bridge?map->read_ready!=NULL:length==offsetof(FdMap,clients);
     int extended=bridge?map->tty.magic!=0:reader || length==offsetof(FdMap,read_ready);
@@ -1105,7 +1181,12 @@ static int import_map(FdMap *map,ULONG length)
             has_tty=1;
             continue;
         }
-        if((LONG_PTR)h<=0 || ((ULONG_PTR)h&3) || (unsigned)map->fd[i].file>1 ||
+        if((LONG_PTR)h<=0 || ((ULONG_PTR)h&3)) return -1;
+        int fifo=full && map->fd[i].file==RT_FIFO;
+        if(fifo){
+            int flags=map->fd[i].access;
+            if((flags&~(O_ACCMODE|O_NONBLOCK)) || (flags&O_ACCMODE)==O_ACCMODE) return -1;
+        }else if((unsigned)map->fd[i].file>1 ||
            (map->fd[i].access&~(O_ACCMODE|O_APPEND|(map->fd[i].file==RT_REGULAR?O_NONBLOCK:0)))) return -1;
         for(int j=0;j<i;j++) if(files[j]==h) return -1;
         struct { BOOLEAN inherit,protect; } attr;
@@ -1114,6 +1195,21 @@ static int import_map(FdMap *map,ULONG length)
         files[i]=h;
         object_kind[i]=map->fd[i].file;
         access_flags[i]=map->fd[i].access;
+        if(fifo){
+            BYTE key[16];
+            struct stat st;
+            if(rt_fifo_info(h,access_flags[i],key,&st)) return -1;
+            fifos[i]=new_fifo(access_flags[i],key,&st,1);
+            if(!fifos[i]) return -1;
+        }
+    }
+    if(full) for(int i=0;i<FDS;i++) for(int j=0;j<3;j++){
+        HANDLE h=full->hold[i][j];
+        if(!h) continue;
+        struct { BOOLEAN inherit,protect; } attr;
+        if(!fifos[i] || (LONG_PTR)h<=0 || ((ULONG_PTR)h&3) ||
+           NtQueryObject(h,(OBJECT_INFORMATION_CLASS)4,&attr,sizeof attr,NULL)<0 ||
+           !attr.inherit || attr.protect || NtClose(h)<0) return -1;
     }
     if(reader && (!console_input || rt_use_reader(map->read_ready,TRUE))) return -1;
     if(extended) return has_tty?rt_import_tty(&map->tty):-1;
@@ -1134,6 +1230,14 @@ int rt_inherit_fds(BOOLEAN enable)
         if(!enable) _exit(118);
         for(int j=0;j<k;j++) if(rt_anchors[j] && rt_inherit(rt_anchors[j],FALSE)) _exit(118);
         for(int j=0;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
+        return -1;
+    }
+    for(int i=0;i<FDS;i++){
+        if(!fifo_inherit(fifos[i],enable)) continue;
+        if(!enable) _exit(118);
+        for(int j=0;j<i;j++) if(fifo_inherit(fifos[j],FALSE)) _exit(118);
+        for(int j=0;j<FDS;j++) if(files[j] && rt_inherit(files[j],FALSE)) _exit(118);
+        for(int k=0;k<NS_ANCHORS;k++) if(rt_anchors[k] && rt_inherit(rt_anchors[k],FALSE)) _exit(118);
         return -1;
     }
     if(has_tty) inherit_terminal(rt_tty_port(),rt_read_ready,enable);
@@ -1244,6 +1348,7 @@ static int readable(int fd)
 {
     if(fd<0) return 0;
     if(!valid(fd)) return POLLNVAL;
+    if(fifos[fd]) return fifo_poll(fifos[fd],0);
     if(terminal[fd]==STREAM_IN) return rt_stream_readable();
     if(tty_input(terminal[fd])) return rt_tty_readable();
     if(terminal[fd] || (access_flags[fd]&O_ACCMODE)==O_WRONLY) return fail(ENOSYS);
@@ -1259,6 +1364,7 @@ static int readable(int fd)
 static int writable(int fd)
 {
     if(!valid(fd)) return POLLNVAL;
+    if(fifos[fd]) return fifo_poll(fifos[fd],1);
     if((access_flags[fd]&O_ACCMODE)==O_RDONLY) return POLLERR;
     if(terminal[fd] || object_kind[fd]) return POLLOUT;
     PipeInfo info={0};
@@ -1354,6 +1460,7 @@ ssize_t read(int f,void *buf,size_t count)
     IO_STATUS_BLOCK io;
     if(!valid(f)||(terminal[f] && !tty_input(terminal[f]) && terminal[f]!=STREAM_IN) ||
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_WRONLY)) return fail(EBADF);
+    if(fifos[f]) return fifo_io(fifos[f],(void *)buf,count,0);
     if(!count && !rt_datagram(f)) return 0;
     if(!buf && count) return fail(EFAULT);
     if(rt_is_random(f)) return getrandom(buf,count,0);
@@ -1388,6 +1495,7 @@ ssize_t write(int f,const void *buf,size_t count)
     IO_STATUS_BLOCK io;
     if(!valid(f) || terminal[f]==1 || terminal[f]==STREAM_IN ||
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_RDONLY)) return fail(EBADF);
+    if(fifos[f]) return fifo_io(fifos[f],(void *)buf,count,1);
     if(!count && !rt_datagram(f)) return 0;
     if(!buf && count) return fail(EFAULT);
     if(rt_is_random(f)) return fail(EBADF);

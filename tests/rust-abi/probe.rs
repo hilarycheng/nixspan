@@ -31,6 +31,7 @@ macro_rules! check {
     };
 }
 
+mod platform;
 mod posix;
 mod session;
 
@@ -54,6 +55,9 @@ pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
         return session::run(port.to_str().unwrap().parse().unwrap());
     }
     if argc == 2 {
+        if unsafe { core::ffi::CStr::from_ptr(*argv.add(1)) } == c"fifo-child" {
+            return platform::fifo_child();
+        }
         check!(native::output(b"PASS child\n"));
         return 37;
     }
@@ -124,6 +128,7 @@ pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
     ));
     check!(native::cwd().is_some());
     check!(posix::test() == 0);
+    check!(platform::test() == 0);
 
     // SAFETY: the launcher creates an isolated working directory. All buffers
     // remain live for their synchronous SDK calls. No borrowed descriptor escapes.

@@ -33,6 +33,8 @@ void life_finish(void)
 #endif
 static TtyPort port;
 static unsigned terminal_id;
+static int separated;
+int rt_separate_session(void){return separated;}
 
 /* /dev/tty is the generic controlling-terminal alias. A concrete terminal
    name is only meaningful on its own live channel. Never open a PID. */
@@ -113,10 +115,17 @@ static volatile TtyMember *member(pid_t pid)
     return NULL;
 }
 
-static int group_exists(pid_t group)
+static pid_t session_of(volatile TtyMember *slot)
+{
+    int sid=message->sessions[slot-message->members];
+    return sid?sid:message->leader;
+}
+
+static int group_exists(pid_t group,pid_t sid)
 {
     for(int i=0;i<TTY_MEMBERS;i++)
-        if(message->members[i].pid>0 && message->members[i].group==group) return 1;
+        if(message->members[i].pid>0 && message->members[i].group==group &&
+           session_of(&message->members[i])==sid) return 1;
     return 0;
 }
 
@@ -135,15 +144,18 @@ static int register_member(pid_t parent,pid_t id,int exec)
     if(member(id)) return groups_done(exec?fail(EACCES):0);
     volatile TtyMember *slot=member(0);
     if(!slot) return groups_done(fail(EAGAIN));
-    pid_t group=id;
+    pid_t group=id,sid=id;
     if(!message->leader && exec){
         message->leader=id;
         message->foreground=id;
     }else{
         volatile TtyMember *from=member(parent);
         if(!from || (group=from->group)<=0) return groups_done(fail(ESRCH));
+        sid=session_of(from);
         if(exec) from->executed=1;
     }
+    message->sessions[slot-message->members]=sid;
+    if(id==getpid()) separated=sid!=message->leader;
     slot->executed=0;
     slot->group=group;
     slot->pid=id;
@@ -208,6 +220,38 @@ pid_t getpgid(pid_t pid)
 
 pid_t getpgrp(void){return getpgid(0);}
 
+pid_t getsid(pid_t pid)
+{
+    if(pid<0) return fail(EINVAL);
+    if(!message) return getpgid(pid);
+    if(groups_lock()) return -1;
+    volatile TtyMember *slot=member(pid?pid:getpid());
+    return groups_done(slot?session_of(slot):fail(ESRCH));
+}
+
+/* Start a POSIX session without releasing the worker lease or Windows job.
+   Existing descriptors remain open, but there is no controlling terminal. */
+pid_t setsid(void)
+{
+    pid_t self=getpid();
+    if(!message){
+        if(getpgrp()==self) return fail(EPERM);
+        detached_group=self;
+    }else{
+        if(groups_lock()) return -1;
+        volatile TtyMember *slot=member(self);
+        if(!slot || slot->group==self || group_exists(self,session_of(slot)))
+            return groups_done(fail(EPERM));
+        message->sessions[slot-message->members]=self;
+        slot->group=self;
+        groups_done(0);
+    }
+    confirmed_foreground=exec_foreground=delegated_foreground=0;
+    rt_nested_controller=0;
+    separated=1;
+    return self;
+}
+
 int setpgid(pid_t pid,pid_t group)
 {
     if(pid<0 || group<0) return fail(EINVAL);
@@ -218,13 +262,16 @@ int setpgid(pid_t pid,pid_t group)
     if(groups_lock()) return -1;
     volatile TtyMember *slot=member(pid);
     if(!slot) return groups_done(fail(ESRCH));
+    volatile TtyMember *caller=member(self);
+    if(!caller || session_of(slot)!=session_of(caller) || session_of(slot)==pid)
+        return groups_done(fail(EPERM));
     if(slot->executed){
         /* The child may already have joined the group and exec'd before
            the parent's matching setpgid. Keep the POSIX EACCES result. */
         if(pid!=self && slot->group==group) rt_job_set_group(pid,group);
         return groups_done(fail(EACCES));
     }
-    if(pid==message->leader || (group!=pid && !group_exists(group)))
+    if(pid==message->leader || (group!=pid && !group_exists(group,session_of(slot))))
         return groups_done(fail(EPERM));
     slot->group=group;
     if(pid!=self) rt_job_set_group(pid,group);
@@ -238,6 +285,7 @@ int setpgid(pid_t pid,pid_t group)
 
 pid_t rt_job_tcgetpgrp(int fd,int blocked)
 {
+    if(separated) return fail(ENOTTY);
     if(!isatty(fd) || groups_lock()) return -1;
     pid_t group=message->foreground;
     /* A shell launched in its own foreground group may skip tcsetpgrp.
@@ -253,11 +301,12 @@ pid_t tcgetpgrp(int fd){return rt_job_tcgetpgrp(fd,0);}
 
 int rt_job_tcsetpgrp(int fd,pid_t group,int blocked)
 {
+    if(separated) return fail(ENOTTY);
     if(!isatty(fd)) return -1;
     if(group<=0) return fail(EINVAL);
     if(groups_lock()) return -1;
     volatile TtyMember *self=member(getpid());
-    if(!self || !group_exists(group)) return groups_done(fail(EPERM));
+    if(!self || !group_exists(group,message->leader)) return groups_done(fail(EPERM));
     /* A direct job-aware child with SIGTTOU blocked or ignored can claim
        only its own group, and never displace a different foreground job. */
     if(self->pid!=message->leader){
@@ -291,6 +340,7 @@ int tcsetpgrp(int fd,pid_t group){return rt_job_tcsetpgrp(fd,group,0);}
 
 static int foreground(void)
 {
+    if(separated) return fail(EIO);
     if(groups_lock()) return -1;
     volatile TtyMember *self=member(getpid());
     return groups_done(self && self->group==message->foreground?0:fail(EIO));

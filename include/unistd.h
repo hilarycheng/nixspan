@@ -9,6 +9,8 @@ pid_t getpid(void);
 pid_t getppid(void);
 pid_t getpgid(pid_t);
 pid_t getpgrp(void);
+pid_t setsid(void);
+pid_t getsid(pid_t);
 int setpgid(pid_t,pid_t);
 pid_t tcgetpgrp(int);
 int tcsetpgrp(int,pid_t);
@@ -81,6 +83,8 @@ unsigned sleep(unsigned);
 #define _SC_NPROCESSORS_CONF 83
 #define _SC_NPROCESSORS_ONLN 84
 #define _SC_PAGESIZE 30
+#define _SC_GETPW_R_SIZE_MAX 70
+#define _SC_HOST_NAME_MAX 180
 #define _POSIX_ARG_MAX 4096
 long sysconf(int);
 #define _SC_LOGIN_NAME_MAX 256

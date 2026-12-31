@@ -29,8 +29,6 @@ with socket.socket() as listener:
                             input=b'', capture_output=True, timeout=25, cwd=root / 'home')
     sys.stdout.buffer.write(result.stdout)
     sys.stderr.buffer.write(result.stderr)
-    if result.returncode or result.stdout.count(b'PASS ') != 3:
-        raise SystemExit(f'Native socket probe failed ({result.returncode})')
 # A managed pool stops when the last launcher exits. Let it release its images.
 for _ in range(200):
     try:
@@ -38,3 +36,5 @@ for _ in range(200):
         break
     except PermissionError:
         time.sleep(0.05)
+if result.returncode or result.stdout.count(b'PASS ') != 5:
+    raise SystemExit(f'Native worker probe failed ({result.returncode})')

@@ -30,4 +30,6 @@ typedef struct {
     long long builtin_start,builtin_end;
 #endif
 #endif
+    /* Keep the existing console message offsets. Index by member slot. */
+    int sessions[TTY_MEMBERS];
 } TtyMessage;

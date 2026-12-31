@@ -7,6 +7,7 @@ extern HANDLE rt_anchors[NS_ANCHORS];
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/random.h>
 #include <stdint.h>
 #include <dirent.h>
 #include <stdlib.h>
@@ -451,6 +452,30 @@ static int system_file(HANDLE h)
     return (basic.attrs&(FILE_ATTRIBUTE_SYSTEM|FILE_ATTRIBUTE_DIRECTORY))==FILE_ATTRIBUTE_SYSTEM;
 }
 
+/* A SYSTEM file contains only a versioned identity and Unix mode.
+   Reopen by handle so a rename cannot substitute a different marker. */
+typedef struct { BYTE magic[12],key[16]; ULONG mode; } FifoTag;
+static const BYTE fifo_magic[12]="!<nxfifo:1>";
+static int fifo_tag(HANDLE file,FifoTag *tag)
+{
+    UNICODE_STRING empty={0};
+    OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.RootDirectory=file,.ObjectName=&empty};
+    HANDLE h;
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtOpenFile(&h,FILE_READ_DATA|SYNCHRONIZE,&oa,&io,7,
+                          FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
+    if(s<0) return error(s);
+    BYTE data[sizeof *tag+1];
+    s=NtReadFile(h,NULL,NULL,NULL,&io,data,sizeof data,NULL,NULL);
+    NtClose(h);
+    if((ULONG)s==0xc0000011) return 0;
+    if(s<0) return error(s);
+    if(io.Information<sizeof fifo_magic || memcmp(data,fifo_magic,sizeof fifo_magic)) return 0;
+    if(io.Information!=sizeof *tag) return fail(EIO);
+    memcpy(tag,data,sizeof *tag);
+    return tag->mode&~0777u?fail(EIO):1;
+}
+
 static int file_id(HANDLE h,ino_t *out)
 {
     LARGE_INTEGER id={0};
@@ -610,12 +635,12 @@ static int query_stat(HANDLE h,FileStat *data)
    retaining the final component. Mutation paths keep their own policies. */
 #ifdef NX_LIFE_TRACE
 #include "lifecycle/child.h"
-static int timed_acquire(const char *,HANDLE *,ULONG,ULONG,ULONG,int,Lookup *);
+static int timed_acquire(const char *,HANDLE *,ULONG,ULONG,ULONG,int,Lookup *,FifoTag *);
 static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
-                        int follow,Lookup *lookup)
+                        int follow,Lookup *lookup,FifoTag *fifo)
 {
     long long start=life_counter();
-    int rc=timed_acquire(name,h,rights,how,options,follow,lookup);
+    int rc=timed_acquire(name,h,rights,how,options,follow,lookup,fifo);
     life_ticks[6]+=life_counter()-start;
     life_ticks[7]++;
     return rc;
@@ -625,7 +650,7 @@ static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
 #define ACQUIRE_IMPL acquire_path
 #endif
 static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
-                        int follow,Lookup *lookup)
+                        int follow,Lookup *lookup,FifoTag *fifo)
 {
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
@@ -691,6 +716,15 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
             system_file(*h);
         if(!marked) return 0;
         if(marked<0){NtClose(*h);return -1;}
+        if(fifo || (lookup && lookup->data.size==sizeof(FifoTag))){
+            FifoTag tag;
+            int found=fifo_tag(*h,&tag);
+            if(found<0){NtClose(*h);return -1;}
+            if(found){
+                if(fifo) *fifo=tag;
+                return 0;
+            }
+        }
         /* A SYSTEM attribute alone does not establish that a file is a link.
            Keep the original handle for ordinary read-only system files. */
         int readonly=how==FILE_OPEN && !(rights&~(FILE_READ_DATA|FILE_READ_ATTRIBUTES));
@@ -714,7 +748,7 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
 
 static int acquire_mode(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,int follow)
 {
-    return acquire_path(name,h,rights,how,options,follow,NULL);
+    return acquire_path(name,h,rights,how,options,follow,NULL,NULL);
 }
 
 static int acquire(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options)
@@ -743,7 +777,7 @@ static int validate_open(int flags)
 
 /* Both descriptor tables use the same path, link and truncation checks.
    A successful call transfers a non-inheritable synchronous file handle. */
-int rt_open_regular(const char *name,int flags,HANDLE *handle)
+static int open_file(const char *name,int flags,HANDLE *handle,FifoTag *fifo)
 {
     if(validate_open(flags)) return -1;
     int acc=flags&O_ACCMODE;
@@ -752,7 +786,8 @@ int rt_open_regular(const char *name,int flags,HANDLE *handle)
     if(acc && (flags&O_CREAT)) rights|=FILE_WRITE_ATTRIBUTES;
     ULONG how=flags&O_CREAT?(flags&O_EXCL?FILE_CREATE:FILE_OPEN_IF):FILE_OPEN;
     HANDLE h;
-    if(acquire(name,&h,rights,how,FILE_NON_DIRECTORY_FILE)) return -1;
+    if(acquire_path(name,&h,rights,how,FILE_NON_DIRECTORY_FILE,how!=FILE_CREATE,NULL,fifo)) return -1;
+    if(fifo && fifo->magic[0]){*handle=h;return 0;}
     if(acc){
         FILE_STANDARD_INFORMATION data;
         if(info(h,&data)){
@@ -775,6 +810,16 @@ int rt_open_regular(const char *name,int flags,HANDLE *handle)
     }
     *handle=h;
     return 0;
+}
+
+int rt_open_regular(const char *name,int flags,HANDLE *handle)
+{
+    FifoTag tag={0};
+    if(open_file(name,flags,handle,&tag)) return -1;
+    if(!tag.magic[0]) return 0;
+    /* A hosted regular-file handle cannot represent a Native FIFO. */
+    NtClose(*handle);
+    return fail(ENOTSUP);
 }
 
 static struct timespec stamp(LONGLONG t)
@@ -848,6 +893,15 @@ static int METADATA_IMPL(HANDLE h,struct stat *st,const Lookup *lookup)
     st->st_atim=stamp(d.accessed);
     st->st_mtim=stamp(d.written);
     st->st_ctim=stamp(d.changed);
+    if(h && (d.attrs&FILE_ATTRIBUTE_SYSTEM) && S_ISREG(st->st_mode) && d.size==sizeof(FifoTag)){
+        FifoTag tag;
+        int found=fifo_tag(h,&tag);
+        if(found<0) return -1;
+        if(found){
+            st->st_mode=S_IFIFO|tag.mode;
+            st->st_size=st->st_blocks=0;
+        }
+    }
     return 0;
 }
 
@@ -975,7 +1029,7 @@ int stat(const char *name,struct stat *st)
     if(installed(name)) return command_info(name,st,0);
 #endif
     Lookup lookup;
-    if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,1,&lookup)){
+    if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,1,&lookup,NULL)){
 #ifndef NIXSPAN_HOSTED_FILES
         int saved=errno;
         if((saved==ENOENT || saved==EACCES) && rt_console_image(name,NULL,st)) return 0;
@@ -1159,6 +1213,37 @@ static int create_child(int fd,const char *name,HANDLE *file,ULONG rights,ULONG 
     return s<0?error(s):0;
 }
 
+int rt_fifo_info(HANDLE h,int flags,BYTE *key,struct stat *st)
+{
+    if(metadata(h,st,NULL)) return -1;
+    int acc=flags&O_ACCMODE;
+    if(!S_ISFIFO(st->st_mode) || st->st_nlink!=1 ||
+       (acc!=O_WRONLY && !(st->st_mode&S_IRUSR)) ||
+       (acc!=O_RDONLY && !(st->st_mode&S_IWUSR))) return fail(EACCES);
+    if(key){
+        FifoTag tag;
+        if(fifo_tag(h,&tag)!=1) return fail(EIO);
+        memcpy(key,tag.key,sizeof tag.key);
+    }
+    return 0;
+}
+
+static int fifo_open(HANDLE h,int flags,const FifoTag *tag)
+{
+    struct stat st;
+    if(rt_fifo_info(h,flags,NULL,&st)){NtClose(h);return -1;}
+    return rt_attach_fifo(h,flags,tag->key,&st);
+}
+
+static int open_marked(HANDLE h,int flags,int marked)
+{
+    FifoTag tag;
+    int found=marked<0?-1:fifo_tag(h,&tag);
+    if(found==1) return fifo_open(h,flags,&tag);
+    NtClose(h);
+    return found<0?-1:fail(ELOOP);
+}
+
 int ftruncate(int,off_t);
 int openat(int fd,const char *name,int flags,...)
 {
@@ -1185,7 +1270,7 @@ int openat(int fd,const char *name,int flags,...)
                 if(acquire_mode(name,&opened,rights,how,FILE_NON_DIRECTORY_FILE,0)) return -1;
             }else if(create_child(fd,name,&opened,rights,how,FILE_NON_DIRECTORY_FILE)) return -1;
             int marked=system_file(opened);
-            if(marked){NtClose(opened);return marked<0?-1:fail(ELOOP);}
+            if(marked) return open_marked(opened,flags,marked);
             FILE_STANDARD_INFORMATION data;
             if(info(opened,&data) || data.links!=1){NtClose(opened);return fail(EACCES);}
             int out=rt_attach(opened,flags);
@@ -1202,7 +1287,7 @@ int openat(int fd,const char *name,int flags,...)
             if(acquire_mode(name,&file,FILE_READ_DATA,FILE_OPEN,0,0)) return -1;
         }else if(open_child(fd,name,&file,FILE_READ_DATA,0)) return -1;
         int marked=system_file(file);
-        if(marked){NtClose(file);return marked<0?-1:fail(ELOOP);}
+        if(marked) return open_marked(file,flags,marked);
         return rt_attach(file,flags);
     }
     if((flags&~(O_CLOEXEC|O_NOFOLLOW|O_NONBLOCK))!=O_DIRECTORY) return fail(EINVAL);
@@ -1231,11 +1316,13 @@ int open(const char *name,int flags,...)
         return rt_attach_null(flags);
     }
     HANDLE h;
-    if(rt_open_regular(name,flags,&h)){
+    FifoTag tag={0};
+    if(open_file(name,flags,&h,&tag)){
         /* Read-only directory descriptors work with or without O_DIRECTORY. */
         if(errno!=EISDIR || (flags&~(O_CLOEXEC|O_NONBLOCK))) return -1;
         return openat(AT_FDCWD,name,flags|O_DIRECTORY);
     }
+    if(tag.magic[0]) return fifo_open(h,flags,&tag);
     return rt_attach(h,flags);
 }
 
@@ -1301,6 +1388,8 @@ int utimensat(int fd,const char *name,const struct timespec times[2],int flags)
 int fstat(int fd,struct stat *st)
 {
     if(!st) return fail(EFAULT);
+    int fifo=rt_fifo_stat(fd,st);
+    if(fifo) return fifo<0?-1:0;
     if(rt_is_random(fd)) return random_stat(st);
     if(rt_is_null(fd)) return null_stat(st);
     HANDLE h=rt_file(fd);
@@ -1320,7 +1409,7 @@ static int link_metadata(int fd,const char *name,struct stat *st)
     HANDLE h,parent;
     Lookup lookup;
     if(fd==AT_FDCWD){
-        if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&lookup)) return -1;
+        if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&lookup,NULL)) return -1;
         parent=rt_root;
     }else{
         if(child_name(fd,name,&parent,&lookup.name) ||
@@ -1579,6 +1668,33 @@ static int directory_path(HANDLE parent,UNICODE_STRING *child)
         return 0;
     }
     return fail(EACCES);
+}
+
+int mkfifo(const char *name,mode_t mode)
+{
+    UNICODE_STRING u;
+    if(!name) return fail(EFAULT);
+    if(mutable_name(name) || resolve(name,&u)) return -1;
+    if(!u.Length) return fail(EEXIST);
+    FifoTag tag={.mode=mode&~creation_mask&0777};
+    memcpy(tag.magic,fifo_magic,sizeof tag.magic);
+    if(getrandom(tag.key,sizeof tag.key,0)!=sizeof tag.key) return fail(EIO);
+    OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,
+                          .RootDirectory=rt_root,.ObjectName=&u};
+    IO_STATUS_BLOCK io;
+    HANDLE h;
+    NTSTATUS s=NtCreateFile(&h,FILE_WRITE_DATA|DELETE|SYNCHRONIZE,&oa,&io,NULL,
+        FILE_ATTRIBUTE_SYSTEM,0,FILE_CREATE,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
+    if(s<0){error(s);return errno==EISDIR?fail(EEXIST):-1;}
+    s=NtWriteFile(h,NULL,NULL,NULL,&io,&tag,sizeof tag,NULL,NULL);
+    if(s<0 || io.Information!=sizeof tag){
+        BOOLEAN remove=TRUE;
+        NtSetInformationFile(h,&io,&remove,sizeof remove,(FILE_INFORMATION_CLASS)13);
+        NtClose(h);
+        return fail(EIO);
+    }
+    NtClose(h);
+    return 0;
 }
 
 int symlinkat(const char *target,int fd,const char *name)

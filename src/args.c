@@ -152,6 +152,8 @@ long sysconf(int key)
            !info.NumberOfProcessors) return fail(EIO);
         return (unsigned char)info.NumberOfProcessors;
     }
+    if(key==_SC_HOST_NAME_MAX) return HOST_NAME_MAX;
+    if(key==_SC_GETPW_R_SIZE_MAX) return 4096;
     if(key==_SC_PAGESIZE) return 4096;
     if(key==_SC_LOGIN_NAME_MAX) return _SC_LOGIN_NAME_MAX;
     if(key!=_SC_ARG_MAX) return fail(EINVAL);

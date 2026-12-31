@@ -8,51 +8,27 @@ use core::{
 };
 
 use nixspan_native_libc::{
-    _exit, TCSADRAIN, TCSANOW, TIOCGWINSZ, execvp, free, getcwd, ioctl, isatty, malloc, tcgetattr,
-    tcsetattr, termios, winsize,
+    _exit, TCSADRAIN, TCSANOW, TIOCGWINSZ, execvp, free, getcwd, ioctl, isatty, malloc,
+    posix_memalign, tcgetattr, tcsetattr, termios, winsize,
 };
 
 struct Heap;
 #[global_allocator]
 static HEAP: Heap = Heap;
 
-// SAFETY: Nixspan malloc guarantees 16-byte alignment on x64. Larger alignments
-// reserve a pointer-sized header plus at most align-1 bytes of padding.
+// SAFETY: both SDK allocation paths return storage accepted by free.
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if layout.align() <= 16 {
             return unsafe { malloc(layout.size()).cast() };
         }
-        let header = size_of::<*mut u8>();
-        let Some(total) = layout.size().checked_add(layout.align() - 1 + header) else {
-            return ptr::null_mut();
-        };
-        if total > isize::MAX as usize {
-            return ptr::null_mut();
-        }
-        let base = unsafe { malloc(total).cast::<u8>() };
-        if base.is_null() {
-            return base;
-        }
-        let start = unsafe { base.add(header) };
-        let padding = start.addr().wrapping_neg() & (layout.align() - 1);
-        // SAFETY: start + padding leaves room for layout.size() and the header.
-        unsafe {
-            let aligned = start.add(padding);
-            aligned.cast::<*mut u8>().sub(1).write(base);
-            aligned
-        }
+        let mut result = ptr::null_mut();
+        unsafe { posix_memalign(&raw mut result, layout.align(), layout.size()) };
+        result.cast()
     }
 
-    unsafe fn dealloc(&self, p: *mut u8, layout: Layout) {
-        let base = if layout.align() <= 16 {
-            p
-        } else {
-            // SAFETY: layout matches the allocation above. Only over-aligned
-            // allocations contain the original pointer immediately before p.
-            unsafe { p.cast::<*mut u8>().sub(1).read() }
-        };
-        unsafe { free(base.cast()) };
+    unsafe fn dealloc(&self, p: *mut u8, _: Layout) {
+        unsafe { free(p.cast()) };
     }
 }
 

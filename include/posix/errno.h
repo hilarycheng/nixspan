@@ -60,4 +60,6 @@ int *_errno(void);
 #define ENOTSUP 129
 #define EOPNOTSUPP ENOTSUP
 #define EOVERFLOW 132
+#define EDQUOT 142
+#define ESTALE 143
 #define EWOULDBLOCK EAGAIN

@@ -3,6 +3,7 @@
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1
 void *malloc(size_t);
+int posix_memalign(void **,size_t,size_t);
 void *calloc(size_t,size_t);
 void *realloc(void *,size_t);
 void *reallocarray(void *,size_t,size_t);

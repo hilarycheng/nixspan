@@ -32,6 +32,24 @@ fn loopback(port: u16) -> sockaddr_in {
 }
 
 pub fn run(port: u16) -> i32 {
+    check!(platform::fifo_child() == 44);
+    check!(unsafe { unlink(c"session.fifo".as_ptr()) } == 0);
+    check!(native::output(b"PASS worker FIFO transfer\n"));
+    // The broker gives this probe a single-process job. Test the worker
+    // itself and then prove its existing lease and output still work.
+    unsafe {
+        let me = getpid();
+        let group = getpgrp();
+        check!(group > 0 && getsid(0) > 0);
+        if group == me {
+            check!(setsid() == -1 && *_errno() == EPERM);
+            check!(native::output(b"PASS worker session leader rejection\n"));
+        } else {
+            check!(setsid() == me && getsid(0) == me && getpgrp() == me);
+            check!(tcgetpgrp(0) == -1 && *_errno() == ENOTTY);
+            check!(native::output(b"PASS worker session separation\n"));
+        }
+    }
     unsafe {
         let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         check!(fd >= 0);

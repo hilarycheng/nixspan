@@ -42,6 +42,8 @@ int close(int fd);
 #define SEEK_CUR 1
 #define SEEK_END 2
 #endif
+ssize_t pread(int,void *,size_t,off_t);
+ssize_t pwrite(int,const void *,size_t,off_t);
 off_t lseek(int,off_t,int);
 char *getcwd(char *,size_t);
 /* Nixspan extension. One at the Native root, zero below it, -1 on error. */

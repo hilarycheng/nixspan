@@ -100,6 +100,8 @@ pub struct termios {
 
 pub const TCSANOW: c_int = 0;
 pub const TCSADRAIN: c_int = 1;
+pub const FIONBIO: c_ulong = 0x5421;
+pub const FIOCLEX: c_ulong = 0x5451;
 pub const TIOCGWINSZ: c_ulong = 0x5413;
 pub const FIONREAD: c_ulong = 0x541b;
 pub const POLLIN: c_short = 1;
@@ -217,6 +219,8 @@ unsafe extern "C" {
     pub fn getcwd(buf: *mut c_char, capacity: size_t) -> *mut c_char;
     pub fn open(path: *const c_char, flags: c_int, ...) -> c_int;
     pub fn close(fd: c_int) -> c_int;
+    pub fn pread(fd: c_int, buf: *mut c_void, len: size_t, offset: off_t) -> ssize_t;
+    pub fn pwrite(fd: c_int, buf: *const c_void, len: size_t, offset: off_t) -> ssize_t;
     pub fn read(fd: c_int, buf: *mut c_void, count: size_t) -> ssize_t;
     pub fn write(fd: c_int, buf: *const c_void, count: size_t) -> ssize_t;
     pub fn lseek(fd: c_int, offset: off_t, whence: c_int) -> off_t;

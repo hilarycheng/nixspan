@@ -194,57 +194,62 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
-/// Send on a connected stream. The Native SDK cannot address datagrams.
-///
-/// # Safety
-/// The buffer must be readable for len bytes.
-pub unsafe extern "C" fn sendto(
-    fd: c_int,
-    buf: *const c_void,
-    len: size_t,
-    flags: c_int,
-    dest: *const sockaddr,
-    dest_len: socklen_t,
-) -> ssize_t {
-    if !dest.is_null() || dest_len != 0 {
-        unsafe { *_errno() = ENOTSUP };
-        return -1;
-    }
-    unsafe { send(fd, buf, len, flags) }
-}
+pub const MSG_TRUNC: c_int = 32;
+pub const MSG_PEEK: c_int = 2;
+pub const SO_BROADCAST: c_int = 32;
+pub const SO_LINGER: c_int = 128;
+pub const SO_SNDBUF: c_int = 4097;
+pub const SO_RCVBUF: c_int = 4098;
+pub const SO_SNDTIMEO: c_int = 4101;
+pub const SO_RCVTIMEO: c_int = 4102;
+pub const IPPROTO_IPV6: c_int = 41;
+pub const IP_TTL: c_int = 4;
+pub const IP_MULTICAST_IF: c_int = 9;
+pub const IP_MULTICAST_TTL: c_int = 10;
+pub const IP_MULTICAST_LOOP: c_int = 11;
+pub const IP_ADD_MEMBERSHIP: c_int = 12;
+pub const IP_DROP_MEMBERSHIP: c_int = 13;
+pub const IPV6_UNICAST_HOPS: c_int = 4;
+pub const IPV6_MULTICAST_IF: c_int = 9;
+pub const IPV6_MULTICAST_HOPS: c_int = 10;
+pub const IPV6_MULTICAST_LOOP: c_int = 11;
+pub const IPV6_ADD_MEMBERSHIP: c_int = 12;
+pub const IPV6_DROP_MEMBERSHIP: c_int = 13;
+pub const IPV6_V6ONLY: c_int = 27;
 
-/// Receive from a connected stream and optionally return its peer address.
-///
-/// # Safety
-/// buf must be writable for len bytes. If addr is non-null, addrlen must
-/// point to a writable capacity and addr must hold that many bytes.
-pub unsafe extern "C" fn recvfrom(
-    fd: c_int,
-    buf: *mut c_void,
-    len: size_t,
-    flags: c_int,
-    addr: *mut sockaddr,
-    addrlen: *mut socklen_t,
-) -> ssize_t {
-    if addr.is_null() {
-        return unsafe { recv(fd, buf, len, flags) };
-    }
-    if addrlen.is_null() {
-        unsafe { *_errno() = EFAULT };
-        return -1;
-    }
-    let mut peer = core::mem::MaybeUninit::<sockaddr_storage>::uninit();
-    let mut size = size_of::<sockaddr_storage>() as socklen_t;
-    unsafe {
-        if getpeername(fd, peer.as_mut_ptr().cast(), &raw mut size) != 0 {
-            return -1;
-        }
-        let n = recv(fd, buf, len, flags);
-        if n >= 0 {
-            let copied = size.min(*addrlen) as usize;
-            core::ptr::copy_nonoverlapping(peer.as_ptr().cast::<u8>(), addr.cast(), copied);
-            *addrlen = size;
-        }
-        n
-    }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ip_mreq {
+    pub imr_multiaddr: in_addr,
+    pub imr_interface: in_addr,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ipv6_mreq {
+    pub ipv6mr_multiaddr: in6_addr,
+    pub ipv6mr_interface: c_uint,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct linger {
+    pub l_onoff: c_int,
+    pub l_linger: c_int,
+}
+unsafe extern "C" {
+    pub fn sendto(
+        fd: c_int,
+        buf: *const c_void,
+        len: size_t,
+        flags: c_int,
+        dest: *const sockaddr,
+        dest_len: socklen_t,
+    ) -> ssize_t;
+    pub fn recvfrom(
+        fd: c_int,
+        buf: *mut c_void,
+        len: size_t,
+        flags: c_int,
+        addr: *mut sockaddr,
+        addrlen: *mut socklen_t,
+    ) -> ssize_t;
 }

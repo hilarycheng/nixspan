@@ -2,6 +2,8 @@
    SRW locks and condition variables do not own kernel handles. */
 #include "internal.h"
 #include <stdlib.h>
+#include <stdint.h>
+#include <time.h>
 #include <sync/pthread.h>
 
 NTSYSAPI VOID NTAPI RtlAcquireSRWLockExclusive(PSRWLOCK);
@@ -17,10 +19,129 @@ API RtlFlsSetValue(ULONG,PVOID);
 API RtlFlsFree(ULONG);
 
 _Static_assert(sizeof(SRWLOCK)==sizeof(void *),"SRW lock size");
-_Static_assert(sizeof(CONDITION_VARIABLE)==sizeof(pthread_cond_t),"condition size");
+_Static_assert(sizeof(CONDITION_VARIABLE)==sizeof(((pthread_cond_t *)0)->state),"condition size");
 _Static_assert(sizeof(RTL_RUN_ONCE)==sizeof(pthread_once_t),"initialization state size");
 
-pthread_t pthread_self(void){return NtCurrentTeb();}
+API RtlCreateUserThread(HANDLE,PSECURITY_DESCRIPTOR,BOOLEAN,ULONG,SIZE_T,SIZE_T,
+                        NTSTATUS (NTAPI *)(void *),PVOID,PHANDLE,PVOID);
+NTSYSAPI __declspec(noreturn) VOID NTAPI RtlExitUserThread(NTSTATUS);
+API NtYieldExecution(void);
+API NtQueryPerformanceCounter(PLARGE_INTEGER,PLARGE_INTEGER);
+
+/* The creator, join handle and thread each own a reference. The creator
+   may still be waiting when a child detaches itself and exits. */
+typedef struct {
+    HANDLE handle;
+    void *(*start)(void *);
+    void *arg,*result;
+    LONG refs;
+    int error,ready;
+} Thread;
+static LONG threads;
+static LONG thread_slot=-1;
+static SRWLOCK start_lock;
+static CONDITION_VARIABLE started;
+
+static Thread *current_thread(void)
+{
+    PVOID p=NULL;
+    LONG index=InterlockedCompareExchange(&thread_slot,0,0);
+    return index>=0 && RtlFlsGetValue((ULONG)index,&p)>=0?p:NULL;
+}
+int *rt_thread_errno(void)
+{
+    Thread *t=current_thread();
+    return t?&t->error:NULL;
+}
+int rt_has_threads(void){return InterlockedCompareExchange(&threads,0,0)!=0;}
+pthread_t pthread_self(void)
+{
+    Thread *t=current_thread();
+    return t?(void *)t:NtCurrentTeb();
+}
+static void release_thread(Thread *t)
+{
+    if(!InterlockedDecrement(&t->refs)){
+        free(t);
+        InterlockedDecrement(&threads);
+    }
+}
+static void NTAPI finish_thread(void *p){if(p) release_thread(p);}
+static NTSTATUS NTAPI run_thread(void *p)
+{
+    Thread *t=p;
+    int ok=RtlFlsSetValue((ULONG)thread_slot,t)>=0;
+    RtlAcquireSRWLockExclusive(&start_lock);
+    t->ready=ok?1:-1;
+    RtlWakeAllConditionVariable(&started);
+    RtlReleaseSRWLockExclusive(&start_lock);
+    if(ok) t->result=t->start(t->arg);
+    else release_thread(t);
+    RtlExitUserThread(0);
+}
+int pthread_attr_init(pthread_attr_t *a){a->stack=0;return 0;}
+int pthread_attr_destroy(pthread_attr_t *a){a->stack=0;return 0;}
+int pthread_attr_setstacksize(pthread_attr_t *a,size_t bytes)
+{
+    if(bytes<PTHREAD_STACK_MIN || bytes>PTRDIFF_MAX) return EINVAL;
+    a->stack=bytes;
+    return 0;
+}
+int pthread_create(pthread_t *out,const pthread_attr_t *a,void *(*start)(void *),void *arg)
+{
+    if(!out || !start) return EINVAL;
+    RtlAcquireSRWLockExclusive(&start_lock);
+    if(thread_slot<0){
+        ULONG index;
+        if(RtlFlsAlloc(finish_thread,&index)<0) goto failed;
+        InterlockedExchange(&thread_slot,(LONG)index);
+    }
+    Thread *t=calloc(1,sizeof *t);
+    if(!t) goto failed;
+    t->start=start;
+    t->arg=arg;
+    t->refs=3;
+    InterlockedIncrement(&threads);
+    if(RtlCreateUserThread((HANDLE)(LONG_PTR)-1,NULL,FALSE,0,a?a->stack:0,0,
+                           run_thread,t,&t->handle,NULL)<0){
+        InterlockedDecrement(&threads);
+        free(t);
+        goto failed;
+    }
+    *out=t;
+    while(!t->ready) RtlSleepConditionVariableSRW(&started,&start_lock,NULL,0);
+    if(t->ready<0){
+        NtClose(t->handle);
+        release_thread(t);
+        release_thread(t);
+        *out=NULL;
+        goto failed;
+    }
+    release_thread(t);
+    RtlReleaseSRWLockExclusive(&start_lock);
+    return 0;
+failed:
+    RtlReleaseSRWLockExclusive(&start_lock);
+    return EAGAIN;
+}
+int pthread_join(pthread_t id,void **result)
+{
+    Thread *t=id;
+    if(!t) return EINVAL;
+    if(id==pthread_self()) return EDEADLK;
+    if(NtWaitForSingleObject(t->handle,FALSE,NULL)) return EINVAL;
+    if(result) *result=t->result;
+    return pthread_detach(id);
+}
+int pthread_detach(pthread_t id)
+{
+    Thread *t=id;
+    if(!t || NtClose(t->handle)<0) return EINVAL;
+    release_thread(t);
+    return 0;
+}
+int sched_yield(void){NtYieldExecution();return 0;}
+
 int pthread_equal(pthread_t a,pthread_t b){return a==b;}
 
 int pthread_mutexattr_init(pthread_mutexattr_t *attr)
@@ -30,7 +151,7 @@ int pthread_mutexattr_init(pthread_mutexattr_t *attr)
 }
 int pthread_mutexattr_settype(pthread_mutexattr_t *attr,int type)
 {
-    if(type!=PTHREAD_MUTEX_ERRORCHECK) return EINVAL;
+    if(type!=PTHREAD_MUTEX_ERRORCHECK && type!=PTHREAD_MUTEX_NORMAL) return EINVAL;
     *attr=type;
     return 0;
 }
@@ -38,7 +159,7 @@ int pthread_mutexattr_destroy(pthread_mutexattr_t *attr){*attr=0;return 0;}
 
 int pthread_mutex_init(pthread_mutex_t *m,const pthread_mutexattr_t *attr)
 {
-    if(attr && *attr!=PTHREAD_MUTEX_ERRORCHECK) return EINVAL;
+    if(attr && *attr!=PTHREAD_MUTEX_ERRORCHECK && *attr!=PTHREAD_MUTEX_NORMAL) return EINVAL;
     *m=(pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     return 0;
 }
@@ -81,8 +202,9 @@ int pthread_mutex_unlock(pthread_mutex_t *m)
 
 int pthread_cond_init(pthread_cond_t *c,const pthread_condattr_t *attr)
 {
-    if(attr) return EINVAL;
+    if(attr && *attr!=0 && *attr!=1) return EINVAL;
     *c=(pthread_cond_t)PTHREAD_COND_INITIALIZER;
+    if(attr) c->clock=*attr;
     return 0;
 }
 int pthread_cond_destroy(pthread_cond_t *c){(void)c;return 0;}
@@ -96,14 +218,42 @@ int pthread_cond_broadcast(pthread_cond_t *c)
     RtlWakeAllConditionVariable((PCONDITION_VARIABLE)c);
     return 0;
 }
-int pthread_cond_wait(pthread_cond_t *c,pthread_mutex_t *m)
+static int wait_cond(pthread_cond_t *c,pthread_mutex_t *m,PLARGE_INTEGER timeout)
 {
     if(!owns(m)) return EPERM;
     InterlockedExchangePointer(&m->owner,NULL);
-    NTSTATUS status=RtlSleepConditionVariableSRW((PCONDITION_VARIABLE)c,lock_of(m),NULL,0);
+    NTSTATUS status=RtlSleepConditionVariableSRW((PCONDITION_VARIABLE)c,lock_of(m),timeout,0);
     InterlockedExchangePointer(&m->owner,pthread_self());
-    return status<0?EINVAL:0;
+    return status==0x102?ETIMEDOUT:status<0?EINVAL:0;
 }
+int pthread_condattr_init(pthread_condattr_t *a){*a=0;return 0;}
+int pthread_condattr_destroy(pthread_condattr_t *a){*a=0;return 0;}
+int pthread_condattr_setclock(pthread_condattr_t *a,int clock)
+{
+    if(clock!=0 && clock!=1) return EINVAL;
+    *a=clock;
+    return 0;
+}
+int pthread_cond_wait(pthread_cond_t *c,pthread_mutex_t *m){return wait_cond(c,m,NULL);}
+int pthread_cond_timedwait(pthread_cond_t *c,pthread_mutex_t *m,const struct timespec *end)
+{
+    if(!end || end->tv_nsec<0 || end->tv_nsec>=1000000000) return EINVAL;
+    LARGE_INTEGER timeout={0};
+    if(end->tv_sec>=0){
+        LONGLONG epoch=c->clock?0:11644473600LL;
+        LONGLONG ticks=end->tv_sec>MAXLONGLONG/10000000-epoch-1?MAXLONGLONG:
+            (end->tv_sec+epoch)*10000000+(end->tv_nsec+99)/100;
+        if(c->clock){
+            LARGE_INTEGER now,hz;
+            if(NtQueryPerformanceCounter(&now,&hz)<0 || hz.QuadPart<=0) return EIO;
+            LONGLONG elapsed=now.QuadPart/hz.QuadPart*10000000+
+                now.QuadPart%hz.QuadPart*10000000/hz.QuadPart;
+            timeout.QuadPart=ticks>elapsed?elapsed-ticks:0;
+        }else timeout.QuadPart=ticks;
+    }
+    return wait_cond(c,m,&timeout);
+}
+
 
 static ULONG NTAPI init_once(PRTL_RUN_ONCE state,PVOID context,PVOID *result)
 {

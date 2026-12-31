@@ -93,8 +93,14 @@ int getrlimit(int resource,struct rlimit *limit)
     return 0;
 }
 static HANDLE files[FDS];
-enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5, RT_LOCAL=6 };
+enum { RT_REGULAR=1, RT_NULL=2, RT_TCP4=3, RT_TCP6=4, RT_RANDOM=5, RT_LOCAL=6, RT_UDP4=7, RT_UDP6=8 };
 static int object_kind[FDS];
+typedef struct { SRWLOCK lock; LONGLONG timeout[2]; int refs; } Channel;
+static Channel channel_pool[FDS],*channels[FDS];
+int rt_datagram(int fd)
+{
+    return fd>=0 && fd<FDS && (object_kind[fd]==RT_UDP4 || object_kind[fd]==RT_UDP6);
+}
 static int access_flags[FDS]={O_RDONLY,O_WRONLY,O_WRONLY};
 static int descriptor_flags[FDS];
 /* Share conversions across dup aliases, never across unrelated opens.
@@ -158,6 +164,7 @@ int close(int f)
 {
     if(!valid(f)) return fail(EBADF);
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
+    if(channels[f]){--channels[f]->refs;channels[f]=NULL;}
     forget_records(f);
     files[f]=NULL;
     advisory[f].group=0;
@@ -174,7 +181,7 @@ int close(int f)
 }
 static int tcp_fd(int f)
 {
-    return valid(f) && (object_kind[f]==RT_TCP4 || object_kind[f]==RT_TCP6 || object_kind[f]==RT_LOCAL);
+    return valid(f) && (rt_datagram(f) || object_kind[f]==RT_TCP4 || object_kind[f]==RT_TCP6 || object_kind[f]==RT_LOCAL);
 }
 
 /* socketpair uses a duplex pipe. A normal pipe only has one-way ends. */
@@ -215,6 +222,8 @@ int dup2(int fd,int to)
     }
     terminal[to]=terminal[fd];
     object_kind[to]=object_kind[fd];
+    channels[to]=channels[fd];
+    if(channels[to]) ++channels[to]->refs;
     access_flags[to]=access_flags[fd];
     descriptor_flags[to]=0;
     return to;
@@ -1311,15 +1320,44 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
     }
 }
 
-ssize_t read(int f,void *buf,size_t count)
+/* Synchronous NT I/O changes the file object's current offset even when
+   ByteOffset is explicit. Reopen the same object by handle, never by path. */
+static ssize_t positioned(int fd,void *buf,size_t count,off_t offset,int writing)
 {
-    static IO_STATUS_BLOCK io;
-    if(!valid(f)||(terminal[f] && !tty_input(terminal[f]) && terminal[f]!=STREAM_IN) ||
-       (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_WRONLY)) return fail(EBADF);
+    HANDLE original=rt_file(fd),file;
+    if(!original) return -1;
+    if((access_flags[fd]&O_ACCMODE)==(writing?O_RDONLY:O_WRONLY)) return fail(EBADF);
+    if(offset<0) return fail(EINVAL);
     if(!count) return 0;
     if(!buf) return fail(EFAULT);
+    ULONG bytes=(ULONG)min(count,MAXLONG);
+    if(offset>INT64_MAX-bytes) return fail(EOVERFLOW);
+    UNICODE_STRING empty={0};
+    OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.RootDirectory=original,.ObjectName=&empty};
+    IO_STATUS_BLOCK io;
+    NTSTATUS s=NtOpenFile(&file,SYNCHRONIZE|(writing?FILE_WRITE_DATA:FILE_READ_DATA),
+                          &oa,&io,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+                          FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
+    if(s<0) return fail((ULONG)s==0xc00000ba?EISDIR:(ULONG)s==0xc0000022?EACCES:EIO);
+    LARGE_INTEGER pos={.QuadPart=offset};
+    s=writing?NtWriteFile(file,NULL,NULL,NULL,&io,buf,bytes,&pos,NULL):
+              NtReadFile(file,NULL,NULL,NULL,&io,buf,bytes,&pos,NULL);
+    NtClose(file);
+    if(!writing && (ULONG)s==0xc0000011) return 0;
+    return s?fail((ULONG)s==0xc000007f?ENOSPC:EIO):(ssize_t)io.Information;
+}
+ssize_t pread(int f,void *p,size_t n,off_t off){return positioned(f,p,n,off,0);}
+ssize_t pwrite(int f,const void *p,size_t n,off_t off){return positioned(f,(void *)p,n,off,1);}
+
+ssize_t read(int f,void *buf,size_t count)
+{
+    IO_STATUS_BLOCK io;
+    if(!valid(f)||(terminal[f] && !tty_input(terminal[f]) && terminal[f]!=STREAM_IN) ||
+       (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_WRONLY)) return fail(EBADF);
+    if(!count && !rt_datagram(f)) return 0;
+    if(!buf && count) return fail(EFAULT);
     if(rt_is_random(f)) return getrandom(buf,count,0);
-    if(tcp_fd(f)) return tcp_transfer(f,2,buf,count);
+    if(tcp_fd(f)) return rt_socket_transfer(f,2,0,buf,count,NULL);
     if(rt_is_null(f)) return 0;
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
     if(tty_input(terminal[f])) return input?input(buf,count):fail(EBADF);
@@ -1347,13 +1385,13 @@ void rt_no_sigpipe(void){}
 
 ssize_t write(int f,const void *buf,size_t count)
 {
-    static IO_STATUS_BLOCK io;
+    IO_STATUS_BLOCK io;
     if(!valid(f) || terminal[f]==1 || terminal[f]==STREAM_IN ||
        (rt_is_null(f) && (access_flags[f]&O_ACCMODE)==O_RDONLY)) return fail(EBADF);
-    if(!count) return 0;
-    if(!buf) return fail(EFAULT);
+    if(!count && !rt_datagram(f)) return 0;
+    if(!buf && count) return fail(EFAULT);
     if(rt_is_random(f)) return fail(EBADF);
-    if(tcp_fd(f)) return tcp_transfer(f,3,(void *)buf,count);
+    if(tcp_fd(f)) return rt_socket_transfer(f,3,0,(void *)buf,count,NULL);
     if(rt_is_null(f)) return (ssize_t)min(count,MAXLONG);
     if(terminal[f]==STREAM_OUT || terminal[f]==STREAM_ERR) return rt_stream_write(terminal[f]-STREAM_IN,buf,count);
     if(terminal[f]) return output?output(tty_output(terminal[f])-1,buf,count):fail(EBADF);

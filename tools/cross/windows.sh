@@ -22,8 +22,7 @@ link_tool sdk-session "$obj/sdk-session.obj" "$sys/lib/crt0.obj" "$sys/lib/posix
     result=$(cd "$probe"; ../nsh.exe -c './probe.exe')
     printf '%s\n' "$result"
     [[ $(grep -c '^PASS ' <<< "$result") == 7 ]]
-    # Only the test host creates threads. Reuse the SDK object so the
-    # concurrency test exercises the same locks and local data callbacks.
+    # Exercise the SDK locks and TLS callbacks with Win32 threads as well.
     "${cc[@]}" /UNATIVE /Fo"$probe/sync-win.obj" tests/sync-win.c
     "$tools/lld-link.exe" /nologo /subsystem:console /dynamicbase /guard:cf /cetcompat \
         /out:"$probe/sync-test.exe" "$probe/sync-win.obj" "$obj/sync.obj" kernel32.lib ntdll.lib

@@ -208,8 +208,7 @@ impl Drop for Worker {
     }
 }
 
-pub fn tcp_poll(s: &std::net::TcpStream, events: u8) -> i32 {
-    use std::os::windows::io::AsRawSocket;
+pub fn socket_poll(s: &impl std::os::windows::io::AsRawSocket, events: u8) -> i32 {
     #[repr(C)]
     struct PollFd { socket: usize, events: i16, revents: i16 }
     #[link(name = "ws2_32")]
@@ -232,13 +231,95 @@ pub fn tcp_keepalive(stream: &std::net::TcpStream, enabled: bool) -> i32 {
     use std::os::windows::io::AsRawSocket;
     #[link(name = "ws2_32")]
     unsafe extern "system" {
-        fn setsockopt(socket: usize, level: i32, option: i32, value: *const i32, size: i32) -> i32;
+        fn setsockopt(socket: usize, level: i32, option: i32, value: *const u8, size: i32) -> i32;
     }
     let value = i32::from(enabled);
     // SOL_SOCKET, SO_KEEPALIVE. Winsock copies the BOOL during the call.
-    if unsafe { setsockopt(stream.as_raw_socket() as usize, 0xffff, 8, &value, 4) } == 0 {
+    if unsafe { setsockopt(stream.as_raw_socket() as usize, 0xffff, 8, (&raw const value).cast(), 4) } == 0 {
         0
     } else {
         -5
     }
+}
+
+// Create an unbound socket so callers can select options before bind.
+// Only this Win32 host owns SOCKETs. Native programs get a session pipe.
+pub fn udp_socket(family: u8) -> std::io::Result<std::net::UdpSocket> {
+    use std::os::windows::io::FromRawSocket;
+    use std::sync::OnceLock;
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn WSAStartup(version: u16, info: *mut u64) -> i32;
+        fn WSASocketW(af: i32, kind: i32, protocol: i32, info: *const u8, group: u32, flags: u32) -> usize;
+        fn WSAGetLastError() -> i32;
+    }
+    static INIT: OnceLock<i32> = OnceLock::new();
+    let code = *INIT.get_or_init(|| unsafe { WSAStartup(0x202, [0u64; 64].as_mut_ptr()) });
+    if code != 0 { return Err(std::io::Error::from_raw_os_error(code)); }
+    let af = match family { 4 => 2, 6 => 23, _ => return Err(std::io::ErrorKind::InvalidInput.into()) };
+    // WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT
+    let raw = unsafe { WSASocketW(af, 2, 17, std::ptr::null(), 0, 0x81) };
+    if raw == usize::MAX {
+        return Err(std::io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
+    }
+    let socket = unsafe { std::net::UdpSocket::from_raw_socket(raw as _) };
+    socket.set_nonblocking(true)?;
+    Ok(socket)
+}
+
+pub fn udp_bind(socket: &std::net::UdpSocket, addr: std::net::SocketAddr) -> std::io::Result<()> {
+    use std::os::windows::io::AsRawSocket;
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn bind(fd: usize, addr: *const u8, size: i32) -> i32;
+        fn WSAGetLastError() -> i32;
+    }
+    // Keep explicit listeners on loopback. Validate in the host, even if a
+    // caller bypasses the Native socket API and writes its own frames.
+    if !addr.ip().is_loopback() { return Err(std::io::ErrorKind::PermissionDenied.into()); }
+    let mut buf = [0u8; 28];
+    buf[2..4].copy_from_slice(&addr.port().to_be_bytes());
+    let size = match addr.ip() {
+        std::net::IpAddr::V4(v) => { buf[0] = 2; buf[4..8].copy_from_slice(&v.octets()); 16 }
+        std::net::IpAddr::V6(v) => { buf[0] = 23; buf[8..24].copy_from_slice(&v.octets()); 28 }
+    };
+    if unsafe { bind(socket.as_raw_socket() as usize, buf.as_ptr(), size) } != 0 {
+        return Err(std::io::Error::from_raw_os_error(unsafe { WSAGetLastError() }));
+    }
+    Ok(())
+}
+
+pub fn socket_option(socket: &impl std::os::windows::io::AsRawSocket, req: &[u8; 32], out: &mut [u8]) -> i32 {
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn getsockopt(fd: usize, level: i32, opt: i32, value: *mut u8, size: *mut i32) -> i32;
+        fn setsockopt(fd: usize, level: i32, opt: i32, value: *const u8, size: i32) -> i32;
+    }
+    let fd = socket.as_raw_socket() as usize;
+    let level = u16::from_le_bytes([req[4], req[5]]) as i32;
+    let opt = u16::from_le_bytes([req[6], req[7]]) as i32;
+    let size = match (level, opt) {
+        (0xffff, 4 | 8 | 32 | 128 | 4097 | 4098) | (6, 1) => 4,
+        (0, 3 | 4 | 9..=11) | (41, 4 | 9..=11 | 27) => 4,
+        (0, 12 | 13) if req[0] == 34 => 8,
+        (41, 12 | 13) if req[0] == 34 => 20,
+        _ => return -129,
+    };
+    let n = u16::from_le_bytes([req[2], req[3]]) as i32;
+    if req[0] == 34 && n == 4 + size {
+        if unsafe { setsockopt(fd, level, opt, req[8..].as_ptr(), size) } == 0 { 0 } else { -22 }
+    } else if req[0] == 35 && n == 4 {
+        let mut len = 4;
+        let value = &mut out[..4];
+        value.fill(0);
+        if unsafe { getsockopt(fd, level, opt, value.as_mut_ptr(), &mut len) } != 0 || !(1..=4).contains(&len) {
+            return -22;
+        }
+        // Winsock BOOL permits any nonzero representation.
+        if matches!((level,opt), (0xffff,4 | 8 | 32) | (6,1) | (0,11) | (41,11 | 27)) {
+            let enabled = value.iter().any(|v| *v != 0);
+            value.copy_from_slice(&i32::from(enabled).to_le_bytes());
+        }
+        4
+    } else { -22 }
 }

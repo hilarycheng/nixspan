@@ -57,12 +57,28 @@ pub fn test() -> i32 {
         SOCK_STREAM as usize,
         SOL_SOCKET as usize,
         MSG_NOSIGNAL as usize,
+        size_of::<pthread_attr_t>(),
+        size_of::<pthread_condattr_t>(),
+        size_of::<timeval>(),
+        size_of::<linger>(),
+        size_of::<ip_mreq>(),
+        size_of::<ipv6_mreq>(),
+        offset_of!(ipv6_mreq, ipv6mr_interface),
+        MSG_PEEK as usize,
+        IP_ADD_MEMBERSHIP as usize,
+        IPV6_DROP_MEMBERSHIP as usize,
+        SO_RCVTIMEO as usize,
+        SO_SNDTIMEO as usize,
+        SO_LINGER as usize,
+        FIONBIO as usize,
+        FIOCLEX as usize,
     ];
     check!(unsafe { check_posix_layout(fields.as_ptr(), fields.len()) } == 0);
     check!(native::output(b"PASS POSIX C layout and constants\n"));
     check!(filesystem() == 0);
     check!(signals() == 0);
     check!(sync() == 0);
+    check!(threads() == 0);
     network()
 }
 
@@ -89,6 +105,16 @@ fn filesystem() -> i32 {
         check!(writev(file, iov.as_ptr(), 2) == 6 && lseek(file, 0, SEEK_SET) == 0);
         bytes.write_bytes(0, 6);
         check!(readv(file, iov.as_ptr(), 2) == 6 && &pieces == b"abcdef");
+        let alias = dup(file);
+        check!(alias >= 0);
+        check!(pwrite(alias, b"xy".as_ptr().cast(), 2, 1) == 2);
+        check!(pread(file, bytes.cast(), 6, 0) == 6 && &pieces == b"axydef");
+        check!(pread(file, bytes.cast(), 1, 7) == 0);
+        check!(pwrite(file, bytes.cast(), 1, -1) == -1 && *_errno() == EINVAL);
+        check!(lseek(alias, 0, SEEK_CUR) == 6 && close(alias) == 0);
+        check!(native::output(
+            b"PASS pread/pwrite, EOF and shared offset\n"
+        ));
         check!(ftruncate(file, 3) == 0 && close(file) == 0);
         let mut info = stat::default();
         check!(fstatat(dir, path, &raw mut info, AT_SYMLINK_NOFOLLOW) == 0 && info.st_size == 3);
@@ -223,6 +249,25 @@ fn network() -> i32 {
         let ipv4 = &*(*result).ai_addr.cast::<sockaddr_in>();
         check!(ntohs(ipv4.sin_port) == 80 && ntohl(ipv4.sin_addr.s_addr) == INADDR_LOOPBACK);
         freeaddrinfo(result);
+        let udp = addrinfo {
+            ai_socktype: SOCK_DGRAM,
+            ai_protocol: IPPROTO_UDP,
+            ..hints
+        };
+        check!(
+            getaddrinfo(
+                c"127.0.0.1".as_ptr(),
+                c"53".as_ptr(),
+                &raw const udp,
+                &raw mut result
+            ) == 0
+        );
+        check!(
+            !result.is_null()
+                && (*result).ai_socktype == SOCK_DGRAM
+                && (*result).ai_protocol == IPPROTO_UDP
+        );
+        freeaddrinfo(result);
         let mut pair = [-1; 2];
         check!(socketpair(AF_UNIX, SOCK_STREAM, 0, pair.as_mut_ptr()) == 0);
         let mut kind = 0i32;
@@ -273,10 +318,109 @@ fn network() -> i32 {
                 && capacity as usize == size_of::<sa_family_t>()
         );
         check!(close(pair[0]) == 0 && close(pair[1]) == 0);
-        check!(socket(AF_INET, SOCK_DGRAM, 0) == -1 && *_errno() == ENOTSUP);
+        check!(socket(AF_INET, SOCK_DGRAM, 0) == -1 && *_errno() == EAGAIN);
     }
     check!(native::output(
         b"PASS IPv4/IPv6, address lookup and local socketpair\n"
+    ));
+    0
+}
+
+static RUNNING: AtomicI32 = AtomicI32::new(0);
+static FINISHED: AtomicI32 = AtomicI32::new(0);
+static CLEANED: AtomicI32 = AtomicI32::new(0);
+extern "C" fn cleaned(_: *mut c_void) {
+    CLEANED.fetch_add(1, Relaxed);
+}
+extern "C" fn worker(arg: *mut c_void) -> *mut c_void {
+    unsafe {
+        *_errno() = EBADF;
+        let key = arg as usize as pthread_key_t;
+        let id = pthread_self();
+        if pthread_setspecific(key, id) != 0 || pthread_getspecific(key) != id {
+            return null_mut();
+        }
+        RUNNING.fetch_add(1, Relaxed);
+        // Require eight live threads, even when the scheduler runs one at a time.
+        for _ in 0..5000 {
+            if RUNNING.load(Relaxed) == 8 {
+                break;
+            }
+            nanosleep(
+                &timespec {
+                    tv_sec: 0,
+                    tv_nsec: 1000000,
+                },
+                null_mut(),
+            );
+        }
+        if RUNNING.load(Relaxed) != 8 {
+            return null_mut();
+        }
+        let mut v = alloc::vec::Vec::new();
+        for i in 0..1024 {
+            v.push(i);
+        }
+        sched_yield();
+        if *_errno() != EBADF || v[1023] != 1023 {
+            return null_mut();
+        }
+        FINISHED.fetch_add(1, Relaxed);
+        id
+    }
+}
+fn threads() -> i32 {
+    unsafe {
+        let mut attr = pthread_attr_t::default();
+        check!(pthread_attr_init(&raw mut attr) == 0);
+        check!(pthread_attr_setstacksize(&raw mut attr, 1) == EINVAL);
+        check!(pthread_attr_setstacksize(&raw mut attr, 2 * 1024 * 1024) == 0);
+        let mut key = 0;
+        check!(pthread_key_create(&raw mut key, Some(cleaned)) == 0);
+        let mut ids = [null_mut(); 8];
+        *_errno() = EINVAL;
+        for id in &mut ids {
+            check!(pthread_create(id, &raw const attr, worker, key as usize as *mut c_void) == 0);
+        }
+        check!(pthread_attr_destroy(&raw mut attr) == 0);
+        check!(pthread_detach(ids[0]) == 0);
+        for id in &ids[1..] {
+            let mut result = null_mut();
+            check!(pthread_join(*id, &raw mut result) == 0 && result == *id);
+        }
+        check!(*_errno() == EINVAL && pthread_getspecific(key).is_null());
+        for _ in 0..1000 {
+            if CLEANED.load(Relaxed) == 8 {
+                break;
+            }
+            nanosleep(
+                &timespec {
+                    tv_sec: 0,
+                    tv_nsec: 1000000,
+                },
+                null_mut(),
+            );
+        }
+        check!(FINISHED.load(Relaxed) == 8 && CLEANED.load(Relaxed) == 8);
+        check!(pthread_key_delete(key) == 0);
+        for clock in [CLOCK_MONOTONIC, CLOCK_REALTIME] {
+            let mut a = 0;
+            let mut cond = PTHREAD_COND_INITIALIZER;
+            let mut m = PTHREAD_MUTEX_INITIALIZER;
+            check!(pthread_condattr_init(&raw mut a) == 0);
+            check!(pthread_condattr_setclock(&raw mut a, clock) == 0);
+            check!(pthread_cond_init(&raw mut cond, &raw const a) == 0);
+            check!(pthread_condattr_destroy(&raw mut a) == 0);
+            let mut now = timespec::default();
+            check!(clock_gettime(clock, &raw mut now) == 0);
+            check!(pthread_mutex_lock(&raw mut m) == 0);
+            check!(pthread_cond_timedwait(&raw mut cond, &raw mut m, &raw const now) == ETIMEDOUT);
+            check!(pthread_mutex_unlock(&raw mut m) == 0);
+            check!(pthread_cond_destroy(&raw mut cond) == 0);
+        }
+    }
+    check!(native::output(
+        b"PASS Native threads, join, detach, errno, TLS cleanup and timed waits\n"
     ));
     0
 }

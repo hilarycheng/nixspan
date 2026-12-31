@@ -100,11 +100,12 @@ int getaddrinfo(const char *name,const char *service,const struct addrinfo *h,st
     if((!name && !service) || (name && !*name)) return EAI_NONAME;
     if(h->ai_flags&~(AI_PASSIVE|AI_CANONNAME|AI_NUMERICHOST|AI_NUMERICSERV)) return EAI_BADFLAGS;
     if(h->ai_family && h->ai_family!=AF_INET && h->ai_family!=AF_INET6) return EAI_FAMILY;
-    if((h->ai_socktype && h->ai_socktype!=SOCK_STREAM) ||
-       (h->ai_protocol && h->ai_protocol!=IPPROTO_TCP)) return EAI_SOCKTYPE;
+    int udp=h->ai_socktype==SOCK_DGRAM || h->ai_protocol==IPPROTO_UDP;
+    if((h->ai_socktype && h->ai_socktype!=(udp?SOCK_DGRAM:SOCK_STREAM)) ||
+       (h->ai_protocol && h->ai_protocol!=(udp?IPPROTO_UDP:IPPROTO_TCP))) return EAI_SOCKTYPE;
     int port=service_port(service);
     if(port<0 && !(h->ai_flags&AI_NUMERICSERV)){
-        struct servent *service_entry=getservbyname(service,"tcp");
+        struct servent *service_entry=getservbyname(service,udp?"udp":"tcp");
         if(service_entry) port=ntohs((uint16_t)service_entry->s_port);
     }
     if(port<0) return EAI_SERVICE;
@@ -131,8 +132,8 @@ int getaddrinfo(const char *name,const char *service,const struct addrinfo *h,st
         *tail=a;
         tail=&a->ai_next;
         a->ai_family=family;
-        a->ai_protocol=IPPROTO_TCP;
-        a->ai_socktype=SOCK_STREAM;
+        a->ai_protocol=udp?IPPROTO_UDP:IPPROTO_TCP;
+        a->ai_socktype=udp?SOCK_DGRAM:SOCK_STREAM;
         a->ai_addr=(struct sockaddr *)(a+1);
         if(family==AF_INET){
             struct sockaddr_in *v=(void *)a->ai_addr;

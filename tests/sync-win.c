@@ -1,5 +1,4 @@
-/* A Win32 host harness can supply threads without exposing thread creation
-   to the single-threaded Native SDK. Link the exact SDK synchronization object. */
+/* Exercise the Native synchronization object under a Win32 test host. */
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif

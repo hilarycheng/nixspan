@@ -32,6 +32,7 @@ macro_rules! check {
 }
 
 mod posix;
+mod session;
 
 // Force real code generation for stack probing and compiler arithmetic
 // intrinsics. Constant folding would otherwise hide missing linker inputs.
@@ -47,7 +48,11 @@ fn intrinsics() -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn main(argc: c_int, _: *const *const c_char) -> c_int {
+pub extern "C" fn main(argc: c_int, argv: *const *const c_char) -> c_int {
+    if argc == 3 {
+        let port = unsafe { core::ffi::CStr::from_ptr(*argv.add(2)) };
+        return session::run(port.to_str().unwrap().parse().unwrap());
+    }
     if argc == 2 {
         check!(native::output(b"PASS child\n"));
         return 37;

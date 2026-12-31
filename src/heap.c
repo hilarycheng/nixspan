@@ -8,9 +8,9 @@ NTSYSAPI PVOID NTAPI RtlReAllocateHeap(PVOID,ULONG,PVOID,SIZE_T);
 NTSYSAPI BOOLEAN NTAPI RtlFreeHeap(PVOID,ULONG,PVOID);
 
 static PVOID heap;
-static size_t live;
+static LONG64 live;
 
-size_t rt_heap_live(void){return live;}
+size_t rt_heap_live(void){return (size_t)InterlockedCompareExchange64(&live,0,0);}
 
 static void *allocate(size_t n,ULONG flags)
 {
@@ -18,7 +18,7 @@ static void *allocate(size_t n,ULONG flags)
         if(!heap) heap=RtlCreateHeap(HEAP_GROWABLE,NULL,0,0,NULL,NULL);
         void *p=heap?RtlAllocateHeap(heap,flags,n?n:1):NULL;
         if(p){
-            ++live;
+            InterlockedIncrement64(&live);
             return p;
         }
     }
@@ -39,7 +39,7 @@ void *calloc(size_t count,size_t size)
 
 void free(void *p)
 {
-    if(p && RtlFreeHeap(heap,0,p)) --live;
+    if(p && RtlFreeHeap(heap,0,p)) InterlockedDecrement64(&live);
 }
 
 void *realloc(void *p,size_t n)

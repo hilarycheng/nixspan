@@ -1,5 +1,6 @@
 #include "internal.h"
 #include <sys/ioctl.h>
+#include <fcntl.h>
 #include <stdarg.h>
 #include <termios.h>
 #include <string.h>
@@ -533,6 +534,15 @@ static int available_bytes(int *out)
 
 int ioctl(int fd,unsigned long request,...)
 {
+    if(request==FIOCLEX) return fcntl(fd,F_SETFD,FD_CLOEXEC);
+    if(request==FIONBIO){
+        va_list args;
+        va_start(args,request);
+        const int *enabled=va_arg(args,const int *);
+        va_end(args);
+        if(!enabled) return fail(EFAULT);
+        return fcntl(fd,F_SETFL,*enabled?O_NONBLOCK:0);
+    }
     if(!isatty(fd)) return -1;
     if(request!=TIOCGWINSZ && request!=FIONREAD) return fail(ENOTTY);
     va_list args;

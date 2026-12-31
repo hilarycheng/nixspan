@@ -1,7 +1,22 @@
 #pragma once
-/* Opt-in synchronization for libraries hosted by the single-threaded SDK.
-   Thread creation is unavailable. Keep these bindings separate from a
-   language runtime's private pthread emulation. */
+/* Opt-in Native threads. Process state and descriptor table changes still
+   require external serialization. Join workers before fork. */
+#include <stddef.h>
+struct timespec;
+#define pthread_attr_t nx_pthread_attr_t
+typedef struct { size_t stack; } pthread_attr_t;
+#define PTHREAD_STACK_MIN 65536
+#define PTHREAD_MUTEX_NORMAL 0
+#define pthread_attr_init nx_pthread_attr_init
+#define pthread_attr_destroy nx_pthread_attr_destroy
+#define pthread_attr_setstacksize nx_pthread_attr_setstacksize
+#define pthread_create nx_pthread_create
+#define pthread_join nx_pthread_join
+#define pthread_detach nx_pthread_detach
+#define pthread_condattr_init nx_pthread_condattr_init
+#define pthread_condattr_destroy nx_pthread_condattr_destroy
+#define pthread_condattr_setclock nx_pthread_condattr_setclock
+#define pthread_cond_timedwait nx_pthread_cond_timedwait
 #define pthread_t nx_pthread_t
 #define pthread_mutex_t nx_pthread_mutex_t
 #define pthread_cond_t nx_pthread_cond_t
@@ -11,13 +26,13 @@
 #define pthread_condattr_t nx_pthread_condattr_t
 typedef void *pthread_t;
 typedef struct { void *state; void *owner; } pthread_mutex_t;
-typedef struct { void *state; } pthread_cond_t;
+typedef struct { void *state; int clock; } pthread_cond_t;
 typedef struct { void *state; } pthread_once_t;
 typedef unsigned int pthread_key_t;
 typedef int pthread_mutexattr_t;
 typedef int pthread_condattr_t;
 #define PTHREAD_MUTEX_INITIALIZER {0,0}
-#define PTHREAD_COND_INITIALIZER {0}
+#define PTHREAD_COND_INITIALIZER {0,0}
 #define PTHREAD_ONCE_INIT {0}
 #define PTHREAD_MUTEX_ERRORCHECK 1
 
@@ -42,6 +57,17 @@ typedef int pthread_condattr_t;
 #define pthread_getspecific nx_pthread_getspecific
 #define pthread_setspecific nx_pthread_setspecific
 
+int pthread_attr_init(pthread_attr_t *);
+int pthread_attr_destroy(pthread_attr_t *);
+int pthread_attr_setstacksize(pthread_attr_t *,size_t);
+int pthread_create(pthread_t *,const pthread_attr_t *,void *(*)(void *),void *);
+int pthread_join(pthread_t,void **);
+int pthread_detach(pthread_t);
+int pthread_condattr_init(pthread_condattr_t *);
+int pthread_condattr_destroy(pthread_condattr_t *);
+int pthread_condattr_setclock(pthread_condattr_t *,int);
+int pthread_cond_timedwait(pthread_cond_t *,pthread_mutex_t *,const struct timespec *);
+int sched_yield(void);
 pthread_t pthread_self(void);
 int pthread_equal(pthread_t,pthread_t);
 int pthread_mutexattr_init(pthread_mutexattr_t *);

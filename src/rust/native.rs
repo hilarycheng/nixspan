@@ -1,4 +1,4 @@
-//! Minimal Rust bindings for single-threaded Nixspan Native images on Windows x64.
+//! Minimal Rust bindings for Nixspan Native images on Windows x64.
 use alloc::{ffi::CString, vec::Vec};
 use core::{
     alloc::{GlobalAlloc, Layout},

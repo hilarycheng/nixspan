@@ -87,3 +87,15 @@ ssize_t send(int,const void *,size_t,int);
 ssize_t recv(int,void *,size_t,int);
 ssize_t sendmsg(int,const struct msghdr *,int);
 ssize_t recvmsg(int,struct msghdr *,int);
+
+#define MSG_PEEK 2
+#define MSG_TRUNC 32
+#define SO_BROADCAST 32
+#define SO_LINGER 128
+#define SO_SNDBUF 4097
+#define SO_RCVBUF 4098
+#define SO_SNDTIMEO 4101
+#define SO_RCVTIMEO 4102
+struct linger { int l_onoff,l_linger; };
+ssize_t sendto(int,const void *,size_t,int,const struct sockaddr *,socklen_t);
+ssize_t recvfrom(int,void *,size_t,int,struct sockaddr *,socklen_t *);

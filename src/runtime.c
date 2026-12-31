@@ -18,7 +18,7 @@ __declspec(dllimport) __declspec(noreturn) void NTAPI RtlExitUserProcess(NTSTATU
 typedef struct { LONG code; PVOID peb; ULONG_PTR mask; LONG priority; ULONG_PTR id,ppid; } Id;
 static Id who(HANDLE h)
 {
-    static Id x;
+    Id x;
     if(NtQueryInformationProcess(h,ProcessBasicInformation,&x,sizeof(x),NULL)<0) _exit(110);
     return x;
 }
@@ -26,7 +26,9 @@ static Id who(HANDLE h)
 int *__cdecl _errno(void)
 {
     static int value;
-    return &value;
+    extern int *rt_thread_errno(void);
+    int *local=rt_thread_errno();
+    return local?local:&value;
 }
 
 pid_t getpid(void){return (pid_t)who(SELF).id;}
@@ -368,6 +370,8 @@ pid_t rt_record(int slot,NativeProcessInfo *v)
 }
 static pid_t clone_process(int jobs)
 {
+    extern int rt_has_threads(void);
+    if(rt_has_threads()) return fail(EAGAIN);
     static NativeProcessInfo v;
     Control control={0};
     HANDLE receivers[2]={NULL,NULL};

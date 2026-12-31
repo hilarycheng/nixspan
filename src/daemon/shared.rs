@@ -2,6 +2,7 @@
 #[allow(unsafe_code)]
 mod bridge;
 mod tcp;
+mod udp;
 mod local;
 mod pane;
 use bridge::{Host, Pipe, Worker};

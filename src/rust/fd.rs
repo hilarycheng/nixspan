@@ -101,7 +101,7 @@ mod backend {
     use nixspan_native_libc as abi;
 
     fn error() -> Error {
-        // SAFETY: Nixspan's error slot is live for this single-threaded image.
+        // SAFETY: The error slot belongs to the calling Native thread.
         match unsafe { *abi::_errno() } {
             abi::EINTR => Error::Interrupted,
             abi::EBADF => Error::BadFd,

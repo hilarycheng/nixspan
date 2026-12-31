@@ -5,6 +5,9 @@ source tools/cross/windows.sh
 "${cc[@]}" "${sdk[@]}" /Fo"$obj/rust-layout.obj" tests/rust-abi/layout.c
 MSYS2_ARG_CONV_EXCL= NIXSPAN_LIBDIR="$PWD/$sys/lib" NIXSPAN_CLANG="$tools/clang.exe" \
     bash tools/cross/nixspan-cc -Os -c tests/rust-abi/posix-layout.c -o "$obj/posix-layout.obj"
+source tools/package-runtime.sh pool-only
+source tools/utility-shells.sh
+utility_shells
 for target in x86_64-unknown-nixspan x86_64-pc-windows-msvc; do
     (
         echo "Checking $target"
@@ -15,6 +18,7 @@ for target in x86_64-unknown-nixspan x86_64-pc-windows-msvc; do
             build/rust-abi/x86_64-pc-windows-msvc/libcompiler_builtins.rlib "$sys/lib/posix.lib" "$sys/lib/jump.lib"
         result=$(cd "$native"; ../nsh.exe -c './probe.exe') || { printf '%s\n' "$result"; exit 1; }
         printf '%s\n' "$result"
-        [[ $(grep -c '^PASS ' <<< "$result") == 10 && ! -e $native/abi.tmp ]]
+        [[ $(grep -c '^PASS ' <<< "$result") == 12 && ! -e $native/abi.tmp ]]
     )
+    source tests/rust-abi/session.sh
 done

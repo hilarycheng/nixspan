@@ -1,13 +1,18 @@
 """Check the packaged Fish command table without launching a network client."""
 from argparse import ArgumentParser
+import os
 from pathlib import Path
 from shutil import copyfile
 from subprocess import run
+import sys
 from tempfile import TemporaryDirectory
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools/cross'))
+from pair import verify
 
 
 CHECK = """
-string match -qr '^/[a-z]/.*/\u9999\u6e2f clients$' -- (pwd); or exit 10
+string match -qr '^/tmp/\u9999\u6e2f clients$' -- (pwd); or exit 10
 set -gx PATH (pwd) /bin
 set entries /bin/*
 for name in nc telnet
@@ -27,29 +32,47 @@ exit 37
 
 
 def check(args):
-    with TemporaryDirectory(dir=args.shell.resolve().parent) as scratch:
+    if os.name == 'nt':
+        sys.path.insert(0, str(Path(__file__).resolve().parent / 'lifecycle'))
+        from offline import wait_for_pool
+    installation = args.shell.resolve(strict=True).parents[1]
+    if args.shell.resolve() != installation / 'bin/fish.exe':
+        raise ValueError('Use bin/fish.exe in a disposable installation')
+    with TemporaryDirectory(dir=installation.parent, prefix='pooltest-lookup-') as scratch:
         base = Path(scratch)
-        cwd = base / '\u9999\u6e2f clients'
-        native = base / 'utils'
+        cwd = base / 'tmp/\u9999\u6e2f clients'
+        native = base / 'bin'
         ports = base / 'ports'
-        for directory in (cwd, native, ports):
-            directory.mkdir()
-        shell = copyfile(args.shell, base / 'fish.exe')
+        for directory in (cwd, native, ports, base / 'home', base / 'etc/fish', base / 'usr/share/fish'):
+            directory.mkdir(parents=True)
+        for name in ('bin/fish.exe', 'bin/fish.nx.dll', 'bin/nxworker.exe', 'bin/nxpool.exe',
+                     'etc/fstab', 'etc/nixspan.conf', 'etc/fish/precreate.fish'):
+            copyfile(installation / name, base / name)
+        shell = native / 'fish.exe'
+        verify(shell, native / 'fish.nx.dll')
         for name in ('nc', 'telnet'):
             # These conflicts must never supply a missing hosted program.
-            for dest in (cwd / name, cwd / f'{name}.exe', native / f'{name}.exe'):
+            for dest in (cwd / name, cwd / f'{name}.exe'):
                 copyfile(args.stage / f'{name}.exe', dest)
         command = ([args.wine] if args.wine else []) + [str(shell), '-N', '-P', '-c', CHECK]
         for names in ((), ('nc',), ('telnet',), ('nc', 'telnet')):
+            files = []
             for name in names:
-                file = f'{name}.exe'
-                copyfile(args.stage / file, ports / file)
-            result = run([*command, *names], cwd=cwd, timeout=30)
-            for name in names:
-                (ports / f'{name}.exe').unlink()
+                files.append(copyfile(args.stage / (name + '.exe'), ports / (name + '.exe')))
+                for suffix in ('.exe', '.nx.dll'):
+                    leaf = name + suffix
+                    files.append(copyfile(installation / 'bin' / leaf, native / leaf))
+                verify(native / (name + '.exe'), native / (name + '.nx.dll'))
+            try:
+                result = run([*command, *names], cwd=cwd, timeout=30)
+            finally:
+                if os.name == 'nt':
+                    wait_for_pool(base)
+            for path in files:
+                path.unlink()
             if result.returncode != 37:
                 raise RuntimeError(f'Expected clients {names}, Fish returned {result.returncode}')
-    print('PASS hosted client lookup, completion and shadow files in the working directory and /bin')
+    print('PASS hosted client lookup, completion and shadow files in the working directory')
 
 
 if __name__ == '__main__':

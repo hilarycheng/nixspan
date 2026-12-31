@@ -381,6 +381,8 @@ def awk_commands(root):
 
 def network_clients(root):
     sp.run([sys.executable, '-B', HERE / 'clients.py', root], check=True, timeout=300)
+    sp.run([sys.executable, '-B', HERE.parent / 'fish-client-lookup.py',
+            root / 'bin/fish.exe', root / 'ports'], check=True, timeout=300)
 
 
 def stty_commands(root):

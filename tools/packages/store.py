@@ -64,7 +64,7 @@ class Repository:
         self.owners = {}
         self.images = {}
 
-    def add(self, name, version, description, license_id, files, depends=(), provides=()):
+    def add(self, name, version, description, license_id, files, depends=(), provides=(), *, replaces=(), conflicts=()):
         if not re.fullmatch('[a-z0-9][-a-z0-9+.]*', name) or name in self.records:
             raise ValueError(name)
         if not re.fullmatch(r'[a-zA-Z0-9_.+]+-[0-9]+', version):
@@ -93,7 +93,9 @@ class Repository:
                  f'pkgdesc = {description}', f'builddate = {EPOCH}', 'packager = Nixspan',
                  f'size = {size}', f'arch = {ARCH}', f'license = {license_id}']
         lines.extend(f'depend = {dep}' for dep in depends)
-        lines.extend(f'provides = {alias}' for alias in provides)
+        relations = {'provides': provides, 'replaces': replaces, 'conflict': conflicts}
+        for field, values in relations.items():
+            lines.extend(f'{field} = {value}' for value in values)
         with archive(package) as tar:
             put(tar, '.PKGINFO', ('\n'.join(lines) + '\n').encode())
             for directory in sorted(dirs - BASE_DIRS):
@@ -108,8 +110,9 @@ class Repository:
                       LICENSE=license_id, ARCH=ARCH, BUILDDATE=EPOCH, PACKAGER='Nixspan')
         if depends:
             fields['DEPENDS'] = '\n'.join(depends)
-        if provides:
-            fields['PROVIDES'] = '\n'.join(provides)
+        for field, values in relations.items():
+            if values:
+                fields['CONFLICTS' if field == 'conflict' else field.upper()] = '\n'.join(values)
         self.records[name] = fields
         return package
 

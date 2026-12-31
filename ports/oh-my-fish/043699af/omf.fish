@@ -1,7 +1,7 @@
 # Loaded on first use of the CLI. Keep the upstream parser, index, Git
 # transport and theme loader. Only user packages can change outside pacman.
 source $OMF_PATH/pkg/omf/functions/omf.fish
-for name in omf.packages.install omf.packages.remove omf.cli.update omf.theme.set omf.index.update
+for name in omf.packages.install omf.packages.remove omf.cli.update omf.theme.set
     functions -q __nx_$name
     or functions --copy $name __nx_$name
 end
@@ -72,13 +72,6 @@ function omf.cli.channel
         return 1
     end
     echo pacman
-end
-
-# This command reads both the packaged and personal repository lists.
-# Use Native gawk here without changing the user's awk or cwd sandbox.
-function omf.index.update
-    set -lx PATH /usr/libexec/omf $PATH
-    __nx_omf.index.update $argv
 end
 
 # One absolute path per package can exceed the Windows command line

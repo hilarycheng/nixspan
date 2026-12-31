@@ -71,6 +71,17 @@ def exercise(root, project, jdk, maven, version, shell, home):
     print('PASS Maven', version, shell, home, flush=True)
 
 
+def bash_drive_paths(root, project, jdk):
+    java = jdk / 'bin/java.exe'
+    for path in (str(java), java.as_posix()):
+        quoted = "'" + path.replace("'", "'\\''") + "'"
+        result = sp.run([root / 'bin/bash.exe', '-c', quoted + ' -version'], cwd=project,
+                        env=env_for(root, project), input=b'', capture_output=True, timeout=30)
+        if result.returncode or b'version "21' not in result.stderr:
+            raise RuntimeError((path, result.returncode, result.stderr[-500:]))
+        print('PASS Bash Windows executable path', path, flush=True)
+
+
 def main(root):
     if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
         sys.exit('Expected a disposable installation')
@@ -81,6 +92,7 @@ def main(root):
         (jdk / 'bin' / name).resolve(strict=True)
     with TemporaryDirectory(dir=root / 'tmp', prefix='Hello World ') as tmp:
         project = Path(tmp)
+        bash_drive_paths(root, project, jdk)
         (project / 'pom.xml').write_text(POM, encoding='ascii')
         source = project / 'src/main/java'
         source.mkdir(parents=True)

@@ -63,7 +63,7 @@ An installed theme still loads when its repository becomes unavailable.
 
 The Fish profile registers the installed function paths without interpreting double slashes as local paths.
 The index reader streams filenames to GNU Awk to avoid the Windows command line limit.
-The shell's regular `awk` and its working directory restrictions are unchanged.
+The index reader and the shell use the same GNU Awk implementation.
 
 This portable Fish profile explicitly loads `/home/.config/fish/config.fish`.
 It uses `-N`, so avoid relying on universal variables.
@@ -77,7 +77,7 @@ Back up `home`, `etc/fstab` and `etc/nixspan.conf` before moving to a fresh base
 Restart Bash after installing `bash-completion`.
 The initial `/home/.bashrc` loads completions for interactive sessions.
 Pacman never replaces this personal file. Keep its initialization if you migrate a previous home.
-GNU Awk reads the completion helpers through Nixspan paths. Your usual `awk` command remains unchanged.
+GNU Awk reads the completion helpers through Nixspan paths.
 
 After installing Zsh, open `zsh.cmd` or type `zsh` in Fish or Bash. Use `exit` to return.
 The initial `/home/.zshrc` enables history and completion. Its home prompt reads `nixspan:~%`.
@@ -255,7 +255,9 @@ Its short option stores 1, while the configuration printer recognizes 2 for dela
 Use `ssh -vv -C` to check the negotiated algorithms on an actual connection.
 The loopback tests check the negotiated algorithm after login and compare the received files byte for byte.
 
-Use `gawk` for GNU extensions including CSV mode. The `awk` package provides One True AWK.
+Run `pacman -S awk` or `pacman -S gawk` to install both commands.
+Both use GNU Awk and support CSV mode. Use `pacman -Syu` to replace the legacy awk package.
+Both commands can access parent directories within mounted paths. Use `--sandbox` to disable redirection and external commands.
 GNU Awk runs as a single process without loadable extensions or shell pipelines.
 
 GNU nano uses the SDK build of wide-character ncurses with built-in terminal descriptions.

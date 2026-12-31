@@ -11,7 +11,7 @@ Implement reusable POSIX behaviour once in the SDK. Keep program-specific change
 
 | Owner | Location and responsibilities |
 | --- | --- |
-| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. See [Awk](ports/awk/20261106/prepare.py), [Bash](ports/bash/5.3.20/build.sh), [Fish](ports/fish/4.9.3/shell.py), [sbase](ports/sbase/0.1/build.sh) and [BusyBox-w32](ports/busybox-w32/FRP-6354-g5f09fb446/build.sh). |
+| Versioned port | `ports/<project>/<version>/` owns the pristine source pin, recipe, adapters and necessary patches. See [GNU Awk](ports/gawk/5.3.2/build.sh), [Bash](ports/bash/5.3.20/build.sh), [Fish](ports/fish/4.9.3/shell.py), [sbase](ports/sbase/0.1/build.sh) and [BusyBox-w32](ports/busybox-w32/FRP-6354-g5f09fb446/build.sh). |
 | Public POSIX SDK | `include/posix/` overlays `include/libc/` and `include/` for the cross compiler. `src/posix/` builds into posix.lib. Shared C functions also live in `src/stream.c`, `src/identity.c` and `src/calendar.c`. The Rust SDK lives in `src/rust/posix/`. |
 | Windows core | `src/core/` owns private NT process declarations and the launcher’s token and image checks. Handle transfer and console transport still span `src/win32-*` and parts of `src/{runtime,fs,io,tty}.c`. Keep these internals out of public headers. |
 | Build host | `tools/cross/` contains the compiler driver, bootstrap, Unicode generator, import definition and sysroot export. Make and Patch in `tools/host/make-patch.sh` serve multiple ports. |
@@ -25,10 +25,9 @@ Apply explicit patches only to that copy. Keep generated files, build products a
 | --- | --- | --- |
 | Fish 4.9.3 | `shell-sdk` binds Cargo dependencies. `shell-spawn` selects spawn and rejects process replacement. `shell-std` adapts paths, terminal fields and temp directories. | `cargo-windows` bridges OS strings, errno and private directory creation. Keep those primitives, process groups and TTY semantics in the Rust SDK. |
 | Fish fixtures and OMF | `nixspan` adapts no_std components. `common`, `readable` and `stdio` connect test descriptors. `omf-043699af-drive-paths` fixes the package loader. | Reuse descriptor and poll support. Keep fixture wiring and OMF path assembly outside the runtime. |
-| Awk 20261106 | `parse-win64` round-trips integer tokens through intptr_t on LLP64. Only the parser knows this representation. | Share hosted streams, path checks and file policy. |
 | sbase 0.1 | `ls-win64` fixes formatting and comparisons. `ls-metadata` handles individual errors. `ls-color` controls display. `sed-bounds` protects counted copies and growth. `date-format` checks formatting failure. `hostname-short` adds -s. | Share stat errors, terminal detection, checked allocation, strftime and gethostname. Keep each program's response local. |
-| GNU Bash 5.3.20 | Control build with zero Nixspan source patches. Apply only GNU updates 001–020 and select object flags in `rules.mk`. | The SDK supplies envp, signals, descriptors and terminal operations. |
-| BusyBox-w32 FRP-6354 | `nc-input` handles read errors and rejects disabled options. `telnet-console` adapts termios and removes unsupported suspend. `telnet-pipe` drains decoded data into a synchronous pipe before waiting again. `console-size` keeps the ioctl helper available without extra applets. | Share [Telnet constants](include/posix/arpa/telnet.h). This [client build](tests/README.md#cross-build-the-network-clients) uses the upstream Windows socket layer. |
+| GNU Bash 5.3.20 | Apply GNU updates 001–020. The local `drive-root` patch handles absolute drive paths and requires an exact approval. | The SDK supplies envp, signals, descriptors and terminal operations. |
+| Nixspan network clients | [nc](src/core/nc.c) and [telnet](src/core/telnet.c) have separate client-only entry points. | Both share the [TCP implementation](src/core/client-tcp.h) and [build checks](tools/network-clients.sh). |
 
 ## Packaging
 
@@ -158,14 +157,15 @@ Windows clients retain the account's Windows file permissions. Native path confi
 Use shell redirection for Unix paths. This package supplies a fixed client environment and does not forward general Bash exports.
 Unsupported launch requests return status 126. The package supplies no general Win32 executable search.
 
+### GNU Awk
+
+The [GNU Awk recipe](ports/gawk/5.3.2/build.sh) builds one Native module and launcher.
+The gawk package provides both commands and replaces the old awk package.
+Each command needs its own single-link file pair for loader verification.
+Both pairs use the same bytes and the same Nixspan filesystem rules.
+
 ### Hosted console ports
 
-The [Awk recipe](tests/README.md#one-true-awk) uses the upstream parser and Microsoft CRT streams.
-The shell exposes this port as /bin/awk and passes Unix argv and environment entries unchanged.
-The launcher validates the fixed image beside the shell and limits its job to one process.
-Regular file opens use the [shared filesystem checks](src/fs.c), including link counts before truncation.
-The CRT adapter rejects embedded shell commands. The filesystem layer currently assumes a single-threaded caller.
-The process manifest selects UTF-8 for argv and the environment.
 For attached consoles the launcher selects UTF-8 while a hosted port uses the corresponding input or output.
 Concurrent ports share the setting. The shell restores the previous page on last release if still unchanged.
 This affects other users of the same console during the command. File and pipe bytes are unchanged.
@@ -272,11 +272,11 @@ sponge sync tar tee test tftp time tty
 uudecode uuencode which xargs xinstall yes
 ```
 
-Fish runs [Native sed](tests/README.md#native-sed) and [hosted Awk](tests/README.md#one-true-awk).
+Fish runs [Native sed](tests/README.md#native-sed) and [Native GNU Awk](tests/README.md#gnu-awk).
 Keep xargs in the sbase backlog. Track rg separately.
 Keep system-wide ps and kill distinct from nsh's session-local job controls.
-Fish maps [nc and telnet](tests/README.md#fish-client-lookup) to the two optional BusyBox-w32 console clients.
+Fish maps [nc and telnet](tests/README.md#fish-client-lookup) to the two optional Nixspan console clients.
 Both receive Unix arguments and run with Windows file permissions. They provide no Native socket API.
-Keep server applets disabled.
+Neither client supports listening or remote command execution.
 Keep JDK and Maven setup in the user's own workflow.
 Leave top and htop until last.

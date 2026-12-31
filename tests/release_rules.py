@@ -32,6 +32,11 @@ class Upstream(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 upstream.enforce([('ports/sample.patch', bad)])
 
+    def test_no_separate_awk_port(self):
+        with self.assertRaisesRegex(ValueError, 'GNU gawk'):
+            upstream.enforce([('ports/awk/legacy/build.sh', b'make')])
+        upstream.enforce([('ports/gawk/current/build.sh', b'make')])
+
     def test_disguised_patch(self):
         with TemporaryDirectory() as tmp, chdir(tmp):
             Path('ports').mkdir()
@@ -42,12 +47,31 @@ class Upstream(unittest.TestCase):
     def test_no_embedded_patch_even_with_approval(self):
         for command in (b'sed -i s/old/new/ src/main.c', b'echo code >src/main.rs',
                         b'cat <<EOF >> src/main.cpp', b'git apply hidden.bin',
+                        b'cc -include hidden.h', b'cl /FI"payload.h"', b'cc -imacros payload.h',
+                        b'cc -Wl,--wrap=read', b'cc -Dread(x)=hook(x)',
                         b'Path("src/main.c").write_text("new")',
                         b'file(WRITE "main.c" "code")', b'int main(void) {return 0;}'):
             for name, data in [('ports/build.py', command),
                                ('tools/port.diff', self.source + self.build.replace(b'CFLAGS=-O2', command))]:
                 with self.subTest(command=command, name=name), self.assertRaises(ValueError):
                     upstream.enforce([(name, data)], {upstream.fingerprint(name, data)})
+
+    def test_bash_recipe_does_not_grant_source_approval(self):
+        base = Path('ports/bash/5.3.20')
+        for leaf in ('build.sh', 'rules.mk'):
+            name = (base / leaf).as_posix()
+            data = (ROOT / name).read_bytes()
+            upstream.enforce([(name, data)])
+            with self.assertRaises(ValueError):
+                upstream.enforce([(name, data + b'\ncc -include hidden.h\n')])
+        name = (base / 'drive-root.patch').as_posix()
+        data = (ROOT / name).read_bytes()
+        with self.assertRaisesRegex(ValueError, 'requires verbal approval'):
+            upstream.enforce([(name, data)])
+        key = upstream.fingerprint(name, data)
+        upstream.enforce([(name, data)], {key})
+        with self.assertRaisesRegex(ValueError, 'requires verbal approval'):
+            upstream.enforce([(name, data + b'\n')], {key})
 
     def test_verbal_exception(self):
         with TemporaryDirectory() as tmp, chdir(tmp):
@@ -132,6 +156,44 @@ class Policy(unittest.TestCase):
         for ver in ('2.56.1-3', '2.56.1-2', '2.55.2-4'):
             with self.assertRaises(ValueError):
                 rules.check_packages(old, manifest(ver, 'after'))
+
+    def test_gnu_awk_provider_and_aliases(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            folder = Path('build/gawk')
+            folder.mkdir(parents=True)
+            images = {}
+            for ext in ('.exe', '.nx.dll'):
+                file = folder / ('gawk' + ext)
+                file.write_bytes(ext.encode())
+                for name in ('awk', 'gawk'):
+                    images['bin/' + name + ext] = rules.digest(file)
+            provider = dict(PROVIDES='awk', REPLACES='awk', CONFLICTS='awk')
+            packages = {'gawk': provider}
+            rules.verify_awk(dict(packages=packages, image_sha256=images))
+            for bad in ({}, packages | {'awk': {}}, packages | {'other': dict(PROVIDES='awk=2')},
+                        *({'gawk': provider | {k: ''}} for k in provider)):
+                with self.assertRaises(ValueError):
+                    rules.verify_awk(dict(packages=bad, image_sha256=images))
+            for key in (*images, 'ports/awk.exe'):
+                with self.assertRaises(ValueError):
+                    rules.verify_awk(dict(packages=packages, image_sha256=images | {key: 'old'}))
+
+    def test_network_clients(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            Path('build/clang/ports').mkdir(parents=True)
+            images = {}
+            for name in ('ports/nc.exe', 'ports/telnet.exe'):
+                path = Path('build/clang') / name
+                path.write_bytes(name.encode())
+                images[name] = rules.digest(path)
+            rules.verify_clients(images)
+            for bad in ({}, images | {'ports/nc.exe': 'old'},
+                        images | {'ports/diff.exe': images['ports/telnet.exe']}):
+                with self.assertRaises(ValueError):
+                    rules.verify_clients(bad)
+            path.write_bytes(b'ports/nc.exe')
+            with self.assertRaisesRegex(ValueError, 'Shared client'):
+                rules.verify_clients(images)
 
     def test_pool_replacement(self):
         with TemporaryDirectory() as tmp, chdir(tmp):

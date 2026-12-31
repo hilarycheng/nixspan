@@ -314,7 +314,7 @@ None can appear alongside grep in command completion. The installer excludes all
 It verifies the SHA-256 of a 256 KiB binary stream through two Native cat processes.
 The [installer](../ports/bash/5.3.20/publish.sh) checks the recipe's file list independently from the completion tests.
 It rejects linked executables in both the staged and installed directories before comparing hashes.
-Its optional client file list allows three Native adapters, two BusyBox-w32 images and their license.
+Its optional client file list allows three Native adapters, two Nixspan client images and their license.
 The default file list excludes all six. The [host checks](bash-publish.sh) use disposable fixtures and never start a shell image.
 It skips identical packages. A changed build uses two same-volume directory renames.
 On MSYS2, the build host calls [Directory.Move](https://learn.microsoft.com/en-us/dotnet/api/system.io.directory.move?view=netframework-4.8.1) through Windows PowerShell.
@@ -827,35 +827,18 @@ For `--light`, use the fish-git mode. The test toggles the branch display in a r
 
 ## Cross-build the network clients
 
-The Windows builder runs the [recipe](../ports/busybox-w32/FRP-6354-g5f09fb446/build.sh) with Clang64, Make, Patch and a host C compiler.
-Use the same private build environment as `llvm.cmd packages`.
+Run `llvm.cmd network-clients` on MINI.
+The [recipe](../tools/network-clients.sh) builds separate Nixspan TCP and Telnet executables.
+It checks PE protections and rejects server and command execution imports.
+The [loopback test](lifecycle/clients.py) checks negotiation, Ctrl+C delivery and orderly disconnect.
+Press Ctrl+] and enter `quit` to close a session.
 
-```sh
-bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh clients
-manifest="$PWD/ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256"
-(cd build/clients/stage && sha256sum --strict -c "$manifest")
-```
-
-The pinned [source archive](https://frippery.org/files/busybox/busybox-w32-FRP-6354-g5f09fb446.tgz) stays under `build/clients`.
-The recipe verifies its SHA-256 before extraction and patches a fresh copy.
-The [artifact hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) cover the Windows build.
-The [loopback test](lifecycle/clients.py) checks option negotiation, Ctrl+C delivery and an orderly disconnect.
-At the Telnet escape prompt, type `quit` and press Enter. The single-key `e` command also works.
-It overlays [client options](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.config) on the generated Windows minimal configuration.
-It checks the two applet names, PE protections, stack protector symbols and imports before staging.
-The two programs are independent copies of the same Windows console image. Each uses its executable name to select the client.
-Keep `nc.exe`, `telnet.exe` and `busybox-LICENSE` together under `build/clients/stage`. Avoid hard links.
-The package uses BusyBox-w32's own Windows compatibility code. Building it does not establish Fish or Native socket support.
-
-Windows can report zero write quota while cat waits in a synchronous read.
-The [port patch](../ports/busybox-w32/FRP-6354-g5f09fb446/telnet-pipe.patch) drains each decoded batch before returning to the event loop.
-A slow reader can block this client. A failed pipe write ends the session with an error.
 The [standalone check](telnet-pipe.py) requires Python 3 and a local loopback connection.
 It waits for the banner before closing the socket, checks the exact response and tests an early reader exit.
 Use an isolated Wine prefix on Linux. On Windows omit the Wine option.
 
 ```sh
-nice -n 10 taskset -c 0 python3 -B tests/telnet-pipe.py build/clients/stage/telnet.exe --wine wine64
+nice -n 10 taskset -c 0 python3 -B tests/telnet-pipe.py build/clang/ports/telnet.exe --wine wine64
 ```
 
 The [nc check](nc-loopback.py) verifies a refused connection and a binary exchange on IPv4 loopback.
@@ -864,7 +847,7 @@ Use a regular input file for this check. Wine can reject `PeekNamedPipe` on inhe
 This test checks half-close and redirected output. Use Windows for the shell pipeline checks.
 
 ```sh
-nice -n 10 taskset -c 0 python3 -B tests/nc-loopback.py build/clients/stage/nc.exe --wine wine64
+nice -n 10 taskset -c 0 python3 -B tests/nc-loopback.py build/clang/ports/nc.exe --wine wine64
 ```
 
 ### Fish client lookup
@@ -908,8 +891,7 @@ Wine returned 77 for broker admission. The nc, Telnet, curl and Ctrl+C checks re
 
 Use the current Native SDK to build [GNU Bash](#gnu-bash), including the target probe.
 An older interpreter cannot transfer the client session address.
-Copy the [client artifacts](#cross-build-the-network-clients) into the Windows checkout under `build\clients\stage`.
-Use the [pinned hashes](../ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256) for the Windows build.
+The Bash client build compiles both clients from source.
 Use the system curl installation. The launcher checks the system directory and file owner.
 
 ```powershell
@@ -922,7 +904,7 @@ The [broker checks](client-gates.c) verify the Native image type, packet length 
 The tests also try an unrelated process, a wrong image name and a non-Native adapter.
 These checks require a non-elevated Windows token at medium integrity. Status 77 leaves admission checks unverified.
 The [offline test](bash-client-core.bash) checks command lookup, disabled options, binary file transfers and nested Bash.
-The package keeps the three Native adapters under `bin` and both BusyBox-w32 programs under `ports`.
+The package keeps the three Native adapters under `bin` and both Nixspan clients under `ports`.
 The default `llvm.cmd bash` package lives separately. It still excludes Windows clients.
 
 Use the [SSH test launcher](#packaged-shells-over-ssh) on Linux with the same two environment variables as Fish.
@@ -1087,48 +1069,13 @@ Each session had one Fish process and one conhost at sample time.
 | Lightweight | Nixspan | 8.97 / 9.03 | 2.07 / 2.11 | 15.98 / 16.04 | 3.36 / 3.39 |
 | Lightweight | MSYS2 | 14.60 / 14.61 | 9.77 / 9.78 | 21.60 / 21.61 | 11.11 / 11.13 |
 
-## One True Awk
+## GNU Awk
 
-Use Python 3.12+, Bison (yacc), GNU Make and a C compiler on the Linux build host.
-Run from the checkout root.
-
-```sh
-nice -n 10 taskset -c 0 python3 -B ports/awk/20261106/prepare.py
-```
-
-The [host recipe](../ports/awk/20261106/prepare.py) verifies the pinned 20261106 source archive.
-Use `--offline` to reuse a verified download. The upstream Makefile builds the parser and dispatch table.
-Copy the following files from `build/awk` to the same relative directory on the Windows build host.
-Keep these local build products together with their generated checksum list.
-
-```text
-awk-20261106.tar.gz  awkgram.tab.h  awkgram.tab.c  proctab.c  generated.sha256
-```
-
-Use the same host make and patch packages as sbase. Build Fish and sbase before the integration check.
-
-```powershell
-.\llvm.cmd awk
-if ($LASTEXITCODE) { throw "Awk build failed" }
-.\llvm.cmd awk-check
-if ($LASTEXITCODE) { throw "Awk integration failed" }
-```
-
-The [Windows recipe](../ports/awk/20261106/build.sh) extracts a fresh tree and applies the [LLP64 patch](../ports/awk/20261106/parse-win64.patch).
-It round-trips integer parser tokens through intptr_t because Windows long is 32 bits.
-The [Make adapter](../ports/awk/20261106/nixspan.mk) reuses the upstream object list without executing target generators.
-Only the build uses MSYS2 tools. The executable is a Windows console port using Nixspan and Microsoft CRT.
-The build rejects MSYS2 or Cygwin DLL imports. UTF-8 active code page support is required.
-Run `printf '\u9999\u6e2f 4\n\u9999\u6e2f 7\n' | awk '{sum+=$2} END{print $1,sum}'` in Fish.
-Expect `<U+9999 U+6E2F> 11`. The [PTY tests](fish-terminal.py) also check Git log with the MinGit pager fallback.
-
-The [Fish checks](awk.fish) exercise scripts, variables, Unicode, CSV, long records, pipes and exit status.
-The PTY tests send a Chinese line directly to Awk and check that Enter ends a two-character record.
-Redirected input retains CR, LF and Ctrl+Z as bytes. Console input uses CRT text mode.
-The fixture requires an NTFS hard link. It verifies that failed writes leave the linked file unchanged.
-Data paths use Native cwd confinement, including absolute paths inside the working directory.
-Shell command execution through system or popen is unsupported. No command interpreter runs.
-Numeric formatting uses the C locale. This suite does not certify every Awk or locale feature.
+The [MINI recipe](../ports/gawk/5.3.2/build.sh) builds one Native pair from GNU Awk.
+The release checks install `awk` through pacman and verify that gawk owns both commands.
+The upgrade test rejects leftover console images or a legacy awk package.
+The [shell suite](lifecycle/gawk.py) runs GNU extensions and upstream cases in Fish, Bash and Zsh.
+The [Fish checks](awk.fish) cover Unicode, CSV, binary input, long records, mounted parent paths and hard-link protection.
 
 ## Upstream sbase checks
 

@@ -33,7 +33,12 @@ def serve(listener, name, payload):
 def negotiate(root, directory, shell, listener, action):
     # A closed TCP write side cannot negotiate with a late server.
     # Keep terminal input live until the server gets both DO replies.
-    term = Terminal(root, Path(directory), shell)
+    if shell == 'zsh':
+        Path(directory, '.zshrc').write_bytes(b"PS1='NXCLIENT>'\n")
+        term = Terminal(root, Path(directory), shell, command=[
+            root / 'bin/bash.exe', '-c', 'ZDOTDIR=. zsh -i'], ready=rb'NXCLIENT>')
+    else:
+        term = Terminal(root, Path(directory), shell)
     with term.stack:
         term.send(f'command telnet 127.0.0.1 {listener.getsockname()[1]}')
         with listener.accept()[0] as peer:
@@ -91,11 +96,18 @@ def check(root, shell, name):
         listener.listen(1)
         listener.settimeout(8)
         args = [root / 'bin' / (shell + '.exe'), *(['-N', '-P'] if shell == 'fish' else [])]
+        for option in (['-l', '-e'] if name == 'nc' else ['-a']):
+            refused = subprocess.run([root / 'ports' / (name + '.exe'), option, '23'],
+                                     input=b'', capture_output=True, timeout=5)
+            assert refused.returncode == 1 and b'usage:' in refused.stderr, refused
         if name == 'telnet':
             for action in ('remote close', 'quit', 'e'):
                 negotiate(root, directory, shell, listener, action)
         worker = pool.submit(serve, listener, name, payload)
         cmd = f'command cat data | command {name} 127.0.0.1 {listener.getsockname()[1]}'
+        if shell == "zsh":
+            args = [root / "bin/bash.exe"]
+            cmd = f"zsh -f -c '{cmd}'"
         result = subprocess.run([*args, '-c', cmd],
                                 cwd=directory, env=env, input=b'', capture_output=True, timeout=14)
         assert result.returncode == 0, (shell, name, result.returncode, result.stderr[:240])
@@ -108,6 +120,6 @@ def check(root, shell, name):
 
 
 if __name__ == '__main__':
-    for shell_name in ('fish', 'bash'):
+    for shell_name in ('fish', 'bash', 'zsh'):
         for client in ('nc', 'telnet'):
             check(Path(sys.argv[1]).resolve(), shell_name, client)

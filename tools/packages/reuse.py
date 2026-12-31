@@ -103,7 +103,9 @@ def reuse(source, repo, work, replace, prefix=None, *, abi=None):
             version, revision = record['VERSION'].rsplit('-', 1)
             repo.add(name, f'{version}-{int(revision) + 1}', record['DESC'], record['LICENSE'], files,
                      [abi if item == legacy else item for item in dependencies],
-                     record.get('PROVIDES', '').splitlines())
+                     record.get('PROVIDES', '').splitlines(),
+                     replaces=record.get('REPLACES', '').splitlines(),
+                     conflicts=record.get('CONFLICTS', '').splitlines())
             yield name, files
             continue
         for target, file in files.items():

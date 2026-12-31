@@ -12,6 +12,7 @@ mkdir -p "$cache"
 work=$(mktemp -d "$out/package.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 export LC_ALL=C
+echo "33a97d9e2fa006125ad9fbc670786da162887f4690bacbd7dea274a77e97c0cb  $recipe/upstream.sha256" | sha256sum -c -
 while read -r sum file; do
     if [[ ! -f $cache/$file ]]; then
         case "$file" in
@@ -48,12 +49,7 @@ export CONFIG_SITE=/dev/null
 
 # Nixspan's startup code requires its own environment implementation.
 # Check the linker diagnostic rather than inheriting the cross default.
-cat > "$work/redefine.c" <<'EOF'
-#include <stdlib.h>
-char *getenv(const char *name){return "42";}
-int main(void){exit(!getenv("ABCDE"));}
-EOF
-if "$CC" "$work/redefine.c" -o "$work/redefine.exe" > "$work/link.log" 2>&1 ||
+if "$CC" "$root/tests/bash-getenv-probe.c" -o "$work/redefine.exe" > "$work/link.log" 2>&1 ||
    ! grep -Fq 'duplicate symbol: getenv' "$work/link.log"; then
     cat "$work/link.log" >&2
     exit 1

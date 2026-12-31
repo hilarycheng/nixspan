@@ -89,7 +89,7 @@ slot="$work/clients"
 prepare_clients(){
     prepare "$1"
     mkdir -p "$stage/ports"
-    for file in bin/{nc,telnet,curl}.{exe,nx.dll} ports/{nc.exe,telnet.exe,busybox-LICENSE}; do
+    for file in bin/{nc,telnet,curl}.{exe,nx.dll} ports/{nc.exe,telnet.exe,clients-LICENSE}; do
         printf '%s\n' "$1" > "$stage/$file"
     done
 }

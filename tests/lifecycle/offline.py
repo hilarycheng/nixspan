@@ -159,7 +159,7 @@ def smoke(root):
     run(root, 'pacman -R --noconfirm byobu', b'removing byobu')
     assert not (root / 'bin/byobu').exists() and not (root / 'usr/libexec/byobu/byobu').exists()
     run(root, 'pacman -S --noconfirm oh-my-fish', b'installing oh-my-fish')
-    run(root, 'pacman -Qo /usr/libexec/omf/query.awk', b'owned by oh-my-fish 1.043699af-4')
+    run(root, 'pacman -Qo /usr/libexec/omf/query.awk', b'owned by oh-my-fish 1.043699af-5')
     run(root, 'omf list', b'bobthefish', interactive=True)
     with tempfile.TemporaryDirectory(dir=root / 'home/.config/omf') as folder:
         marker = Path(folder) / 'personal'

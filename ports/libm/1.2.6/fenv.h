@@ -1,5 +1,5 @@
 #pragma once
-#include "fenv-bits.h"
+#include <bits/fenv.h>
 
 /* Only the SSE floating-point unit is used by our x64 double ABI. */
 static inline int fegetround(void)

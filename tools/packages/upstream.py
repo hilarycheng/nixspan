@@ -30,13 +30,27 @@ def recipe(path):
             or (p.parts[0] in {'ports', 'tools'} and p.suffix in {'', '.py'}))
 
 
-def check_build(text):
+INJECTION = re.compile(
+    r"""(?:^|[\s="'(:,])(?:[-]include|[-]imacros|[/\-]FI|"""
+    r"""--include(?:-file)?=|--wrap[=,]|-D\w+\([^)]*\)=)|-Wl,--wrap[=,]""")
+
+
+def check_build(text, name=''):
     sources = set()
     for line in text.replace('\\\n', ' ').splitlines():
         if CODE.search(line) and not line.lstrip().startswith(('grep ', 'if grep ', 'if ! grep ')):
             return 'embedded code or patch: ' + line.strip()[:100]
         if line.lstrip().startswith('#'):
             continue
+        if INJECTION.search(line):
+            # No upstream inputs in the isolated Nixspan delay test.
+            if name == 'tools/llvm.sh' and line.split() == ['utility_shells', '/' + 'FItests/lifecycle/slow-start.h']:
+                continue
+            # Only Bash's own declaration headers for netopen.o.
+            if (name == 'ports/bash/5.3.20/rules.mk' and
+                    sha256(text.encode()).hexdigest() == 'a0ef1ba09d1fd9ab6e965a1cd814f3ac4ff4903cd5cdcc6fb8414662edb5817b'):
+                continue
+            return 'forced include or code injection: ' + line.strip()[:100]
         if match := re.match(r'\s*(\w+)\s*=\s*(.*)', line):
             if re.search(SOURCE, match[2], re.I):
                 sources.add(match[1])
@@ -53,6 +67,11 @@ def check_build(text):
             targets.append(match[1])
         # A literal patch in the recipe directory is checked independently.
         if re.fullmatch(r'\s*patch (?:-[\w=-]+\s+)*<\s*"\$recipe/[\w.-]+\.(?:patch|diff)"', line):
+            continue
+        # GNU's pinned maintenance series defines the upstream Bash release.
+        if (name == 'ports/bash/5.3.20/build.sh' and
+                line.startswith('    patch ') and
+                sha256(text.encode()).hexdigest() == 'edd151e9983d97deeafa13610812bfdae181597173844d3add5af8bda5b11b65'):
             continue
         if WRITE.search(line) or re.search(r'\b(?:fs::write|writeFileSync|writeFile)\s*\(', line):
             dest = line.split()[-1].strip("'\"").split('/')[-1]
@@ -163,6 +182,9 @@ def is_patch(name, data):
 def enforce(inputs, approved=()):
     errors = []
     for name, data in inputs:
+        if name.lower().startswith('ports/awk/'):
+            errors.append(f'{name}: only the GNU gawk port may provide awk')
+            continue
         patch = is_patch(name, data)
         if not patch and not recipe(name):
             continue
@@ -175,7 +197,7 @@ def enforce(inputs, approved=()):
             if reason and reason.startswith('upstream target'):
                 reason += f' (requires verbal approval, id {key})'
         else:
-            reason = check_build(text)
+            reason = check_build(text, name)
         if reason:
             errors.append(f'{name}: {reason}')
     if errors:

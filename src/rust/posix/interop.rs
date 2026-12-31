@@ -4,10 +4,10 @@ use crate::{Error, Result, path};
 use std::{borrow::Cow, path::PathBuf};
 use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 
-pub(crate) const CONSOLE_TOOLS: &[&str] = &["curl", "awk", "nc", "telnet"];
+pub(crate) const CONSOLE_TOOLS: &[&str] = &["curl", "nc", "telnet"];
 
 fn hosted(name: &str) -> bool {
-    matches!(name, "awk" | "nc" | "telnet")
+    matches!(name, "nc" | "telnet")
 }
 
 fn system_dir() -> Result<PathBuf> {

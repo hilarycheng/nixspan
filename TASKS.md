@@ -208,7 +208,7 @@ JPEG tools are on hold, including jpegtrans and the previously proposed jpegcrus
 - [x] Package dos2unix and unix2dos. Check file and pipe conversions.
 - [x] Package 7-Zip. Test archives, binary output and rejection of truncated input.
 - [x] Ship GNU bc and dc. Check arbitrary precision, the math library, scripts and pipelines.
-- [x] Package GNU Awk as gawk alongside One True AWK. Exercise CSV input,
+- [x] Provide awk and gawk from one GNU Awk build. Exercise CSV input,
       UTF-8 text, arrays, regular expressions and upstream regression cases.
 - [x] Package GNU Make. Check incremental builds, parallel recipes,
       recursive invocations, failure handling and foreground cancellation.

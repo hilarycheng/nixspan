@@ -39,8 +39,6 @@ package_shells()(
 
 package_console()(
     mkdir -p "$out/ports"
-    python.exe -B ports/awk/20261106/prepare.py --offline
-    source ports/awk/20261106/build.sh awk
     source ports/info-zip/3.0/build.sh
     source ports/less/668/build.sh
     python.exe -B ports/ripgrep/16.0.0/build.py
@@ -54,10 +52,13 @@ package_console()(
         echo "Building $recipe"
         bash "ports/$recipe/build.sh"
     done
-    bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh clients
+    source tools/network-clients.sh
+    network_clients "$out/ports"
+    python.exe -B tests/nc-loopback.py "$out/ports/nc.exe"
+    python.exe -B tests/telnet-pipe.py "$out/ports/telnet.exe"
     bash ports/busybox-w32/FRP-6354-g5f09fb446/build.sh utilities
-    cp --remove-destination build/clients/stage/{nc,telnet,diff,patch,gzip,gunzip,unzip,ttysize}.exe \
-        build/clients/stage/{busybox-LICENSE,busybox-utilities-LICENSE} "$out/ports/"
+    cp --remove-destination build/clients/stage/{diff,patch,gzip,gunzip,unzip,ttysize}.exe \
+        build/clients/stage/busybox-utilities-LICENSE "$out/ports/"
 )
 
 package_windows()(

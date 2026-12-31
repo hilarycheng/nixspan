@@ -243,14 +243,8 @@ bash_shell()(
         cp "$out/utils/$license" "$work/"
     done
     if (( clients )); then
-        local stage=build/clients/stage
-        [[ ! -L build/clients && ! -L $stage ]]
-        mkdir "$work/ports"
-        for name in nc.exe telnet.exe busybox-LICENSE; do
-            [[ -f $stage/$name && ! -L $stage/$name ]]
-            cp "$stage/$name" "$work/ports/"
-        done
-        (cd "$work/ports"; sha256sum -c -) < ports/busybox-w32/FRP-6354-g5f09fb446/clients.sha256
+        source tools/network-clients.sh
+        network_clients "$work/ports"
         for name in nc telnet curl; do
             "${cc[@]}" "${platform[@]}" /DNS_CLIENT="$name" /Fo"$work/$name.obj" src/core/client-entry.c
             (native=$work/bin; NIXSPAN_TOOL_MODULES=1 link_native "$name" "$work/$name.obj")
@@ -463,7 +457,7 @@ case ${1:-all} in
     process) process ;;
     shell) shell ;;
     libc) libc ;;
-    awk|awk-check) source ports/awk/20261106/build.sh ;;
+    network-clients) source tools/network-clients.sh; network_clients "$out/ports" ;;
     console-ports) source tools/console-ports.sh ;;
     utility-shells) source tools/utility-shells.sh; utility_shells ;;
     slow-start)

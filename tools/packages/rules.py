@@ -271,6 +271,32 @@ def identity():
     return info
 
 
+def verify_awk(report):
+    packages = report['packages']
+    gawk = packages.get('gawk', {})
+    require('awk' not in packages and all('awk' in gawk.get(field, '').splitlines()
+            for field in ('PROVIDES', 'REPLACES', 'CONFLICTS')), 'Expected GNU Awk as sole awk provider')
+    for name, package in packages.items():
+        if name != 'gawk':
+            require(not any(p.split('=')[0] == 'awk' for p in package.get('PROVIDES', '').splitlines()),
+                    'Duplicate awk provider')
+    images = report['image_sha256']
+    require('ports/awk.exe' not in images, 'Legacy console awk')
+    for ext in ('.exe', '.nx.dll'):
+        expected = digest(Path('build/gawk') / ('gawk' + ext))
+        require(images.get('bin/awk' + ext) == images.get('bin/gawk' + ext) == expected,
+                'Missing or stale GNU Awk pair')
+
+
+def verify_clients(images):
+    names = ('ports/nc.exe', 'ports/telnet.exe')
+    expected = {name: digest(Path('build/clang') / name) for name in names}
+    require(len(set(expected.values())) == 2, 'Shared client image')
+    for name, value in expected.items():
+        require(images.get(name) == value, 'Stale or missing client ' + name)
+        require(value != images.get('ports/diff.exe'), 'BusyBox client ' + name)
+
+
 def pool_hashes():
     return {name: digest(Path('build/clang/pool') / Path(name).name) for name in POOL}
 

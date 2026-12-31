@@ -325,7 +325,7 @@ def check(candidate, report):
             try:
                 if upgrade:
                     extract(Path('previous'), root)
-                    run(root, 'pacman -S --noconfirm git zsh oh-my-fish')
+                    run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
                     wait_for_pool(root)
                     (root / 'home/keep').write_bytes(b'keep')
                     # The runtime belongs to Base. Replace the base-owned files
@@ -341,9 +341,10 @@ def check(candidate, report):
                         installed(root, report)
                         require((root / 'home/keep').read_bytes() == b'keep', 'Lost user data')
                 else:
-                    run(root, 'pacman -S --noconfirm git zsh oh-my-fish')
+                    run(root, 'pacman -S --noconfirm awk', b'installing gawk')
+                    run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
                     installed(root, report)
-                for test in (fish_sessions.check, shell_tests, maven):
+                for test in (awk_commands, network_clients, fish_sessions.check, shell_tests, maven):
                     try:
                         test(root)
                     except Exception as error:
@@ -366,6 +367,19 @@ def shell_tests(root):
     rules.both_shells(check_shell)
 
 
+def awk_commands(root):
+    require(not (root / 'ports/awk.exe').exists(), 'Stale console awk')
+    require(not any((root / 'var/lib/pacman/local').glob('awk-[0-9]*')), 'Stale awk package')
+    for cmd in ('awk', 'gawk'):
+        for ext in ('.exe', '.nx.dll'):
+            run(root, 'pacman -Qo /bin/' + cmd + ext, b'owned by gawk ')
+    sp.run([sys.executable, '-B', HERE / 'gawk.py', root], check=True, timeout=600)
+
+
+def network_clients(root):
+    sp.run([sys.executable, '-B', HERE / 'clients.py', root], check=True, timeout=300)
+
+
 def maven(root):
     sp.run([sys.executable, '-B', HERE / 'maven_build.py', root], check=True, timeout=1800)
 
@@ -380,6 +394,8 @@ def main():
     previous = json.loads(Path('previous/manifest.json').read_bytes())
     report = rules.inspect_pair(folder, info, previous)
     require(all(report['image_sha256'][p] == v for p, v in rules.pool_hashes().items()), 'Stale pool')
+    rules.verify_clients(report['image_sha256'])
+    rules.verify_awk(report)
     check(folder, report)
     rules.inspect_pair(folder, info, previous)
     folder.rename('verified')

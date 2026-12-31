@@ -1,6 +1,7 @@
-"""Exercise GNU Awk extensions and text processing through both packaged shells."""
+"""Exercise GNU Awk extensions and text processing through the packaged shells."""
 import hashlib
 import os
+import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -8,18 +9,37 @@ import tarfile
 import tempfile
 
 
-def exercise(root, shell):
+def fish_script(root):
+    with tempfile.TemporaryDirectory(dir=root / 'tmp') as folder:
+        base = Path(folder)
+        work = base / 'awk files'
+        work.mkdir()
+        (base / 'sibling').write_bytes(b'private fixture\n')
+        (work / 'linked-file').hardlink_to(base / 'sibling')
+        script = Path(__file__).parents[1] / 'awk.fish'
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from interrupt import env_for
+        result = subprocess.run([root / 'bin/fish.exe', '-N', '-P', '-c', script.read_text(encoding='utf-8')],
+                                cwd=work, env=env_for(root, work), input=b'', capture_output=True, timeout=60)
+        assert result.returncode == 0, (result.returncode, result.stdout, result.stderr)
+        print(result.stdout.decode(), end='', flush=True)
+        assert (base / 'sibling').read_bytes() == b'private fixture\n'
+
+
+def exercise(root, shell, tool):
     with tempfile.TemporaryDirectory(dir=root / 'tmp', prefix='gawk ') as folder:
         here = Path(folder)
         env = {k: v for k, v in os.environ.items()
                if k.upper() in ('SYSTEMROOT', 'WINDIR', 'USERNAME', 'SYSTEMDRIVE', 'COMSPEC')}
         env.update(PATH='/bin', TEMP=folder, TMP=folder, LANG='C.UTF-8', TERM='xterm-256color')
-        args = [root / 'bin' / (shell + '.exe')]
+        args = [root / 'bin' / ('fish.exe' if shell == 'fish' else 'bash.exe')]
         if shell == 'fish':
             args.extend(['-N', '-P'])
 
         def run(command, data=b'', expected=None, code=0):
-            p = subprocess.run([*args, '-c', command], input=data, cwd=folder, env=env,
+            command = command.replace('gawk ', tool + ' ', 1)
+            launch = 'zsh -f -c ' + shlex.quote(command) if shell == 'zsh' else command
+            p = subprocess.run([*args, '-c', launch], input=data, cwd=folder, env=env,
                                capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             assert p.returncode == code and (expected is None or p.stdout == expected), (
                 shell, command, p.returncode, p.stdout[:220], p.stderr[:310])
@@ -42,6 +62,8 @@ def exercise(root, shell):
         run("gawk 'BEGIN {exit 17}'", code=17)
         run("gawk 'BEGIN {print (}'", code=1)
 
+        if tool == 'awk':
+            return  # Identical binaries. Run the upstream suite once per shell.
         # These upstream cases require only the script and optional stdin.
         cases = """aadelete1 aarray1 aasort aasorti addcomma anchgsub anchor arrayind1
                    arrayind2 arrayind3 arrayref arraysort arraysort2 asort asortbool asorti
@@ -68,5 +90,7 @@ if __name__ == '__main__':
     root = Path(sys.argv[1]).resolve(strict=True)
     if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
         sys.exit('Use a private test installation')
-    for shell in ('fish', 'bash'):
-        exercise(root, shell)
+    fish_script(root)
+    for shell in ('fish', 'bash', 'zsh'):
+        for tool in ('awk', 'gawk'):
+            exercise(root, shell, tool)

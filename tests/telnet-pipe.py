@@ -56,10 +56,12 @@ def check(command, close_reader):
                     else:
                         payload = b''.join(f'{i:04d}'.encode('ascii') + b'A' * 252 + b'\r\n' for i in range(193))
                         reading = worker.submit(child.stdout.read, 65536)
-                        peer.sendall(payload)
+                        prefix = b'\x1b[32mANSI\x1b[0m\xff'
+                        peer.sendall(prefix)
+                        peer.sendall(b'\xff\xff\xfa\x18hidden\xff\xf0' + payload)
                         peer.shutdown(socket.SHUT_WR)
                         data = reading.result(timeout=10)
-                        if child.wait(timeout=10) or data != payload + b'EOF on read from foreign host\r\n':
+                        if child.wait(timeout=10) or data != prefix + payload + b'EOF on read from foreign host\r\n':
                             raise RuntimeError(f'Unexpected output, {len(data)} bytes, status {child.returncode}')
             finally:
                 if child.poll() is None:

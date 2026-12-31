@@ -123,7 +123,6 @@ def build_omf(work):
             **tree(port / 'git', 'usr/share/omf/lib/git'),
             'usr/share/omf/themes/default/functions/fish_right_prompt.fish': port / 'fish_right_prompt.fish',
             'etc/fish/omf/omf.fish': port / 'omf.fish',
-            'usr/libexec/omf/awk': port / 'awk',
             'usr/libexec/omf/query.awk': port / 'query.awk'}
 
 
@@ -205,6 +204,17 @@ def names(path, variable):
     return Path(path).read_text().split(variable + '=(', 1)[1].split(')', 1)[0].split()
 
 
+def add_gawk(repo):
+    # Native modules require single-link files. Archive the same verified pair under both names.
+    folder = BUILD / 'gawk'
+    repo.add('gawk', '5.3.2-3', 'GNU Awk', 'GPL-3.0-or-later', {
+        **{f'bin/{name}{ext}': folder / ('gawk' + ext)
+           for name in ('awk', 'gawk') for ext in ('.exe', '.nx.dll')},
+        'usr/share/licenses/gawk/COPYING': folder / 'COPYING',
+        'usr/share/licenses/gawk/musl-COPYRIGHT': BUILD / 'libm/COPYRIGHT'},
+        [ABI], provides=['awk'], replaces=['awk'], conflicts=['awk'])
+
+
 def catalogue(repo, work, include_downloads):
     def utility(name, version, commands, desc, licenses=(), console='', extras=None, deps=(),
                 license_id='custom', provides=(), revision=2):
@@ -243,16 +253,20 @@ def catalogue(repo, work, include_downloads):
     utility('util-linux', '2.42.4', 'rev column', 'Reverse lines and format columns', ['rev', 'column'])
     for name, version, description in [
             ('less', '668', 'Text pager'), ('zip', '3.0', 'Info-ZIP archiver'),
-            ('awk', '20261106', 'One True AWK'), ('rg', '16.0.0', 'ripgrep')]:
+            ('rg', '16.0.0', 'ripgrep')]:
         utility('ripgrep' if name == 'rg' else name, version, name, description,
                 console=name + '.exe ' + name + '-LICENSE', provides=['rg'] if name == 'rg' else [])
     for name, commands in [('diff', 'diff'), ('patch', 'patch'), ('gzip', 'gzip gunzip'),
-                           ('unzip', 'unzip'), ('telnet', 'telnet'), ('nc', 'nc')]:
+                           ('unzip', 'unzip')]:
         utility(name, '6354', commands, 'BusyBox-w32 ' + name,
-                revision=3 if name in ('nc', 'telnet') else 2,
                 console=' '.join(item + '.exe' for item in commands.split()),
-                extras={f'usr/share/licenses/{name}/COPYING': PORTS / 'busybox-LICENSE'},
+                extras={f'usr/share/licenses/{name}/COPYING': PORTS / 'busybox-utilities-LICENSE'},
                 license_id='GPL-2.0-only')
+    # Continue the installed package sequence so existing clients upgrade.
+    for name in ('nc', 'telnet'):
+        utility(name, '6354', name, 'Nixspan ' + name + ' client', revision=4,
+                console=name + '.exe', license_id='MIT',
+                extras={f'usr/share/licenses/{name}/COPYING': PORTS / 'clients-LICENSE'})
     utility('xz', '5.8.5', 'xz unxz xzcat xzdec lzmadec lzmainfo', 'XZ Utils',
             console='xz.exe unxz.exe xzcat.exe xzdec.exe lzmadec.exe lzmainfo.exe xz-LICENSE')
     utility('brotli', '1.2.1', 'brotli', 'Brotli CLI and shared libraries',
@@ -269,10 +283,7 @@ def catalogue(repo, work, include_downloads):
     repo.add('make', '4.4.1-2', 'GNU Make', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'make', 'make'),
         'usr/share/licenses/make/COPYING': BUILD / 'make/COPYING'}, [ABI, 'bash', 'coreutils'])
-    repo.add('gawk', '5.3.2-2', 'GNU Awk', 'GPL-3.0-or-later', {
-        **pairs(BUILD / 'gawk', 'gawk'),
-        'usr/share/licenses/gawk/COPYING': BUILD / 'gawk/COPYING',
-        'usr/share/licenses/gawk/musl-COPYRIGHT': BUILD / 'libm/COPYRIGHT'}, [ABI])
+    add_gawk(repo)
     repo.add('nano', '9.3-2', 'GNU nano with wide-character ncurses', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'nano', 'nano'),
         'usr/share/licenses/nano/COPYING': BUILD / 'nano/COPYING',
@@ -415,9 +426,9 @@ def finish_catalogue(repo, work, include_downloads):
         'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
         'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
-    repo.add('oh-my-fish', '1.043699af-4', 'Oh My Fish with default and bobthefish themes', 'MIT',
+    repo.add('oh-my-fish', '1.043699af-5', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish>=4.9.3-7', 'bash', 'git', 'grep', 'sed',
-                               'coreutils', 'findutils', 'awk', 'gawk'], ['omf'])
+                               'coreutils', 'findutils', 'gawk'], ['omf'])
     roff = BUILD / 'groff/stage'
     commands = 'groff troff grotty tbl preconv eqn pic soelim'
     images = {name + '.exe' for name in commands.split()}
@@ -454,7 +465,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-14', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-15', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 

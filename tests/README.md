@@ -466,13 +466,25 @@ The command rebuilds the SDK, runs its C tests and checks the Rust declarations 
 The Native launcher runs each probe in a temporary directory.
 Both probes use core and alloc. They test the SDK independently of Fish and Rust std.
 The POSIX tests cover directory traversal, vectored I/O, signals, synchronization, TLS and connected stream sockets.
-The SDK provides synchronization primitives without Native pthread creation. Socket tests use numeric addresses and local stream pairs.
-The datagram check expects `ENOTSUP`.
+They check Native threads, repeated TLS destruction, UDP, multicast and socket options.
+The authenticated worker checks its own executable path, FIFO transfer and session separation.
 
-For a separate compile diagnostic, run `bash tests/rust-abi/cargo.sh std`.
-This command maps Rust 1.97.1's libc dependency to the local bindings for this experiment only.
-The private manifest uses the sysroot's locked libc version for dependency resolution.
-The full std build currently fails on missing Unix platform modules and libc interfaces.
+### Rust std on Nixspan
+
+Run the ABI build above first. On MINI Linux, run `bash tests/rust-abi/cargo.sh std`.
+The script checks the approved [dispatch patch](rust-abi/std/rust-1.97.1.patch) and applies it to a temporary Rust 1.97.1 sysroot.
+The installed Rust sources stay unchanged. The private manifest maps libc to the Native bindings.
+Only the probe opts into Rust's restricted standard library. The target uses abort-on-panic.
+
+Copy these additional files into the Windows VM at the same paths.
+
+- `build/rust-abi/std/main.obj`
+- `build/rust-abi/std/stdprobe.lib`
+
+Run `llvm.cmd rust-std` to execute the ABI suite and the Rust main program.
+It checks arguments, executable paths, filesystem metadata, randomness, backtraces, thread names and child processes.
+The test compares live Native allocations after each of 100 thread joins against the first join.
+The x64 stack walker supports diagnostic backtraces. It does not implement exception propagation.
 
 ## Native Fish component checks
 

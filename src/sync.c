@@ -59,6 +59,26 @@ pthread_t pthread_self(void)
     Thread *t=current_thread();
     return t?(void *)t:NtCurrentTeb();
 }
+API RtlUTF8ToUnicodeN(PWSTR,ULONG,PULONG,const char *,ULONG);
+
+/* The Rust worker names itself. Avoid dereferencing opaque IDs from
+   other threads, which can detach and exit during the call. */
+int pthread_setname_np(pthread_t id,const char *name)
+{
+    if(!name) return EINVAL;
+    if(id!=pthread_self()) return ENOTSUP;
+    WCHAR text[1024];
+    ULONG n=0,bytes=0;
+    while(name[n]) if(++n>sizeof text*2) return ERANGE;
+    NTSTATUS s=RtlUTF8ToUnicodeN(text,sizeof text,&bytes,name,n);
+    if((ULONG)s==0x80000005) return ERANGE;
+    if(s) return EILSEQ;
+    UNICODE_STRING value={(USHORT)bytes,sizeof text,text};
+    /* ThreadNameInformation takes a counted UTF-16 string. */
+    return NtSetInformationThread((HANDLE)(LONG_PTR)-2,(THREADINFOCLASS)38,
+                                  &value,sizeof value)<0?ENOTSUP:0;
+}
+
 static void release_thread(Thread *t)
 {
     if(!InterlockedDecrement(&t->refs)){
@@ -67,6 +87,7 @@ static void release_thread(Thread *t)
     }
 }
 static void NTAPI finish_thread(void *p){if(p) release_thread(p);}
+static void cleanup_keys(void);
 static NTSTATUS NTAPI run_thread(void *p)
 {
     Thread *t=p;
@@ -75,8 +96,10 @@ static NTSTATUS NTAPI run_thread(void *p)
     t->ready=ok?1:-1;
     RtlWakeAllConditionVariable(&started);
     RtlReleaseSRWLockExclusive(&start_lock);
-    if(ok) t->result=t->start(t->arg);
-    else release_thread(t);
+    if(ok){
+        t->result=t->start(t->arg);
+        cleanup_keys();
+    }else release_thread(t);
     RtlExitUserThread(0);
 }
 int pthread_attr_init(pthread_attr_t *a){a->stack=0;return 0;}
@@ -284,8 +307,50 @@ static void NTAPI release_local(void *data)
     void (*destroy)(void *)=item->key->destroy;
     void *value=item->value;
     int active=InterlockedCompareExchange(&item->key->active,0,0);
+    /* Windows can leave the value visible during an FLS callback. */
+    if(active){
+        PVOID current=NULL;
+        ULONG index=item->key->index;
+        if(RtlFlsGetValue(index,&current)>=0 && current==item) RtlFlsSetValue(index,NULL);
+    }
     free(item);
     if(active && destroy && value) destroy(value);
+}
+
+/* POSIX clears the key before calling a destructor. Rust registers a
+   second cleanup pass from inside its destructor. Run these passes while
+   the thread still owns its FLS block, before Windows tears it down. */
+static int cleanup_pass(int final)
+{
+    int called=0;
+    for(unsigned i=0;i<MAX_KEYS;i++){
+        if(!__atomic_load_n(&keys[i].active,__ATOMIC_ACQUIRE)) continue;
+        RtlAcquireSRWLockExclusive(&key_lock);
+        PVOID data=NULL;
+        ULONG index=keys[i].index;
+        void (*destroy)(void *)=keys[i].destroy;
+        if(!keys[i].active || (!destroy && !final) ||
+           RtlFlsGetValue(index,&data)<0 || !data ||
+           RtlFlsSetValue(index,NULL)<0) data=NULL;
+        RtlReleaseSRWLockExclusive(&key_lock);
+        if(!data) continue;
+        LocalValue *item=data;
+        void *value=item->value;
+        free(item);
+        if(!final && destroy && value){
+            destroy(value);
+            called=1;
+        }
+    }
+    return called;
+}
+
+static void cleanup_keys(void)
+{
+    /* Keys without destructors can still hold data needed by a later
+       destructor, including Rust's current thread handle. */
+    for(int pass=0;pass<4;pass++) if(!cleanup_pass(0)) break;
+    cleanup_pass(1);
 }
 
 int pthread_key_create(pthread_key_t *out,void (*destroy)(void *))

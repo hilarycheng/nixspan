@@ -31,6 +31,9 @@ int *__cdecl _errno(void)
     return local?local:&value;
 }
 
+/* Rust's generic Unix errno accessor uses the calling thread's C slot. */
+int *errno_location(void){return _errno();}
+
 pid_t getpid(void){return (pid_t)who(SELF).id;}
 static ULONG tool_id,tool_parent;
 void rt_set_parent(ULONG id,ULONG parent){tool_id=id;tool_parent=parent;}

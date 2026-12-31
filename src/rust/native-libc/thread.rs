@@ -35,6 +35,8 @@ pub const PTHREAD_ONCE_INIT: pthread_once_t = pthread_once_t { state: null_mut()
 unsafe extern "C" {
     #[link_name = "nx_pthread_self"]
     pub fn pthread_self() -> pthread_t;
+    #[link_name = "nx_pthread_setname_np"]
+    pub fn pthread_setname_np(thread: pthread_t, name: *const c_char) -> c_int;
     #[link_name = "nx_pthread_equal"]
     pub fn pthread_equal(a: pthread_t, b: pthread_t) -> c_int;
     #[link_name = "nx_pthread_mutexattr_init"]

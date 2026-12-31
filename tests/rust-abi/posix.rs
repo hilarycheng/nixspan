@@ -328,6 +328,25 @@ fn network() -> i32 {
 
 static RUNNING: AtomicI32 = AtomicI32::new(0);
 static FINISHED: AtomicI32 = AtomicI32::new(0);
+static RESET: AtomicI32 = AtomicI32::new(0);
+extern "C" fn deferred(value: *mut c_void) {
+    let key = value as usize as pthread_key_t - 1;
+    unsafe {
+        if !pthread_getspecific(key).is_null() {
+            return;
+        }
+        if RESET.fetch_add(1, Relaxed) == 0 {
+            pthread_setspecific(key, value);
+        }
+    }
+}
+extern "C" fn register_deferred(value: *mut c_void) -> *mut c_void {
+    let key = value as usize as pthread_key_t - 1;
+    unsafe {
+        pthread_setspecific(key, value);
+    }
+    null_mut()
+}
 static CLEANED: AtomicI32 = AtomicI32::new(0);
 extern "C" fn cleaned(_: *mut c_void) {
     CLEANED.fetch_add(1, Relaxed);
@@ -376,6 +395,18 @@ fn threads() -> i32 {
         check!(pthread_attr_setstacksize(&raw mut attr, 1) == EINVAL);
         check!(pthread_attr_setstacksize(&raw mut attr, 2 * 1024 * 1024) == 0);
         let mut key = 0;
+        check!(pthread_key_create(&raw mut key, Some(deferred)) == 0);
+        let mut id = null_mut();
+        check!(
+            pthread_create(
+                &raw mut id,
+                &raw const attr,
+                register_deferred,
+                (key as usize + 1) as *mut c_void
+            ) == 0
+        );
+        check!(pthread_join(id, null_mut()) == 0 && RESET.load(Relaxed) == 2);
+        check!(pthread_key_delete(key) == 0);
         check!(pthread_key_create(&raw mut key, Some(cleaned)) == 0);
         let mut ids = [null_mut(); 8];
         *_errno() = EINVAL;

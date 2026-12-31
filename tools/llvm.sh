@@ -448,7 +448,10 @@ case ${1:-all} in
         runtime; core; shell; fish_cargo ;;
     fish-probe) runtime; core; shell; fish_probe ;;
     tty) runtime; core; shell; tty_test ;;
-    rust-abi) runtime; source tests/rust-abi/windows.sh ;;
+    rust-abi|rust-std)
+        runtime
+        source tests/rust-abi/windows.sh
+        if [[ $1 == rust-std ]]; then source tests/rust-abi/std/windows.sh; fi ;;
     sdk) runtime ;;
     cross-sdk) runtime; source tools/cross/export.sh ;;
     posix-sdk) runtime; source tools/cross/windows.sh ;;

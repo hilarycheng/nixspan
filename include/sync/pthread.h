@@ -37,6 +37,7 @@ typedef int pthread_condattr_t;
 #define PTHREAD_MUTEX_ERRORCHECK 1
 
 #define pthread_self nx_pthread_self
+#define pthread_setname_np nx_pthread_setname_np
 #define pthread_equal nx_pthread_equal
 #define pthread_mutexattr_init nx_pthread_mutexattr_init
 #define pthread_mutexattr_destroy nx_pthread_mutexattr_destroy
@@ -69,6 +70,7 @@ int pthread_condattr_setclock(pthread_condattr_t *,int);
 int pthread_cond_timedwait(pthread_cond_t *,pthread_mutex_t *,const struct timespec *);
 int sched_yield(void);
 pthread_t pthread_self(void);
+int pthread_setname_np(pthread_t,const char *);
 int pthread_equal(pthread_t,pthread_t);
 int pthread_mutexattr_init(pthread_mutexattr_t *);
 int pthread_mutexattr_destroy(pthread_mutexattr_t *);

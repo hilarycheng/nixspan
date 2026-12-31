@@ -1,0 +1,72 @@
+--- a/std/src/os/unix/mod.rs
++++ b/std/src/os/unix/mod.rs
+@@ -35,8 +35,18 @@
+ #[cfg(doc)]
+ use crate::os::linux as platform;
+
++// Nixspan supplies the same stat accessors and libc aliases.
++#[cfg(target_os = "nixspan")]
++#[path = "../cygwin/fs.rs"]
++mod nixspan_fs;
++#[cfg(target_os = "nixspan")]
++#[path = "../cygwin/raw.rs"]
++mod nixspan_raw;
++
+ #[cfg(not(doc))]
+ mod platform {
++    #[cfg(target_os = "nixspan")]
++    pub(super) use super::{nixspan_fs as fs, nixspan_raw as raw};
+     #[cfg(target_os = "aix")]
+     pub use crate::os::aix::*;
+     #[cfg(target_os = "android")]
+--- a/std/src/sys/fs/unix.rs
++++ b/std/src/sys/fs/unix.rs
+@@ -1145,6 +1145,7 @@
+         target_os = "illumos",
+         target_os = "l4re",
+         target_os = "linux",
++        target_os = "nixspan",
+         target_os = "nto",
+         target_os = "redox",
+         target_os = "rtems",
+--- a/std/src/sys/args/unix.rs
++++ b/std/src/sys/args/unix.rs
+@@ -68,6 +68,7 @@
+     target_os = "dragonfly",
+     target_os = "netbsd",
+     target_os = "openbsd",
++    target_os = "nixspan",
+     target_os = "cygwin",
+     target_os = "solaris",
+     target_os = "illumos",
+--- a/std/src/sys/paths/unix.rs
++++ b/std/src/sys/paths/unix.rs
+@@ -253,6 +253,7 @@
+
+ #[cfg(any(
+     target_os = "linux",
++    target_os = "nixspan",
+     target_os = "cygwin",
+     target_os = "hurd",
+     target_os = "android",
+--- a/std/src/sys/thread/unix.rs
++++ b/std/src/sys/thread/unix.rs
+@@ -421,6 +421,7 @@
+     target_os = "freebsd",
+     target_os = "dragonfly",
+     target_os = "nuttx",
++    target_os = "nixspan",
+     target_os = "cygwin"
+ ))]
+ pub fn set_name(name: &CStr) {
+--- a/std/src/sys/random/mod.rs
++++ b/std/src/sys/random/mod.rs
+@@ -44,7 +44,7 @@
+         mod hermit;
+         pub use hermit::fill_bytes;
+     }
+-    any(target_os = "horizon", target_os = "cygwin") => {
++    any(target_os = "horizon", target_os = "cygwin", target_os = "nixspan") => {
+         // FIXME(horizon): add arc4random_buf to shim-3ds
+         mod getrandom;
+         pub use getrandom::fill_bytes;

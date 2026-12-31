@@ -32,9 +32,20 @@ fn loopback(port: u16) -> sockaddr_in {
 }
 
 pub fn run(port: u16) -> i32 {
+    let mut path = [0u8; 4096];
+    let n = unsafe {
+        readlink(
+            c"/proc/self/exe".as_ptr(),
+            path.as_mut_ptr().cast(),
+            path.len(),
+        )
+    };
+    check!(n > 0 && path[..n as usize].ends_with(b"/bin/netprobe.exe"));
     check!(platform::fifo_child() == 44);
     check!(unsafe { unlink(c"session.fifo".as_ptr()) } == 0);
-    check!(native::output(b"PASS worker FIFO transfer\n"));
+    check!(native::output(
+        b"PASS worker current_exe and FIFO transfer\n"
+    ));
     // The broker gives this probe a single-process job. Test the worker
     // itself and then prove its existing lease and output still work.
     unsafe {

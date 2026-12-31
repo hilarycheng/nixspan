@@ -36,6 +36,7 @@ pub type time_t = i64;
 pub type pid_t = c_int;
 pub type mode_t = c_uint;
 pub type dev_t = c_uint;
+pub type blksize_t = c_uint;
 pub type nlink_t = c_uint;
 pub type uid_t = c_uint;
 pub type gid_t = c_uint;
@@ -60,7 +61,7 @@ pub struct stat {
     pub st_mode: mode_t,
     pub st_dev: dev_t,
     pub st_nlink: nlink_t,
-    pub st_blksize: c_uint,
+    pub st_blksize: blksize_t,
     pub st_uid: uid_t,
     pub st_gid: gid_t,
     pub st_rdev: dev_t,
@@ -267,6 +268,7 @@ unsafe extern "C" {
     pub fn malloc(size: size_t) -> *mut c_void;
     pub fn free(ptr: *mut c_void);
     pub fn sysconf(key: c_int) -> c_long;
+    pub fn getrandom(dst: *mut c_void, count: size_t, flags: c_uint) -> ssize_t;
     pub fn clock_gettime(clock: c_int, out: *mut timespec) -> c_int;
     pub fn getcwd(buf: *mut c_char, capacity: size_t) -> *mut c_char;
     pub fn open(path: *const c_char, flags: c_int, ...) -> c_int;

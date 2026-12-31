@@ -1460,9 +1460,38 @@ int fstatat(int fd,const char *name,struct stat *st,int flags)
 
 int lstat(const char *name,struct stat *st){return fstatat(AT_FDCWD,name,st,AT_SYMLINK_NOFOLLOW);}
 
+API LdrFindEntryForAddress(PVOID,PLDR_DATA_TABLE_ENTRY *);
+
+/* The Native runtime is linked into the image that implements the tool.
+   A pooled process runs a .nx.dll, whose public launcher is the .exe. */
+static ssize_t read_image_link(char *buf,size_t cap)
+{
+    PLDR_DATA_TABLE_ENTRY entry;
+    if(LdrFindEntryForAddress((PVOID)&read_image_link,&entry)<0) return fail(ENOENT);
+    UNICODE_STRING image=entry->FullDllName;
+    size_t n=image.Length/sizeof(WCHAR);
+    if(!image.Buffer || n<3 || n>=CAP || !drive_letter(image.Buffer[0]) ||
+       image.Buffer[1]!=':' || image.Buffer[2]!='\\') return fail(ENOENT);
+    WCHAR full[CAP];
+    copy_units(full,image.Buffer,n);
+    if(n>7 && !memcmp(full+n-7,L".nx.dll",7*sizeof(WCHAR))){
+        n-=7;
+        copy_units(full+n,L".exe",4);
+        n+=4;
+    }
+    full[n]=0;
+    char *value=display_path(NULL,0,full,n,physical_anchor(full));
+    if(!value) return -1;
+    size_t bytes=min(cap,strlen(value));
+    memcpy(buf,value,bytes);
+    free(value);
+    return (ssize_t)bytes;
+}
+
 ssize_t readlinkat(int fd,const char *name,char *buf,size_t cap)
 {
     if(!buf || !cap || null_name(name)) return fail(EINVAL);
+    if(name && !strcmp(name,"/proc/self/exe")) return read_image_link(buf,cap);
     struct stat st;
     int n=link_metadata(fd,name,&st);
     if(!n) return fail(EINVAL);

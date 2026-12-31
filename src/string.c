@@ -41,6 +41,18 @@ char *strerror(int code)
     }
 }
 
+int strerror_r(int code,char *buf,size_t cap)
+{
+    if(!buf) return EINVAL;
+    if(!cap) return ERANGE;
+    const char *text=strerror(code);
+    size_t n=strlen(text);
+    size_t count=n<cap?n:cap-1;
+    memcpy(buf,text,count);
+    buf[count]=0;
+    return count==n?0:ERANGE;
+}
+
 #ifdef __clang__
 #include <intrin.h>
 #else

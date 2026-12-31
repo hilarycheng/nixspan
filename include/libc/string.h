@@ -20,3 +20,4 @@ char *strpbrk(const char *,const char *);
 char *strdup(const char *);
 char *strndup(const char *,size_t);
 char *strerror(int);
+int strerror_r(int,char *,size_t);

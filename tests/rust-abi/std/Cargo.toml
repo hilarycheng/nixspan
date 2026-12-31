@@ -6,7 +6,7 @@ publish = false
 
 [lib]
 path = "probe.rs"
-crate-type = ["staticlib"]
+crate-type = ["staticlib", "rlib"]
 
 [dependencies]
 libc = { version = "=0.2.185", default-features = false }

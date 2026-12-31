@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build from the installed, unmodified Rust sources on MINI Linux.
+# Keep the installed toolchain pristine. Only the std probe needs the dispatch patch.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 [[ $(rustc --version) == 'rustc 1.97.1 '* ]] || { echo 'Expected rustc 1.97.1' >&2; exit 1; }
@@ -9,8 +9,37 @@ export RUSTC_BOOTSTRAP=1 RUSTC_WRAPPER=$dir/compiler.py
 export CARGO_TARGET_DIR=$PWD/build/rust-abi/cargo
 flags=(-Zjson-target-spec -Zbuild-std-features= --locked)
 if [[ $# == 1 && $1 == std ]]; then
-    exec cargo build "${flags[@]}" -Zbuild-std=std,panic_abort --target "$target" \
+    export CARGO_TARGET_DIR=$PWD/build/rust-abi/std
+    recipe=$dir/std
+    cd "$recipe"
+    echo '313bc8d44106b4f63dd29b034380732632e02abcdc4815ef24e134d9ac096257  rust-1.97.1.patch' | sha256sum -c -
+    cd - >/dev/null
+    host=$(rustc -vV | awk '/^host:/ {print $2}')
+    original=$(rustc --print sysroot)
+    mkdir -p "$CARGO_TARGET_DIR"
+    lab=$(mktemp -d "$CARGO_TARGET_DIR/sysroot.XXXXXXXX")
+    trap 'rm -rf -- "$lab"' EXIT
+    lib=$lab/lib/rustlib/src/rust/library
+    mkdir -p "$lab/bin" "$lib"
+    cp "$original/bin/rustc" "$lab/bin/"
+    ln -s "$original"/lib/libLLVM*.so* "$lab/lib/"
+    cp --reflink=auto "$original"/lib/librustc_driver-*.so "$lab/lib/"
+    ln -s "$original/lib/rustlib/$host" "$lab/lib/rustlib/"
+    cp -R "$original/lib/rustlib/src/rust/library/." "$lib/"
+    export RUSTC="$lab/bin/rustc"
+    [[ $("$RUSTC" --print sysroot) == "$lab" ]]
+    (cd "$lib"; patch -p1 --batch --forward --fuzz=0 < "$recipe/rust-1.97.1.patch")
+    RUSTFLAGS="-Ccontrol-flow-guard=yes" cargo build "${flags[@]}" -Zbuild-std=std,panic_abort --target "$target" \
         --manifest-path "$dir/std/Cargo.toml" --config "patch.crates-io.libc.path=\"$dir/std/libc\"" -v
+    root=$CARGO_TARGET_DIR/x86_64-unknown-nixspan/debug
+    # Generate the normal Rust main entry and let the Native SDK link it.
+    "$RUSTC" -Zunstable-options --target "$target" --edition=2024 --emit=obj \
+        -Cpanic=abort -Ccontrol-flow-guard=yes -Copt-level=s -L "$root/deps" \
+        --extern std="$(echo "$root"/deps/libstd-*.rlib)" \
+        --extern nixspan_std_probe="$root/libnixspan_std_probe.rlib" \
+        "$recipe/main.rs" -o "$CARGO_TARGET_DIR/main.obj"
+    cp "$root/libnixspan_std_probe.a" "$CARGO_TARGET_DIR/stdprobe.lib"
+    exit 0
 fi
 [[ $# == 0 ]] || { echo 'Usage: cargo.sh [std]' >&2; exit 2; }
 out=$PWD/build/rust-abi

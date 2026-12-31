@@ -13,6 +13,9 @@
 #define VINTR 8
 #define VSTART 9
 #define VSTOP 10
+/* The console has no quit or suspend key. Use the POSIX disabled value. */
+#define CQUIT 0xff
+#define CSUSP 0xff
 #define IGNBRK 1u
 #define BRKINT 2u
 #define IGNPAR 4u

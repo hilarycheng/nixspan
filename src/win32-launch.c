@@ -970,14 +970,21 @@ static LONG shell_input(Launch *child,HANDLE h,DWORD mode,ULONG op,ULONG count)
     if(child->raw){
         if((mode&bits) || !(mode&ENABLE_VIRTUAL_TERMINAL_INPUT)) return -1;
     }else if(!(mode&ENABLE_LINE_INPUT)) return -1;
-    if(!count && (op==TTY_RAW || op==TTY_LINE || op==TTY_GET)){
+    if(!count && (op==TTY_RAW || op==TTY_LINE || op==TTY_NOECHO || op==TTY_GET)){
         if(op==TTY_RAW && !child->raw){
             discard_read(child->reader);
             if(!SetConsoleMode(h,(mode&~bits)|ENABLE_VIRTUAL_TERMINAL_INPUT)) return -1;
             child->cooked=mode;
             child->raw=TRUE;
-        }else if(op==TTY_LINE && !restore_input(child)) return -1;
-        tty->raw=child->raw?1u:0u;
+        }else if(child->raw && (op==TTY_LINE || op==TTY_NOECHO)){
+            /* An explicit line mode selects echo independently of the
+               saved mode. Automatic cleanup still restores it exactly. */
+            DWORD next=child->cooked&~ENABLE_ECHO_INPUT;
+            if(op==TTY_LINE) next|=ENABLE_ECHO_INPUT;
+            if(!SetConsoleMode(h,next)) return -1;
+            child->raw=FALSE;
+        }
+        tty->raw=child->raw?1u:op==TTY_NOECHO?2u:0u;
         return 0;
     }
     if(child->raw && op==TTY_POLL && (count==1 || count==4)) return console_raw_poll(h,count);
@@ -1122,7 +1129,6 @@ static LONG serve(Launch *child)
     if(!count && (op==TTY_NOECHO || op==TTY_LINE || op==TTY_RAW)){
         if(!ns_foreground((int)child->pi.dwProcessId)) return -1;
         if((child->shell && op==TTY_RAW) || child->raw){
-            if(op==TTY_NOECHO) return -1;
             return shell_input(child,input,mode,op,count);
         }
         DWORD bits=ENABLE_LINE_INPUT|ENABLE_ECHO_INPUT|ENABLE_PROCESSED_INPUT;

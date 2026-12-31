@@ -16,10 +16,10 @@ gnu_prepare()(
     echo "$digest  $archive" | sha256sum -c -
     work=$(mktemp -d "$obj/gnu.XXXXXXXX")
     trap 'rm -rf -- "$work"' EXIT
-    source tools/host/make-patch.sh
     bsdtar -xf "$archive" -C "$work" coreutils-9.7/{lib,src,COPYING}
     src=$work/coreutils-9.7
-    "$work/usr/bin/patch.exe" --batch --forward --fuzz=0 -p1 -d "$src" < "$recipe/console.patch"
+    local original
+    original=$(sha256sum "$src/src/stty.c")
     python.exe -B "$recipe/headers.py" "$src" "$work/include"
     cp "$work/include"/getopt*.h "$src/lib"/getopt*.h "$obj/"
     python.exe -B tools/cross/unicode.py > "$work/include/unicode.inc"
@@ -133,5 +133,6 @@ gnu_prepare()(
             break
         fi
     done
+    echo "$original" | sha256sum -c -
     cp "$src/COPYING" "$native/COPYING.coreutils"
 )

@@ -306,7 +306,7 @@ def stress(root, shell):
 def installed(root, report):
     rules.check_install(root, report)
     records = report['base'] | report['packages']
-    for name in ('nixspan-runtime', 'git', 'bash', 'fish', 'oh-my-fish', 'zsh'):
+    for name in ('nixspan-runtime', 'coreutils', 'git', 'bash', 'fish', 'oh-my-fish', 'zsh'):
         run(root, 'pacman -Q ' + name, (name + ' ' + records[name]['VERSION']).encode())
     wait_for_pool(root)
 
@@ -344,7 +344,7 @@ def check(candidate, report):
                     run(root, 'pacman -S --noconfirm awk', b'installing gawk')
                     run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
                     installed(root, report)
-                for test in (awk_commands, network_clients, fish_sessions.check, shell_tests, maven):
+                for test in (awk_commands, network_clients, stty_commands, fish_sessions.check, shell_tests, maven):
                     try:
                         test(root)
                     except Exception as error:
@@ -380,6 +380,12 @@ def network_clients(root):
     sp.run([sys.executable, '-B', HERE / 'clients.py', root], check=True, timeout=300)
 
 
+def stty_commands(root):
+    for ext in ('.exe', '.nx.dll'):
+        run(root, 'pacman -Qo /bin/stty' + ext, b'owned by coreutils ')
+    sp.run([sys.executable, '-B', HERE / 'stty.py', root], check=True, timeout=180)
+
+
 def maven(root):
     sp.run([sys.executable, '-B', HERE / 'maven_build.py', root], check=True, timeout=1800)
 
@@ -395,6 +401,7 @@ def main():
     report = rules.inspect_pair(folder, info, previous)
     require(all(report['image_sha256'][p] == v for p, v in rules.pool_hashes().items()), 'Stale pool')
     rules.verify_clients(report['image_sha256'])
+    rules.verify_stty(report['image_sha256'])
     rules.verify_awk(report)
     check(folder, report)
     rules.inspect_pair(folder, info, previous)

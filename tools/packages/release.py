@@ -317,7 +317,7 @@ def complete(repo, work, include_downloads):
              [ABI, 'nixspan-runtime>=1-8', 'bash>=5.3.20-6', 'fish>=4.9.3-5', 'tmux>=3.8a-3',
               'coreutils>=9.7-4', 'python>=3.14.11-2', 'awk', 'grep', 'sed', 'findutils', 'less'])
     core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
-    repo.add('coreutils', '9.7-5', 'GNU core utilities', 'GPL-3.0-or-later', {
+    repo.add('coreutils', '9.7-6', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
         'usr/share/licenses/coreutils/COPYING.coreutils': UTILS / 'COPYING.coreutils'}, [ABI])
     cert = BUILD / 'upstream/cacert-2026-12-03.pem'

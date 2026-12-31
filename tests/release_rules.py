@@ -178,6 +178,22 @@ class Policy(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rules.verify_awk(dict(packages=packages, image_sha256=images | {key: 'old'}))
 
+    def test_gnu_stty_pair(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            folder = Path('build/clang/utils')
+            folder.mkdir(parents=True)
+            images = {}
+            for name in ('stty.exe', 'stty.nx.dll'):
+                file = folder / name
+                file.write_bytes(name.encode())
+                images['bin/' + name] = rules.digest(file)
+            rules.verify_stty(images)
+            for name in images:
+                with self.assertRaises(ValueError):
+                    rules.verify_stty(images | {name: 'old'})
+                with self.assertRaises(ValueError):
+                    rules.verify_stty({key: value for key, value in images.items() if key != name})
+
     def test_network_clients(self):
         with TemporaryDirectory() as tmp, chdir(tmp):
             Path('build/clang/ports').mkdir(parents=True)

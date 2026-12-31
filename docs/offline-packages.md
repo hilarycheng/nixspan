@@ -226,7 +226,10 @@ See the [coreutils recipe](../ports/coreutils/9.7/build.sh) for the exact list.
 The process view and signal targets reflect the current Nixspan session.
 Windows still checks the account token and file permissions.
 
-Coreutils 9.7-5 includes 88 GNU programs. The split base already includes this package.
+Coreutils 9.7-6 includes 88 GNU programs. The split base already includes this package.
+GNU `stty` builds from the original source. Nixspan handles console modes in the POSIX SDK and launcher.
+Line input and echo use Windows console settings. Serial attributes stay local to the process.
+Fish restores the input mode when a foreground program exits.
 Use `/bin/test` to select the GNU utility explicitly. Shell builtins can take precedence.
 The `logname` command requires a terminal. The displayed account is the Nixspan session identity.
 Use `dd conv=fdatasync` for a file flush. Direct and synchronous open flags are unavailable.

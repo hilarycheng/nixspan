@@ -13,16 +13,14 @@ def header(n,data):
 
 
 conf = (g/'lib/config.hin').read_text(encoding='utf-8')
-header('config.h','#pragma once\n'+re.sub(r'^#undef \w+.*','',conf,flags=re.M)+'\n#include <nx-config.h>\n')
+header('gnulib-config.h',re.sub(r'^#undef \w+.*','',conf,flags=re.M))
 (gen/'malloc').mkdir(exist_ok=True)
+# Generate the gnulib header using the substitutions from Makefile.in.
 header('malloc/scratch_buffer.gl.h',re.sub(r'^.*libc_hidden_proto.*$', '',(g/'lib/malloc/scratch_buffer.h').read_text(encoding='utf-8').replace('__always_inline','inline _GL_ATTRIBUTE_ALWAYS_INLINE').replace('__glibc_likely','_GL_LIKELY').replace('__glibc_unlikely','_GL_UNLIKELY'),flags=re.M))
 header('obstack.h',(g/'lib/obstack.in.h').read_text(encoding='utf-8').replace('@SMALL_PTRDIFF_T@','0').replace('@REPLACE_OBSTACK@','0'))
 header('fts.h',(g/'lib/fts_.h').read_text(encoding='utf-8'))
-header('version.h','#define Version "9.7"\n')
-header('configmake.h','#define LOCALEDIR "/usr/share/locale"\n#define BINDIR "/bin"\n')
 header('getopt.h',(g/'lib/getopt.in.h').read_text(encoding='utf-8').replace('@GUARD_PREFIX@','NX').replace('@PRAGMA_SYSTEM_HEADER@','').replace('@PRAGMA_COLUMNS@','').replace('@HAVE_GETOPT_H@','0').replace('/* The definition of _GL_ARG_NONNULL is copied here.  */', (g/'lib/arg-nonnull.h').read_text(encoding='utf-8')))
 header('getopt-cdefs.h',(g/'lib/getopt-cdefs.in.h').read_text(encoding='utf-8').replace('@HAVE_SYS_CDEFS_H@','0'))
-header('alloca.h','#define alloca __builtin_alloca\n')
 header('error.h',re.sub(r'@[A-Z_0-9]+@','0',(g/'lib/error.in.h').read_text(encoding='utf-8').replace('@GUARD_PREFIX@','NX')))
 
 (gen/'selinux').mkdir()

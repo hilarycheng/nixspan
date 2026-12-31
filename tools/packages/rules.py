@@ -17,7 +17,7 @@ SHELLS = ('fish', 'zsh')
 PATH_COUNTS = (100, 300, 600)
 POOL = ('bin/nxpool.exe', 'bin/nxworker.exe')
 REQUIRED_IMAGES = (*POOL, 'bin/bash.exe', 'bin/bash-native.exe', 'bin/fish.exe',
-                   'bin/zsh.exe', 'bin/zsh.nx.dll', 'bin/git.exe')
+                   'bin/zsh.exe', 'bin/zsh.nx.dll', 'bin/git.exe', 'bin/stty.exe', 'bin/stty.nx.dll')
 VERSION = Path(__file__).resolve().parents[2] / 'VERSION'
 
 
@@ -286,6 +286,12 @@ def verify_awk(report):
         expected = digest(Path('build/gawk') / ('gawk' + ext))
         require(images.get('bin/awk' + ext) == images.get('bin/gawk' + ext) == expected,
                 'Missing or stale GNU Awk pair')
+
+
+def verify_stty(images):
+    for name in ('stty.exe', 'stty.nx.dll'):
+        require(images.get('bin/' + name) == digest(Path('build/clang/utils') / name),
+                'Missing or stale GNU stty image ' + name)
 
 
 def verify_clients(images):

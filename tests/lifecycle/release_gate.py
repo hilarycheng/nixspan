@@ -1,5 +1,6 @@
 """Final Windows checks against the exact ZIP pair, including the previous installation."""
 from concurrent.futures import ThreadPoolExecutor
+import ctypes as c
 import json
 import math
 import os
@@ -15,9 +16,10 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'tools/packages')]
 from fish_input import cursor, search_path, setup, typing
 from git_gc import fixture, git
-from interrupt import Terminal, env_for, in_use
+from interrupt import K, Terminal, env_for, in_use
 from leases import settled
 from offline import run, wait_for_pool
+import developer_repo
 import rules
 import sdk_session
 from rules import require
@@ -45,15 +47,51 @@ def zsh_typing(term, row, column):
     return delays
 
 
-def interactive(root, work, repo, paths, shell):
+def interactive(root, work, repo, paths, shell, *, switching=False):
     for folder in ('.config/fish/functions', '.config/omf', '.cache/omf', 'bin'):
         (work / folder).mkdir(parents=True)
     require(work.parent == root / 'tmp', 'Fish HOME must map directly under /tmp')
     search_path(work, paths, 25000)
-    measure_prompt(root, work, repo, paths, shell)
+    measure_prompt(root, work, repo, paths, shell, switching=switching)
 
 
-def measure_prompt(root, work, repo, paths, shell):
+def shell_handle(term):
+    # The Zsh launcher is Bash. Sample the actual installed shell process.
+    pids = (c.c_uint32 * 16384)()
+    size = c.c_uint32()
+    require(K.K32EnumProcesses(pids, c.sizeof(pids), c.byref(size)) and size.value < c.sizeof(pids),
+            'Cannot enumerate shell processes')
+    expected = term.root / 'bin' / (term.shell + '.exe')
+    K.OpenProcess.restype = c.c_void_p
+    matches = []
+    for pid in pids[:size.value // 4]:
+        handle = c.c_void_p(K.OpenProcess(0x410, False, pid))
+        if not handle.value:
+            continue
+        name = c.create_unicode_buffer(32768)
+        length = c.c_uint32(len(name))
+        if K.QueryFullProcessImageNameW(handle, 0, name, c.byref(length)) and Path(name.value) == expected:
+            term.stack.callback(K.CloseHandle, handle)
+            matches.append(handle)
+        else:
+            K.CloseHandle(handle)
+    require(len(matches) == 1, f'Expected one active {expected}, found {len(matches)}')
+    return matches[0]
+
+
+def switch_sample(term, handle):
+    pool = settled(term)
+    require(not pool['errors'], pool)
+    # PROCESS_MEMORY_COUNTERS_EX contains two DWORDs and nine SIZE_T fields.
+    counters = (c.c_size_t * 10)()
+    counters[0] = c.sizeof(counters)
+    handles = c.c_uint32()
+    require(K.K32GetProcessMemoryInfo(handle, counters, c.sizeof(counters))
+            and K.GetProcessHandleCount(handle, c.byref(handles)), 'Shell process unavailable')
+    return (counters[-1] // 1024, handles.value, pool['private_kib'], pool['handles'])
+
+
+def measure_prompt(root, work, repo, paths, shell, *, switching=False):
     print(shell, paths, 'PATH entries', flush=True)
     if shell == 'zsh':
         term = zsh_terminal(root, repo.parent, work, rb'')
@@ -83,25 +121,39 @@ def measure_prompt(root, work, repo, paths, shell):
         if shell == 'zsh':
             time.sleep(.15)  # Allow the initial ZLE switch to raw mode.
         entering, leaving, keys = [], [], []
-        for i in range(30):
+        if switching:
+            handle = shell_handle(term)
+            snapshots = [switch_sample(term, handle)]
+        for i in range(100 if switching else 30):
             start = time.perf_counter()
             term.send('cd dirty')
             row, col = ready(repo)
             entering.append((time.perf_counter() - start) * 1000)
-            if i == 1:
+            if not switching and i == 1:
                 background = jobs.submit(git, root, repo, 'gc', shell, path_file=work.name)
-            keys.extend(zsh_typing(term, row, col) if shell == 'zsh' else typing(term, row, col, .06))
+            if not switching:
+                keys.extend(zsh_typing(term, row, col) if shell == 'zsh' else typing(term, row, col, .06))
             start = time.perf_counter()
             term.send('cd ..')
             ready(repo.parent)
             leaving.append((time.perf_counter() - start) * 1000)
-        background.result()
-        stats('cd dirty', entering, 30)
-        stats('cd ..', leaving, 30)
-        stats('git gc keys', keys, 180)
+            if switching:
+                snapshots.append(switch_sample(term, handle))
+        if switching:
+            stats('switch into Git', entering, 100)
+            stats('switch out of Git', leaving, 100)
+            print(shell, 'shell KiB, handles, pool KiB, handles', snapshots, flush=True)
+        else:
+            background.result()
+            stats('cd dirty', entering, 30)
+            stats('cd ..', leaving, 30)
+            stats('git gc keys', keys, 180)
         term.send('exit 0')
     wait_for_pool(root)
-    rules.prompt_latency(shell, entering, leaving, keys)
+    if switching:
+        rules.folder_switch(entering, leaving, snapshots)
+    else:
+        rules.prompt_latency(shell, entering, leaving, keys)
 
 
 def zsh_terminal(root, cwd, work, ready):
@@ -230,27 +282,29 @@ def stress(root, shell):
         if shell == 'fish':
             check_prompt(root, work)
         repo = work / 'dirty'
-        fixture(root, repo, 25000, shell)
-        for i in range(2000):
-            (repo / f'file-{i}').write_text('modified\n')
-        for i in range(5000):
-            (repo / f'new-{i}').touch()
-
         def command(text):
             return git(root, repo, text, shell)
 
-        dirty = command('status --porcelain')
+        developer_repo.populate(repo, command)
+        branches = developer_repo.verify(command)
+        dirty = command('status --porcelain --untracked-files=all')
         require(dirty.count(b' M file-') + dirty.startswith(b'M file-') == 2000
-                and dirty.count(b'?? new-') == 5000, 'Dirty fixture incomplete')
+                and dirty.count(b'?? src/') == 5000, 'Dirty fixture incomplete')
         head = command('rev-parse HEAD')
         for args in ('status', 'diff', 'diff --stat', 'log -20', 'branch', 'ls-files', 'add .', 'reset -q',
                      'repack -ad', 'fsck --full'):
             command(args)
         with ThreadPoolExecutor(3) as jobs:
-            require(all(data == dirty for data in jobs.map(command, ['status --porcelain'] * 3)),
+            require(all(data == dirty for data in jobs.map(command, ['status --porcelain --untracked-files=all'] * 3)),
                     'Concurrent status mismatch')
         wait_for_pool(root)
         failures = []
+        with TemporaryDirectory(dir=root / 'tmp', prefix='switch-') as home:
+            try:
+                interactive(root, Path(home), repo, 100, shell, switching=True)
+            except Exception as error:
+                error.add_note('100 interactive Git folder round trips')
+                failures.append(error)
         for paths in rules.PATH_COUNTS:
             with TemporaryDirectory(dir=root / 'tmp', prefix='path-') as home:
                 try:
@@ -264,10 +318,11 @@ def stress(root, shell):
             memory(root, repo, shell)
         except Exception as error:
             failures.append(error)
-        require(command('rev-parse HEAD') == head and command('status --porcelain') == dirty, 'Git data changed')
+        require(command('rev-parse HEAD') == head and command('status --porcelain --untracked-files=all') == dirty, 'Git data changed')
         command('fsck --full')
         require(not list((repo / '.git').rglob('*.lock')), 'Git locks remain')
 
+        require(developer_repo.verify(command) == branches, 'Branch tips changed')
         large_index(root, work, shell)
         if failures:
             raise ExceptionGroup('Performance checks failed', failures)

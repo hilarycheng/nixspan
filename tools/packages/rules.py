@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 import os
 import sys
+from statistics import median
 from pathlib import Path
 import re
 import tarfile
@@ -195,6 +196,30 @@ def prompt_latency(shell, entering, leaving, keys):
             failures.append(error)
     if failures:
         raise ExceptionGroup(f'{shell} latency checks failed', failures)
+
+
+def folder_switch(entering, leaving, snapshots):
+    require(len(snapshots) == 101, 'Missing folder switch samples')
+    failures = []
+    for label, times in [('enter', entering), ('leave', leaving)]:
+        try:
+            latency(times, 100)
+        except ValueError as error:
+            failures.append(f'{label}: {error}')
+            if len(times) != 100:
+                continue
+        first, last = median(times[:20]), median(times[-20:])
+        if last > first + max(1, first * .10):
+            failures.append(f'{label} slowed from {first} to {last} ms')
+    columns = list(zip(*snapshots, strict=True))
+    require(len(columns) == 4, 'Incomplete shell or pool telemetry')
+    for label, values in zip(('shell KiB', 'shell handles', 'pool KiB', 'pool handles'), columns):
+        require(min(values) > 0, f'Invalid {label}')
+        windows = [median(values[i:i+20]) for i in range(1, 101, 20)]
+        tolerance = 1024 if label.endswith('KiB') else 0
+        if windows[-1] > windows[0] + tolerance or all(a < b for a, b in zip(windows, windows[1:])):
+            failures.append(f'Possible leak in {label}: {windows}')
+    require(not failures, failures)
 
 
 def growth(samples, mib):

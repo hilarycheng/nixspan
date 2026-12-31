@@ -15,6 +15,8 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 import release
+sys.path.insert(0, str(ROOT / "tests/lifecycle"))
+import developer_repo
 from packages import rules
 
 
@@ -125,6 +127,39 @@ class Policy(unittest.TestCase):
                     samples[column].pop()
                     with self.assertRaises(ExceptionGroup):
                         rules.prompt_latency(shell, *samples)
+
+    def test_development_checkout(self):
+        answers = [b'10000', b'\n'.join(str(i).encode() for i in range(1000)),
+                   (b'a/' * 10 + b'file\n') * 25000]
+        valid = iter(answers)
+        developer_repo.verify(lambda _: next(valid))
+        for index, bad in [(0, b'9999'), (1, b'tip\n' * 1000), (2, b'flat\n' * 25000)]:
+            data = answers.copy()
+            data[index] = bad
+            invalid = iter(data)
+            with self.assertRaises(ValueError):
+                developer_repo.verify(lambda _: next(invalid))
+
+    def test_folder_switch_speed_and_completion(self):
+        stable = [20] * 100
+        samples = [(16000, 70, 19000, 700)] * 101
+        rules.folder_switch(stable, stable, samples)
+        for bad in (stable[:-1], stable[:-1] + [50], stable[:80] + [23] * 20):
+            with self.assertRaises(ValueError):
+                rules.folder_switch(bad, stable, samples)
+            with self.assertRaises(ValueError):
+                rules.folder_switch(stable, bad, samples)
+        with self.assertRaises(ValueError):
+            rules.folder_switch(stable, stable, samples[:-1])
+
+    def test_folder_switch_leaks(self):
+        for column in range(4):
+            for growth in ([i for i in range(101)], [0]*80 + [2048]*21):
+                samples = [[16000, 70, 19000, 700] for _ in range(101)]
+                for sample, extra in zip(samples, growth):
+                    sample[column] += extra
+                with self.subTest(column=column), self.assertRaises(ValueError):
+                    rules.folder_switch([10]*100, [10]*100, samples)
 
     def test_memory(self):
         rules.growth([500, 501, 502], 5)

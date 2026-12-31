@@ -1,6 +1,16 @@
 #pragma once
 #include <sys/types.h>
 typedef int sig_atomic_t;
+union sigval { int sival_int; void *sival_ptr; };
+#define SIGEV_SIGNAL 0
+#define SIGEV_NONE 1
+#define SIGEV_THREAD 2
+struct sigevent {
+    int sigev_notify,sigev_signo;
+    union sigval sigev_value;
+    void (*sigev_notify_function)(union sigval);
+    void *sigev_notify_attributes;
+};
 typedef unsigned sigset_t;
 typedef void (*nx_handler_t)(int);
 #define SIG_ERR ((nx_handler_t)-1)
@@ -35,6 +45,7 @@ typedef void (*nx_handler_t)(int);
 #define SIGXFSZ 25
 #define SIGVTALRM 26
 #define SIGPROF 27
+#define SIGPOLL 29
 #define SIGWINCH 28
 #define SIGSYS 31
 #define NSIG 32
@@ -42,7 +53,14 @@ typedef void (*nx_handler_t)(int);
 #define SA_RESETHAND 2
 #define SA_NOCLDSTOP 4
 #define SA_NODEFER 8
-struct sigaction { nx_handler_t sa_handler; sigset_t sa_mask; int sa_flags; };
+#define SA_SIGINFO 16
+typedef struct { int si_signo,si_errno,si_code; } siginfo_t;
+typedef void (*nx_sigaction_t)(int,siginfo_t *,void *);
+struct sigaction {
+    union { nx_handler_t sa_handler; nx_sigaction_t sa_sigaction; };
+    sigset_t sa_mask;
+    int sa_flags;
+};
 nx_handler_t signal(int,nx_handler_t);
 int raise(int);
 int kill(pid_t,int);

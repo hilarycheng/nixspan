@@ -25,9 +25,11 @@ make -C include -j"${NUMBER_OF_PROCESSORS:-2}"
 make -C ncurses -j"${NUMBER_OF_PROCESSORS:-2}" BUILD_CCFLAGS="-O2 -DNCURSES_STATIC"
 mkdir "$work/public"
 cp include/{curses,ncurses_dll,term,termcap,unctrl}.h "$work/public/"
-cp include/curses.h "$work/public/ncurses.h"
 [[ ! -L $out/include ]]
 rm -rf -- "$out/include"
 mv "$work/public" "$out/include"
+# Publish the same generated header under both standard SDK names.
+cp "$out/include/curses.h" "$out/include/ncurses.h"
+cmp "$out/include/curses.h" "$out/include/ncurses.h"
 cp lib/libncursesw.a "$out/ncursesw.lib"
 cp COPYING "$out/"

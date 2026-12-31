@@ -1,0 +1,21 @@
+[package]
+name = "libc"
+# Separate the local adapter from the locked host crate in Cargo.lock.
+version = "0.2.187"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[features]
+default = ["std"]
+std = []
+extra_traits = []
+align = []
+
+[target.'cfg(target_os = "nixspan")'.dependencies]
+nixspan-native-libc = { path = "../../src/rust/native-libc" }
+
+[target.'cfg(not(target_os = "nixspan"))'.dependencies]
+host = { package = "libc", path = "../../vendor/libc-0.2.186" }

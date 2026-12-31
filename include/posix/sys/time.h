@@ -1,6 +1,9 @@
 #pragma once
 #include <time.h>
 struct timeval { time_t tv_sec; long tv_usec; };
+struct itimerval { struct timeval it_interval, it_value; };
+#define ITIMER_REAL 0
+int setitimer(int,const struct itimerval *,struct itimerval *);
 int gettimeofday(struct timeval *,void *);
 int utimes(const char *,const struct timeval [2]);
 

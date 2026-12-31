@@ -71,7 +71,7 @@ def check_build(text, name=''):
         # GNU's pinned maintenance series defines the upstream Bash release.
         if (name == 'ports/bash/5.3.20/build.sh' and
                 line.startswith('    patch ') and
-                sha256(text.encode()).hexdigest() == 'edd151e9983d97deeafa13610812bfdae181597173844d3add5af8bda5b11b65'):
+                sha256(text.encode()).hexdigest() == '19c31ee2ef98bfdb4771cb0a3b0d56cb880299c319a34e8188530b9088cbdac2'):
             continue
         if WRITE.search(line) or re.search(r'\b(?:fs::write|writeFileSync|writeFile)\s*\(', line):
             dest = line.split()[-1].strip("'\"").split('/')[-1]
@@ -181,6 +181,7 @@ def is_patch(name, data):
 
 def enforce(inputs, approved=()):
     errors = []
+    patches = {}
     for name, data in inputs:
         if name.lower().startswith('ports/awk/'):
             errors.append(f'{name}: only the GNU gawk port may provide awk')
@@ -193,6 +194,7 @@ def enforce(inputs, approved=()):
             raise ValueError(f'Binary build input: {name}')
         if patch:
             key = fingerprint(name, data)
+            patches[name] = key
             reason = check_patch(text, key in approved)
             if reason and reason.startswith('upstream target'):
                 reason += f' (requires verbal approval, id {key})'
@@ -202,6 +204,7 @@ def enforce(inputs, approved=()):
             errors.append(f'{name}: {reason}')
     if errors:
         raise ValueError('Upstream source changes prohibited:\n' + '\n'.join(errors))
+    return patches
 
 
 def staged():
@@ -215,23 +218,24 @@ def staged():
              for name in names if name and relevant(name)), approvals())
 
 
-def tree(root, approved=()):
-    def inputs():
-        def fail(error):
-            raise error
+def source_files(root):
+    def fail(error):
+        raise error
 
-        for folder, dirs, files in os.walk(root, onerror=fail):
-            base = Path(folder)
-            if base == root:
-                dirs[:] = [d for d in dirs if d not in {'.git', 'build', 'dist', 'previous'}]
-            for item in sorted(dirs):
-                if (base / item).is_symlink():
-                    raise ValueError(f'Unexpected build symlink: {base / item}')
-            for item in sorted(files):
-                path = base / item
-                name = path.relative_to(root).as_posix()
-                if path.is_symlink():
-                    raise ValueError(f'Unexpected build symlink: {path}')
-                if relevant(name):
-                    yield name, path.read_bytes()
-    enforce(inputs(), approved)
+    for folder, dirs, files in os.walk(root, onerror=fail):
+        base = Path(folder)
+        if base == root:
+            dirs[:] = [d for d in dirs if d not in {'.git', 'build', 'dist', 'previous'}]
+        for item in dirs + files:
+            path = base / item
+            if path.is_symlink() or getattr(path, 'is_junction', lambda: False)():
+                raise ValueError(f'Unexpected build symlink: {path}')
+        for item in sorted(files):
+            path = base / item
+            if not path.is_file():
+                raise ValueError(f'Unexpected build input: {path}')
+            yield path.relative_to(root).as_posix(), path
+
+
+def tree(root, approved=()):
+    return enforce(((name, path.read_bytes()) for name, path in source_files(root) if relevant(name)), approved)

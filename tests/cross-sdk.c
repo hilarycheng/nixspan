@@ -17,11 +17,14 @@
 #include <stdio.h>
 #include <string.h>
 #include <sync/pthread.h>
+#include <sched.h>
+#include <spawn.h>
 #include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/select.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/wait.h>
 #include <sys/time.h>
 #include <sys/times.h>
@@ -108,6 +111,37 @@ static int child_notifications(void)
     CHECK(!sigprocmask(SIG_SETMASK,&original,NULL) && child_events==4);
     CHECK(reaped==pid && WIFEXITED(exit_status) && WEXITSTATUS(exit_status)==23);
     CHECK(!sigaction(SIGCHLD,&old,NULL));
+    return 0;
+}
+
+static int notifications;
+static void notify_timer(union sigval value)
+{
+    __atomic_fetch_add(&notifications,value.sival_int,__ATOMIC_RELEASE);
+}
+
+static int thread_timer(void)
+{
+    __atomic_store_n(&notifications,0,__ATOMIC_RELEASE);
+    struct sigevent event={.sigev_notify=SIGEV_THREAD,.sigev_notify_function=notify_timer,
+                          .sigev_value.sival_int=7};
+    timer_t timer;
+    struct itimerspec arm={.it_value={30,0}},stop={0},old;
+    CHECK(timer_create(CLOCK_MONOTONIC,NULL,&timer)<0 && errno==ENOTSUP);
+    CHECK(!timer_create(CLOCK_MONOTONIC,&event,&timer));
+    CHECK(!timer_settime(timer,0,&arm,&old) && !old.it_value.tv_sec && !old.it_value.tv_nsec);
+    CHECK(!timer_settime(timer,0,&stop,&old) && old.it_value.tv_sec>0);
+    CHECK(!timer_gettime(timer,&old) && !old.it_value.tv_sec && !old.it_value.tv_nsec);
+    arm.it_value=(struct timespec){0,1000000000};
+    CHECK(timer_settime(timer,0,&arm,NULL)<0 && errno==EINVAL);
+    arm.it_value.tv_nsec=1000000;
+    CHECK(!timer_settime(timer,0,&arm,NULL));
+    for(int i=0;i<200 && !__atomic_load_n(&notifications,__ATOMIC_ACQUIRE);i++) usleep(5000);
+    CHECK(__atomic_load_n(&notifications,__ATOMIC_ACQUIRE)==7);
+    CHECK(!timer_gettime(timer,&old) && !old.it_value.tv_sec && !old.it_value.tv_nsec);
+    arm.it_value.tv_sec=30;
+    CHECK(!timer_settime(timer,0,&arm,NULL) && !timer_delete(timer));
+    CHECK(__atomic_load_n(&notifications,__ATOMIC_ACQUIRE)==7);
     return 0;
 }
 
@@ -392,6 +426,13 @@ static int file_ranges(void)
     int dir=open(".",O_DIRECTORY|O_RDONLY|O_NOCTTY);
     int a=open("range",O_RDWR|O_CREAT|O_EXCL,0600);
     CHECK(dir>=0 && a>=0 && write(a,"1234",4)==4);
+    struct statvfs volume,by_fd;
+    CHECK(!statvfs("range",&volume) && !fstatvfs(a,&by_fd));
+    CHECK(volume.f_fsid==by_fd.f_fsid && volume.f_blocks==by_fd.f_blocks && by_fd.f_bsize);
+    CHECK(!strcmp(volume.f_fstypename,by_fd.f_fstypename) && !strcmp(volume.f_mntonname,by_fd.f_mntonname));
+    CHECK(!fstatvfs(dir,&by_fd) && by_fd.f_fsid==volume.f_fsid);
+    CHECK(fstatvfs(-1,&by_fd)<0 && errno==EBADF);
+    CHECK(fstatvfs(dir,NULL)<0 && errno==EFAULT);
     int self=openat(dir,".",O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);
     struct stat here,again;
     CHECK(self>=0 && self!=dir && !fstat(dir,&here) && !fstat(self,&again));
@@ -534,6 +575,7 @@ static int sync_primitives(void)
     pthread_mutex_t m=PTHREAD_MUTEX_INITIALIZER;
     pthread_cond_t c=PTHREAD_COND_INITIALIZER;
     CHECK(pthread_equal(pthread_self(),pthread_self()));
+    CHECK(sched_yield()==0);
     CHECK(!pthread_once(&once,initialize_once) && initializers==1);
     CHECK(pthread_cond_wait(&c,&m)==EPERM && pthread_mutex_unlock(&m)==EPERM);
     CHECK(!pthread_mutex_lock(&m) && pthread_mutex_trylock(&m)==EBUSY);
@@ -759,6 +801,10 @@ static int mapping_io(void)
 
 static int resource_limits(void)
 {
+    struct itimerval interval={{0,0},{1,0}};
+    CHECK(setitimer(ITIMER_REAL,&interval,NULL)==-1 && errno==ENOTSUP);
+    CHECK(setitimer(-1,&interval,NULL)==-1 && errno==EINVAL);
+    CHECK(nice(1)==-1 && errno==ENOTSUP);
     struct rlimit r;
     CHECK(!getrlimit(RLIMIT_NOFILE,&r) && r.rlim_cur==(rlim_t)sysconf(_SC_OPEN_MAX));
     CHECK(r.rlim_cur==r.rlim_max && !setrlimit(RLIMIT_NOFILE,&r));
@@ -964,6 +1010,67 @@ static int exec_descriptors(void)
     return 0;
 }
 
+static int spawn_descriptors(void)
+{
+    int pair[2],status;
+    int fd=open("spawn-input",O_RDONLY|O_CREAT|O_EXCL|O_CLOEXEC,0600);
+    CHECK(fd>=0 && !pipe2(pair,O_CLOEXEC));
+    posix_spawnattr_t attr;
+    posix_spawn_file_actions_t actions;
+    CHECK(!posix_spawnattr_init(&attr) && !posix_spawn_file_actions_init(&actions));
+    CHECK(posix_spawnattr_setflags(&attr,1)==EINVAL);
+    CHECK(!posix_spawnattr_setflags(&attr,POSIX_SPAWN_SETSIGDEF|POSIX_SPAWN_SETSIGMASK));
+    CHECK(posix_spawn_file_actions_adddup2(&actions,fd,-1)==EBADF);
+    CHECK(!posix_spawn_file_actions_adddup2(&actions,pair[1],15));
+    CHECK(!posix_spawn_file_actions_adddup2(&actions,15,14));
+    CHECK(!posix_spawn_file_actions_addclose(&actions,15));
+    CHECK(!posix_spawn_file_actions_adddup2(&actions,fd,16));
+    char *args[]={"probe.exe","--check-fds",NULL};
+    pid_t pid;
+    CHECK(!posix_spawn(&pid,"./probe.exe",&actions,&attr,args,environ));
+    CHECK(fcntl(pair[1],F_GETFD)==FD_CLOEXEC && !close(pair[1]));
+    CHECK(fcntl(14,F_GETFD)==-1 && errno==EBADF);
+    CHECK(waitpid(pid,&status,0)==pid && WIFEXITED(status) && WEXITSTATUS(status)==37);
+    char c;
+    CHECK(read(pair[0],&c,1)==1 && c=='X' && !read(pair[0],&c,1) && !close(pair[0]));
+    CHECK(!posix_spawn_file_actions_adddup2(&actions,15,17));
+    CHECK(posix_spawn(&pid,"./probe.exe",&actions,&attr,args,environ)==EBADF);
+    CHECK(!posix_spawn_file_actions_destroy(&actions) && !posix_spawnattr_destroy(&attr));
+    CHECK(!close(fd) && !unlink("spawn-input"));
+    return 0;
+}
+
+typedef struct { char home[4096],sub[4096]; } DirectoryPair;
+
+static void *directory_reader(void *arg)
+{
+    const DirectoryPair *pair=arg;
+    for(int i=0;i<256;i++){
+        char path[4096];
+        struct stat st;
+        if(!getcwd(path,sizeof path) || (strcmp(path,pair->home) && strcmp(path,pair->sub)) ||
+           stat(".",&st) || !S_ISDIR(st.st_mode) || access(pair->home,F_OK)) return arg;
+    }
+    return NULL;
+}
+
+static int concurrent_paths(void)
+{
+    DirectoryPair pair;
+    CHECK(getcwd(pair.home,sizeof pair.home));
+    CHECK(!mkdir("cwd-test",0700) && !chdir("cwd-test"));
+    CHECK(getcwd(pair.sub,sizeof pair.sub) && !chdir(pair.home));
+    pthread_t readers[3];
+    for(int i=0;i<3;i++) CHECK(!pthread_create(&readers[i],NULL,directory_reader,&pair));
+    for(int i=0;i<100;i++) CHECK(!chdir("cwd-test") && !chdir(pair.home));
+    for(int i=0;i<3;i++){
+        void *error=&pair;
+        CHECK(!pthread_join(readers[i],&error) && !error);
+    }
+    CHECK(!rmdir("cwd-test"));
+    return 0;
+}
+
 static int repeated_io(void)
 {
     unsigned long before,after;
@@ -978,6 +1085,7 @@ static int repeated_io(void)
         CHECK(!fork_pending() && !signal_status() && !broken_pipe() && !exec_descriptors());
         CHECK(!resource_limits() && !replace_open_file());
         CHECK(!file_ranges() && !file_mask() && !nofollow_create() && !child_signals() && !process_ticks());
+        CHECK(!thread_timer());
         CHECK(!child_notifications() && !pipe_readiness() && !socket_flags() && !glob_paths() && !advisory_locks());
         CHECK(!sync_primitives() && !mapping_io() && !record_locks());
         CHECK(!resource_counts(&after,&remaining));
@@ -1000,8 +1108,13 @@ static int wide(void)
     CHECK(made_tmp || errno==EEXIST);
     FILE *fp=tmpfile();
     CHECK(fp && putwc(0x9999,fp)==0x9999 && fputwc(0x6e2f,fp)==0x6e2f);
+    CHECK(fputws(L"x",fp)>=0);
     CHECK(!fseek(fp,0,SEEK_SET) && getwc(fp)==0x9999 && fgetwc(fp)==0x6e2f);
-    CHECK(getwc(fp)==WEOF && !fclose(fp));
+    CHECK(getwc(fp)=='x' && getwc(fp)==WEOF && !fclose(fp));
+    wchar_t *duplicate=wcsdup(L"directory");
+    CHECK(duplicate && !wcscmp(duplicate,L"directory"));
+    CHECK(wcspbrk(duplicate,L"re")==duplicate+2 && !wcspbrk(duplicate,L"z"));
+    free(duplicate);
     if(made_tmp) CHECK(!rmdir("tmp"));
     CHECK(wcwidth(0x9999)==2 && wcwidth(0x6e2f)==2 && wcwidth(0x301)==0);
     CHECK(wcwidth(0)==0 && wcwidth(27)==-1 && wcwidth(0xd800)==-1);
@@ -1125,6 +1238,13 @@ static int checked_strings(void)
     CHECK((sprintf)(out,"%s%d","ab",23)==4 && !strcmp(out,"ab23") && out[5]=='!');
     char *formatted;
     CHECK(asprintf(&formatted,"%s%d","xy",42)==4 && !strcmp(formatted,"xy42"));
+    {
+        int fds[2];
+        char bytes[4];
+        CHECK(!pipe(fds) && dprintf(fds[1],"%s%d","xy",42)==4);
+        CHECK(!close(fds[1]) && read(fds[0],bytes,sizeof bytes)==4 && !memcmp(bytes,"xy42",4));
+        CHECK(!close(fds[0]) && dprintf(-1,"x")==-1 && errno==EBADF);
+    }
     free(formatted);
     CHECK(asprintf(&formatted,"%s","")==0 && !*formatted);
     free(formatted);
@@ -1337,6 +1457,8 @@ int main(int argc,char **argv)
     CHECK(memset_explicit(clear+1,0x1aa,3)==clear+1);
     CHECK(clear[0]==1 && clear[1]==0xaa && clear[2]==0xaa && clear[3]==0xaa && clear[4]==5);
     CHECK(kill(-1,0)<0 && errno==ENOTSUP);
+    CHECK(!concurrent_paths() && !spawn_descriptors());
+    puts("PASS concurrent path lookup and ordered spawn descriptor actions");
     CHECK(!repeated_io());
     CHECK(random()==1804289383L && random()==846930886L);
     srandom(1);

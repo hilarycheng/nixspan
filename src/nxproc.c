@@ -169,6 +169,18 @@ int rt_process_ticks(HANDLE process,long long *user,long long *kernel)
     return 0;
 }
 
+long long rt_peak_rss(HANDLE process)
+{
+    /* ProcessVmCounters, original VM_COUNTERS layout. */
+    struct {
+        SIZE_T peak_virtual,virtual_bytes;
+        ULONG faults;
+        SIZE_T peak_working,working,peak_paged,paged,peak_nonpaged,nonpaged,pagefile,peak_pagefile;
+    } vm;
+    if(NtQueryInformationProcess(process,(PROCESSINFOCLASS)3,&vm,sizeof vm,NULL)<0) return -1;
+    return (long long)(vm.peak_working/1024);
+}
+
 long long nx_process_clock(void)
 {
     long long user,kernel;

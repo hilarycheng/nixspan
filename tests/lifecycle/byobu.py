@@ -180,7 +180,7 @@ def exercise(root, cwd):
         if in_use(root / 'bin/tmux.nx.dll'):
             tmux('kill-server', False)
         wait_for_pool(root)
-        for name in ('nxpool.exe', 'nxworker.exe', 'bash-native.exe', 'tmux.nx.dll', 'fish.exe',
+        for name in ('nxpool.exe', 'nxworker.exe', 'bash.nx.dll', 'tmux.nx.dll', 'fish.exe', 'fish.nx.dll',
                      'python3.nx.dll'):
             eventually(lambda: not in_use(root / 'bin' / name), 15)
     assert not list((root / 'tmp/byobu').rglob('*.lock'))

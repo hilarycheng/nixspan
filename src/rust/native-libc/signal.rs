@@ -39,6 +39,7 @@ pub const SA_NOCLDSTOP: c_int = 4;
 pub const SA_NODEFER: c_int = 8;
 pub const WNOHANG: c_int = 1;
 pub const WUNTRACED: c_int = 2;
+pub const WCONTINUED: c_int = 8;
 
 pub type sig_atomic_t = c_int;
 pub type sigset_t = c_uint;
@@ -73,15 +74,15 @@ unsafe extern "C" {
     pub fn wait(status: *mut c_int) -> pid_t;
 }
 
-// Match the SDK wait macros. A resumed process has no separate notification.
+// Match the SDK wait macros.
 #[allow(non_snake_case)]
 mod status {
     // Native exit statuses do not contain a core-dump flag.
     pub const fn WCOREDUMP(_: i32) -> bool {
         false
     }
-    pub const fn WIFCONTINUED(_: i32) -> bool {
-        false
+    pub const fn WIFCONTINUED(s: i32) -> bool {
+        s == 0x1ffff
     }
     pub const fn WIFSTOPPED(s: i32) -> bool {
         s & 255 == 127

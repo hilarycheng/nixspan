@@ -14,7 +14,8 @@
 #define S_IFCHR 0020000
 #define S_ISCHR(m) (((m)&S_IFMT)==S_IFCHR)
 #define S_ISBLK(m) (((m)&S_IFMT)==S_IFBLK)
-#define S_ISSOCK(m) (((m)&S_IFMT)==0140000)
+#define S_IFSOCK 0140000
+#define S_ISSOCK(m) (((m)&S_IFMT)==S_IFSOCK)
 #define S_ISUID 04000
 #define S_ISGID 02000
 #define S_ISVTX 01000

@@ -24,9 +24,16 @@ foreach($dir in 'bin','etc\fish',"home\$user",'tmp','usr\bin','usr\include','usr
     'usr\share\fish','usr\share\nixspan','var\cache','var\log','var\tmp'){
     [IO.Directory]::CreateDirectory((Join-Path $root $dir)) | Out-Null
 }
-Copy-PackageFile "$build\fish.exe" 'bin\fish.exe'
-Copy-PackageFile "$build\bash\bash.exe" 'bin\bash.exe'
-Copy-PackageFile "$build\bash\bin\bash.exe" 'bin\bash-native.exe'
+foreach($shell in 'fish','bash'){
+    foreach($ext in 'exe','nx.dll'){
+        Copy-PackageFile "$build\utility-shells\$shell.$ext" "bin\$shell.$ext"
+    }
+    & python.exe -B "$PSScriptRoot\cross\pair.py" --verify "$root\bin\$shell.exe" "$root\bin\$shell.nx.dll"
+    if($LASTEXITCODE -ne 0){throw "Invalid installed shell module for $shell"}
+}
+foreach($name in 'nxpool','nxworker'){
+    Copy-PackageFile "$build\pool\$name.exe" "bin\$name.exe"
+}
 foreach($license in 'COPYING.coreutils','COPYING.diffutils','COPYING.find','COPYING.grep','COPYING.sed','COPYING.rev','COPYING.binutils','COPYING.procps','COPYING.LIB.procps'){
     Copy-PackageFile "$build\utils\$license" "usr\share\nixspan\$license"
 }
@@ -39,7 +46,7 @@ foreach($name in $Matches[1].Trim() -split '\s+'){
     if($LASTEXITCODE -ne 0){throw "Invalid installed module for $name"}
 }
 foreach($name in 'interactive','prompt','session'){
-    Copy-PackageFile "$build\share\nixspan\$name.fish" "usr\share\nixspan\$name.fish"
+    Copy-PackageFile "$PSScriptRoot\..\ports\fish\4.9.3\$name.fish" "usr\share\nixspan\$name.fish"
 }
 [IO.File]::WriteAllText("$root\etc\fstab",'')
 [IO.File]::WriteAllText("$root\etc\nixspan.conf","[user]"+[char]10+'home = /home/%USERNAME%'+[char]10)

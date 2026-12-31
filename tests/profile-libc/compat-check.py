@@ -90,7 +90,7 @@ def verify(repo,lab,check,env,flags):
     h=handle(script)
     try:
         setbit(h,None)
-        with subprocess.Popen([lab/'bin/fish-pool.exe','-N','-P','-c','ea-watch'],cwd=repo,
+        with subprocess.Popen([lab/'bin/fish.exe','-N','-P','-c','ea-watch'],cwd=repo,
                  env=env,creationflags=flags,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
             timer=threading.Timer(60,p.kill)
             timer.start()
@@ -123,7 +123,7 @@ def idle(lab,env,flags):
            'source $OMF_PATH/init.fish')
     cmd=('for i in '+' '.join(map(str,range(35)))+
          '; ls -la; fish_prompt; fish_right_prompt; echo READY; read -l ack; end')
-    args=[lab/'bin/fish-pool.exe','-N','-P','-i','-C',setup,'-c',cmd]
+    args=[lab/'bin/fish.exe','-N','-P','-i','-C',setup,'-c',cmd]
     samples=[]
     kernel=c.windll.kernel32
     kernel.OpenFileMappingW.restype=c.c_void_p

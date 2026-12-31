@@ -26,7 +26,7 @@ ln -sf "$root/build/openssl/libssl.a" ssl.lib
 export CPPFLAGS="-I$root/build/openssl/include -U_MSC_VER -fgnuc-version=4.2.1" CFLAGS="-O1"
 export PKG_CONFIG_LIBDIR=/nonexistent
 ../configure --build=x86_64-linux-gnu --host=x86_64-unknown-none --disable-shared \
-    --enable-static --without-libpsl --without-zlib \
+    --enable-static --disable-dependency-tracking --without-libpsl --without-zlib \
     --without-brotli --without-zstd --without-libidn2 \
     --without-nghttp2 --without-libssh2 --without-librtmp \
     --disable-socketpair --disable-threaded-resolver --disable-unix-sockets --disable-ftp \
@@ -36,5 +36,5 @@ export PKG_CONFIG_LIBDIR=/nonexistent
     --disable-dict --disable-ldap --disable-ldaps \
     --disable-manual --disable-docs --disable-libcurl-option \
     --with-openssl="$root/build/openssl" --with-ca-bundle=/etc/ssl/cacert.pem --without-ca-path
-make -C lib -j4 libcurl.la
+make -C lib -j"${NIXSPAN_JOBS:-4}" libcurl.la
 cp -r ../include ../COPYING lib/.libs/libcurl.a "$out/"

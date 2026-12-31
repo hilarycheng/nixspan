@@ -1,6 +1,7 @@
 /* Native synchronization for libraries using the opt-in pthread header.
    SRW locks and condition variables do not own kernel handles. */
 #include "internal.h"
+#include "core/fs-workspace.h"
 #include <stdlib.h>
 #include <stdint.h>
 #include <time.h>
@@ -17,6 +18,8 @@ API RtlFlsAlloc(PFLS_CALLBACK_FUNCTION,PULONG);
 API RtlFlsGetValue(ULONG,PVOID *);
 API RtlFlsSetValue(ULONG,PVOID);
 API RtlFlsFree(ULONG);
+API NtAllocateVirtualMemory(HANDLE,PVOID *,ULONG_PTR,PSIZE_T,ULONG,ULONG);
+API NtFreeVirtualMemory(HANDLE,PVOID *,PSIZE_T,ULONG);
 
 _Static_assert(sizeof(SRWLOCK)==sizeof(void *),"SRW lock size");
 _Static_assert(sizeof(CONDITION_VARIABLE)==sizeof(((pthread_cond_t *)0)->state),"condition size");
@@ -36,6 +39,8 @@ typedef struct {
     void *arg,*result;
     LONG refs;
     int error,ready;
+    unsigned blocked;
+    FsWorkspace fs;
 } Thread;
 static LONG threads;
 static LONG thread_slot=-1;
@@ -47,6 +52,17 @@ static Thread *current_thread(void)
     PVOID p=NULL;
     LONG index=InterlockedCompareExchange(&thread_slot,0,0);
     return index>=0 && RtlFlsGetValue((ULONG)index,&p)>=0?p:NULL;
+}
+FsWorkspace *rt_thread_fs(void)
+{
+    Thread *t=current_thread();
+    return t?&t->fs:NULL;
+}
+unsigned *rt_blocked_signals(void)
+{
+    static unsigned main_mask;
+    Thread *t=current_thread();
+    return t?&t->blocked:&main_mask;
 }
 int *rt_thread_errno(void)
 {
@@ -79,10 +95,28 @@ int pthread_setname_np(pthread_t id,const char *name)
                                   &value,sizeof value)<0?ENOTSUP:0;
 }
 
+/* A thread includes over 100 KiB of path scratch space. Give it its own
+   zero-filled pages. Untouched paths stay uncommitted physically and the
+   address range returns to the OS on exit, independently of heap caches. */
+static Thread *new_thread(void)
+{
+    PVOID base=NULL;
+    SIZE_T size=sizeof(Thread);
+    if(NtAllocateVirtualMemory((HANDLE)(LONG_PTR)-1,&base,0,&size,
+                               MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)<0) return NULL;
+    return base;
+}
+static void free_thread(Thread *t)
+{
+    PVOID base=t;
+    SIZE_T size=0;
+    NtFreeVirtualMemory((HANDLE)(LONG_PTR)-1,&base,&size,MEM_RELEASE);
+}
+
 static void release_thread(Thread *t)
 {
     if(!InterlockedDecrement(&t->refs)){
-        free(t);
+        free_thread(t);
         InterlockedDecrement(&threads);
     }
 }
@@ -119,8 +153,9 @@ int pthread_create(pthread_t *out,const pthread_attr_t *a,void *(*start)(void *)
         if(RtlFlsAlloc(finish_thread,&index)<0) goto failed;
         InterlockedExchange(&thread_slot,(LONG)index);
     }
-    Thread *t=calloc(1,sizeof *t);
+    Thread *t=new_thread();
     if(!t) goto failed;
+    t->blocked=*rt_blocked_signals();
     t->start=start;
     t->arg=arg;
     t->refs=3;
@@ -128,7 +163,7 @@ int pthread_create(pthread_t *out,const pthread_attr_t *a,void *(*start)(void *)
     if(RtlCreateUserThread((HANDLE)(LONG_PTR)-1,NULL,FALSE,0,a?a->stack:0,0,
                            run_thread,t,&t->handle,NULL)<0){
         InterlockedDecrement(&threads);
-        free(t);
+        free_thread(t);
         goto failed;
     }
     *out=t;

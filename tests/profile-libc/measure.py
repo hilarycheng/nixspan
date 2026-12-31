@@ -31,7 +31,7 @@ def run(run_process=subprocess.run):
     server = subprocess.Popen([LAB/'bin/nxpool.exe','session','16'],cwd=LAB,env=env,creationflags=flags)
     try:
         time.sleep(1)
-        p = run_process([LAB/'bin/fish-pool.exe','-N','-P','-i','-C',setup,'-c',cmd],
+        p = run_process([LAB/'bin/fish.exe','-N','-P','-i','-C',setup,'-c',cmd],
                            cwd=REPO, env=env, stdin=subprocess.DEVNULL, capture_output=True,
                            creationflags=flags, check=True, timeout=120)
     finally:

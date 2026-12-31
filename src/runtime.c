@@ -66,7 +66,7 @@ static struct {
     HANDLE h,stage,loan;
     ULONG server;
     Control control;
-    int stopped,cloned;
+    int stopped,continued,cloned;
     unsigned notified;
 } children[KIDS];
 API NtWaitForMultipleObjects(ULONG,HANDLE *,ULONG,BOOLEAN,PLARGE_INTEGER);
@@ -124,11 +124,11 @@ static int create_notices(Control *control,HANDLE receivers[2])
    Poll and WNOHANG never sleep. Noninteractive waits have no extra wakeups. */
 static NTSTATUS wait_children(HANDLE *handles,int n,int block)
 {
-    LARGE_INTEGER interval={.QuadPart=block?-320000:0};
-    PLARGE_INTEGER timeout=block && !rt_nested_controller?NULL:&interval;
+    LARGE_INTEGER interval={.QuadPart=block<0?-10000:block?-320000:0};
+    PLARGE_INTEGER timeout=block>0 && !rt_nested_controller?NULL:&interval;
     for(;;){
         NTSTATUS r=NtWaitForMultipleObjects((ULONG)n,handles,1,FALSE,timeout);
-        if(r!=0x102 || !block || !rt_nested_controller) return r;
+        if(r!=0x102 || block<=0 || !rt_nested_controller) return r;
         if(rt_tty_interrupt()<0) return -1;
     }
 }
@@ -161,10 +161,10 @@ int rt_wait_signal(unsigned allow,int block)
             sources[n++]=RT_CHILD_STOP;
         }
     }
-    if(n==first) return block?fail(ENOTSUP):0;
+    if(n==first) return block>0?fail(ENOTSUP):0;
     for(;;){
         NTSTATUS r=wait_children(handles,n,block);
-        if(!block && r==0x102) return 0;
+        if(block<=0 && r==0x102) return 0;
         if(r<0 || r>=n || !receive_notice) return fail(EIO);
         if(r<first){
             if(rt_tty_interrupt()<0) return -1;
@@ -180,9 +180,18 @@ int rt_wait_signal(unsigned allow,int block)
     }
 }
 
-/* Cooperative poll/select checkpoints only. */
+/* The main thread owns the child table. Worker reads must not take
+   notices away from a shell waiting for SIGCHLD on its wakeup pipe. */
+int *rt_thread_errno(void);
+int rt_child_watch(void)
+{
+    if(!(watched&RT_CHILD) || rt_thread_errno()) return 0;
+    for(int i=0;i<KIDS;++i) if(children[i].h && children[i].notified!=RT_CHILD) return 1;
+    return 0;
+}
 int rt_poll_signals(void)
 {
+    if(rt_thread_errno()) return 0;
     if(!(watched&RT_CHILD) && !parent_control.notice[0] && !parent_control.notice[1]) return 0;
     int r=rt_wait_signal(~0u,0);
     return r>0?fail(EINTR):r;
@@ -227,6 +236,7 @@ int rt_job_continue(pid_t id)
         if(!children[i].stopped) return fail(ENOTSUP);
         if(NtSetEvent(children[i].control.resume,NULL)<0) return fail(EIO);
         children[i].stopped=0;
+        children[i].continued=1;
         children[i].notified=0;
         return 0;
     }
@@ -354,6 +364,7 @@ pid_t rt_record_loan(int slot,const NxLease *r)
     children[slot].server=r->server;
     children[slot].group=0;
     children[slot].cloned=0;
+    children[slot].continued=0;
     children[slot].notified=0;
     return (pid_t)r->pid;
 }
@@ -368,13 +379,18 @@ pid_t rt_record(int slot,NativeProcessInfo *v)
     children[slot].stage=NULL;
     children[slot].group=0;
     children[slot].cloned=0;
+    children[slot].continued=0;
     children[slot].notified=0;
     return (pid_t)x.id;
 }
-static pid_t clone_process(int jobs)
+enum ForkMode { PLAIN_FORK, JOB_FORK, EXEC_FORK };
+static pid_t clone_process(enum ForkMode mode)
 {
     extern int rt_has_threads(void);
-    if(rt_has_threads()) return fail(EAGAIN);
+    /* A threaded shell may only clone its main thread for the interval
+       between fork and exec. Ordinary fork retains the single-thread rule. */
+    if(rt_has_threads() && (mode!=EXEC_FORK || rt_thread_errno())) return fail(EAGAIN);
+    int jobs=mode!=PLAIN_FORK;
     static NativeProcessInfo v;
     Control control={0};
     HANDLE receivers[2]={NULL,NULL};
@@ -397,7 +413,9 @@ static pid_t clone_process(int jobs)
     if(phase_suspended()) flags|=1;
 #endif
     MARK(CLONE_BEGIN);
+    rt_lock_cwd();
     NTSTATUS s=RtlCloneUserProcess(flags,NULL,NULL,NULL,&v);
+    rt_unlock_cwd(s==0x129);
     MARK(s==0x129?CHILD_RETURN:CLONE_RETURN);
     if(rt_inherit_fds(FALSE)) _exit(118);
     if(jobs && (rt_inherit(control.stop,FALSE) || rt_inherit(control.resume,FALSE) ||
@@ -410,6 +428,7 @@ static pid_t clone_process(int jobs)
         }
         if(getpid()==owner || getppid()!=owner) _exit(119);
         /* Old parent and sibling handles were not inherited. */
+        rt_after_fork_io();
         rt_interrupt_event=NULL;
         rt_nested_controller=0;
         rt_native_waiter=1;
@@ -464,17 +483,56 @@ static pid_t clone_process(int jobs)
     MARK(THREAD_CLOSED);
     return id;
 }
-pid_t fork(void){return clone_process(0);}
-pid_t rt_job_fork(void){return clone_process(1);}
+/* POSIX ordering. Snapshot the count before invoking application callbacks. */
+NTSYSAPI VOID NTAPI RtlAcquireSRWLockExclusive(PSRWLOCK);
+NTSYSAPI VOID NTAPI RtlReleaseSRWLockExclusive(PSRWLOCK);
+typedef void (*ForkCallback)(void);
+static struct { ForkCallback prepare,parent,child; } callbacks[32];
+static LONG callback_count;
+int pthread_atfork(ForkCallback prepare,ForkCallback parent,ForkCallback child)
+{
+    static SRWLOCK lock;
+    RtlAcquireSRWLockExclusive(&lock);
+    LONG i=callback_count;
+    if(i<32){
+        callbacks[i].prepare=prepare;
+        callbacks[i].parent=parent;
+        callbacks[i].child=child;
+        InterlockedIncrement(&callback_count);
+    }
+    RtlReleaseSRWLockExclusive(&lock);
+    return i<32?0:ENOMEM;
+}
+static pid_t fork_with_callbacks(enum ForkMode mode)
+{
+    LONG count=InterlockedCompareExchange(&callback_count,0,0);
+    for(LONG i=count;i>0;--i) if(callbacks[i-1].prepare) callbacks[i-1].prepare();
+    pid_t pid=clone_process(mode);
+    int saved=errno;
+    for(LONG i=0;i<count;++i){
+        ForkCallback fn=pid?callbacks[i].parent:callbacks[i].child;
+        if(fn) fn();
+    }
+    errno=saved;
+    return pid;
+}
+pid_t fork(void){return fork_with_callbacks(PLAIN_FORK);}
+pid_t rt_job_fork(void){return fork_with_callbacks(JOB_FORK);}
+pid_t nx_fork_exec(void){return fork_with_callbacks(EXEC_FORK);}
 
 pid_t waitpid(pid_t pid,int *status,int options)
 {
     static HANDLE waits[KIDS*2+1];
     static int slots[KIDS*2+1];
-    if((pid<=0 && pid!=-1) || (options & ~(WNOHANG|WUNTRACED))) return fail(EINVAL);
+    if((pid<=0 && pid!=-1) || (options & ~(WNOHANG|WUNTRACED|WCONTINUED))) return fail(EINVAL);
     int n=0;
     if(rt_interrupt_event) waits[n++]=rt_interrupt_event;
     for(int i=0;i<KIDS;++i) if(children[i].h && (pid==-1 || children[i].id==pid)){
+        if((options&WCONTINUED) && children[i].continued){
+            children[i].continued=0;
+            if(status) *status=0x1ffff;
+            return children[i].id;
+        }
         waits[n]=children[i].h;slots[n++]=i;
         if((options&WUNTRACED) && children[i].control.stop && !children[i].stopped){
             waits[n]=children[i].control.stop;
@@ -496,6 +554,7 @@ pid_t waitpid(pid_t pid,int *status,int options)
     Id x=who(children[j].h);
     if(x.id!=(ULONG_PTR)children[j].id || x.ppid!=(children[j].loan?children[j].server:(ULONG)getpid())) _exit(114);
     if(slots[r]>=KIDS){
+        children[j].continued=0;
         children[j].stopped=1;
         if(status) *status=(19<<8)|127; /* SIGSTOP */
         return children[j].id;

@@ -9,7 +9,15 @@
 #include <string.h>
 #include <unistd.h>
 #include "conf.h"
-#include "repository.h"
+
+static const unsigned char repository_key[] = {
+#embed <repository-key.bin>
+};
+static const unsigned char repository_config[] = {
+#embed <repository-config.bin>
+};
+_Static_assert(sizeof repository_key == 32, "Expected an Ed25519 public key");
+_Static_assert(sizeof repository_config > 0, "Empty offline configuration");
 
 #define REPO "file:///repo/"
 #define DATABASE "nixspan.db"

@@ -40,7 +40,7 @@ def prepare(root,repo,n):
         try:
             time.sleep(1)
             def git(cmd):
-                p=subprocess.run([root/'bin/fish-pool.exe','-N','-P','-c',cmd],cwd=repo,env=env,
+                p=subprocess.run([root/'bin/fish.exe','-N','-P','-c',cmd],cwd=repo,env=env,
                                  creationflags=flags,capture_output=True,stdin=subprocess.DEVNULL,timeout=300)
                 assert not p.returncode and not p.stderr,(cmd,p.returncode,p.stderr[:400],p.stdout[:200])
                 return p.stdout.splitlines()

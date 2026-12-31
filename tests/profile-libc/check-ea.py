@@ -21,12 +21,12 @@ try:
     try:
         time.sleep(1)
         def check(cmd):
-            p=subprocess.run([lab/'bin/fish-pool.exe','-N','-P','-c',cmd],cwd=repo,env=env,
+            p=subprocess.run([lab/'bin/fish.exe','-N','-P','-c',cmd],cwd=repo,env=env,
                              creationflags=flags,capture_output=True,stdin=subprocess.DEVNULL,timeout=90)
             assert p.returncode==0 and not p.stderr,(cmd,p.returncode,p.stdout,p.stderr)
             return p.stdout
         if '--paths' in sys.argv:
-            shutil.copyfile(lab/'bin/fish-pool.exe',repo/'tool.exe')
+            shutil.copyfile(lab/'bin/path-check.exe',repo/'tool.exe')
             check('path-check')
             print('128 path and resource checks OK',lab.name,flush=True)
         check('ea-check')

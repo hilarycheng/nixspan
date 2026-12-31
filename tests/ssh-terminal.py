@@ -44,8 +44,8 @@ def command(root, session):
             'set "LANG=C"', 'set "NIXSPAN_STYLE=ignored"', f'set "NIXSPAN_GIT_PROMPT={git}"',
             'set "GIT_CONFIG_COUNT=0"', 'set "GIT_CONFIG_NOSYSTEM=1"', 'set "GIT_CONFIG_GLOBAL=NUL"',
             'set "GIT_TERMINAL_PROMPT=0"', f'set "GIT_CEILING_DIRECTORIES={drive}\\{slot}"',
-            r'..\..\build\clang\fish.exe -N -P -i -C '
-            '"source (path dirname (status fish-path))/share/nixspan/session.fish"'
+            r'..\..\build\pooltest-fish\bin\fish.exe -N -P -i -C '
+            '"source /usr/share/nixspan/session.fish"'
             # Windows OpenSSH can report zero for nonzero PTY exits.
             ' & if errorlevel 37 if not errorlevel 38 echo NS_EXIT_37',
         ]

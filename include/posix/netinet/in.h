@@ -4,6 +4,8 @@
 typedef uint16_t in_port_t;
 typedef uint32_t in_addr_t;
 #define IPPROTO_IP 0
+#define IPPORT_RESERVED 1024
+#define IN_LOOPBACKNET 127
 #define IP_TOS 3
 #define IPPROTO_TCP 6
 #define IPPROTO_UDP 17

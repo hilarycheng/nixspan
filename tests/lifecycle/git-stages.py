@@ -113,7 +113,7 @@ def build(root, lab, rsp, dest):
         '-Clink-arg=/NXCOMPAT','-Clink-arg=/HIGHENTROPYVA','-Clink-arg=/threads:1',
         '-Clink-arg='+str(obj/'native.obj'),'-Clink-arg='+str(obj/'transport.obj'),
         '-ladvapi32','-lbcrypt','-lkernel32','-lntdll','-lmsvcrt','-o',dest/'bin/nxpool.exe','src/daemon/shared.rs')
-    for name in ('nxworker.exe','fish-pool.exe','date.exe','date.nx.dll','ls.exe','ls.nx.dll','sleep.exe','sleep.nx.dll'):
+    for name in ('nxworker.exe','fish.exe','fish.nx.dll','date.exe','date.nx.dll','ls.exe','ls.nx.dll','sleep.exe','sleep.nx.dll'):
         src = lab/'bin'/name
         if src.resolve(strict=True)!=src:
             raise ValueError(src)

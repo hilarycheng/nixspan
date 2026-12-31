@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import release
 sys.path.insert(0, str(ROOT / "tests/lifecycle"))
 import developer_repo
-from packages import rules, upstream
+from packages import mini, rules, sign, upstream
 
 
 class Upstream(unittest.TestCase):
@@ -25,8 +25,9 @@ class Upstream(unittest.TestCase):
     build = b'--- a/Makefile\n+++ b/Makefile\n@@ -1 +1 @@\n-CFLAGS=-O1\n+CFLAGS=-O2\n'
 
     def test_build_only(self):
-        upstream.enforce([('ports/sample.patch', self.build),
-                          ('ports/build.sh', b'cc src/main.c -o tool\n')])
+        patches = upstream.enforce([('ports/sample.patch', self.build),
+                                    ('ports/build.sh', b'cc src/main.c -o tool\n')])
+        self.assertEqual(patches, {'ports/sample.patch': upstream.fingerprint('ports/sample.patch', self.build)})
         for bad in (self.source, self.build + self.source, b'invalid', self.build.split(b'+CFLAGS')[0],
                     self.build.replace(b'Makefile', b'../Makefile')):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
@@ -105,6 +106,102 @@ class Upstream(unittest.TestCase):
 
 
 class Policy(unittest.TestCase):
+    def test_mini_cache_cannot_overlay_outputs(self):
+        with TemporaryDirectory() as tmp:
+            cache, build = Path(tmp) / 'cache', Path(tmp) / 'build'
+            required = ('git/git-2.56.1.tar.xz', 'git/zlib-1.3.1.tar.gz', 'fish/fish-4.9.3.tar.xz',
+                        'interop/omf.tar.gz', 'interop/theme.tar.gz', 'upstream/stb_sprintf.h',
+                        'llvm-host/clang64/bin/clang.exe', 'win-tools-src/sphinx/dependency.whl',
+                        'bash/upstream/bash53-020')
+            old = ('git/git.exe', 'git/previous.tar.gz', 'fish/offline/fish.exe', 'interop/fish-pool.exe',
+                   'releases/old.tar.gz', 'bash/upstream/script.sh', 'foreign/upstream/old.patch',
+                   'upstream/nxpool.exe', 'win-tools-src/old/nxworker.exe', 'signing/repository.pem')
+            for name in (*required, *old):
+                path = cache / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b'input')
+            mini.copy_inputs(cache, build)
+            self.assertEqual({p.relative_to(build).as_posix() for p in build.rglob('*') if p.is_file()},
+                             set(required))
+            (cache / 'git/git-2.56.1.tar.xz').unlink()
+            with self.assertRaisesRegex(ValueError, 'Missing or redirected input'):
+                mini.copy_inputs(cache, Path(tmp) / 'missing')
+
+    def test_git_source_archive(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'repo'
+            root.mkdir()
+            (root / 'VERSION').write_bytes(b'0.9.8\n')
+            source = root / 'main.c'
+            source.write_bytes(b'int value;\n')
+            arc = Path(tmp) / 'source.tar'
+            with tarfile.open(arc, 'w') as out:
+                for item in root.iterdir():
+                    out.add(item, item.name)
+            expected = rules.source_archive(arc)
+            (root / 'build').mkdir()
+            (root / 'build/worker.obj').touch()
+            (root / 'previous').mkdir()
+            (root / 'previous/manifest.json').touch()
+            rules.verify_source(expected, root)
+            source.write_bytes(b'int changed;\n')
+            with self.assertRaisesRegex(ValueError, 'Git archive'):
+                rules.verify_source(expected, root)
+            source.unlink()
+            with self.assertRaisesRegex(ValueError, 'Git archive'):
+                rules.verify_source(expected, root)
+            source.write_bytes(b'int value;\n')
+            (root / 'extra.h').touch()
+            with self.assertRaisesRegex(ValueError, 'Git archive'):
+                rules.verify_source(expected, root)
+
+    def test_unexpected_source_archive_entries(self):
+        for extra in ['VERSION', 'version', '../escape', 'dir/../file', 'source:stream', 'link']:
+            with self.subTest(extra=extra), TemporaryDirectory() as tmp:
+                arc = Path(tmp) / 'source.tar'
+                with tarfile.open(arc, 'w') as out:
+                    out.addfile(tarfile.TarInfo('VERSION'))
+                    item = tarfile.TarInfo(extra)
+                    if extra == 'link':
+                        item.type = tarfile.SYMTYPE
+                        item.linkname = 'VERSION'
+                    out.addfile(item)
+                with self.assertRaises(ValueError):
+                    rules.source_archive(arc)
+
+    def test_public_signing_inputs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / 'pacman.conf'
+            config.write_bytes(b'[options]\r\n# quotes " and \x00\xff\n')
+            key = bytes(range(32))
+            public = bytes.fromhex('302a300506032b6570032100') + key
+            with patch.object(sign, 'openssl', return_value=public):
+                sign.prepare(root, config, False)
+            self.assertEqual((root / 'repository-key.bin').read_bytes(), key)
+            self.assertEqual((root / 'repository-config.bin').read_bytes(), config.read_bytes())
+            self.assertFalse((root / 'repository.h').exists())
+
+    def test_isolated_signing_inputs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config = root / 'pacman.conf'
+            config.write_bytes(b'[options]\n')
+            keys, output = root / 'keys', root / 'build/signing'
+            public = bytes.fromhex('302a300506032b6570032100') + bytes(range(32))
+            with patch.object(sign, 'openssl', side_effect=[b'fixture', public, public, public]):
+                sign.prepare(keys, config, True)
+                before = {p.name: p.read_bytes() for p in keys.iterdir()}
+                config.write_bytes(b'[options]\nCheckSpace\n')
+                sign.prepare(keys, config, False, output)
+                self.assertEqual({p.name: p.read_bytes() for p in keys.iterdir()}, before)
+                self.assertEqual(sorted(p.name for p in output.iterdir()),
+                                 ['repository-config.bin', 'repository-key.bin', 'repository.pub'])
+                self.assertEqual((output / 'repository-config.bin').read_bytes(), config.read_bytes())
+                (keys / 'repository.pub').write_bytes(b'stale')
+                with self.assertRaisesRegex(ValueError, 'Unexpected repository public key'):
+                    sign.prepare(keys, config, False, output)
+
     def test_versions(self):
         for good in ['0.9.8', '1.10.0', '0.0.0']:
             rules.version(good)
@@ -211,17 +308,33 @@ class Policy(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'Shared client'):
                 rules.verify_clients(images)
 
-    def test_pool_replacement(self):
+    def test_runtime_replacement(self):
         with TemporaryDirectory() as tmp, chdir(tmp):
-            pool = Path('build/clang/pool')
-            pool.mkdir(parents=True)
-            for name in rules.POOL:
-                (pool / Path(name).name).write_bytes(b'compiled')
-            Path('build/pool-hashes.json').write_text(json.dumps(rules.pool_hashes()))
-            rules.verify_pool()
-            (pool / 'nxpool.exe').write_bytes(b'from previous zip')
+            for name, path in rules.runtime_files().items():
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(name.encode())
+            folder = Path('build/clang/utils')
+            (folder / 'ls.exe').write_bytes(b'launcher')
+            (folder / 'ls.nx.dll').unlink()
+            with self.assertRaisesRegex(ValueError, 'ls.nx.dll'):
+                rules.runtime_hashes()
+            (folder / 'ls.nx.dll').write_bytes(b'module')
+            expected = rules.runtime_hashes()
+            Path('build/runtime-hashes.json').write_text(json.dumps(expected))
+            rules.verify_runtime(expected)
+            for name in (*rules.REQUIRED_IMAGES, 'bin/ls.exe', 'bin/ssh.nx.dll', 'bin/awk.exe', 'bin/man-db.exe',
+                         'ports/telnet.exe', 'ports/libzstd.dll', 'lib/nvim/parser/lua.dll'):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'stale runtime image'):
+                    rules.verify_runtime(expected | {name: 'old'})
+            (folder / 'ls.exe').unlink()
+            (folder / 'ls.nx.dll').unlink()
+            with self.assertRaisesRegex(ValueError, 'ls.exe'):
+                rules.verify_runtime()
+            (folder / 'ls.exe').write_bytes(b'launcher')
+            (folder / 'ls.nx.dll').write_bytes(b'module')
+            Path('build/clang/pool/nxpool.exe').write_bytes(b'from previous zip')
             with self.assertRaisesRegex(ValueError, 'changed after compilation'):
-                rules.verify_pool()
+                rules.verify_runtime()
 
     def test_required_shells(self):
         calls = []
@@ -332,6 +445,68 @@ class Policy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 rules.growth(data, 5)
 
+    def test_mini_fish_inputs(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            for name in rules.FISH_INPUTS:
+                image = folder / name
+                image.parent.mkdir(parents=True, exist_ok=True)
+                image.write_bytes(name.encode())
+            sums = ''.join(f'{rules.digest(folder / name)}  {name}\n' for name in rules.FISH_INPUTS)
+            (folder / 'SHA256SUMS').write_bytes(sums.encode())
+            rules.fish_inputs(folder)
+            (folder / 'fish.exe').touch()
+            with self.assertRaises(ValueError):
+                rules.fish_inputs(folder)
+            (folder / 'fish.exe').unlink()
+            (folder / 'fish.lib').write_bytes(b'old')
+            with self.assertRaisesRegex(ValueError, 'Stale'):
+                rules.fish_inputs(folder)
+
+    def test_fish_archive(self):
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            archive = folder / 'inputs.tar.gz'
+            data = {name: name.encode() for name in rules.FISH_INPUTS}
+            data['SHA256SUMS'] = ''.join(f'{sha256(blob).hexdigest()}  {name}\n'
+                                         for name, blob in data.items()).encode()
+
+            def transfer(items):
+                with tarfile.open(archive, 'w:gz') as packet:
+                    for name, blob in items:
+                        entry = tarfile.TarInfo(name)
+                        entry.size = len(blob)
+                        packet.addfile(entry, BytesIO(blob))
+                return rules.fish_archive(archive)
+
+            self.assertEqual(transfer(data.items()), sha256(data['SHA256SUMS']).hexdigest())
+            for name in ('fish.exe', 'probes/extra.obj', '../old.lib', 'fish.lib'):
+                with self.subTest(name=name), self.assertRaises(ValueError):
+                    transfer([*data.items(), (name, b'extra')])
+            with self.assertRaisesRegex(ValueError, 'Stale'):
+                transfer({**data, 'fish.lib': b'old'}.items())
+            del data['main.obj']
+            with self.assertRaisesRegex(ValueError, 'Incomplete'):
+                transfer(data.items())
+
+    def test_command_names(self):
+        rules.executable_name('bin/awk.exe', Path('gawk.exe'))
+        rules.executable_name('bin/fish.exe', Path('fish.exe'))
+        for name in ('bin/fish-native.exe', 'bin/bash-pool.exe', 'ports/grep-native.exe',
+                     'libexec/fish.exe', 'bin/FISH.EXE', 'bin/other.exe'):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                rules.executable_name(name, Path('fish.exe'))
+
+    def test_one_shell_executable(self):
+        images = {name: sha256(name.encode()).hexdigest() for name in rules.SHELL_IMAGES}
+        rules.shell_images(images)
+        for path in ('bin/extra.exe', 'bin/copy.dll', 'ports/fish.exe', 'libexec/fish.exe'):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                rules.shell_images({**images, path: images['bin/fish.exe']})
+        for path in images:
+            with self.subTest(missing=path), self.assertRaises(ValueError):
+                rules.shell_images({name: value for name, value in images.items() if name != path})
+
     def test_exclusions(self):
         for bad in ['build/out.exe', 'tmp/bench.exe', 'bin/abc-test.exe', 'bin/foo.obj',
                     'tests/setup.py', 'samples/HelloWorld.java', 'src/pom.xml', 'lib/libtest.a',
@@ -353,7 +528,8 @@ class Policy(unittest.TestCase):
     @patch.object(release, 'start_mini')
     def test_abort_before_publication(self, start):
         with TemporaryDirectory() as tmp, patch.object(release, 'DIST', Path(tmp)):
-            with patch.object(release, 'preflight', return_value=('0.9.8', Path(tmp), 'HEAD')),\
+            with patch.object(release, 'preflight', return_value=('0.9.8', Path(tmp), 'HEAD', {})),\
+                    patch.object(release, 'mini_fish', side_effect=lambda _, dest, ids, digest: dest.touch()), \
                     patch.object(release, 'remote', side_effect=[None, None, TimeoutError(), None]) as remote:
                 with self.assertRaises(TimeoutError):
                     release.build()
@@ -382,6 +558,7 @@ class Archives(unittest.TestCase):
         data = payload.getvalue()
         digest = sha256(data).hexdigest()
         hashes = {name: sha256(b'fresh').hexdigest() for name in rules.POOL}
+        hashes.update({name: sha256(name.encode()).hexdigest() for name in rules.SHELL_IMAGES})
         hashes['bin/git.exe'] = sha256(b'git').hexdigest()
         report = dict(self.prior, release=self.identity, runtime='0.9.8',
                       preinstalled=['git'] if preinstalled else [], image_sha256=hashes, executables=dict.fromkeys(hashes),
@@ -396,6 +573,8 @@ class Archives(unittest.TestCase):
                 base.writestr('bin/git.exe', preinstalled)
             base.writestr('bin/nxpool.exe', pool)
             base.writestr('bin/nxworker.exe', b'fresh')
+            for name in rules.SHELL_IMAGES:
+                base.writestr(name, name.encode())
         with ZipFile(folder / rules.REPO, 'w') as repo:
             repo.writestr('repo/nixspan.db', b'db')
             repo.writestr('repo/git.pkg.tar.gz', data)
@@ -412,7 +591,7 @@ class Archives(unittest.TestCase):
         with ZipFile(self.folder / rules.BASE) as base:
             base.extractall(self.folder)
         for name in rules.REQUIRED_IMAGES:
-            if name not in rules.POOL:
+            if name not in (*rules.POOL, *rules.SHELL_IMAGES):
                 (self.folder / name).write_bytes(b'git')
                 report['image_sha256'][name] = sha256(b'git').hexdigest()
         rules.check_install(self.folder, report)
@@ -427,17 +606,46 @@ class Archives(unittest.TestCase):
                 path.write_bytes(b'old')
                 with self.assertRaisesRegex(ValueError, 'Stale installed'):
                     rules.check_install(self.folder, report)
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, 'Missing installed'):
+                    rules.check_install(self.folder, report)
                 path.write_bytes(original)
+
+    def test_renamed_copy_outside_inventory(self):
+        report = self.installation()
+        for name in ('bin/another.exe', 'bin/fish-native.exe', 'usr/libexec/another.exe', 'bin/other.dll'):
+            with self.subTest(name=name):
+                path = self.folder / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes((self.folder / 'bin/fish.exe').read_bytes())
+                with self.assertRaises(ValueError):
+                    rules.check_install(self.folder, report)
+                path.unlink()
+
+    def test_retired_launcher_must_be_unmodified(self):
+        name = 'bin/bash-native.exe'
+        with ZipFile(self.folder / rules.BASE, 'w') as archive:
+            archive.writestr(name, b'old')
+        path = self.folder / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b'edited')
+        with self.assertRaisesRegex(ValueError, 'Modified legacy'):
+            rules.retire_shells(self.folder, self.folder)
+        self.assertEqual(path.read_bytes(), b'edited')
+        path.write_bytes(b'old')
+        rules.retire_shells(self.folder, self.folder)
+        self.assertFalse(path.exists())
 
     def test_missing_installed_shell(self):
         report = self.installation()
         for name in ('bin/fish.exe', 'bin/bash.exe', 'bin/zsh.exe', 'bin/zsh.nx.dll'):
             with self.subTest(name=name):
                 path = self.folder / name
+                original = path.read_bytes()
                 path.unlink()
                 with self.assertRaisesRegex(ValueError, 'Missing installed'):
                     rules.check_install(self.folder, report)
-                path.write_bytes(b'git')
+                path.write_bytes(original)
 
     def test_preinstalled_package_must_match_repo(self):
         self.pair(preinstalled=b'git')
@@ -449,6 +657,11 @@ class Archives(unittest.TestCase):
     def test_stale_pool_even_with_matching_zip_checksum(self):
         self.pair(pool=b'old')
         with self.assertRaisesRegex(ValueError, 'fresh build'):
+            self.verify()
+
+    def test_reject_renamed_executable_inside_package(self):
+        self.pair(member='bin/fish-native.exe')
+        with self.assertRaisesRegex(ValueError, 'Renamed executable'):
             self.verify()
 
     def test_nested_test_binary(self):

@@ -6,10 +6,11 @@ cd "$(dirname "$0")/../.."
 dir=$PWD/tests/rust-abi
 target=$dir/x86_64-unknown-nixspan.json
 export RUSTC_BOOTSTRAP=1 RUSTC_WRAPPER=$dir/compiler.py
-export CARGO_TARGET_DIR=$PWD/build/rust-abi/cargo
+out=${NIXSPAN_ABI_OUT:-$PWD/build/rust-abi}
+export CARGO_TARGET_DIR=$out/cargo
 flags=(-Zjson-target-spec -Zbuild-std-features= --locked)
 if [[ $# == 1 && $1 == std ]]; then
-    export CARGO_TARGET_DIR=$PWD/build/rust-abi/std
+    export CARGO_TARGET_DIR=$out/std
     recipe=$dir/std
     cd "$recipe"
     echo '313bc8d44106b4f63dd29b034380732632e02abcdc4815ef24e134d9ac096257  rust-1.97.1.patch' | sha256sum -c -
@@ -42,7 +43,6 @@ if [[ $# == 1 && $1 == std ]]; then
     exit 0
 fi
 [[ $# == 0 ]] || { echo 'Usage: cargo.sh [std]' >&2; exit 2; }
-out=$PWD/build/rust-abi
 for triple in "$target" x86_64-pc-windows-msvc; do
     name=${triple##*/}
     name=${name%.json}

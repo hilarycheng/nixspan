@@ -15,11 +15,11 @@ def drive(path):
     return '/' + path.drive[0].lower() + path.as_posix()[2:]
 
 
-def exercise(root, shell, rounds, external):
+def exercise(root, rounds, external):
     env = env_for(root, root / 'tmp')
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0')
     setup = 'source /etc/fish/nixspan.fish'
-    args = [root / 'bin' / shell, '-N', '-i', '-C', setup, '-c']
+    args = [root / 'bin/fish.exe', '-N', '-i', '-C', setup, '-c']
 
     def fish(script, timeout=90):
         p = sp.run([*args, script], cwd=root / 'home', env=env, capture_output=True,
@@ -124,7 +124,6 @@ def exercise(root, shell, rounds, external):
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('prefix', type=Path)
-    parser.add_argument('--launcher', choices=['fish.exe', 'fish-pool.exe'], default='fish.exe')
     parser.add_argument('--rounds', type=int, default=5)
     parser.add_argument('--external', type=Path, help='Scratch directory on a second local NTFS drive')
     args = parser.parse_args()
@@ -134,6 +133,6 @@ if __name__ == '__main__':
     if not 1 <= args.rounds <= 1000:
         parser.error('Use 1..1000 rounds')
     try:
-        exercise(root, args.launcher, args.rounds, args.external)
+        exercise(root, args.rounds, args.external)
     finally:
         wait_for_pool(root)

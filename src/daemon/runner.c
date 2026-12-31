@@ -1,6 +1,7 @@
 #include "internal.h"
 #include "core/tool.h"
 #include <stdint.h>
+#include <string.h>
 #include <intrin.h>
 #include "core/tool-loader.h"
 API NtSetEvent(HANDLE,PLONG);
@@ -11,8 +12,23 @@ extern uintptr_t __security_cookie;
 
 static int dispatch(void)
 {
-    typedef struct { BYTE prefix[0xe0]; UNICODE_STRING data; } Params;
+    /* The launcher and Native exec use the NT ShellInfo field, independently
+       of argv[0]. Only the two installed interpreters can use this path. */
+    typedef struct { BYTE prefix[0xd0]; UNICODE_STRING shell,data; } Params;
+    _Static_assert(offsetof(Params,data)==0xe0,"x64 process parameters");
     Params *params=(Params *)NtCurrentTeb()->ProcessEnvironmentBlock->ProcessParameters;
+    if(params->shell.Length){
+        UNICODE_STRING s=params->shell;
+        if(!s.Buffer || s.Length!=8 || s.MaximumLength<s.Length ||
+           (memcmp(s.Buffer,L"fish",8) && memcmp(s.Buffer,L"bash",8))) return 125;
+        NxImagePath path;
+        ULONG n=nx_image_path(&path);
+        if(n<21 || n>=MAX_PATH || memcmp(path.text+n-13,L"\\nxworker.exe",26)) return 125;
+        ULONG start=n-12;
+        memcpy(path.text+start,s.Buffer,8);
+        memcpy(path.text+start+4,L".exe",10);
+        return nx_invoke_pair(&path,start+4);
+    }
     if(params->data.Length!=sizeof(LaunchTicket) || !params->data.Buffer) return 125;
     LaunchTicket ticket=*(const LaunchTicket *)params->data.Buffer;
     if(ticket.magic!=NS_TOOL || ticket.parent!=(ULONG)getppid() || !ticket.name[0] || ticket.name[NS_NAME-1]) return 125;

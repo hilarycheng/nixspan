@@ -11,7 +11,6 @@
 #include <limits.h>
 
 #include "vt.inc"
-int tcdrain(int fd){return isatty(fd)?0:-1;}
 int usleep(unsigned us){return poll(NULL,0,(int)(us/1000+!!(us%1000)));}
 int pselect(int n,fd_set *r,fd_set *w,fd_set *e,const struct timespec *ts,const sigset_t *mask)
 {

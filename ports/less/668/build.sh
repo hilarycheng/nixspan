@@ -14,11 +14,10 @@ build_less()(
     trap 'rm -rf -- "$work"' EXIT
     bsdtar -xf "$archive" -C "$work" less-668
     src=$work/less-668
-    # Use the upstream secure build to disable editor and shell escapes.
-    sed -E 's/^(#define[[:space:]]+SECURE[[:space:]]+)0/\11/' "$src/defines.wn" > "$src/defines.h"
-    grep -Eq '^#define[[:space:]]+SECURE[[:space:]]+1' "$src/defines.h"
+    [[ ! -e $src/defines.h ]]
+    grep -Eq '^#define[[:space:]]+SECURE[[:space:]]+1' ports/less/668/defines.h
     "$tools/clang.exe" --driver-mode=cl --target=x86_64-pc-windows-msvc /nologo /TC /O2 /MT /GS /guard:cf \
-        /DWIN32 /DNDEBUG /D_CONSOLE /D_CRT_SECURE_NO_WARNINGS /I"$src" /Fo"$work/" /c \
+        /DWIN32 /DNDEBUG /D_CONSOLE /D_CRT_SECURE_NO_WARNINGS /Iports/less/668 /I"$src" /Fo"$work/" /c \
         "$src"/{main,screen,brac,ch,charset,cmdbuf,command,cvt,decode,edit,evar,filename,forwback}.c \
         "$src"/{help,ifile,input,jump,line,linenum,lsystem,mark,optfunc,option,opttbl,os}.c \
         "$src"/{output,pattern,position,prompt,search,signal,tags,ttyin,version,xbuf,regexp}.c

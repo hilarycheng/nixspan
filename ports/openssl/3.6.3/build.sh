@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
 : "${NIXSPAN_LIBDIR:?set the absolute bootstrapped SDK path}"
-flags="-O2 -DNO_SYSLOG -include poll.h -U_MSC_VER -fgnuc-version=4.2.1"
+flags="-O2 -DNO_SYSLOG -U_MSC_VER -fgnuc-version=4.2.1"
 case ${1:-memory} in
     memory)
         options=(no-threads no-sock no-posix-io)

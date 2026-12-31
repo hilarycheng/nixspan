@@ -7,7 +7,6 @@
 #include <stb_sprintf.h>
 #define OFF_STDERROR 1
 #define OFF_STDIOLBF 1
-#define _POSIX_VDISABLE 0
 #define ECHOCTL 0x200u
 #define TAB3 0x1800u
 #define PRIO_PROCESS 0
@@ -16,7 +15,6 @@
 #define strtof(s,e) ((float)strtod((s),(e)))
 int usleep(unsigned);
 int pselect(int,fd_set *,fd_set *,fd_set *,const struct timespec *,const sigset_t *);
-int tcdrain(int);
 int setpriority(int,unsigned,int);
 FILE *popen(const char *,const char *);
 int pclose(FILE *);

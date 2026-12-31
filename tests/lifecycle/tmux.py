@@ -141,7 +141,7 @@ def exercise(root, cwd):
     finally:
         if in_use(root / 'bin/tmux.nx.dll'):
             run('kill-server', expect=None)
-        for file in ('tmux.nx.dll', 'nxworker.exe', 'nxpool.exe', 'bash-native.exe', 'fish.exe'):
+        for file in ('tmux.nx.dll', 'nxworker.exe', 'nxpool.exe', 'bash.exe', 'bash.nx.dll', 'fish.exe', 'fish.nx.dll'):
             eventually(lambda: not in_use(root / 'bin' / file), 15)
     assert not list((root / 'tmp').glob('tmux-*/' + label + '*'))
     print('PASS server, worker, shell, PTY and lock cleanup', flush=True)

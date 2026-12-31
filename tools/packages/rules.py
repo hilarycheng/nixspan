@@ -16,8 +16,12 @@ FILES = {BASE, REPO, 'SHA256SUMS', 'manifest.json'}
 SHELLS = ('fish', 'zsh')
 PATH_COUNTS = (100, 300, 600)
 POOL = ('bin/nxpool.exe', 'bin/nxworker.exe')
-REQUIRED_IMAGES = (*POOL, 'bin/bash.exe', 'bin/bash-native.exe', 'bin/fish.exe',
-                   'bin/zsh.exe', 'bin/zsh.nx.dll', 'bin/git.exe', 'bin/stty.exe', 'bin/stty.nx.dll')
+INTERPRETERS = ('fish', 'bash', 'zsh')
+SHELL_IMAGES = tuple(f'bin/{shell}{ext}' for shell in INTERPRETERS for ext in ('.exe', '.nx.dll'))
+GIT_COMMANDS = ('git', 'git-upload-pack', 'git-receive-pack', 'git-upload-archive',
+                'git-remote-http', 'git-remote-https')
+REQUIRED_IMAGES = (*POOL, *SHELL_IMAGES, *(f'bin/{name}{ext}' for name in (*GIT_COMMANDS, 'pacman', 'stty')
+                                          for ext in ('.exe', '.nx.dll')))
 VERSION = Path(__file__).resolve().parents[2] / 'VERSION'
 
 
@@ -80,6 +84,11 @@ def allowed(name):
                           'target', 'sample', 'samples', 'unit-test', 'unit-tests', 'cmakefiles') for p in parts)
             and not re.search(r'[:\\]', name), f'Unexpected deployment path {name}')
     leaf = parts[-1]
+    if leaf.endswith('.exe'):
+        require(not re.search(r'[-_.](?:native|pool|launcher|wrapper|real)\.exe$', leaf),
+                f'Renamed executable {name}')
+    if leaf.endswith(('.exe', '.nx.dll')) and leaf.split('.')[0] in INTERPRETERS:
+        require(name in SHELL_IMAGES, f'Unexpected shell image {name}')
     if name.startswith('usr/share/licenses/') and leaf.endswith('copying.lib'):
         return
     require(not leaf.endswith(('.obj', '.pdb', '.ilk', '.exp', '.lib', '.o', '.pyc', '.log', '.class',
@@ -88,6 +97,26 @@ def allowed(name):
                              'pom.xml', 'cmakecache.txt', 'sdk-session.exe',
                              'sdk-session.nx.dll', 'runner.exe', 'bench.exe', 'test-mini'),
             f'Build or test file in deployment {name}')
+
+
+def executable_name(target, source):
+    """Preserve command names. GNU Awk also provides the POSIX awk command."""
+    allowed(target)
+    require(Path(target).name == source.name or (target, source.name) == ('bin/awk.exe', 'gawk.exe'),
+            f'Renamed executable {source.name} as {target}')
+
+
+def shell_images(images):
+    """Require one public executable and one runtime module for each shell."""
+    owners = {}
+    for name in SHELL_IMAGES:
+        require(name in images, f'Missing shell image {name}')
+        value = images[name]
+        require(value not in owners, f'Duplicate shell image {name}')
+        owners[value] = name
+    for path, value in images.items():
+        allowed(path)
+        require(owners.get(value, path) == path, f'Duplicate shell image {path}')
 
 
 def checksums(folder):
@@ -144,6 +173,7 @@ def inspect_pair(folder, identity, previous):
         members = [p.filename for p in repo.infolist() if not p.is_dir()]
         require(sorted(members) == sorted(expected), 'Unexpected offline repository files')
         require(sha256(repo.read('repo/nixspan.db')).hexdigest() == report['database_sha256'], 'Database mismatch')
+    shell_images(images)
     require(set(POOL) <= images.keys() and images == report['image_sha256']
             and images.keys() == report['executables'].keys(), 'ZIPs differ from the fresh build')
     return report
@@ -160,11 +190,33 @@ def installed_tools(root):
     return tools
 
 
+def retire_shells(root, previous):
+    """Remove obsolete base shell executables only if they still match the old ZIP."""
+    with ZipFile(previous / BASE) as archive:
+        for name in ('bin/bash-native.exe', 'bin/fish-pool.exe', 'bin/fish-native.exe'):
+            dest = root / name
+            if name not in archive.namelist() or not dest.exists():
+                continue
+            with archive.open(name) as old:
+                require(dest.resolve() == dest.absolute() and dest.is_file() and
+                        digest(dest) == file_digest(old, 'sha256').hexdigest(),
+                        f'Modified legacy shell {name}')
+            dest.unlink()
+
+
 def check_install(root, report):
     installed_tools(root)
     require((root / 'VERSION.txt').read_text('ascii') == report['release']['version'] + '\n',
             'Installed version mismatch')
     images = report['image_sha256']
+    shell_images(images)
+    for path in root.rglob('*'):
+        if path.suffix.lower() in ('.exe', '.dll') and path.is_file():
+            name = path.relative_to(root).as_posix()
+            allowed(name)
+            require(name.lower() in images, 'Unmanaged installed image ' + name)
+            require(not path.is_symlink() and path.resolve() == path.absolute(),
+                    'Redirected installed image ' + name)
     for name in REQUIRED_IMAGES:
         require(name in images and (root / name).is_file(), 'Missing installed ' + name)
     for name, expected in images.items():
@@ -255,13 +307,48 @@ def growth(samples, mib):
             f'Idle private memory grew by more than {mib} MiB: {samples}')
 
 
+def source_digest(files):
+    # A Windows checkout cannot preserve Unix file modes. Compare paths and bytes.
+    require('VERSION' in files and len(set(map(str.casefold, files))) == len(files),
+            'Missing version or conflicting source paths')
+    return sha256(json.dumps(files, sort_keys=True, separators=(',', ':')).encode('ascii')).hexdigest()
+
+
+def source_archive(path):
+    files = {}
+    with tarfile.open(path, 'r:') as archive:
+        for item in archive:
+            name = item.name
+            require(not set(name.split('/')) & {'', '.', '..'} and not re.search(r'[:\\]', name),
+                    f'Unexpected source path {name}')
+            if item.isdir():
+                continue
+            require(item.isfile() and name not in files, f'Unexpected source member {name}')
+            with archive.extractfile(item) as stream:
+                files[name] = file_digest(stream, 'sha256').hexdigest()
+    return source_digest(files)
+
+
+def verify_source(expected, root=Path('.')):
+    if __package__:
+        from .upstream import source_files
+    else:
+        from upstream import source_files
+    actual = source_digest({name: digest(path) for name, path in source_files(root)})
+    require(actual == expected, 'Source tree differs from the Git archive')
+
+
 def identity():
     if __package__:
         from . import upstream
     else:
         import upstream
     info = json.loads(Path('build/identity.json').read_bytes())
-    upstream.tree(Path('.'), info.pop('upstream', []))
+    verify_source(info['source_sha256'])
+    patches = upstream.tree(Path('.'), info.pop('upstream', []))
+    require(patches == info['patches'], 'Upstream inputs changed during build')
+    require(fish_inputs(Path('build/fish/native')) == info['fish_inputs_sha256'],
+            'Fish inputs changed during build')
     require(os.name == 'nt' and __debug__ and info['builder'] == 'MINI' and
             os.environ.get('COMPUTERNAME', '').lower() == 'win' and Path.home().name == 'builder' and
             'SSH_CONNECTION' in os.environ and
@@ -303,21 +390,125 @@ def verify_clients(images):
         require(value != images.get('ports/diff.exe'), 'BusyBox client ' + name)
 
 
-def pool_hashes():
-    return {name: digest(Path('build/clang/pool') / Path(name).name) for name in POOL}
+FISH_INPUTS = ('fish.lib', 'main.obj', 'probes/std/main.obj', 'probes/std/stdprobe.lib',
+               'probes/x86_64-pc-windows-msvc/libcompiler_builtins.rlib',
+               'probes/x86_64-pc-windows-msvc/probe.lib', 'probes/x86_64-unknown-nixspan/probe.lib')
 
 
-def verify_pool():
-    require(json.loads(Path('build/pool-hashes.json').read_bytes()) == pool_hashes(),
-            'Runtime changed after compilation')
+def fish_inputs(folder):
+    """Check the exact cross-build before passing anything to the Windows linker."""
+    require(folder.is_dir() and not folder.is_symlink(), 'Missing MINI Fish build')
+    files = set()
+    for path in folder.rglob('*'):
+        require(not path.is_symlink() and not getattr(path, 'is_junction', lambda: False)(), path)
+        if not path.is_dir():
+            require(path.is_file() and path.stat().st_size > 0, f'Invalid Fish input {path}')
+            files.add(path.relative_to(folder).as_posix())
+    require(files == {*FISH_INPUTS, 'SHA256SUMS'}, 'Unexpected or missing Fish input')
+    return fish_digest({name: digest(folder / name) for name in files})
+
+
+def fish_digest(files):
+    require(files.keys() == {*FISH_INPUTS, 'SHA256SUMS'}, 'Incomplete Fish inputs')
+    sums = ''.join(f'{files[name]}  {name}\n' for name in FISH_INPUTS)
+    require(files['SHA256SUMS'] == sha256(sums.encode('ascii')).hexdigest(), 'Stale Fish input')
+    return files['SHA256SUMS']
+
+
+def fish_archive(path):
+    """Validate the Linux output before forwarding it to Windows."""
+    files = {}
+    dirs = {d.as_posix() for name in FISH_INPUTS for d in Path(name).parents if d != Path('.')}
+    with tarfile.open(path, 'r:gz') as archive:
+        for item in archive:
+            if item.isdir() and item.name in dirs:
+                continue
+            require(item.isfile() and item.name in (*FISH_INPUTS, 'SHA256SUMS')
+                    and item.name not in files and item.size > 0, 'Unexpected Fish archive member')
+            with archive.extractfile(item) as data:
+                files[item.name] = file_digest(data, 'sha256').hexdigest()
+    return fish_digest(files)
+
+
+def programs(recipe, variable):
+    text = (VERSION.parent / recipe).read_text(encoding='utf-8')
+    names = text.split(variable + '=(', 1)[1].split(')', 1)[0].split()
+    require(names and len(set(names)) == len(names)
+            and all(re.fullmatch('[a-zA-Z0-9_.+-]+', name) for name in names),
+            'Invalid command list in ' + recipe)
+    return names
+
+
+def runtime_files():
+    """Pin outputs before packaging. Include the public command and its matching Native module."""
+    build = Path('build')
+    files = {name: build / 'clang/pool' / Path(name).name for name in POOL}
+    for folder, commands in (
+        ('clang/utility-shells', ('fish', 'bash')),
+        ('zsh', ('zsh',)),
+        ('pacman', ('pacman',)),
+        ('git', GIT_COMMANDS),
+        ('clang/utils', programs('ports/utils/build.sh', 'utility_programs')),
+        ('openssh', ('ssh', 'ssh-add', 'ssh-agent', 'ssh-keygen', 'scp', 'sftp')),
+        ('man-db/stage/bin', ('man-db', 'manpath', 'mandb', 'whatis', 'apropos', 'lexgrog', 'accessdb')),
+        ('bzip2', ('bzip2', 'bunzip2', 'bzcat', 'bzip2recover')),
+        ('pkgconf', ('pkgconf', 'pkg-config')),
+        ('bc', ('bc', 'dc')),
+        ('vim-native', ('vi',)),
+        *((name, (name,)) for name in ('gawk', 'make', 'nano', 'jq', 'pngcrush', 'rsync', 'tmux')),
+    ):
+        for command in commands:
+            for ext in ('.exe', '.nx.dll'):
+                leaf = command + ext
+                require('bin/' + leaf not in files, 'Conflicting build output ' + leaf)
+                files['bin/' + leaf] = build / folder / leaf
+    for ext in ('.exe', '.nx.dll'):
+        files['bin/awk' + ext] = files['bin/gawk' + ext]
+    for folder, names in (
+        ('clang/ports', '7z brotli curl diff dos2unix fd fzf gunzip gzip htop less lzmadec lzmainfo '
+                        'nc patch rg telnet unix2dos unxz unzip unzstd vim wget xz xzcat xzdec zip zstd zstdcat'),
+        ('groff/stage/ports', 'groff troff grotty tbl preconv eqn pic soelim'),
+        ('neovim/bin', 'nvim win32yank'),
+    ):
+        for name in names.split():
+            files['ports/' + name + '.exe'] = build / folder / (name + '.exe')
+    for name in ('libbrotlicommon', 'libbrotlidec', 'libbrotlienc', 'libzstd'):
+        files['ports/' + name + '.dll'] = build / 'clang/ports' / (name + '.dll')
+    for name in ('c', 'lua', 'markdown', 'markdown_inline', 'query', 'vim', 'vimdoc'):
+        path = 'lib/nvim/parser/' + name + '.dll'
+        files[path] = build / 'neovim' / path
+    return files
+
+
+def runtime_hashes():
+    result = {}
+    for name, path in runtime_files().items():
+        require(path.is_file() and not path.is_symlink() and path.stat().st_nlink == 1
+                and path.resolve() == path.absolute(), 'Missing or redirected build output ' + name)
+        result[name] = digest(path)
+    return result
+
+
+def verify_runtime(images=None):
+    expected = json.loads(Path('build/runtime-hashes.json').read_bytes())
+    require(expected == runtime_hashes(), 'Runtime changed after compilation')
+    if images is not None:
+        for name, value in expected.items():
+            require(images.get(name) == value, 'Missing or stale runtime image ' + name)
 
 
 if __name__ == '__main__':
+    if len(sys.argv) == 3 and sys.argv[1] == 'verify-source':
+        verify_source(sys.argv[2])
+        sys.exit(0)
+    if sys.argv[1:] == ['fish-inputs']:
+        fish_inputs(Path('build/fish/native'))
+        sys.exit(0)
     identity()
     if sys.argv[1:] == ['preflight']:
         require(not Path('build/clang/pool').exists(), 'Expected a clean build')
     elif sys.argv[1:] == ['capture']:
-        with Path('build/pool-hashes.json').open('x') as stream:
-            json.dump(pool_hashes(), stream)
+        with Path('build/runtime-hashes.json').open('x') as stream:
+            json.dump(runtime_hashes(), stream)
     else:
         sys.exit('Unknown build step')

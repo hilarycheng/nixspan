@@ -335,7 +335,8 @@ Wait for the old session to close before replacing its tools.
 
 ## Assemble and verify
 
-Build the SDK, runtime, shells and clients on Windows x64.
+Build the Rust standard library and Fish on MINI Linux.
+Build the SDK, runtime and clients on MINI Windows x64.
 Use a short checkout path without spaces. Run the build from its root as an ordinary user.
 Prepare the [Windows build tools](../tests/README.md#upstream-sbase-checks), Python 3.12, OpenSSL CLI and Rust for Windows.
 Use the Visual Studio x64 build environment and the Clang toolchain selected by `llvm.cmd`.
@@ -343,12 +344,13 @@ The build uses MSYS2 for host tools. The release checks installed images for une
 
 Populate the source caches in `build/upstream` and `build/win-tools-src` from the pinned inputs in the recipes.
 Include the host archives listed in [packages.sh](../tools/host/packages.sh) and [make-patch.sh](../tools/host/make-patch.sh).
-Supply the matching vendored Cargo sources for Fish in `build/fish/offline/config.toml`.
-Use `NIXSPAN_FISH_VENDOR` to select another vendor configuration.
-The package build runs Cargo offline. It does not fetch missing crates.
+The [Linux recipe](../tools/packages/fish-linux.sh) verifies the compiler, Fish archive and vendored crates before running Cargo offline.
+Keep those inputs in `~/.cache/nixspan/fish-4.9.3-rust-1.97.1` on MINI.
+The controller forwards the checked library, entry object, ABI probes and checksums to the Windows linker.
 
 Run the [release controller](../tools/release.py) from a clean Linux checkout.
-It builds from a committed snapshot on MINI and verifies the downloads before updating the local release directory.
+Both builders verify source paths and bytes against the same Git archive.
+The controller compares the build identity and image hashes before updating the local release directory.
 
 ```sh
 python3 -B tools/release.py install

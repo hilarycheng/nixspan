@@ -15,7 +15,7 @@ upstream_source(){
 }
 
 prepare_external(){
-    local dir=$work/diffutils-3.12 name
+    local dir=$work/diffutils-3.12 name util_flags
     upstream_source diffutils 3.12 7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd \
         diffutils-3.12/{COPYING,src,lib}
     local flags=(-Iports/upstream/diffutils)
@@ -30,8 +30,8 @@ prepare_external(){
 
     dir=$work/util-linux-2.42.4
     util_linux_source text-utils/rev.c COPYING
-    "${compiler[0]}" -I"$dir/include" -include ports/upstream/rev.h \
-        "${compiler[@]:1}" "$dir/text-utils/rev.c" -o "$obj/rev.o"
+    util_linux_flags rev 2.42.4
+    "${compiler[0]}" -I"$dir/include" "${util_flags[@]}" "${compiler[@]:1}" "$dir/text-utils/rev.c" -o "$obj/rev.o"
     sed -n '1,/\*\//p' "$dir/text-utils/rev.c" > "$native/COPYING.rev"
 
     upstream_source grep 3.12 2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9 \
@@ -84,14 +84,12 @@ prepare_inspection(){
 
     upstream_source tree 2.2.1 68ac45dc78c0c311ada06200ffc3c285e74223ba208061f8d15ffac25e44b2ec tree-2.2.1
     dir=$work/tree-2.2.1
-    # LLP64: ssize_t is 64-bit but long is 32-bit in the filelimit diagnostics.
-    sed -i 's/%ld entries exceeds filelimit/%zd entries exceeds filelimit/' "$dir"/{list,tree}.c
     local support=()
     for name in list hash color file filter info unix xml json html strverscmp; do
-        "${compat[@]}" -include ports/upstream/tree.h "$dir/$name.c" -o "$work/tree-$name.obj"
+        "${compat[@]}" "$dir/$name.c" -o "$work/tree-$name.obj"
         support+=("$work/tree-$name.obj")
     done
-    "${compat[@]}" -include ports/upstream/tree.h "$dir/tree.c" -o "$obj/tree.o"
+    "${compat[@]}" "$dir/tree.c" -o "$obj/tree.o"
     "$tools/llvm-lib.exe" /out:"$obj/tree.lib" "${support[@]}"
     cp "$dir/LICENSE" "$native/COPYING.tree"
 
@@ -108,6 +106,12 @@ prepare_inspection(){
     cp "$dir/COPYING" "$native/COPYING.which"
 }
 
+util_linux_flags(){
+    util_flags=(-DHAVE_LOCALE_H -DHAVE_WIDECHAR -DHAVE_USLEEP -DHAVE_LANGINFO_H -DHAVE_STRNLEN
+        -DHAVE_STRNDUP -DHAVE_STRDUP -DHAVE_MEMPCPY -DHAVE_PROGRAM_INVOCATION_SHORT_NAME
+        '-DPACKAGE="util-linux"' "-DPACKAGE_STRING=\"util-linux $2\"" "-Dprogram_invocation_short_name=\"$1\"")
+}
+
 util_linux_source(){
     local path paths=(util-linux-2.42.4/include)
     for path in "$@"; do paths+=("util-linux-2.42.4/$path"); done
@@ -116,17 +120,19 @@ util_linux_source(){
 }
 
 prepare_column(){
-    local dir=$work/util-linux-2.42.4 name source target
+    local dir=$work/util-linux-2.42.4 name source target util_flags out=$work/smartcols-build
+    mkdir "$out"
     local smart=$dir/libsmartcols/src
     util_linux_source lib libsmartcols/src text-utils/column.c Documentation/licenses/COPYING.LGPL-2.1-or-later
-    sed 's/@LIBSMARTCOLS_VERSION@/2.42.4/g' "$smart/libsmartcols.h.in" > "$smart/libsmartcols.h"
-    # Omit the unused Linux virtual-console reset inline from the build header.
-    sed '/^static inline void reset_virtual_console(/,/^}/d' "$dir/include/ttyutils.h" > "$smart/ttyutils.h"
-    local flags=("${compiler[0]}" -I"$smart" -I"$dir/include" -include ports/upstream/column.h "${compiler[@]:1}")
+    sed 's/@LIBSMARTCOLS_VERSION@/2.42.4/g' "$smart/libsmartcols.h.in" > "$out/libsmartcols.h"
+    util_linux_flags column 2.42.4
+    local flags=("${compiler[0]}" -Iports/upstream/column -I"$out" -I"$smart" -I"$dir/include"
+        "${util_flags[@]}" -DHAVE_ERR_H -Dsscanf=nx_scan_sets
+        -Dstrtoumax=strtoull -Dstrtoimax=strtoll -Dstrtold=strtod "${compiler[@]:1}")
     local support=()
     for source in "$smart"/{iter,symbols,cell,column,line,table,print,print-api,version,calculate,grouping,walk,init}.c \
-        "$dir"/lib/{strv,strutils,colors,color-names,mbsalign,ttyutils,jsonwrt,buffer,debug}.c \
-        ports/upstream/column/{wide-string,scan-sets}.c; do
+        "$dir"/lib/{strv,strutils,colors,color-names,mbsalign,jsonwrt,buffer,debug}.c \
+        ports/upstream/column/{terminal,scan-sets}.c; do
         target="$work/col-${source##*/}.obj"
         "${flags[@]}" "$source" -o "$target"
         support+=("$target")

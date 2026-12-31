@@ -32,15 +32,14 @@ elif [[ -f build/git/git.nx.dll ]]; then
 fi
 source tools/utility-shells.sh
 utility_shells
-cp "$out/utility-shells/bash.exe" "$native/"
-if [[ -n "${NIXSPAN_BASH_NATIVE:-}" ]]; then
-    [[ -f $NIXSPAN_BASH_NATIVE && ! -L $NIXSPAN_BASH_NATIVE ]]
-    check_native "$NIXSPAN_BASH_NATIVE"
-    cp -- "$NIXSPAN_BASH_NATIVE" "$native/bash-native.exe"
+if [[ -f build/bash/bash.nx.dll ]]; then
+    native=$out/utility-shells shell_module bash build/bash/bash.nx.dll
+    cp "$out/utility-shells/"bash.{exe,nx.dll} "$native/"
 fi
-if [[ -f build/fish/fish-shell.lib && -f build/fish/pcre2-32.lib ]]; then
+if [[ -d build/fish/native ]]; then
     mkdir -p "$lab/etc/fish"
-    cp "$out/utility-shells/fish-pool.exe" "$native/"
+    fish_module
+    cp "$out/utility-shells/"fish.{exe,nx.dll} "$native/"
     cp ports/fish/4.9.3/precreate.fish "$lab/etc/fish/precreate.fish"
     python.exe -B tests/lifecycle/pool-tools.py "$lab"
 fi

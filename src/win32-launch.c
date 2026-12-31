@@ -50,7 +50,7 @@ typedef struct {
     HANDLE thread,ready,input;
     volatile LONG cancel;
     LONG group;
-    BOOL complete,ok;
+    BOOL complete,ok,watch;
     DWORD units,error;
     WCHAR line[TTY_CAP/3];
 } ConsoleRead;
@@ -378,9 +378,13 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     }
     WCHAR *leaf=wcsrchr(path,L'\\')+1;
     size_t prefix=(size_t)(leaf-path);
+    const WCHAR *interpreter=NULL;
     if(session.count){
+        if(shell && (!wcscmp(name,L"bash") || !wcscmp(name,L"fish"))){
+            interpreter=name;
+            name=L"nxworker";
+        }
         if(prefix<5 || prefix+64+5>ARRAYSIZE(path)) return NULL;
-        if(shell && !wcscmp(name,L"bash")) name=L"bash-native";
         path[prefix-1]=0;
     }else if(prefix+6+64+4+1>ARRAYSIZE(path) || wcscpy_s(leaf,ARRAYSIZE(path)-prefix,shell?L"bin":L"utils")) return NULL;
     Launch *child=calloc(1,sizeof *child);
@@ -448,7 +452,7 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
     if(!child->box || !child->job ||
        !SetInformationJobObject(child->job,JobObjectExtendedLimitInformation,&limits,sizeof limits)) goto fail;
     LIFE_POINT(4);
-    if(start_native_at(&child->pi,path,env,line,&data,cwd)<0) goto fail;
+    if(start_native_at(&child->pi,path,env,line,&data,cwd,interpreter)<0) goto fail;
 #ifdef NX_LIFE_PARENT
     child->life[5]=life_before_create;
     child->life[6]=life_after_create;
@@ -486,7 +490,8 @@ static Launch *prepare_native(const WCHAR *name,const WCHAR *line,WCHAR *env,con
 #endif
     if(!warm) child->box->mounts=session;
 #ifdef NX_POOL_CLIENT
-    if(shell && !wcscmp(name,L"bash-native")) ((NxShellMailbox *)child->box)->endpoint=nx_endpoint;
+    if(interpreter)
+        ((NxShellMailbox *)child->box)->endpoint=nx_endpoint;
 #endif
     child->box->offer=offer;
     *pid=(int)child->pi.dwProcessId;
@@ -560,6 +565,11 @@ Launch *ns_prepare(const WCHAR *name,const WCHAR *line,WCHAR *env,const ULONG ki
     }
 #endif
     return prepare_native(name,line,env,kind,handles,pid,bash,NULL,NS_LAUNCH);
+}
+
+Launch *ns_prepare_fish(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
+{
+    return prepare_native(L"fish",line,env,kind,handles,pid,TRUE,NULL,NS_LAUNCH);
 }
 
 Launch *ns_prepare_shell(const WCHAR *line,WCHAR *env,const ULONG kind[3],const HANDLE handles[3],int *pid)
@@ -983,11 +993,19 @@ static LONG shell_input(Launch *child,HANDLE h,DWORD mode,ULONG op,ULONG count)
             if(op==TTY_LINE) next|=ENABLE_ECHO_INPUT;
             if(!SetConsoleMode(h,next)) return -1;
             child->raw=FALSE;
+            if(child->reader){
+                child->reader->watch=FALSE;
+                if(!ResetEvent(child->reader->ready)) return -1;
+            }
         }
         tty->raw=child->raw?1u:op==TTY_NOECHO?2u:0u;
         return 0;
     }
-    if(child->raw && op==TTY_POLL && (count==1 || count==4)) return console_raw_poll(h,count);
+    if(child->raw && op==TTY_POLL && (count==1 || count==4)){
+        LONG available=console_raw_poll(h,count);
+        if(child->reader && count==1) child->reader->watch=!available;
+        return available;
+    }
     if(child->raw && op==TTY_READ && count==TTY_CAP) return console_raw_input(h,tty);
     return -1;
 }
@@ -1172,8 +1190,11 @@ DWORD ns_wait(Launch *child)
 #endif
     for(;;){
         HANDLE reading=child->reader?child->reader->thread:NULL;
-        HANDLE waits[3+CLIENT_WAITS]={child->pi.hProcess,reading?reading:child->request,child->request};
-        DWORD base=reading?3:child->request?2:1,total=base;
+        HANDLE waits[4+CLIENT_WAITS]={child->pi.hProcess,reading?reading:child->request,child->request};
+        DWORD base=reading?3:child->request?2:1;
+        BOOL watch=child->reader && child->reader->watch && child->raw && !reading;
+        if(watch) waits[base++]=GetStdHandle(STD_INPUT_HANDLE);
+        DWORD total=base;
 #ifdef NIXSPAN_CLIENTS
         if(child->clients) total+=client_host_collect(child->clients,waits+base);
 #endif
@@ -1194,6 +1215,13 @@ DWORD ns_wait(Launch *child)
             if(child->box && !child->shell && child->joined) life_record(child,code);
 #endif
             return code;
+        }
+        if(watch && status==WAIT_OBJECT_0+base-1){
+            /* Arm only after an empty poll. Never remove a key on behalf of
+               the Native foreground process. Ignore non-key console records. */
+            child->reader->watch=FALSE;
+            if(console_raw_available(waits[base-1])>0 && !SetEvent(child->reader->ready)) return 125;
+            continue;
         }
         if(reading && status==WAIT_OBJECT_0+1){
             if(!finish_read(child)) return 125;

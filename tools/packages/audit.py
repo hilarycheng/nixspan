@@ -37,7 +37,7 @@ def audit(*stores):
             if target.startswith('bin/') and target not in SHELLS:
                 if not native or imports != {'ntdll.dll'}:
                     raise ValueError((target, 'Expected only ntdll.dll', sorted(imports)))
-                if target.endswith('.exe') and target not in ('bin/nxworker.exe', 'bin/bash-native.exe'):
+                if target.endswith('.exe') and target != 'bin/nxworker.exe':
                     if target[:-4] + '.nx.dll' not in files:
                         raise ValueError('Missing Native module for ' + target)
             for name in imports:

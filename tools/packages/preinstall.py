@@ -63,7 +63,7 @@ def verify(root, manifest):
 
 def build(folder):
     info = rules.identity()
-    rules.verify_pool()
+    rules.verify_runtime()
     rules.require(json.loads((folder / 'manifest.json').read_bytes())['release'] == info,
                   'Only preinstall the active MINI build')
     source = folder / 'nixspan-windows-x64.zip'

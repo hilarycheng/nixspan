@@ -23,7 +23,6 @@ extern const char *nx_applet;
 #define SIGXFSZ 25
 #define SIGVTALRM 26
 #define SIGPROF 27
-#define SIGPOLL 29
 #define SIGSYS 31
 #include <time.h>
 #define sscanf nx_scan_unsigned
@@ -31,7 +30,13 @@ int nx_scan_unsigned(const char *,const char *,...);
 int getpagesize(void);
 #include <unistd.h>
 #undef environ
-int strverscmp(const char *,const char *);
 #define strcoll strcmp
 #define ctime nx_ctime
 char *nx_ctime(const time_t *);
+
+#ifdef NX_SELECTION
+#include "extra.h"
+#endif
+#ifdef NX_TOP
+#include "term/terminal.h"
+#endif

@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -39,6 +40,15 @@ _Noreturn void _Exit(int status){_exit(status);}
 
 /* No asynchronous timer or name-only temporary file guarantee. */
 unsigned alarm(unsigned seconds){if(seconds) errno=ENOTSUP;return 0;}
+int setitimer(int timer,const struct itimerval *value,struct itimerval *old)
+{
+    (void)value;
+    (void)old;
+    errno=timer==ITIMER_REAL?ENOTSUP:EINVAL;
+    return -1;
+}
+/* A pooled worker cannot change priority on behalf of one command. */
+int nice(int increment){(void)increment;errno=ENOTSUP;return -1;}
 char *mktemp(char *s){if(s) *s=0;errno=ENOTSUP;return NULL;}
 void setlinebuf(FILE *s){(void)setvbuf(s,NULL,_IOLBF,0);}
 

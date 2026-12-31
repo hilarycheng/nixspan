@@ -7,7 +7,7 @@ for tag in ${NX_ABC_TAGS:-A B C D D0 pA pB pC pD pD0}; do
         [[ ! -L $lab ]]
         if [[ $tag == [pt]* ]]; then
             source tests/profile-libc/build.sh
-            if [[ $tag == pE || $tag == [pt][FGHIJKLM] ]]; then cp build/abc-${tag#?}/bin/fish-pool.exe "$lab/bin/"; fi
+            if [[ $tag == pE || $tag == [pt][FGHIJKLM] ]]; then cp build/abc-${tag#?}/bin/fish.{exe,nx.dll} "$lab/bin/"; fi
         else
             python.exe -B tests/profile-libc/prepare.py
             out=$lab
@@ -22,10 +22,10 @@ for tag in ${NX_ABC_TAGS:-A B C D D0 pA pB pC pD pD0}; do
                 "${cc[@]}" "${sdk[@]}" /DFLOW_$tag /Fo"$obj/ea-watch.obj" tests/profile-libc/ea-watch.c
                 NIXSPAN_TOOL_MODULES=1 link_native ea-watch "$obj/ea-watch.obj" "$obj/metrics-nt.obj"
                 sed "s@ src/@ $lab/src/@g" tools/utility-shells.sh > "$lab/shell.sh"
-                if [[ $tag == [FGHIJKLM] ]]; then sed -i "s@build/fish/@build/fish/lazywork/@g" "$lab/shell.sh"; fi
                 source "$lab/shell.sh"
                 utility_shells
-                cp "$out/utility-shells/fish-pool.exe" "$native/"
+                fish_module
+                cp "$out/utility-shells/"fish.{exe,nx.dll} "$native/"
             fi
             if [[ $tag == D* || $tag == E || $tag == [FGHIJKLM] ]]; then
                 "${cc[@]}" "${sdk[@]}" /Fo"$obj/ea-check.obj" tests/profile-libc/ea-check.c

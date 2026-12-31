@@ -177,7 +177,6 @@ typedef struct tm_zone *timezone_t;
 #include <stdio.h>
 int setvbuf(FILE *,char *,int,size_t);
 #define IOPOLL_USES_POLL 1
-int getgroups(int,gid_t *);
 #define GNULIB_XGETGROUPS 1
 #define POLLOUT 4
 #define POLLERR 8
@@ -196,7 +195,6 @@ int getloadavg(double *,int);
 #define S_ISNAM(m) 0
 #define S_ISOFD(m) 0
 #define S_ISOFL(m) 0
-#define ESTALE 116
 #define S_IXUGO 0111
 #define GNULIB_PARSE_DATETIME2 1
 int lchmod(const char *,mode_t);
@@ -244,7 +242,6 @@ size_t strxfrm(char *,const char *,size_t);
 #define euidaccess eaccess
 void explicit_bzero(void *,size_t);
 
-#define EDQUOT 122
 #define HAVE_RENAMEAT 1
 #define LINK_FOLLOWS_SYMLINKS 0
 #define GNULIB_AREADLINKAT_WITH_SIZE 1

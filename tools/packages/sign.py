@@ -10,21 +10,23 @@ def openssl(*args):
     return subprocess.check_output(['openssl', *args])
 
 
-def prepare(directory, config, initialize):
-    directory.mkdir(parents=True, exist_ok=True)
+def prepare(directory, config, initialize, output=None):
     key = directory / 'repository.pem'
     if initialize:
-        with key.open('xb') as output:
-            output.write(openssl('genpkey', '-algorithm', 'ED25519'))
+        directory.mkdir(parents=True, exist_ok=True)
+        with key.open('xb') as private:
+            private.write(openssl('genpkey', '-algorithm', 'ED25519'))
     public = openssl('pkey', '-in', key, '-pubout', '-outform', 'DER')
     if len(public) != 44 or public[:12] != bytes.fromhex('302a300506032b6570032100'):
         raise ValueError('Expected Ed25519 key')
-    (directory / 'repository.pub').write_bytes(public)
-    with (directory / 'repository.h').open('w', encoding='ascii', newline='\n') as header:
-        for name, value in [('repository_key', public[12:]), ('repository_config', config.read_bytes())]:
-            header.write('static const unsigned char ' + name + '[] = {')
-            header.write(','.join(str(x) for x in value))
-            header.write('};\n')
+    if output is None:
+        output = directory
+    elif (directory / 'repository.pub').read_bytes() != public:
+        raise ValueError('Unexpected repository public key')
+    output.mkdir(parents=True, exist_ok=True)
+    (output / 'repository.pub').write_bytes(public)
+    (output / 'repository-key.bin').write_bytes(public[12:])
+    (output / 'repository-config.bin').write_bytes(config.read_bytes())
 
 
 def sign(directory, item):
@@ -50,10 +52,13 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--key-dir', type=Path, required=True)
     parser.add_argument('--initialize', action='store_true')
+    parser.add_argument('--public-dir', type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('items', type=Path, nargs='*')
     args = parser.parse_args()
+    if args.public_dir and (not args.config or args.initialize):
+        parser.error('--public-dir requires --config and an existing signing directory')
     if args.config:
-        prepare(args.key_dir, args.config, args.initialize)
+        prepare(args.key_dir, args.config, args.initialize, args.public_dir)
     for path in args.items:
         sign(args.key_dir, path)

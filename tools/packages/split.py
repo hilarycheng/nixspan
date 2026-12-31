@@ -16,7 +16,7 @@ from release import KEY, bundle, checksum
 
 def split(source, target):
     identity = rules.identity()
-    rules.verify_pool()
+    rules.verify_runtime()
     if (not __debug__ or source.parent != Path.cwd() / 'build' or target.parent != source.parent
             or not all(p.name.startswith('releases-') for p in (source, target)) or target.exists()):
         raise ValueError('Use an existing and a new build/releases-* directory')

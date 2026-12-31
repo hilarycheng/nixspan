@@ -89,19 +89,14 @@ if phase == 1:
     check('command reset', code=1)
     check('command reset --invalid', code=2)
     check('command clear --invalid', code=2)
-    check('/bin/ps -ef', b'bash-native', bash=True)
+    check('/bin/ps -ef', b'bash', bash=True)
     check(f'command kill -0 {os.getpid()}', code=1)
-    # The pool authenticates this launcher by its exact basename. Scope
-    # both procps commands to the direct children of this test process.
-    probe = root / 'bin/fish-pool.exe'
-    if not probe.exists():
-        with probe.open('xb') as target:
-            atexit.register(probe.unlink, missing_ok=True)
-            target.write(fish[0].read_bytes())
-    selector = f'-P {os.getpid()} -x fish-pool'
+    # Only the disposable Bash launcher is a direct child with this name.
+    # Keep the owner and the process running each check on Fish.
+    selector = f'-P {os.getpid()} -x bash'
     for name in ['kill', 'pkill']:
         gate = cwd/name
-        proc = sp.Popen([probe, '-N', '-P', '-c', f'echo ready > {name}; read -l done'],
+        proc = sp.Popen([root/'bin/bash.exe', '-c', f'echo ready > {name}; read -r done'],
                         stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE, **options)
         try:
             for _ in range(200):

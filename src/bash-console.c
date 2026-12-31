@@ -1,9 +1,16 @@
-/* Standalone console entry for the adjacent Native GNU Bash. The shell owns
+/* Console entry for the adjacent Native interpreter. The shell owns
    parsing, editing, fork and exec. This process only brokers the terminal. */
 #include <windows.h>
 #include <stdio.h>
 #include <wchar.h>
 #include "win32-launch.h"
+#ifdef NX_NATIVE_FISH
+#define SHELL_NAME "fish"
+#define SHELL_PATH L"SHELL=/bin/fish"
+#else
+#define SHELL_NAME "bash"
+#define SHELL_PATH L"SHELL=/bin/bash"
+#endif
 
 static int shell_pid;
 static WCHAR line[32767];
@@ -71,6 +78,31 @@ static int pane_settings(void)
     return variable(server) && variable(pane);
 }
 
+#ifdef NX_NATIVE_FISH
+/* Keep the OS search path, loader settings and process credentials out of
+   the shell. Forward explicit development settings as individual strings. */
+static int fish_settings(void)
+{
+    static const WCHAR *const keys[]={
+        L"GIT_",L"NX_",L"NIXSPAN_",L"OMF_",L"JAVA_HOME=",L"MAVEN_HOME=",L"NO_COLOR=",
+        L"EDITOR=",L"VISUAL=",L"PAGER=",L"COLORTERM=",L"USER=",L"USERNAME="
+    };
+    LPWCH env=GetEnvironmentStringsW();
+    if(!env) return 0;
+    int ok=1;
+    for(const WCHAR *s=env;ok && *s;s+=wcslen(s)+1){
+        for(unsigned i=0;i<ARRAYSIZE(keys);i++){
+            if(!wcsncmp(s,keys[i],wcslen(keys[i]))){
+                ok=variable(s);
+                break;
+            }
+        }
+    }
+    FreeEnvironmentStringsW(env);
+    return ok;
+}
+#endif
+
 static int settings(int interactive)
 {
     WCHAR value[4096]=L"HOME=";
@@ -83,12 +115,16 @@ static int settings(int interactive)
     for(size_t i=7;i<5+(size_t)n;i++) if(value[i]=='\\') value[i]='/';
     if(*ns_home() && wcscpy_s(value+5,ARRAYSIZE(value)-5,ns_home())) return 0;
     if(!variable(value) || !variable(L"PATH=/bin") || !variable(L"LANG=C.UTF-8") ||
-       !variable(L"HISTFILE=") || !variable(L"INPUTRC=/dev/null") ||
-       !variable(L"SHELL=/bin/bash") || !pane_settings()) return 0;
+       !variable(SHELL_PATH) || !pane_settings()) return 0;
     WCHAR term[32];
     DWORD size=GetEnvironmentVariableW(L"TERM",term,ARRAYSIZE(term));
     int dumb=size==4 && !wcscmp(term,L"dumb");
     if(!variable(dumb?L"TERM=dumb":L"TERM=xterm-256color")) return 0;
+#ifdef NX_NATIVE_FISH
+    (void)interactive;
+    return variable(L"TMPDIR=/tmp") && fish_settings();
+#else
+    if(!variable(L"HISTFILE=") || !variable(L"INPUTRC=/dev/null")) return 0;
     if(!interactive) return 1;
     if(!dumb && !variable(L"TERMCAP=xterm-256color|xterm:am:xn:co#80:li#24:it#8:"
                            L"cr=^M:le=^H:nd=\\E[C:up=\\E[A:do=^J:ce=\\E[K:cd=\\E[J:"
@@ -98,6 +134,7 @@ static int settings(int interactive)
         return variable(L"NO_COLOR=1") && variable(L"PS1=bash-\\v \\w $ ");
     return variable(L"CLICOLOR=1") &&
            variable(L"PS1=\\[\\e[1;32m\\]bash-\\v\\[\\e[0m\\] \\[\\e[36m\\]\\w\\[\\e[0m\\] $ ");
+#endif
 }
 
 static ULONG endpoint(HANDLE h,int index,DWORD *mode)
@@ -113,29 +150,49 @@ int wmain(int argc,WCHAR **argv)
 {
     if(!SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)) return 125;
     if(ns_session()<0) return 125;
+#ifdef NX_NATIVE_FISH
+    int interactive=1;
+#else
     int interactive=argc==1 || (argc==2 && !wcscmp(argv[1],L"-i"));
     if(!interactive && !((argc==3 && !wcscmp(argv[1],L"-c")) ||
        (argc==2 && (argv[1][0]!='-' || !wcscmp(argv[1],L"--version"))))){
         fputs("Usage: bash [-i | --version | -c command | script]\n",stderr);
         return 2;
     }
+#endif
     HANDLE h[]={GetStdHandle(STD_INPUT_HANDLE),GetStdHandle(STD_OUTPUT_HANDLE),GetStdHandle(STD_ERROR_HANDLE)};
     ULONG kind[3];
     DWORD mode[3]={0};
     for(int i=0;i<3;i++){
         kind[i]=endpoint(h[i],i,&mode[i]);
+        /* Win32 redirection supplies inheritable disk handles. The launcher
+           passes them explicitly and must not leak them to later children. */
+        if((kind[i]==NS_READ_FILE || kind[i]==NS_WRITE_FILE) &&
+           GetFileType(h[i])==FILE_TYPE_DISK &&
+           !SetHandleInformation(h[i],HANDLE_FLAG_INHERIT,0)) return 125;
+#ifdef NX_NATIVE_FISH
+        if(!kind[i]) return 2;
+        if(kind[i]>NS_ERROR) interactive=0;
+#else
         if(!kind[i] || (interactive && kind[i]>NS_ERROR)){
             fputs("bash: interactive use needs a console on all three streams\n",stderr);
             return 2;
         }
+#endif
     }
+#ifdef NX_NATIVE_FISH
+    if(!argument(L"fish") || !settings(interactive)) return 125;
+    for(int i=1;i<argc;i++) if(!argument(argv[i])) return 2;
+    Launch *child=ns_prepare_fish(line,environment,kind,h,&shell_pid);
+#else
     if(!argument(L"bash") || !argument(L"--noprofile") || (!*ns_home() && !argument(L"--norc")) ||
        !settings(interactive)) return 125;
     if(interactive){
         if(!argument(L"-i")) return 125;
     }else for(int i=1;i<argc;i++) if(!argument(argv[i])) return 2;
     Launch *child=ns_prepare_shell(line,environment,kind,h,&shell_pid);
-    if(!child){fputs("bash: Native launch refused\n",stderr);return 125;}
+#endif
+    if(!child){fputs(SHELL_NAME ": Native launch refused\n",stderr);return 125;}
     DWORD code=125;
     if(interactive){
         if(!ns_arm_interrupt(child)) goto done;
@@ -160,7 +217,7 @@ done:
         for(int i=2;i>=1;i--) if(!SetConsoleMode(h[i],mode[i])) code=125;
     }
     if(code>255){
-        fprintf(stderr,"bash: Native process exited with status 0x%08lx\n",code);
+        fprintf(stderr,SHELL_NAME ": Native process exited with status 0x%08lx\n",code);
         return 125;
     }
     return (int)code;

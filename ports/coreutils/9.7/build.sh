@@ -98,24 +98,22 @@ gnu_prepare()(
         fi
         "${compiler[@]}" "${flags[@]}" "$unit" -o "$dest" &
         jobs+=("$!")
-        if (( ${#jobs[@]} >= 6 )); then
+        if (( ${#jobs[@]} >= ${NIXSPAN_JOBS:-6} )); then
             for pid in "${jobs[@]}"; do wait "$pid" || exit 1; done
             jobs=()
         fi
     done
     for pid in "${jobs[@]}"; do wait "$pid" || exit 1; done
     "$tools/llvm-lib.exe" /out:"$obj/gnu.lib" "${members[@]}"
+    source ports/upstream/build.sh
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" strings "* ]]; then
-        source ports/upstream/build.sh
         source ports/upstream/binutils/build.sh
         prepare_binutils
     fi
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " =~ [[:space:]](tree|xxd|which)[[:space:]] ]]; then
-        source ports/upstream/build.sh
         prepare_inspection
     fi
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" column "* ]]; then
-        source ports/upstream/build.sh
         prepare_column
     fi
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" file "* ]]; then
@@ -128,7 +126,6 @@ gnu_prepare()(
     fi
     for unit in cmp rev grep sed find; do
         if [[ -z ${NX_UTILS:-} || " $NX_UTILS " == *" $unit "* ]]; then
-            source ports/upstream/build.sh
             prepare_external
             break
         fi

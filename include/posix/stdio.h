@@ -29,6 +29,7 @@ int sprintf(char *const dst __attribute__((pass_object_size(1))),const char *fmt
 void nx_setlinebuf(FILE *);
 int asprintf(char **,const char *,...) __attribute__((format(printf,2,3)));
 int vasprintf(char **,const char *,va_list);
+int dprintf(int,const char *,...) __attribute__((format(printf,2,3)));
 FILE *popen(const char *,const char *);
 FILE *tmpfile(void);
 int pclose(FILE *);

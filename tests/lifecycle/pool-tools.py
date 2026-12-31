@@ -35,7 +35,7 @@ def launch(tool, *args):
 
 
 def fish(command, expected=0):
-    r = launch('fish-pool', '-N', '-P', '-c', command)
+    r = launch('fish', '-N', '-P', '-c', command)
     assert r.returncode == expected, (command, r.returncode, r.stderr[:400])
     return r
 
@@ -48,7 +48,7 @@ def status():
 
 assert launch('nxpool', 'status').returncode == 125
 # Keep one shell alive so short-lived shells share the counters.
-owner = subprocess.Popen([check(bin_dir/'fish-pool.exe'), '-N', '-P', '-c',
+owner = subprocess.Popen([check(bin_dir/'fish.exe'), '-N', '-P', '-c',
                           'echo ready > owner.ready; read -l done'],
                          cwd=case, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                          creationflags=subprocess.CREATE_NO_WINDOW)
@@ -81,7 +81,7 @@ try:
                 f.write(check(bin_dir/source).read_bytes())
         add('.exe', 'echo.exe')
         add('.nx.dll', 'true.nx.dll')
-        wrong = launch('fish-pool', '-N', '-P', '-c', 'command '+name+' wrong')
+        wrong = launch('fish', '-N', '-P', '-c', 'command '+name+' wrong')
         assert wrong.returncode and not wrong.stdout and status()['leased'] == len(rows)
         check(created.pop()).unlink()
         add('.nx.dll', 'echo.nx.dll')
@@ -97,7 +97,7 @@ try:
                     if attempt == 49:
                         raise
                     time.sleep(.05)
-    if (bin_dir/'bash-native.exe').is_file():
+    if (bin_dir/'bash.nx.dll').is_file():
         before = status()['leased']
         b = launch('bash', '-c', '/bin/echo b | /bin/cat; /bin/date +%H:%M:%S')
         assert b.returncode == 0 and b.stdout.startswith(b'b\n'), (b.returncode, b.stdout, b.stderr)
@@ -107,7 +107,7 @@ try:
     rows = {pid: (parent, name) for pid, parent, name in
             (line.split() for line in listing.stdout.splitlines()[1:])}
     assert rows[server][1] == b'nxpool' and rows[worker][1] == b'ps'
-    assert rows[str(owner.pid).encode()][1] == b'fish-pool'
+    assert rows[str(owner.pid).encode()][1] == b'fish'
     assert str(os.getpid()).encode() not in rows
     assert b'%CPU %MEM' in fish('command ps aux | command cat').stdout
     assert b'Usage:' in fish('command ps -z', 1).stderr

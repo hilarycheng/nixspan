@@ -1,4 +1,4 @@
-/* Cooperative signals for a single-threaded Native process. No asynchronous
+/* Cooperative signals with inherited per-thread masks. No asynchronous
    call into a signal handler while the allocator or tty lock is held. */
 #include <errno.h>
 #include <limits.h>
@@ -17,7 +17,10 @@ int rt_notify_user(pid_t,int);
 _Static_assert(SIGSTOP==19,"Native wait status ABI");
 
 static struct sigaction action[NSIG];
-static sigset_t blocked;
+unsigned *rt_blocked_signals(void);
+#define blocked (*rt_blocked_signals())
+static long long received;
+long long rt_signals_received(void){return __atomic_load_n(&received,__ATOMIC_RELAXED);}
 static int invalid(void){errno=EINVAL;return -1;}
 static int valid(int n){return n>0 && n<NSIG;}
 static unsigned bit(int n){return 1u<<n;}
@@ -71,7 +74,7 @@ int sigaction(int n,const struct sigaction *in,struct sigaction *out)
     struct sigaction old=action[n];
     if(in){
         if(n==SIGKILL || n==SIGSTOP || in->sa_handler==SIG_ERR) return invalid();
-        if(in->sa_flags & ~(SA_RESTART|SA_RESETHAND|SA_NOCLDSTOP|SA_NODEFER)){errno=ENOTSUP;return -1;}
+        if(in->sa_flags & ~(SA_RESTART|SA_RESETHAND|SA_NOCLDSTOP|SA_NODEFER|SA_SIGINFO)){errno=ENOTSUP;return -1;}
         action[n]=*in;
         watch_signals(n);
         if(in->sa_handler==SIG_IGN) rt_pending_signals&=~bit(n);
@@ -82,7 +85,7 @@ int sigaction(int n,const struct sigaction *in,struct sigaction *out)
 
 nx_handler_t signal(int n,nx_handler_t handler)
 {
-    struct sigaction a={handler,0,0},old;
+    struct sigaction a={.sa_handler=handler},old;
     return sigaction(n,&a,&old)?SIG_ERR:old.sa_handler;
 }
 
@@ -104,7 +107,11 @@ static void deliver(void)
         }
         /* SA_NODEFER suppresses only the implicit block, never sa_mask. */
         blocked|=maskable(a.sa_mask|((a.sa_flags&SA_NODEFER)?0:bit(n)));
-        a.sa_handler(n);
+        __atomic_fetch_add(&received,1,__ATOMIC_RELAXED);
+        if(a.sa_flags&SA_SIGINFO){
+            siginfo_t info={n,0,0};
+            a.sa_sigaction(n,&info,NULL);
+        }else a.sa_handler(n);
         blocked=saved;
     }
 }

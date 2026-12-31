@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <winternl.h>
 #include <sddl.h>
 #include <stdio.h>
 #include "core/tool.h"
@@ -26,14 +27,22 @@ static BOOL authenticated(HANDLE proc,LUID *id)
     return ok;
 }
 
-static BOOL launcher(const WCHAR *path,BOOL native)
+static BOOL sibling(const WCHAR *path,const WCHAR *name)
 {
     const WCHAR *leaf=wcsrchr(path,L'\\');
     const WCHAR *base=wcsrchr(image,L'\\');
-    if(!leaf || !base || leaf-path!=base-image || _wcsnicmp(path,image,(size_t)(leaf-path))) return FALSE;
-    return !_wcsicmp(leaf,L"\\fish-pool.exe") || !_wcsicmp(leaf,L"\\fish.exe") ||
-           !_wcsicmp(leaf,L"\\bash.exe") || (native && !_wcsicmp(leaf,L"\\bash-native.exe"));
+    return leaf && base && leaf-path==base-image && !_wcsnicmp(path,image,(size_t)(base-image)) &&
+           !_wcsicmp(leaf,name);
 }
+
+static BOOL launcher(const WCHAR *path)
+{
+    return sibling(path,L"\\fish.exe") || sibling(path,L"\\bash.exe");
+}
+
+#ifndef NX_POOL_CLIENT
+static BOOL shell_worker(HANDLE);
+#endif
 
 static int identify_peer(HANDLE pipe,BOOL server,HANDLE *shell)
 {
@@ -54,7 +63,10 @@ static int identify_peer(HANDLE pipe,BOOL server,HANDLE *shell)
     int role=0;
     if(QueryFullProcessImageNameW(process,0,path,&n)){
         if(!_wcsicmp(image,path)) role=1;
-        else if(server && launcher(path,TRUE)) role=2;
+        else if(server && launcher(path)) role=2;
+#ifndef NX_POOL_CLIENT
+        else if(server && sibling(path,L"\\nxworker.exe") && shell_worker(process)) role=4;
+#endif
     }
     BOOL ok=role &&
             ordinary_user(&user,process,FALSE) && authenticated(process,&other) &&
@@ -75,6 +87,45 @@ typedef struct Shell {
 static SRWLOCK shells_lock=SRWLOCK_INIT;
 static Shell *shells;
 static BOOL managed;
+
+/* A standalone interpreter is not a leased worker. Allow claims only
+   from a live launcher and its Native descendants, never a new HELLO.
+   Fork and exec wrappers can add intermediate worker processes. */
+static BOOL shell_worker(HANDLE process)
+{
+    HANDLE current=process;
+    BOOL ok=FALSE;
+    for(unsigned depth=0;depth<TTY_MEMBERS;depth++){
+        PROCESS_BASIC_INFORMATION info;
+        if(NtQueryInformationProcess(current,ProcessBasicInformation,&info,sizeof info,NULL)) break;
+        DWORD pid=(DWORD)(ULONG_PTR)info.Reserved3;
+        if(!pid || pid==GetCurrentProcessId()) break;
+        HANDLE parent=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|SYNCHRONIZE,FALSE,pid);
+        if(!parent) break;
+        if(current!=process) CloseHandle(current);
+        current=parent;
+        WCHAR path[MAX_PATH];
+        DWORD size=MAX_PATH;
+        if(!QueryFullProcessImageNameW(current,0,path,&size) ||
+           WaitForSingleObject(current,0)!=WAIT_TIMEOUT) break;
+        if(sibling(path,L"\\nxworker.exe")) continue;
+        if(!launcher(path)) break;
+        if(!managed) ok=TRUE;
+        else{
+            AcquireSRWLockShared(&shells_lock);
+            for(Shell *s=shells;s;s=s->next){
+                if(GetProcessId(s->process)==pid && WaitForSingleObject(s->process,0)==WAIT_TIMEOUT){
+                    ok=TRUE;
+                    break;
+                }
+            }
+            ReleaseSRWLockShared(&shells_lock);
+        }
+        break;
+    }
+    if(current!=process) CloseHandle(current);
+    return ok;
+}
 
 /* Keep the verified process handle to prevent confusion from PID reuse. */
 BOOL shared_register(HANDLE pipe)
@@ -150,7 +201,7 @@ BOOL shared_init(BOOL server,BOOL session)
     if(!leaf) return FALSE;
 #ifdef NX_POOL_CLIENT
     size_t prefix=(size_t)(leaf-image);
-    if(server || session || !launcher(image,FALSE) || wcscpy_s(leaf,MAX_PATH-prefix,L"\\nxpool.exe")) return FALSE;
+    if(server || session || !launcher(image) || wcscpy_s(leaf,MAX_PATH-prefix,L"\\nxpool.exe")) return FALSE;
 #else
     if(_wcsicmp(leaf,L"\\nxpool.exe")) return FALSE;
     managed=session;
@@ -283,10 +334,11 @@ HANDLE shared_client(HANDLE pipe)
     if(!GetNamedPipeClientProcessId(pipe,&pid) || !pid || pid==GetCurrentProcessId()) return NULL;
     HANDLE proc=shared_active(pid);
     if(proc) return proc;
-    if(peer(pipe,TRUE)!=2) return NULL;
+    int role=peer(pipe,TRUE);
+    if(role!=2 && role!=4) return NULL;
     proc=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_DUP_HANDLE|SYNCHRONIZE,FALSE,pid);
     if(!proc) return NULL;
-    if(WaitForSingleObject(proc,0)==WAIT_TIMEOUT && peer(pipe,TRUE)==2) return proc;
+    if(WaitForSingleObject(proc,0)==WAIT_TIMEOUT && peer(pipe,TRUE)==role) return proc;
     CloseHandle(proc);
     return NULL;
 }

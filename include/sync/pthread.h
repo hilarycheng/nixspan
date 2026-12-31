@@ -6,6 +6,7 @@ struct timespec;
 #define pthread_attr_t nx_pthread_attr_t
 typedef struct { size_t stack; } pthread_attr_t;
 #define PTHREAD_STACK_MIN 65536
+int pthread_atfork(void (*)(void),void (*)(void),void (*)(void));
 #define PTHREAD_MUTEX_NORMAL 0
 #define pthread_attr_init nx_pthread_attr_init
 #define pthread_attr_destroy nx_pthread_attr_destroy

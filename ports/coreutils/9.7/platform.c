@@ -36,16 +36,6 @@ ssize_t copy_file_range(int src,off_t *from,int dest,off_t *to,size_t n,int flag
     return -1;
 }
 
-int getgroups(int size,gid_t *groups)
-{
-    if(size<0){errno=EINVAL;return -1;}
-    if(size){
-        if(!groups){errno=EFAULT;return -1;}
-        groups[0]=getgid();
-    }
-    return 1;
-}
-
 /* Windows exposes boot time but no utmp login database or Unix load averages. */
 #include "readutmp.h"
 int read_utmp(const char *file,idx_t *count,STRUCT_UTMP **rows,int options)

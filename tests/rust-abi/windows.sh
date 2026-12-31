@@ -14,8 +14,8 @@ for target in x86_64-unknown-nixspan x86_64-pc-windows-msvc; do
         native=$(mktemp -d "$out/abi.XXXXXXXX")
         trap 'rm -rf -- "$native"' EXIT
         link_native probe /stack:8388608 /opt:ref "$obj/rust-layout.obj" "$obj/posix-layout.obj" \
-            "build/rust-abi/$target/probe.lib" \
-            build/rust-abi/x86_64-pc-windows-msvc/libcompiler_builtins.rlib "$sys/lib/posix.lib" "$sys/lib/jump.lib"
+            "$abi/$target/probe.lib" \
+            "$abi/x86_64-pc-windows-msvc/libcompiler_builtins.rlib" "$sys/lib/posix.lib" "$sys/lib/jump.lib"
         result=$(cd "$native"; timeout 40 ../nsh.exe -c './probe.exe') || { printf '%s\n' "$result"; exit 1; }
         printf '%s\n' "$result"
         [[ $(grep -c '^PASS ' <<< "$result") == 16 && ! -e $native/abi.tmp && ! -e $native/meta.tmp && ! -e $native/test.fifo ]]

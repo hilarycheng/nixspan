@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import shlex
 import subprocess as sp
 import sys
 import time
@@ -67,7 +68,7 @@ def previous():
 
 
 def preflight():
-    upstream.tree(ROOT, upstream.approvals())
+    patches = upstream.tree(ROOT, upstream.approvals())
     version = rules.current()
     old, folder = previous()
     rules.advance(old, version)
@@ -80,7 +81,7 @@ def preflight():
     require(git('config', '--get', 'core.hooksPath').strip() == b'.githooks', 'Run tools/release.py install')
     require(os.access('.githooks/commit-msg', os.X_OK), 'Inactive commit hook')
     rules.checksums(folder)
-    return version, folder, git('rev-parse', 'HEAD').decode().strip()
+    return version, folder, git('rev-parse', 'HEAD').decode().strip(), patches
 
 
 def start_mini():
@@ -102,6 +103,23 @@ def remote(command, **kwargs):
     sp.run([*MINI, command], check=True, timeout=6 * 3600, **kwargs)
 
 
+def mini_fish(source, archive, approved, source_hash):
+    # Stream the locked source to an isolated Linux workspace on MINI.
+    # Only the explicitly named linker inputs and probes reach the Windows job.
+    command = (
+        'set -eu; work=$(mktemp -d); trap \'rm -rf -- "$work"\' EXIT; '
+        'cd "$work"; tar -xf -; '
+        f'printf %s {shlex.quote(approved.decode("ascii"))} | '
+        f'bash tools/packages/fish-linux.sh {shlex.quote(source_hash)} >&2; '
+        'tar -C build/fish/native -czf - SHA256SUMS fish.lib main.obj probes'
+    )
+    with source.open('rb') as data, archive.open('xb') as result:
+        sp.run(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15',
+                '-o', 'StrictHostKeyChecking=yes', 'mini', command],
+               stdin=data, stdout=result, check=True, timeout=3600)
+    return rules.fish_archive(archive)
+
+
 def build():
     import fcntl
     DIST.mkdir(exist_ok=True)
@@ -109,10 +127,10 @@ def build():
         lock = os.open(DIST, os.O_RDONLY | os.O_DIRECTORY)
         stack.callback(os.close, lock)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        version, old, commit = preflight()
+        version, old, commit, patches = preflight()
         start_mini()
         job = secrets.token_hex(8)
-        ident = dict(version=version, commit=commit, build=job, builder='MINI')
+        ident = dict(version=version, commit=commit, build=job, builder='MINI', patches=patches)
         dest = 'nx-' + job
         with TemporaryDirectory(dir=DIST, prefix='.candidate-') as tmp:
             work = Path(tmp)
@@ -120,16 +138,22 @@ def build():
             archive = work / 'source.tar'
             with archive.open('wb') as out:
                 sp.run(['git', 'archive', '--format=tar', commit], check=True, stdout=out)
+            ident['source_sha256'] = rules.source_archive(archive)
             output = work / 'out'
             output.mkdir()
             remote(f'mkdir {dest}')
             try:
                 with archive.open('rb') as stream:
                     remote(f'cd /d {dest} && tar.exe -xf -', stdin=stream)
-                cd = f'cd /d {dest} && set "PATH=%USERPROFILE%\\python312;%PATH%" && '
-                # Send only exception IDs. Discussion records stay on the controller.
-                remote(cd + f'python.exe -B tools/packages/mini.py {commit} {job}',
-                       input=json.dumps(sorted(upstream.approvals())).encode('ascii'))
+                cd = (f'cd /d {dest} && set "PATH=%USERPROFILE%\\python312;%PATH%" && '
+                      'set "PYTHONDONTWRITEBYTECODE=1" && ')
+                approved = json.dumps(sorted(upstream.approvals())).encode('ascii')
+                cross = work / 'fish.tar.gz'
+                ident['fish_inputs_sha256'] = mini_fish(archive, cross, approved, ident['source_sha256'])
+                with cross.open('rb') as stream:
+                    remote(f'cd /d {dest} && mkdir fish-input && tar.exe -xzf - -C fish-input', stdin=stream)
+                remote(cd + f"python.exe -B tools/packages/mini.py {commit} {job} {ident['source_sha256']}",
+                       input=approved)
                 # Previous binaries are unavailable during compilation or packaging.
                 remote(cd + 'mkdir previous')
                 for name in sorted(rules.FILES):
@@ -142,7 +166,7 @@ def build():
             finally:
                 remote(f'rmdir /s /q {dest} && if exist {dest} exit /b 1')
             rules.inspect_pair(output, ident, json.loads((old / 'manifest.json').read_bytes()))
-            require(preflight() == (version, old, commit), 'Inputs changed during release')
+            require(preflight() == (version, old, commit, patches), 'Inputs changed during release')
             # Both moves are on the distribution filesystem. Keep old releases immutable.
             output.rename(DIST / version)
             pointer = work / 'latest'

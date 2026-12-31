@@ -33,14 +33,14 @@ Use `pacman -S git openssh htop` to install selected tools and `pacman -R htop` 
 
 ### Developer shell
 
-To build the portable distribution, [prepare the Windows builder](docs/offline-packages.md#assemble-and-verify)
-and run `llvm.cmd packages`. This builds Fish on Windows too.
-The separate [Fish development workflow](tests/README.md#fish-shell-checks) also supports cross-compiling its libraries on Linux.
+Follow the [MINI build instructions](docs/offline-packages.md#assemble-and-verify) from a clean Linux checkout.
+The controller builds Fish against the Nixspan Rust standard library on MINI Linux.
+MINI Windows links the interpreter and runs the [installed shell checks](tests/README.md#fish-shell-checks).
 
-Open PowerShell in the project root and start a private Fish session.
+Open PowerShell in the extracted installation and start a private Fish session.
 
 ```powershell
-.\build\clang\fish.exe -N -P -i -C 'source (path dirname (status fish-path))/share/nixspan/session.fish'
+.\bin\fish.exe -N -P -i -C 'source /etc/fish/nixspan.fish'
 ```
 
 Try a pipeline in Fish.
@@ -54,9 +54,9 @@ to try the theme in the video.
 
 ## How it works
 
-Fish runs as a Windows console program. Nixspan provides the Unix interfaces
-that ported programs use for files, pipes and processes. Native tools run on
-the Windows NT subsystem.
+The Fish console launcher `bin/fish.exe` uses the matching `bin/fish.nx.dll` interpreter.
+Nixspan provides Unix interfaces for files, pipes and processes.
+Native tools run on the Windows NT subsystem.
 
 See the [design notes](DESIGN.md) and [runtime limits](tests/README.md#native-runtime-boundaries).
 

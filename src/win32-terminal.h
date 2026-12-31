@@ -1,20 +1,23 @@
 #pragma once
 #include "tty.h"
 
-/* Noncanonical VMIN=1, VTIME=0. A surrogate pair encodes one Unicode scalar. */
+/* Noncanonical VMIN=1, VTIME=0. ReadConsoleW returns as soon as data is
+   available. Keep the entire burst in the shared TTY's pending buffer so
+   a one-byte read need not make another host round trip for each byte. */
 static inline LONG console_raw_input(HANDLE input,volatile TtyMessage *tty)
 {
-    WCHAR units[2];
+    enum { batch=256 };
+    WCHAR units[batch+1];
     DWORD n;
-    if(!ReadConsoleW(input,units,1,&n,NULL) || n!=1) return -1;
-    int count=1;
-    if(IS_HIGH_SURROGATE(units[0])){
-        if(!ReadConsoleW(input,units+1,1,&n,NULL) || n!=1) return -1;
-        count=2;
+    if(!ReadConsoleW(input,units,batch,&n,NULL) || !n || n>batch) return -1;
+    if(IS_HIGH_SURROGATE(units[n-1])){
+        DWORD extra;
+        if(!ReadConsoleW(input,units+n,1,&extra,NULL) || extra!=1) return -1;
+        ++n;
     }
-    char bytes[4];
-    int len=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,units,count,bytes,4,NULL,NULL);
-    if(!len) return -1;
+    char bytes[3*(batch+1)];
+    int len=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,units,(int)n,bytes,sizeof bytes,NULL,NULL);
+    if(!len || len>TTY_CAP) return -1;
     for(int i=0;i<len;i++) tty->bytes[i]=bytes[i];
     return len;
 }

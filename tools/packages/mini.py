@@ -7,12 +7,52 @@ import shutil
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from rules import current, require
-import upstream
+if __package__:
+    from . import upstream
+    from .rules import current, fish_inputs, require, verify_source
+else:
+    from rules import current, fish_inputs, require, verify_source
+    import upstream
 
 
-def main(commit, job):
+def copy_inputs(cache, build):
+    # Packages and previous outputs can share the cache parent. Only import
+    # the dedicated toolchains, dependency caches and named source archives.
+    def exclude(folder, names):
+        folder = Path(folder)
+        for name in names:
+            path = folder / name
+            require(not path.is_symlink() and not getattr(path, 'is_junction', lambda: False)(),
+                    f'Redirected cache input {path}')
+        if folder not in (cache / 'upstream', cache / 'win-tools-src'):
+            return []
+        extras = {'stb_sprintf.h', 'cacert-2026-12-03.pem'} if folder.name == 'upstream' else {
+            'hashes', 'fd-crates', 'fzf-mods', 'neovim', 'rg-crates', 'sphinx', 'win32yank-crates'}
+        return [name for name in names if name not in extras and
+                (not (folder / name).is_file() or not name.endswith(
+                    ('.tar.gz', '.tar.bz2', '.tar.xz', '.tar.zst', '.tgz', '.zip', '.whl')))]
+
+    for name in ('llvm-host', 'win-tools-src', 'upstream'):
+        source = cache / name
+        require(source.is_dir() and source.resolve() == source.absolute(), f'Missing or redirected cache {name}')
+        shutil.copytree(source, build / name, ignore=exclude)
+    required = ('fish/fish-4.9.3.tar.xz', 'git/git-2.56.1.tar.xz', 'git/zlib-1.3.1.tar.gz',
+                'interop/omf.tar.gz', 'interop/theme.tar.gz')
+    # These recipes can fetch and verify a missing archive themselves.
+    optional = ('openssl/openssl-3.6.3.tar.gz', 'openssh/openssh-10.6p2.tar.gz',
+                'clients/busybox-w32-FRP-6354-g5f09fb446.tgz', 'libcurl/curl-8.24.0.tar.xz',
+                'bash/upstream/bash-5.3.tar.gz', *(f'bash/upstream/bash53-{i:03d}' for i in range(1, 21)))
+    for name in (*required, *optional):
+        source = cache / name
+        if name in optional and not source.exists():
+            continue
+        require(source.is_file() and source.resolve() == source.absolute(), f'Missing or redirected input {name}')
+        target = build / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
+
+
+def main(commit, job, source_hash):
     require(os.name == 'nt' and __debug__ and sys.version_info >= (3, 12), 'Use MINI Windows Python 3.12+')
     require(re.fullmatch('[0-9a-f]{40}', commit) and re.fullmatch('[0-9a-f]{16}', job), 'Invalid build ID')
     require(Path.cwd() == Path.home() / ('nx-' + job), 'Run tools/release.py build on the controller')
@@ -22,32 +62,22 @@ def main(commit, job):
     approved = json.load(sys.stdin)
     require(isinstance(approved, list) and all(isinstance(key, str) and re.fullmatch('[0-9a-f]{64}', key)
                                              for key in approved), 'Invalid upstream approvals')
-    upstream.tree(Path('.'), approved)
     build = Path('build')
     build.mkdir()
+    inputs_hash = fish_inputs(Path('fish-input'))
+    (build / 'fish').mkdir()
+    Path('fish-input').rename(build / 'fish/native')
+    verify_source(source_hash)
+    patches = upstream.tree(Path('.'), approved)
     # Copy only the builder's offline inputs. Never clone a previous build tree.
     cache = Path(os.environ.get('NIXSPAN_INPUTS', Path.home() / 'src/nxutils26/build')).resolve(strict=True)
-    inputs = ('llvm-host', 'win-tools-src', 'upstream', 'fish/offline', 'interop')
-    missing = [str(cache / n) for n in inputs if not (cache / n).is_dir()]
-    require(not missing, f'Missing MINI source caches: {missing}')
-    for name in inputs:
-        shutil.copytree(cache / name, build / name)
+    copy_inputs(cache, build)
     # Keep the private key in the persistent signing directory.
     signing = Path.home() / 'src/nxutils26/build/signing'
     require((signing / 'repository.pem').is_file(), 'Missing signing key')
     (build / 'signing').mkdir()
-    for source in cache.glob('*/*'):
-        if source.is_file() and source.name.endswith(('.tar.gz', '.tar.bz2', '.tar.xz', '.tar.zst', '.tgz')):
-            target = build / source.relative_to(cache)
-            target.parent.mkdir(exist_ok=True)
-            shutil.copyfile(source, target)
-    for source in cache.glob('*/upstream/*'):
-        if not source.is_file() or source.is_symlink():
-            continue
-        target = build / source.relative_to(cache)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
-    identity = dict(version=version, commit=commit, build=job, builder='MINI', upstream=approved)
+    identity = dict(version=version, commit=commit, build=job, builder='MINI', upstream=approved,
+                    source_sha256=source_hash, patches=patches, fish_inputs_sha256=inputs_hash)
     (build / 'identity.json').write_text(json.dumps(identity), encoding='ascii')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('NX_', 'NIXSPAN_', 'PYTHONOPTIMIZE'))}
     env.update(NIXSPAN_RELEASE_TAG=version, NIXSPAN_BUILD_ID=job, NIXSPAN_SIGNING=str(signing))

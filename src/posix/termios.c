@@ -99,7 +99,7 @@ int nx_tcsetattr(int fd,int action,const struct termios *mode)
     /* The console receiver is always enabled. Raw clients such as tmux
        also pass plain CS8 when replacing all control flags. */
     if((mode->c_cflag&~CREAD)!=CS8 || (!noncanonical && !(mode->c_lflag&ISIG)) ||
-       (mode->c_oflag&~OPOST) || (mode->c_cc[VQUIT]!=CQUIT && mode->c_cc[VQUIT]) ||
+       (mode->c_oflag&~(OPOST|ONLCR)) || (mode->c_cc[VQUIT]!=CQUIT && mode->c_cc[VQUIT]) ||
        (mode->c_cc[VSUSP]!=CSUSP && mode->c_cc[VSUSP])){
         errno=EINVAL;
         return -1;

@@ -16,7 +16,7 @@ from interrupt import env_for, in_use
 def wait_for_pool(root):
     """Do not remove a disposable installation while its programs are exiting."""
     images = [root / 'bin' / name for name in
-              ('nxpool.exe', 'nxworker.exe', 'bash-native.exe', 'bash.exe', 'fish.exe')]
+              ('nxpool.exe', 'nxworker.exe', 'bash.nx.dll', 'fish.nx.dll', 'bash.exe', 'fish.exe')]
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         status = subprocess.run([images[0], 'status'], cwd=root / 'tmp',
@@ -76,7 +76,7 @@ def ssh_prompt(root):
 
 
 def smoke(root):
-    base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
+    base = run(root, 'pacman -Q', b'pacman 7.1.0-3')
     assert all(item in base.splitlines() for item in (b'bash 5.3.20-10', b'fish 4.9.3-10', b'nixspan-runtime 1-12'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-6')
@@ -91,10 +91,10 @@ def smoke(root):
     run(root, 'printf abc | base32 | base32 -d', b'abc', shell='bash')
     run(root, 'pacman -S --noconfirm groff', b'installing groff')
     run(root, 'groff --version', b'1.25.0', shell='bash')
-    run(root, 'pacman -Qo /usr/share/groff/font/devutf8/DESC', b'owned by groff 1.25.0-1')
+    run(root, 'pacman -Qo /usr/share/groff/font/devutf8/DESC', b'owned by groff 1.25.0-2')
     run(root, 'pacman -Qo /ports/troff.exe', b'owned by groff')
     run(root, 'pacman -S --noconfirm man-db', b'installing man-db')
-    run(root, 'pacman -Qo /bin/man', b'owned by man-db 2.13.3-1')
+    run(root, 'pacman -Qo /bin/man', b'owned by man-db 2.13.3-2')
     run(root, 'pacman -Qo /bin/mandb.nx.dll', b'owned by man-db')
     run(root, 'man 1 groff', b'front end')
     run(root, 'pacman -S --noconfirm nixspan-man-pages', b'installing nixspan-man-pages')
@@ -126,9 +126,9 @@ def smoke(root):
     assert not (root / 'bin/zsh.exe').exists() and not (root / 'bin/zsh.nx.dll').exists()
     assert profile.read_bytes() == saved
     run(root, 'pacman -S --noconfirm rsync', b'installing openssh')
-    run(root, 'pacman -Q rsync', b'rsync 3.5.2-3')
+    run(root, 'pacman -Q rsync', b'rsync 3.5.2-4')
     for name in ('openssl', 'zlib'):
-        run(root, 'pacman -Qo /usr/share/licenses/openssh/' + name, b'owned by openssh 10.6p2-3')
+        run(root, 'pacman -Qo /usr/share/licenses/openssh/' + name, b'owned by openssh 10.6p2-4')
     run(root, 'ssh -G -T -F /dev/null localhost', b'compression no')
     # The upstream 10.6p2 formatter only knows the config value for delayed
     # compression. verify.py tests the -C flag against a real SSH peer.
@@ -136,8 +136,8 @@ def smoke(root):
     run(root, 'pacman -R --noconfirm rsync openssh', b'removing openssh')
     assert not (root / 'bin/ssh.nx.dll').exists() and not (root / 'bin/rsync.exe').exists()
     run(root, 'pacman -S --noconfirm vi', b'installing vim')
-    run(root, 'pacman -Qo /bin/vi.nx.dll', b'owned by vi 9.1.1230-1')
-    run(root, 'pacman -Qo /ports/vim91/syntax/python.vim', b'owned by vim 9.1.1230-2')
+    run(root, 'pacman -Qo /bin/vi.nx.dll', b'owned by vi 9.1.1230-2')
+    run(root, 'pacman -Qo /ports/vim91/syntax/python.vim', b'owned by vim 9.1.1230-3')
     run(root, 'vi --version', b'Vi IMproved 9.1', shell='bash')
     run(root, 'pacman -R --noconfirm vi', b'removing vi')
     assert not (root / 'bin/vi.exe').exists() and not (root / 'bin/vi.nx.dll').exists()
@@ -155,7 +155,7 @@ def smoke(root):
     run(root, 'pacman -Qo /bin/byobu', b'owned by byobu 7.25-2')
     run(root, 'pacman -Qo /usr/libexec/byobu/byobu', b'owned by byobu 7.25-2')
     run(root, 'pacman -Qo /usr/lib/python3.14/snack.py', b'owned by python 3.14.11-2')
-    run(root, 'pacman -Q tmux python', b'tmux 3.8a-4')
+    run(root, 'pacman -Q tmux python', b'tmux 3.8a-5')
     run(root, 'pacman -R --noconfirm byobu', b'removing byobu')
     assert not (root / 'bin/byobu').exists() and not (root / 'usr/libexec/byobu/byobu').exists()
     run(root, 'pacman -S --noconfirm oh-my-fish', b'installing oh-my-fish')
@@ -173,7 +173,7 @@ def smoke(root):
     run(root, 'pacman -Syu --noconfirm', b'nothing to do', shell='bash')
     for path in (root / 'bin').glob('*.nx.dll'):
         verify(path.with_name(path.name[:-7] + '.exe'), path)
-    for leaf in ('nxpool', 'nxworker', 'fish', 'bash', 'bash-native', 'pacman', 'git', 'ssh'):
+    for leaf in ('nxpool', 'nxworker', 'fish', 'bash', 'pacman', 'git', 'ssh'):
         assert (root / 'bin' / (leaf + '.exe')).is_file()
     assert (root / 'usr/share/omf/repositories').is_file()
     assert not (root / 'var/lib/pacman/db.lck').exists()

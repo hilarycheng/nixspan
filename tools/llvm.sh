@@ -59,9 +59,9 @@ link_tool(){
     local name=$1
     shift
     "${ld[@]/\/entry:entry/\/dll}" /noentry /noimplib /export:nx_tool_v1 /map:"$obj/$name.map" \
-        /out:"$native/$name.nx.dll" "$@"
-    check_native "$native/$name.nx.dll"
-    python.exe -B tools/cross/pair.py --stub "$sys/lib/tool-stub.exe" "$native/$name.exe" "$native/$name.nx.dll"
+        /out:"$native/$name.nx.dll" "$@" || return 1
+    check_native "$native/$name.nx.dll" || return 1
+    python.exe -B tools/cross/pair.py --stub "$sys/lib/tool-stub.exe" "$native/$name.exe" "$native/$name.nx.dll" || return 1
     check_native "$native/$name.exe"
 }
 runtime(){
@@ -156,59 +156,6 @@ libc(){
 tty_test(){
     "${cc[@]}" "${sdk[@]}" /Fo"$obj/tty-test.obj" tests/tty-test.c
     link_native tty-test "$obj/tty-test.obj"
-}
-fish_probe(){
-    local native=$out/utils
-    [[ -d $native && ! -L $native && -f build/fish/fish-probe.lib ]]
-    tty_test
-    link_native fish-probe /include:main build/fish/fish-probe.lib
-    awk '
-        BEGIN {
-            expected["malloc"]=expected["free"]="libc:heap.obj"
-            expected["getcwd"]="libc:fs.obj"
-            expected["execvp"]="libc:exec.obj"
-            expected["poll"]=expected["isatty"]=expected["read"]=expected["write"]="libc:io.obj"
-            expected["tcgetattr"]=expected["tcsetattr"]="libc:tty.obj"
-            expected["ioctl"]=expected["tcgetpgrp"]=expected["tcsetpgrp"]="libc:tty.obj"
-        }
-        $2=="main" && $4 ~ /^fish-probe:/ { rust=1 }
-        $2 in expected && $4 == expected[$2] { delete expected[$2] }
-        END {
-            if (!rust) print "Missing Rust main" > "/dev/stderr"
-            for (name in expected) print "Expected", name, "from", expected[name] > "/dev/stderr"
-            exit (!rust || length(expected))
-        }
-    ' "$obj/fish-probe.map"
-    bash tests/fish-probe.sh "$out"
-}
-fish_cargo(){
-    local native=$out/utils inputs=build/fish
-    [[ ! -L $native && ! -L $inputs ]]
-    mkdir -p "$native"
-    link_native pcre2-test /stack:8388608 "$inputs/pcre2-test.obj" "$inputs/pcre2-32.lib"
-    "$out/nsh.exe" --path "$(cygpath -am "$native")" -c pcre2-test
-    "${cc[@]}" "${platform[@]}" /Fo"$obj/bridge-native.obj" tests/fish-bridge.c
-    (native=$out/native; link_native fish-bridge "$obj/bridge-native.obj")
-    "${cc[@]}" /UNATIVE /MD /Isrc /Itests /Fo"$obj/bridge-host.obj" tests/fish-bridge.c
-    # The Windows std image only starts the fixed Native test launcher.
-    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
-        /guard:cf /cetcompat /subsystem:console /include:main /out:"$out/fish-cargo.exe" \
-        "$inputs/fish-cargo.lib" "$obj/bridge-host.obj" bcrypt.lib advapi32.lib kernel32.lib ole32.lib oleaut32.lib \
-        legacy_stdio_definitions.lib ntdll.lib userenv.lib ws2_32.lib dbghelp.lib msvcrt.lib
-    "$tools/llvm-readobj.exe" --coff-imports "$out/fish-cargo.exe" |
-        awk '$1=="Name:" { print $2; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }
-             END {exit bad+0}'
-    local tmp bad status=0
-    tmp=$(mktemp -d "$out/cargo.XXXXXXXX")
-    mkdir "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test"
-    printf abc | TEMP=$(cygpath -aw "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test") TMP=$(cygpath -aw "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test") "$out/fish-cargo.exe"
-    # A regular file cannot be a parent directory. Reject a false success or crash.
-    bad=$(cygpath -aw "$out/fish-cargo.exe")
-    printf abc | TEMP="$bad" TMP="$bad" "$out/fish-cargo.exe" 2>"$tmp/err" || status=$?
-    [[ $status == 1 ]] && grep -q '^Fish Cargo check failed ' "$tmp/err" || exit 1
-    echo "PASS invalid temp directory"
-    rm -- "$tmp/err"
-    rmdir "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test" "$tmp"
 }
 bash_shell()(
     local shell=$out/bash image work name
@@ -332,57 +279,14 @@ bash_shell()(
     verify_location "$PWD/$shell/bash.exe"
     echo "PASS relocated Bash parent, clone, pipeline and nested shell"
 )
-fish_shell(){
-    local inputs=build/fish
-    [[ -d $inputs && ! -L $inputs && -f $inputs/fish-shell.lib && -f $inputs/pcre2-32.lib ]]
-    [[ -f $out/utils/cat.exe && -f $out/utils/grep.exe ]] || { echo "Run llvm.cmd utils first" >&2; exit 1; }
-    "${cc[@]}" /UNATIVE /MD /Isrc /Fo"$obj/win32-launch.obj" src/win32-launch.c
-    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
-        /guard:cf /cetcompat /subsystem:console /stack:8388608 /include:main /out:"$out/fish.exe" \
-        "$inputs/fish-shell.lib" "$inputs/pcre2-32.lib" "$obj/win32-launch.obj" bcrypt.lib advapi32.lib \
-        kernel32.lib ole32.lib oleaut32.lib legacy_stdio_definitions.lib ntdll.lib userenv.lib \
-        ws2_32.lib dbghelp.lib msvcrt.lib
-    "$tools/llvm-readobj.exe" --coff-imports --file-headers --coff-load-config "$out/fish.exe" |
-        awk '$1=="Name:" { print $2; count++; if(tolower($2) ~ /^(msys-2.0|cygwin1)\.dll$/) bad=1 }
-             $1=="Subsystem:" && $2=="IMAGE_SUBSYSTEM_WINDOWS_CUI" { win=1 }
-             $1=="GuardCFCheckDispatch:" && $2 ~ /^0x[1-9a-fA-F]/ { cfg=1 }
-             END {exit bad || !count || !win || !cfg}'
-
-    # Optional session settings. Never source these into the build user's shell.
-    [[ ! -L $out/share && ! -L $out/share/nixspan ]]
-    mkdir -p "$out/share/nixspan"
-    local profile
-    for profile in interactive prompt session; do
-        [[ ! -L $out/share/nixspan/$profile.fish ]]
-        cp --remove-destination "ports/fish/4.9.3/$profile.fish" "$out/share/nixspan/$profile.fish"
-    done
-
-    # Run the actual upstream interpreter in a separate working directory.
-    # Keep the MSYS2 build tools out of Fish's PATH. Exercise binary pipes
-    # locally, independently of any SSH transport used to invoke this recipe.
-    (
-        local tmp exe script
-        tmp=$(mktemp -d "$out/fish-test.XXXXXXXX")
-        trap 'rm -rf -- "$tmp"' EXIT
-        exe=$PWD/$out/fish.exe
-        script=$(cygpath -am tests/fish-shell.fish)
-        mkdir "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test" "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" home"
-        (
-            cd "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" test"
-            export MSYS2_ENV_CONV_EXCL='PATH;HOME'
-            HOME=$(cygpath -au "$PWD/../"$'\xe9\xa6\x99\xe6\xb8\xaf'" home")
-            export HOME TERM=xterm-256color LANG=C.UTF-8
-            PATH=/bin "$exe" -N -P "$script"
-            head -c 262144 /dev/zero > expected
-            cat expected | PATH=/bin "$exe" -N -P -c 'set -gx PATH /bin; cat | cat' | cat > received
-            [[ $(sha256sum < expected) == "$(sha256sum < received)" ]]
-            echo "PASS Fish binary pipeline"
-        )
-    )
+# Optional interoperability tests run the same paired launcher as a release.
+fish_test_image(){
+    local dir=${NIXSPAN_TEST_PREFIX:-build/pooltest-fish}/bin
+    python.exe -B tools/cross/pair.py --verify "$dir/fish.exe" "$dir/fish.nx.dll" >&2
+    cygpath -au "$dir/fish.exe"
 }
 fish_curl()(
     local tmp exe script
-    [[ -f $out/fish.exe ]]
     tmp=$(mktemp -d "$out/curl-test.XXXXXXXX")
     trap 'rm -rf -- "$tmp"' EXIT
     "${cc[@]}" /UNATIVE /Isrc /Fo"$tmp/" tests/client-images.c src/win32-launch.c
@@ -390,7 +294,7 @@ fish_curl()(
         /guard:cf /cetcompat /subsystem:console /threads:1 /out:"$tmp/check.exe" \
         "$tmp/client-images.obj" "$tmp/win32-launch.obj" advapi32.lib bcrypt.lib ntdll.lib kernel32.lib
     (cd "$tmp"; ./check.exe)
-    exe=$PWD/$out/fish.exe
+    exe=$(fish_test_image)
     script=$(cygpath -am tests/fish-curl.fish)
     mkdir "$tmp/home" "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" curl"
     export MSYS2_ENV_CONV_EXCL='PATH;HOME'
@@ -410,7 +314,7 @@ fish_interop()(
         { echo 'Stage the pinned test packages with ports/fish/4.9.3/interop.py' >&2; exit 1; }
     tmp=$(mktemp -d "$out/clients.XXXXXXXX")
     trap 'rm -rf -- "$tmp"' EXIT
-    exe=$PWD/$out/fish.exe
+    exe=$(fish_test_image)
     script=$(cygpath -am tests/fish-interop.fish)
     mkdir -p "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" git" "$tmp/"$'\xe9\xa6\x99\xe6\xb8\xaf'" home/.config/omf"
     export MSYS2_ENV_CONV_EXCL='PATH;HOME;OMF_PATH;OMF_CONFIG;NIXSPAN_PROMPT'
@@ -439,16 +343,23 @@ case ${1:-all} in
     fish-curl) fish_curl ;;
     fish-interop) fish_interop ;;
     fish-bench) source ports/fish/4.9.3/benchmark.sh ;;
-    fish-shell) fish_shell ;;
     bash|bash-clients) bash_shell "$1" ;;
-    fish-cargo) unset NIXSPAN_TEST_PIPELINE; runtime; core; shell; fish_cargo ;;
     fish-pipeline)
-        [[ -f $out/utils/cat.exe && -f $out/utils/grep.exe ]] || { echo "Run llvm.cmd utils first" >&2; exit 1; }
-        export NIXSPAN_TEST_PIPELINE=1
-        runtime; core; shell; fish_cargo ;;
-    fish-probe) runtime; core; shell; fish_probe ;;
+        python.exe -B tests/lifecycle/native_fish.py "${NIXSPAN_TEST_PREFIX:-build/pooltest-fish}" ;;
     tty) runtime; core; shell; tty_test ;;
+    fish-std|fish-shell|fish-cargo|fish-probe)
+        runtime
+        source tools/utility-shells.sh
+        fish_sdk
+        (
+            export NIXSPAN_LIBDIR="$PWD/$sys/lib" NIXSPAN_CLANG=clang
+            export NIXSPAN_RESOURCE_DIR=$(clang -print-resource-dir)
+            export MSYS2_ARG_CONV_EXCL='-Wl,;/subsystem:;/entry:;/nologo;/dll;/guard:;/noentry;/nodefaultlib;/out:;-D'
+            bash ports/libm/1.2.6/build.sh
+        )
+        fish_module ;;
     rust-abi|rust-std)
+        abi=build/rust-abi
         runtime
         source tests/rust-abi/windows.sh
         if [[ $1 == rust-std ]]; then source tests/rust-abi/std/windows.sh; fi ;;
@@ -468,6 +379,8 @@ case ${1:-all} in
         source tools/utility-shells.sh
         out=build/clang/slow-start
         utility_shells /FItests/lifecycle/slow-start.h
+        fish_module
+        native=$out/utility-shells shell_module bash build/bash/bash.nx.dll
         python.exe -B tests/lifecycle/slow-start.py
         ;;
     utils) runtime; source ports/utils/build.sh; utils ;;

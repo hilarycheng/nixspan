@@ -20,7 +20,8 @@ from leases import settled
 from offline import run, wait_for_pool
 import developer_repo
 import fish_sessions
-from process_memory import counters, find_process, pool_counters
+import native_fish
+from process_memory import pool_counters, shell_counters, shell_processes
 import rules
 import sdk_session
 from rules import require
@@ -60,7 +61,7 @@ def switch_sample(term, handle):
     pool = settled(term)
     require(not pool['errors'], pool)
     total, host = pool_counters(pool)
-    return (*counters(handle), *total, *host)
+    return (*shell_counters(handle), *total, *host)
 
 
 def measure_prompt(root, work, repo, paths, shell, *, switching=False):
@@ -94,7 +95,7 @@ def measure_prompt(root, work, repo, paths, shell, *, switching=False):
             time.sleep(.15)  # Allow the initial ZLE switch to raw mode.
         entering, leaving, keys = [], [], []
         if switching:
-            handle = find_process(term, shell)
+            handle = shell_processes(term)
             snapshots = [switch_sample(term, handle)]
         for i in range(100 if switching else 30):
             start = time.perf_counter()
@@ -330,6 +331,7 @@ def check(candidate, report):
                     (root / 'home/keep').write_bytes(b'keep')
                     # The runtime belongs to Base. Replace the base-owned files
                     # and its local DB entries before updating the optional tools.
+                    rules.retire_shells(root, Path('previous'))
                     shutil.rmtree(root / 'repo')
                     for name in report['preinstalled']:
                         for directory in (root / 'var/lib/pacman/local').glob(name + '-[0-9]*'):
@@ -344,7 +346,8 @@ def check(candidate, report):
                     run(root, 'pacman -S --noconfirm awk', b'installing gawk')
                     run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
                     installed(root, report)
-                for test in (awk_commands, network_clients, stty_commands, fish_sessions.check, shell_tests, maven):
+                for test in (awk_commands, network_clients, stty_commands, native_fish.check,
+                             fish_sessions.check, shell_tests, maven):
                     try:
                         test(root)
                     except Exception as error:
@@ -394,17 +397,17 @@ def main():
     info = json.loads(Path('build/identity.json').read_bytes())
     os.environ.update(NIXSPAN_RELEASE_TAG=rules.current(), NIXSPAN_BUILD_ID=info['build'])
     info = rules.identity()
-    rules.verify_pool()
     folder = Path('build') / ('releases-' + rules.current() + '-split')
     rules.checksums(Path('previous'))
     previous = json.loads(Path('previous/manifest.json').read_bytes())
     report = rules.inspect_pair(folder, info, previous)
-    require(all(report['image_sha256'][p] == v for p, v in rules.pool_hashes().items()), 'Stale pool')
+    rules.verify_runtime(report['image_sha256'])
     rules.verify_clients(report['image_sha256'])
     rules.verify_stty(report['image_sha256'])
     rules.verify_awk(report)
     check(folder, report)
-    rules.inspect_pair(folder, info, previous)
+    require(info == rules.identity(), 'Build identity changed during acceptance')
+    rules.verify_runtime(rules.inspect_pair(folder, info, previous)['image_sha256'])
     folder.rename('verified')
 
 

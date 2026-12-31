@@ -24,7 +24,7 @@ def fixture(root, source, packaged):
     for sub in ('tmp', 'home', 'bin', 'etc/fish', 'ports', 'repo', 'var/lib/pacman',
                 'var/log', 'var/cache/pacman/pkg', 'usr/share/libalpm/hooks', 'etc/pacman.d/hooks'):
         (root / sub).mkdir(parents=True, exist_ok=True)
-    for name in ('fish.exe', 'nxpool.exe', 'nxworker.exe', 'bash.exe', 'bash-native.exe'):
+    for name in ('fish.exe', 'fish.nx.dll', 'nxpool.exe', 'nxworker.exe', 'bash.exe', 'bash.nx.dll'):
         shutil.copyfile(source / 'bin' / name, root / 'bin' / name)
     for name in ('etc/fstab', 'etc/nixspan.conf', 'etc/fish/precreate.fish'):
         shutil.copyfile(source / name, root / name)

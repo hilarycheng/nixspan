@@ -67,7 +67,7 @@ build\cwd-paths.exe
 python -B tests/lifecycle/fish_cwd.py build/pooltest-cwd
 ```
 
-Add `--launcher fish-pool.exe` to test a side-by-side launcher.
+This check runs the installed `bin/fish.exe` and its paired `bin/fish.nx.dll`.
 Use `--rounds 500 --external E:\` for 1,000 switches to and from a second writable NTFS drive.
 The test checks Git status, OMF output and relative reads with one and twelve custom mounts.
 It also checks an image sharing violation and a daemon restart in a live Fish session.
@@ -488,50 +488,19 @@ The x64 stack walker supports diagnostic backtraces. It does not implement excep
 
 ## Native Fish component checks
 
-The [recipe](../ports/fish/4.9.3/build.py) builds four libraries from [Fish 4.9.3](https://github.com/fish-shell/fish-shell/releases/tag/4.9.3).
-It verifies the release SHA-256 and crate checksums from Cargo.lock before extraction.
-Each run applies the [component patch](../ports/fish/4.9.3/nixspan.patch) in a new temporary directory.
-Both recipes use the same [readiness patch](../ports/fish/4.9.3/readable.patch) for upstream FdReadableSet.
-The archive cache stays under `build/fish`.
+[Fish 4.9.3](../ports/fish/4.9.3/build.py) targets `x86_64-unknown-nixspan`.
+The Linux build on MINI uses Rust 1.97.1, its matching sources and a verified offline Cargo cache.
+It verifies the Fish archive, locked dependencies and approved patch IDs.
+It checks each source file again after compilation.
+The release controller transfers only the seven [linker and probe inputs](../tools/packages/rules.py) and their checksums.
 
-On Linux, use Python 3.12+, curl, GNU patch and Rust 1.97.1 with its matching rust-src component.
-Run from the project root.
+Run `llvm.cmd fish-std` in the matching Windows build directory.
+This checks the C SDK, thread primitives, both Rust ABI probes and the Unix standard library.
+It links the interpreter as `fish.nx.dll` and pairs it with `fish.exe`.
+The older component probes used separate Windows adapters. Use the paired launcher for all shell checks.
 
-```sh
-nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/build.py
-sha256sum build/fish/fish-probe.lib
-```
-
-The recipe invokes rustc directly for the component test.
-It rebuilds core, compiler_builtins and alloc for x86_64-pc-windows-msvc with panic abort, overflow checks and CFG.
-The compiler's bundled alloc otherwise brings in a Win32 exception handler.
-Only the matching rust-src builds receive crate-specific RUSTC_BOOTSTRAP settings.
-The [Native Rust adapter](../src/rust/native.rs) supports single-threaded images.
-It uses Nixspan's heap, getcwd, write and execvp.
-
-On Windows, complete the [sbase build](#upstream-sbase-checks) with the same checkout.
-Copy the library into `build\fish\fish-probe.lib` and compare the SHA-256 values.
-
-```powershell
-Get-FileHash .\build\fish\fish-probe.lib
-.\llvm.cmd fish-probe
-if ($LASTEXITCODE) { throw "Fish component checks failed" }
-$bin = (Resolve-Path .\build\clang\sbase).Path
-.\build\clang\nsh.exe --path $bin -c "fish-probe --width $([char]0x9999)$([char]0x6e2f)A"
-```
-
-The patch uses core and alloc in place of std.
-Fish's widestring conversions use the locked unix_str and unix_path crates for Unix byte strings and paths.
-The fallback width code uses widecharwidth's direct classification instead of the lazy table.
-Wgetopt parses the [probe](fish-probe.rs) options.
-The [Windows checks](fish-probe.sh) cover allocation bounds, byte round trips, NUL rejection, Unicode paths, widths and child status.
-The probe returns 126 when execvp rejects a command.
-The launcher runs the pipeline through nsh.
-
-An unmodified Windows target check fails in fish-widestring on OsStrExt and OsStringExt.
-The component patch applies only to this probe.
-The [shell recipe](#fish-shell-checks) supplies separate Unix interfaces for terminal input, signals and process groups.
-Keep prompt and job-control results separate from the component checks.
+Run `llvm.cmd tty` for standalone terminal checks.
+Set `$bin` to the absolute path of `build/clang/utils` in PowerShell.
 
 ### Foreground console checks
 
@@ -542,16 +511,9 @@ Run the interactive launcher from the same PowerShell session as the component c
 .\build\clang\nsh.exe --path $bin
 ```
 
-At the `nsh` prompt, run `tty-run fish-probe --tty`.
-Check the reported columns and rows against the console window.
-Wait for `input> ` before typing `<U+9999 U+6E2F> A` and pressing Enter.
-Expect `width=6 <U+9999 U+6E2F> A` and status 0 from `echo $?`.
-Repeat with a different terminal size.
-At the next `input> `, type a partial line and press Ctrl+C.
-Expect status 130 and a working `nsh` session.
-Try `tty-run cat` with several lines, then press Ctrl+Z and Enter on an empty line for EOF.
-The probe reads two bytes at a time and runs Fish's string and width code on one line.
-It checks isatty and TIOCGWINSZ on the standard streams and a duplicate descriptor.
+Run `tty-run cat` and type a UTF-8 line.
+Press Ctrl+Z and Enter on an empty line for EOF.
+Use the [paired Fish tests](#fish-shell-checks) for interpreter-specific input and process control.
 
 The [broker](nsh/broker.c) creates a fresh section, two events and a mutex for each foreground command.
 The [Native implementation](../src/tty.c) reads a line of up to 4095 UTF-8 bytes plus LF.
@@ -584,16 +546,11 @@ Run these commands from the interactive test shell.
 
 ```sh
 tty-test poll
-echo.exe abc | fish-probe --poll
 tty-run tty-test poll-raw
-tty-run fish-probe --poll
 ```
 
 The C test checks timeout, duplicate descriptors, invalid inputs and the last writer closing.
-The pipeline passes four bytes through an inherited pipe to upstream Fish's FdReadableSet.
-Expect `Native Fish FdReadableSet OK`. The producer and consumer run under nsh.
 For poll-raw, type `A<U+9999>😀` and Enter. Expect `41 e9 a6 99 f0 9f 98 80 0d`.
-For the last command, enter `<U+9999 U+6E2F> A` within 30 seconds. Expect width 6.
 Each raw read checks readiness first, including buffered UTF-8 continuation bytes.
 FIONREAD returns the length of the next scalar or its remaining bytes. Cooked mode returns ENOTSUP.
 Use `llvm.cmd tty` to build the standalone Native test without the Rust fixture.
@@ -603,8 +560,7 @@ Pipe checks query [FilePipeLocalInformation](https://learn.microsoft.com/en-us/o
 The console broker peeks at up to 64 input records without consuming them.
 It rejects ambiguous full queues and malformed surrogate pairs.
 Finite waits use a monotonic clock with increasing sleeps capped at 16 ms.
-Indefinite waits without ready descriptors return ENOSYS. Fresh cooked input and write readiness remain unsupported.
-This implementation still needs an event-driven wait for idle interactive use.
+Local pipe notifications and raw console input wake waiting threads. Cross-process checks retain a bounded timeout.
 
 ### Terminal descriptor inheritance
 
@@ -615,7 +571,6 @@ tty-run tty-test handoff
 tty-run tty-test contention
 tty-run tty-test pipeline
 tty-run tty-test groups
-tty-run fish-probe --exec echo.exe hello
 ```
 
 Type `ABC` and Enter at the handoff prompt.
@@ -627,7 +582,7 @@ Expect `handoff OK` and a final status of zero.
 The contention test runs 64 mode queries and 64 size queries across two processes.
 Expect `shared tty OK`.
 The pipeline test launches Native sbase echo and grep from C using fork, dup2, execvp and waitpid.
-Expect `<U+9999 U+6E2F> fish` and `pipeline OK`. The last command tests Rust exec and should print `hello`.
+Expect `<U+9999 U+6E2F> fish` and `pipeline OK`.
 
 Expect `groups OK` from the process group check.
 The child creates its group and checks that background reads fail with EIO.
@@ -647,159 +602,34 @@ The standalone Bash launcher has a separate cooked-input path.
 Each command receives a separate channel. Rebuild the launcher and all Native terminal clients together after protocol changes.
 These checks do not cover Fish pipelines, signals to foreground groups or background job isolation.
 
-## Locked Fish Cargo checks
-
-The [Cargo recipe](../ports/fish/4.9.3/cargo.py) uses a fresh verified Fish 4.9.3 tree and its original Cargo.lock.
-It applies the [Windows std patch](../ports/fish/4.9.3/cargo-windows.patch) separately from the no_std experiment.
-Use the Linux prerequisites above, Rust's x86_64-pc-windows-msvc target, clang-11 and llvm-lib-20.
-Cargo downloads locked dependencies on first use. Later runs can set `CARGO_NET_OFFLINE=true`.
-
-```sh
-nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/cargo.py
-sha256sum build/fish/{fish-cargo.lib,pcre2-32.lib,pcre2-test.obj}
-```
-
-Copy those three artifacts to `build\fish` under the matching Windows checkout.
-Run the full MSVC build and bootstrap LLVM as described below.
-
-```powershell
-Get-FileHash .\build\fish\fish-cargo.lib, .\build\fish\pcre2-32.lib, .\build\fish\pcre2-test.obj
-.\llvm.cmd fish-cargo
-if ($LASTEXITCODE) { throw "Fish dependency checks failed" }
-```
-
-The recipe tests two distinct execution paths.
-
-* [Native PCRE2](pcre2-test.c) uses Fish's locked rust-pcre2 fork and Nixspan's freestanding C headers.
-  The Native image links against Nixspan libc and imports only ntdll.dll.
-  Run `pcre2-test` through nsh to check Han matching, a nonmatch, invalid syntax and invalid UTF-32.
-* [Windows std](fish-cargo.rs) links Cargo-built fish-widestring, fish-build-helper, fish-util, fish-common, fish-tempfile and pcre2.
-  This console executable uses Windows DLLs and the Microsoft CRT.
-  The patch reads CRT errno, uses encoded bytes for build diagnostics and adapts Unix byte strings for Windows.
-  The [adapter](../src/rust/os_bytes.rs) reserves lone DC80 through DCFF surrogates for malformed Unix bytes.
-  It cannot distinguish those escapes from preexisting unpaired Windows surrogates.
-  TempDir uses bounded random-name retries and [exclusive directory creation](../src/rust/private_dir.rs) with a protected Windows DACL.
-  This adapter does not implement general POSIX mkdtemp or Unix permissions.
-
-The [fish-common patch](../ports/fish/4.9.3/common.patch) uses the [Rust descriptor adapter](../src/rust/fd.rs).
-The Windows test reads piped bytes with read_blocked and writes through write_loop.
-It rejects invalid descriptors and reports unsupported terminal groups on standalone Win32.
-The Native probe calls the SDK directly, including tcgetpgrp and tcsetpgrp during `--tty`.
-Only the Windows std path currently compiles fish-common.
-
-The [readiness patch](../ports/fish/4.9.3/readable.patch) connects upstream FdReadableSet to [private pipes](../src/rust/pipe.rs).
-The test includes the patched module from the same verified source tree.
-The [stdio patch](../ports/fish/4.9.3/stdio.patch) supplies standard descriptor numbers to Fish's output macros.
-The full shell check compiles those macro calls. The integration test checks their descriptor numbers.
-The Windows std adapter reserves descriptors 10 through 31 for its own anonymous pipes.
-It waits on writer notifications and checks readiness without consuming bytes.
-The checks cover timeouts, a worker thread, partial writes, hangups, exhaustion and descriptor cleanup.
-This wait strategy only covers readers with local writers.
-Polling the console or a write end returns an error.
-These mutex-based operations cannot run inside a signal handler.
-
-The [transfer test](fish-bridge.c) detaches one reader before duplicating its handle into a suspended Native launcher.
-The launcher validates the handle's access, synchronous mode, endpoint, byte stream type and inheritance flags.
-The Windows std worker writes through fish-common and stays alive during Native fork and exec.
-The child reads stdin to EOF and checks that descriptor 11 closed during exec.
-The Rust assertions expect status 37 for the complete input, 38 for short input and 85 for a rejected writer.
-No arbitrary command crosses this interface.
-
-For a two-stage pipeline, first build [sbase](#upstream-sbase-checks) and copy the Cargo artifacts above.
-
-```powershell
-.\llvm.cmd fish-pipeline
-if ($LASTEXITCODE) { throw "Native pipeline checks failed" }
-```
-
-The Native test launcher sets up a fixed `cat | grep \u9999\u6e2f` pipeline using fork, dup2 and execve.
-Fish's write_loop supplies input. A Rust worker drains child output using Fish's read_blocked.
-The checks compare exact UTF-8 output and require status 0 for matches and 1 for no match.
-Passing a reader as the output handle must fail with status 91.
-The fixture uses a blocking reader. The full shell tracks Native writers separately.
-The Fish parser, executor and job-control code do not run in this test.
-
 ## Fish shell checks
 
-The [shell recipe](../ports/fish/4.9.3/shell.py) starts with a fresh SHA-256 verified Fish 4.9.3 release.
-It reuses cargo-windows.patch and applies three independent changes.
+Use an isolated copy of the installation with its default home directory.
+The [installed shell test](lifecycle/native_fish.py) checks the launcher, module, command lookup and nested sessions.
+It checks both spawn modes, pipelines, scripts and redirections.
+It temporarily moves the module to test missing and mismatched pairs.
+Run this check only in a disposable directory directly under `build`.
 
-* [shell-sdk.patch](../ports/fish/4.9.3/shell-sdk.patch) selects the SDK crates and updates only local dependency edges in Cargo.lock.
-* [shell-spawn.patch](../ports/fish/4.9.3/shell-spawn.patch) uses the SDK's spawn implementation, skips pthread_atfork and rejects process replacement.
-* [shell-std.patch](../ports/fish/4.9.3/shell-std.patch) adapts path ownership, the terminal key layout and private temporary directories.
-
-The command line comes from src/bin/fish.rs. The [entry point](../ports/fish/4.9.3/main.rs) exports it for the Windows CRT.
-The Cargo check runs separately from code generation. No target probe results are prefilled.
-
-```sh
-nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/cargo.py --check-shell
-nice -n 10 taskset -c 0 python3 ports/fish/4.9.3/shell.py
-sha256sum build/fish/{fish-shell.lib,pcre2-32.lib}
+```cmd
+python -B tests/lifecycle/native_fish.py build/pooltest-fish
 ```
 
-Copy the libraries to build\fish inside the same Windows checkout.
-Rebuild the Native utilities after any transfer protocol change.
-Use an ordinary, non-elevated user and a fresh PowerShell session.
+The release gate runs the same checks before promoting the candidate.
+The [session test](lifecycle/fish_sessions.py) also exercises undo, redo, history, exported variables and concurrent jobs.
+It interrupts one launcher and one interpreter separately.
+It verifies that the original pool and the other nine shells remain usable.
 
-```powershell
-.\build.cmd
-if ($LASTEXITCODE) { throw "Runtime build failed" }
-.\llvm.cmd sbase
-if ($LASTEXITCODE) { throw "Native utility checks failed" }
-.\llvm.cmd fish-shell
-if ($LASTEXITCODE) { throw "Fish link or PE checks failed" }
-$env:PATH = '/bin'
-$env:TERM = 'xterm-256color'
-$env:LANG = 'C.UTF-8'
-.\build\clang\fish.exe -N -P -i
-```
-
-The link checks PE imports, console subsystem and Control Flow Guard.
-It rejects both msys-2.0.dll and cygwin1.dll. The executable needs the Microsoft CRT.
-The recipe runs [fish-shell.fish](fish-shell.fish) in a fresh directory containing a space and Hong Kong characters.
-Expect a rejected oversized argument, then `PASS fish-shell` and `PASS Fish binary pipeline`.
-The last check compares hashes across a 256 KiB binary transfer through two Native stages.
-Use `-N -P` for no startup files and private mode. This check excludes persistent history.
-
-Try the following in Fish.
-
-```fish
-echo $version; status is-interactive; echo $status
-pwd; command pwd
-printf '%s\n' skip \u9999\u6e2f | cat | grep \u9999\u6e2f; echo $pipestatus
-command false; echo $status
-sleep 90 | cat
-```
-
-Press Ctrl+C while the last job runs. The next `echo $pipestatus` should print `130 130`.
-Use [fish-terminal.py](fish-terminal.py) on a Linux client for an end-to-end test.
-Pass a launcher that allocates an SSH terminal and starts this Fish build with the environment above.
-The optional observer accepts a Windows command through a second non-interactive SSH connection.
-Use a separate test installation with no other active pipelines.
-
-```sh
-python3 tests/fish-terminal.py ./try-fish --observer ./connect
-```
-
-The test changes directory via `cd (pwd)`, then checks `ls`, `ls .` and `ls -la`.
-Native cwd initialization normalizes only the drive letter. The saved Unix path must round-trip without widening the root.
-The test checks the diagnostic and status of `ls ..`.
-The scripted test keeps HOME separate from cwd to isolate Fish's own dot directories.
-It checks hidden and visible entries, sizes, directory types and an ordinary subdirectory's parent.
-The test sends literal Ctrl+C through the PTY. It checks the original Fish PID and a live background heartbeat.
-The observer also checks both foreground PIDs during execution, after interruption and after shell exit.
-The launcher must not wrap Fish in an extra interactive command processor.
-
-Windows OpenSSH can stall a large simultaneous upload and download through one non-PTY connection.
-The test VM also reproduced this with a PowerShell stream copy outside Fish.
-The VM-local binary check keeps SSH out of that data path.
-The launcher supports Native `/bin` utilities. Arbitrary Windows executables, job suspension and process replacement remain unsupported.
+The [interactive test](lifecycle/release_gate.py) measures the visible prompt under ConPTY.
+It keeps the OMF left and right prompts, autosuggestions and Git indicators enabled.
+It records each transition and tracks memory and handle counts across 100 round trips.
+It also measures key echoes during Git maintenance with 100, 300 and 600 PATH entries.
 
 ### Packaged shells over SSH
 
 The [Linux test launcher](ssh-terminal.py) accepts the absolute path of an existing SSH wrapper for one Windows account.
 The wrapper must forward `-t` and one command to a Windows SSH session using cmd.exe.
 Use a trusted, idle test checkout on a local drive. Supply its root in Unix spelling with simple ASCII directory names.
+For the lightweight Fish profile, stage a disposable installation under `build/pooltest-fish` with [stage-unix.ps1](../tools/stage-unix.ps1).
 Each invocation creates a fresh `ns-pty-*` directory there and leaves its test files for inspection.
 Fish gets a private HOME and a working directory named `<U+9999 U+6E2F> git`.
 Use a running guest. The launcher leaves login settings alone and opens no desktop window.
@@ -832,9 +662,9 @@ The command uses the caller's current directory, PATH=/bin and LANG=C.UTF-8. It 
 The profile finds the installed scripts through `status fish-path`. No working-directory script supplies the prompt.
 
 ```powershell
-$fishSession = (Resolve-Path .\build\clang\fish.exe).Path
+$fishSession = (Resolve-Path .\build\pooltest-fish\bin\fish.exe).Path
 # Enter the desired work directory here.
-& $fishSession -N -P -i -C 'source (path dirname (status fish-path))/share/nixspan/session.fish'
+& $fishSession -N -P -i -C 'source /usr/share/nixspan/session.fish'
 ```
 
 Automatic Git lookup defaults to off in this entry point.
@@ -844,7 +674,7 @@ The setting controls prompt redraws. An explicit `git` command works independent
 Setting NIXSPAN_GIT_PROMPT=1 before launch opts in at the first prompt.
 Sourcing prompt.fish directly opts in if the variable is missing. Erasing it afterward turns off Git lookup.
 
-The packaged scripts live under `build/clang/share/nixspan`. The settings affect only the current Fish session.
+The development scripts live under `/usr/share/nixspan`. The settings affect only the current Fish session.
 The [interactive profile](../ports/fish/4.9.3/interactive.fish) supplies missing colors for the reader and pager.
 It enables CLICOLOR when unset. Existing color settings take precedence.
 No universal variables, user configuration files or upstream Fish sources change.
@@ -898,14 +728,14 @@ nice -n 10 taskset -c 0 python3 -B tests/nc-loopback.py build/clang/ports/nc.exe
 
 ### Fish client lookup
 
-For a fresh Fish package, copy the three staged files into `build\clang\ports`.
-Keep any hosted Awk package there. The client names in `/bin` refer to the adjacent `ports` directory.
-The [lookup check](fish-client-lookup.py) runs a temporary copy of Fish. It never opens a socket.
-It tests both clients separately, together and absent, with conflicting files under `sbase` and the working directory.
-It checks `command -s`, `/bin/*` and Fish completions in a directory containing spaces and Chinese characters.
+Use a disposable installation containing the Fish, nc and telnet packages.
+The [lookup check](fish-client-lookup.py) creates an isolated copy with one Fish launcher and its verified interpreter.
+It tests the clients individually, together and absent.
+Each test checks Fish lookup and completion in a directory with spaces and Unicode characters.
+The check never opens a network connection.
 
 ```powershell
-python -B tests/fish-client-lookup.py build/clang/fish.exe build/clients/stage
+python -B tests/fish-client-lookup.py build/pooltest-fish/bin/fish.exe build/pooltest-fish/ports
 ```
 
 On Linux add `--wine wine64` with an isolated prefix. Discovery alone does not verify process launch.
@@ -982,13 +812,11 @@ Use Fish pipes and redirection for Unix paths. This check requires no external n
 ## Windows clients and Oh My Fish
 
 After building Fish, stage optional packages in a **new** directory on the build host.
-The [recipe](../ports/fish/4.9.3/interop.py) requires Python 3.11 or later, curl and patch.
+The [recipe](../ports/fish/4.9.3/interop.py) requires Python 3.11 or later and curl.
 It verifies the pinned MinGit, Oh My Fish and default theme archives with SHA-256.
 It materializes the five package aliases from the verified Oh My Fish archive.
-The [drive path patch](../ports/fish/4.9.3/omf-043699af-drive-paths.patch) applies to the extracted OMF 043699af copy.
-The package loader used to prepend an extra slash to absolute paths.
-Fish's builtin path command now selects the package directory and its basename.
-The default theme stays unchanged. Re-stage older copies before testing.
+The recipe leaves upstream OMF sources unchanged.
+Use `NIXSPAN_TEST_PREFIX` to select a disposable installation for the paired launcher.
 Use `--offline` to reuse cached archives under build/interop.
 
 ```sh

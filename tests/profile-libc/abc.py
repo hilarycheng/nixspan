@@ -28,7 +28,7 @@ def bench(tag,repo=None,samples=30,warmup=5):
            'set -g fish_function_path /home/.config/fish/functions /usr/share/fish/functions; source $OMF_PATH/init.fish')
     cmd=('functions --details fish_prompt; git status --porcelain; echo NXCLEAN$status; for i in '+
          ' '.join(map(str,range(samples+warmup)))+'; echo NXBEGIN; ls -la; echo NXLS$status; fish_prompt; fish_right_prompt; echo NXEND; end')
-    exe=root/('usr/bin/fish.exe' if msys else 'bin/fish-pool.exe')
+    exe=root/('usr/bin/fish.exe' if msys else 'bin/fish.exe')
     timer.wall=[]
     flags=subprocess.CREATE_NO_WINDOW
     server=None

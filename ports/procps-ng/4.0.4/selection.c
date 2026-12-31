@@ -1,3 +1,4 @@
+#include <config.h>
 #include <sys/file.h>
 #include <sys/nxproc.h>
 #include <stdlib.h>
@@ -14,7 +15,7 @@ int sigqueue(pid_t pid,int sig,union sigval val)
     return -1;
 }
 int flock(int fd,int op){(void)fd;(void)op;errno=ENOTSUP;return -1;}
-pid_t getsid(pid_t pid)
+pid_t nx_procps_getsid(pid_t pid)
 {
     if(!pid) pid=getpid();
     struct nx_process *rows;

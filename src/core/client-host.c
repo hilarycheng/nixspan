@@ -141,7 +141,7 @@ static BOOL admit(const ClientHost *host,Slot *s)
 #ifdef NX_POOL_CLIENT
     /* Only the installed interpreters in this job may send a PE request.
        Existing adapter identities remain bound to their own fixed tools. */
-    const WCHAR *runners[]={L"bash-native",L"env",L"zsh"};
+    const WCHAR *runners[]={L"nxworker",L"env",L"zsh"};
     for(unsigned i=0;i<ARRAYSIZE(runners);i++){
         if(swprintf_s(expected,MAX_PATH,L"%ls\\bin\\%ls.exe",host->base,runners[i])<0) return FALSE;
         if(!_wcsicmp(path,expected)){

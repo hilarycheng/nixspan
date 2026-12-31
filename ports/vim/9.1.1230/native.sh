@@ -3,7 +3,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
-port=$root/ports/vim/9.1.1230
 out=$root/build/vim-native
 [[ ! -L $out && -f $NIXSPAN_LIBDIR/probe.exe ]]
 mkdir -p "$out"
@@ -23,9 +22,8 @@ export CFLAGS="-O2 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1"
 export CPPFLAGS="-D_GNU_SOURCE -D_WIN64=1 -D__int64=__INT64_TYPE__ -DNCURSES_STATIC -DONLCR=4"
 CPPFLAGS+=" -I../../../../ncurses/include -isystem../../../../libm/include"
 export LDFLAGS="-L../../../../ncurses -L../../../../libm" LIBS="-lm"
-# The host uses MSYS. The target has no Windows clipboard interface and
-# lacks setitimer, which Vim requires to implement +reltime on Unix.
-export vim_cv_uname_output=Nixspan ac_cv_func_gettimeofday=no
+# The target uses the POSIX console and monotonic SIGEV_THREAD timers.
+export vim_cv_uname_output=Nixspan
 export vim_cv_stat_ignores_slash=no vim_cv_getcwd_broken=no
 sh auto/configure --srcdir=. --prefix=/usr --bindir=/bin --build=x86_64-pc-msys --host=x86_64-unknown-none \
     --enable-gui=no --with-features=normal --without-x --disable-nls --disable-gpm --disable-selinux \
@@ -33,11 +31,13 @@ sh auto/configure --srcdir=. --prefix=/usr --bindir=/bin --build=x86_64-pc-msys 
     --disable-channel --disable-terminal --disable-xsmp --with-tlib=ncursesw \
     --disable-pythoninterp --disable-python3interp --disable-perlinterp --disable-rubyinterp \
     --disable-luainterp --disable-tclinterp --with-compiledby=Nixspan
-# link.sh exports LINK, which lld-link also treats as additional options.
+for feature in GETTIMEOFDAY CLOCK_GETTIME TIMER_CREATE; do
+    grep -qx "#define HAVE_$feature 1" auto/config.h
+done
+# Let osdef.sh see SDK macros as well as declarations. Clear LINK for lld.
 NIXSPAN_TOOL_MODULES=1 make -j"${NUMBER_OF_PROCESSORS:-2}" CClink="env -u LINK nixspan-cc" LINK_AS_NEEDED=yes \
     CFLAGS="$CFLAGS -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast" \
-    OSDEF_CFLAGS='$(PRE_DEFS) $(POST_DEFS) -include '"$port/osdef.h" \
-    --eval="objects/popupwin.o: override CFLAGS += -include $port/popup.h" \
+    OSDEF_CFLAGS='$(PRE_DEFS) $(POST_DEFS) -dD' \
     VIMRUNTIMEDIR=/ports/vim91 EXEEXT=.exe vim.exe
 python3 -B "$root/tools/cross/pair.py" --verify vim.exe vim.nx.dll
 for ext in exe nx.dll; do cp "vim.$ext" "$out/vi.$ext"; done

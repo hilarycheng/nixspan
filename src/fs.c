@@ -1,6 +1,21 @@
 #include "internal.h"
 #include "core/file-mode.h"
 #include "core/mount.h"
+#include "core/fs-workspace.h"
+#ifndef NIXSPAN_HOSTED_FILES
+#include "core/tool-pair.h"
+#endif
+
+static FsWorkspace *fs_workspace(void)
+{
+    static FsWorkspace main;
+#ifndef NIXSPAN_HOSTED_FILES
+    FsWorkspace *local=rt_thread_fs();
+    if(local) return local;
+#endif
+    return &main;
+}
+
 extern NsMounts rt_mounts;
 extern HANDLE rt_anchors[NS_ANCHORS];
 #include <winioctl.h>
@@ -22,11 +37,13 @@ API NtQueryInformationByName(POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,PVOID,ULONG,FIL
 API NtSetInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULONG,FILE_INFORMATION_CLASS);
 
 enum { CAP=RT_PATH_UNITS };
-static WCHAR cwd[CAP],path[CAP],input[CAP];
-static size_t used,rootlen;
-static WCHAR root[CAP],initial[CAP],logical[CAP];
+NTSYSAPI VOID NTAPI RtlAcquireSRWLockExclusive(PSRWLOCK);
+NTSYSAPI VOID NTAPI RtlReleaseSRWLockExclusive(PSRWLOCK);
+static SRWLOCK cwd_lock;
+static WCHAR cwd[CAP],initial[CAP];
+static size_t used;
 static size_t initial_len;
-static int active,location;
+static int location;
 static int prefix_only;
 static mode_t creation_mask=0077;
 
@@ -91,12 +108,24 @@ int rt_bind_cwd(const WCHAR *s)
 
 static int init_dir(void)
 {
-    if(used) return 0;
-    return init_dir_from(RtlGetCurrentDirectory_U(sizeof cwd,cwd));
+    /* Capture the path and its mount together. A background lookup must
+       never see chdir publish an empty path or part of the next path. */
+    FsWorkspace *fs=fs_workspace();
+    RtlAcquireSRWLockExclusive(&cwd_lock);
+    int rc=used?0:init_dir_from(RtlGetCurrentDirectory_U(sizeof cwd,cwd));
+    if(!rc){
+        copy_units(fs->cwd,cwd,used+1);
+        fs->cwd_len=used;
+        fs->cwd_anchor=location;
+    }
+    RtlReleaseSRWLockExclusive(&cwd_lock);
+    return rc;
 }
 
 static int init_dir_from(ULONG n)
 {
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *root=fs->root;
     if(n<6 || n>=sizeof cwd || (n&1) || cwd[1]!=':' || cwd[2]!='\\') return fail(EIO);
     cwd[0]=drive_letter(cwd[0]);
     if(!cwd[0]) return fail(EIO);
@@ -104,9 +133,9 @@ static int init_dir_from(ULONG n)
     used=n/2;
     while(used>3 && cwd[used-1]=='\\') --used;
     root[0]='\\';root[1]='?';root[2]='?';root[3]='\\';
-    rootlen=used+4;
+    fs->rootlen=used+4;
     copy_units(root+4,cwd,used);
-    root[rootlen]=0;
+    root[fs->rootlen]=0;
     UNICODE_STRING u;
     RtlInitUnicodeString(&u,root);
     OBJECT_ATTRIBUTES oa={0};
@@ -114,32 +143,34 @@ static int init_dir_from(ULONG n)
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     oa.ObjectName=&u;
     IO_STATUS_BLOCK io;
-    if(NtOpenFile(&rt_root,FILE_TRAVERSE|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
+    if(NtOpenFile(&fs->rt_root,FILE_TRAVERSE|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
         FILE_SHARE_READ|FILE_SHARE_WRITE,FILE_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT)<0){
         used=0;
         return fail(EACCES);
     }
-    rt_anchors[0]=rt_root;
-    initial_len=rootlen;
-    copy_units(initial,root,rootlen+1);
+    rt_anchors[0]=fs->rt_root;
+    initial_len=fs->rootlen;
+    copy_units(initial,root,fs->rootlen+1);
     location=physical_anchor(cwd);
     return 0;
 }
 
 static int select_anchor(int slot)
 {
+    FsWorkspace *fs=fs_workspace();
     if(prefix_only && slot!=1) return fail(EACCES);
-    if(active==slot) return 0;
+    if(fs->active==slot && fs->rootlen) return 0;
+    if(!fs->rootlen) copy_units(fs->root,L"\\??\\",4);
     if(!slot){
-        rootlen=initial_len;
-        copy_units(root,initial,rootlen+1);
+        fs->rootlen=initial_len;
+        copy_units(fs->root,initial,fs->rootlen+1);
     }else{
         WCHAR drive[4]={0,':','\\',0};
         if(slot>=NS_DRIVE_FIRST) drive[0]=(WCHAR)('A'+slot-NS_DRIVE_FIRST);
         const WCHAR *base=drive[0]?drive:rt_mounts.entry[slot-1].base;
         size_t n=0;
         while(base[n]) n++;
-        if(!rt_anchors[slot]){
+        if(!InterlockedCompareExchangePointer(&rt_anchors[slot],NULL,NULL)){
             UNICODE_STRING u;
             WCHAR nt[NS_BASE+4];
             copy_units(nt,L"\\??\\",4);
@@ -154,25 +185,27 @@ static int select_anchor(int slot)
             if(NtOpenFile(&h,FILE_TRAVERSE|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
                 FILE_SHARE_READ|FILE_SHARE_WRITE,FILE_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT)<0)
                 return fail(EACCES);
-            rt_anchors[slot]=h;
+            if(InterlockedCompareExchangePointer(&rt_anchors[slot],h,NULL)) NtClose(h);
         }
-        rootlen=n+4;
-        copy_units(root+4,base,n+1);
+        fs->rootlen=n+4;
+        copy_units(fs->root+4,base,n+1);
     }
-    active=slot;
-    rt_root=rt_anchors[slot];
+    fs->active=slot;
+    fs->rt_root=rt_anchors[slot];
     return 0;
 }
 
 int nixspan_cwd_is_root(void)
 {
+    FsWorkspace *fs=fs_workspace();
     if(init_dir()) return -1;
-    if(select_anchor(location)) return -1;
-    return used+4==rootlen;
+    if(select_anchor(fs->cwd_anchor)) return -1;
+    return fs->cwd_len+4==fs->rootlen;
 }
 
 static char *display_path(char *buf,size_t size,const WCHAR *full,size_t length,int mount)
 {
+    FsWorkspace *fs=fs_workspace();
     if(buf && !size){fail(EINVAL);return NULL;}
     /* A UTF-16 code unit takes at most three UTF-8 bytes. init_dir and
        resolve bound length by CAP, including for the allocation extension. */
@@ -186,9 +219,9 @@ static char *display_path(char *buf,size_t size,const WCHAR *full,size_t length,
         while(m->key[j]) j++;
         if(i>length || length-i+j>=CAP){fail(ENAMETOOLONG);return NULL;}
         if(j==1 && length>i) j=0;
-        copy_units(logical,m->key,j);
-        copy_units(logical+j,full+i,length-i);
-        display=logical;
+        copy_units(fs->logical,m->key,j);
+        copy_units(fs->logical+j,full+i,length-i);
+        display=fs->logical;
         count=length-i+j;
     }
     if(allocate && !size) size=3*count+1;
@@ -215,7 +248,8 @@ static char *display_path(char *buf,size_t size,const WCHAR *full,size_t length,
 char *getcwd(char *buf,size_t size)
 {
     if(init_dir()) return NULL;
-    return display_path(buf,size,cwd,used,location);
+    FsWorkspace *fs=fs_workspace();
+    return display_path(buf,size,fs->cwd,fs->cwd_len,fs->cwd_anchor);
 }
 
 static int reserved(const WCHAR *s,size_t n)
@@ -234,15 +268,17 @@ static int error(NTSTATUS s);
 
 static int check_parent(size_t len)
 {
-    if(len<rootlen || (rootlen>7 && len>rootlen && path[rootlen]!='\\')) return fail(EACCES);
-    for(size_t j=0;j<rootlen;j++) if(path[j]!=root[j]) return fail(EACCES);
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *path=fs->path;
+    if(len<fs->rootlen || (fs->rootlen>7 && len>fs->rootlen && path[fs->rootlen]!='\\')) return fail(EACCES);
+    for(size_t j=0;j<fs->rootlen;j++) if(path[j]!=fs->root[j]) return fail(EACCES);
     path[len]=0;
     UNICODE_STRING u;
-    RtlInitUnicodeString(&u,path+rootlen+(rootlen>7 && len>rootlen));
+    RtlInitUnicodeString(&u,path+fs->rootlen+(fs->rootlen>7 && len>fs->rootlen));
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
-    oa.RootDirectory=rt_root;
+    oa.RootDirectory=fs->rt_root;
     oa.ObjectName=&u;
     IO_STATUS_BLOCK io;
     HANDLE h;
@@ -252,18 +288,12 @@ static int check_parent(size_t len)
     return 0;
 }
 
-typedef struct {
-    char key[CAP];
-    WCHAR units[CAP];
-    ULONG bytes,count;
-} Conversion;
-static Conversion conversions[4];
-static unsigned replacement;
-
 static int convert(const char *name,ULONG bytes,ULONG *count)
 {
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *input=fs->input;
     for(unsigned i=0;i<4;i++){
-        Conversion *c=&conversions[i];
+        Conversion *c=&fs->conversions[i];
         if(c->bytes!=bytes) continue;
         ULONG j=0;
         while(j<bytes && c->key[j]==name[j]) j++;
@@ -273,8 +303,8 @@ static int convert(const char *name,ULONG bytes,ULONG *count)
         return 0;
     }
     ULONG size;
-    if(RtlUTF8ToUnicodeN(input,sizeof input,&size,name,bytes)!=0) return fail(EILSEQ);
-    Conversion *c=&conversions[replacement++%4];
+    if(RtlUTF8ToUnicodeN(input,sizeof fs->input,&size,name,bytes)!=0) return fail(EILSEQ);
+    Conversion *c=&fs->conversions[fs->replacement++%4];
     volatile char *key=c->key;
     for(ULONG j=0;j<bytes;j++) key[j]=name[j];
     c->bytes=bytes;
@@ -286,6 +316,9 @@ static int convert(const char *name,ULONG bytes,ULONG *count)
 
 static int resolve(const char *name,UNICODE_STRING *out)
 {
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *path=fs->path;
+    WCHAR *input=fs->input;
     if(!name) return fail(EFAULT);
     if(!*name) return fail(ENOENT);
     ULONG bytes=0,n;
@@ -296,7 +329,7 @@ static int resolve(const char *name,UNICODE_STRING *out)
     if(init_dir()) return -1;
     path[0]='\\';path[1]='?';path[2]='?';path[3]='\\';
     size_t len=4,i=0;
-    int slot=location,match=0;
+    int slot=fs->cwd_anchor,match=0;
     if(input[0]=='\\'){
         if(n>=2 && input[1]=='\\') return fail(EACCES);
         if(n>=2 && drive_letter(input[1]) && (n==2 || input[2]=='\\')){
@@ -314,8 +347,8 @@ static int resolve(const char *name,UNICODE_STRING *out)
     }
     if(select_anchor(slot)) return -1;
     if(match){
-        copy_units(path,root,rootlen);
-        len=rootlen;
+        copy_units(path,fs->root,fs->rootlen);
+        len=fs->rootlen;
         i=(size_t)match;
     }else if(n>=3 && input[1]==':' && input[2]=='\\'){
         WCHAR drive=drive_letter(input[0]);
@@ -324,9 +357,9 @@ static int resolve(const char *name,UNICODE_STRING *out)
         i=3;
     }else{
         if(input[0]=='\\') return fail(EACCES);
-        size_t count=used;
+        size_t count=fs->cwd_len;
         if(count>CAP-5) return fail(ENAMETOOLONG);
-        copy_units(path+len,cwd,count);
+        copy_units(path+len,fs->cwd,count);
         len+=count;
     }
     while(i<n){
@@ -339,7 +372,7 @@ static int resolve(const char *name,UNICODE_STRING *out)
         }
         if(i-start==1 && input[start]=='.') continue;
         if(i-start==2 && input[start]=='.' && input[start+1]=='.'){
-            if(len<=rootlen) return fail(EACCES);
+            if(len<=fs->rootlen) return fail(EACCES);
             if(check_parent(len)) return -1;
             while(len>7 && path[len-1]!='\\') --len;
             if(len>7) --len;
@@ -354,9 +387,9 @@ static int resolve(const char *name,UNICODE_STRING *out)
         len+=i-start;
     }
     path[len]=0;
-    if(len<rootlen || (rootlen>7 && len>rootlen && path[rootlen]!='\\')) return fail(EACCES);
-    for(size_t j=0;j<rootlen;j++) if(path[j]!=root[j]) return fail(EACCES);
-    RtlInitUnicodeString(out,path+rootlen+(rootlen>7 && len>rootlen));
+    if(len<fs->rootlen || (fs->rootlen>7 && len>fs->rootlen && path[fs->rootlen]!='\\')) return fail(EACCES);
+    for(size_t j=0;j<fs->rootlen;j++) if(path[j]!=fs->root[j]) return fail(EACCES);
+    RtlInitUnicodeString(out,path+fs->rootlen+(fs->rootlen>7 && len>fs->rootlen));
     return 0;
 }
 
@@ -382,20 +415,16 @@ static int error(NTSTATUS s)
 API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 
-static struct {
-    char cookie[10];
-    WCHAR bom;
-    WCHAR target[CAP];
-} link_data;
 static const char magic[]="!<symlink>";
-static char target_text[CAP],expanded[CAP];
 
 #ifndef NIXSPAN_HOSTED_FILES
 /* Only inspect the final object of no-follow metadata requests. No handle
    opened this way is used as a directory, for data I/O or for mutation. */
 static int reparse_text(HANDLE h)
 {
-    static struct {
+    FsWorkspace *fs=fs_workspace();
+    char *target_text=fs->target_text;
+    struct {
         ULONG tag;
         USHORT length,reserved,offset,size,print,print_size;
         WCHAR body[(MAXIMUM_REPARSE_DATA_BUFFER_SIZE-16)/2];
@@ -491,6 +520,7 @@ static int file_id(HANDLE h,ino_t *out)
    A complete magic prefix requires a well-formed link payload. */
 static int decode_link_at(HANDLE parent,UNICODE_STRING *u,const ino_t *expected)
 {
+    FsWorkspace *fs=fs_workspace();
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
@@ -513,33 +543,36 @@ static int decode_link_at(HANDLE parent,UNICODE_STRING *u,const ino_t *expected)
     }
     int marked=system_file(h);
     if(marked!=1){NtClose(h);return marked<0?-1:fail(EINVAL);}
-    s=NtReadFile(h,NULL,NULL,NULL,&io,&link_data,sizeof link_data,NULL,NULL);
+    s=NtReadFile(h,NULL,NULL,NULL,&io,&fs->link_data,sizeof fs->link_data,NULL,NULL);
     NtClose(h);
     if((ULONG)s==0xc0000011) return 0;
     if(s<0) return error(s);
     if(io.Information<10) return 0;
-    for(int j=0;j<10;j++) if(link_data.cookie[j]!=magic[j]) return 0;
-    if(io.Information<16 || io.Information>=sizeof link_data ||
-       io.Information%2 || link_data.bom!=0xfeff) return fail(EINVAL);
+    for(int j=0;j<10;j++) if(fs->link_data.cookie[j]!=magic[j]) return 0;
+    if(io.Information<16 || io.Information>=sizeof fs->link_data ||
+       io.Information%2 || fs->link_data.bom!=0xfeff) return fail(EINVAL);
     ULONG n=((ULONG)io.Information-14)/2;
-    if(link_data.target[n]) return fail(EINVAL);
-    for(ULONG i=0;i<n;i++) if(!link_data.target[i]) return fail(EINVAL);
+    if(fs->link_data.target[n]) return fail(EINVAL);
+    for(ULONG i=0;i<n;i++) if(!fs->link_data.target[i]) return fail(EINVAL);
     ULONG bytes;
-    if(RtlUnicodeToUTF8N(target_text,CAP-1,&bytes,link_data.target,n*2)!=0) return fail(EILSEQ);
-    target_text[bytes]=0;
+    if(RtlUnicodeToUTF8N(fs->target_text,CAP-1,&bytes,fs->link_data.target,n*2)!=0) return fail(EILSEQ);
+    fs->target_text[bytes]=0;
     return (int)bytes;
 }
 
-static int decode_link(UNICODE_STRING *u){return decode_link_at(rt_root,u,NULL);}
+static int decode_link(UNICODE_STRING *u){return decode_link_at(fs_workspace()->rt_root,u,NULL);}
 
 static int expand_link(UNICODE_STRING *u,size_t end)
 {
+    FsWorkspace *fs=fs_workspace();
+    char *target_text=fs->target_text;
+    char *expanded=fs->expanded;
     size_t start=end;
     while(start && u->Buffer[start-1]!='\\') --start;
     ULONG offset=0;
     if(target_text[0]!='/' && target_text[0]!='\\' && target_text[1]!=':'){
-        size_t prefix=(size_t)(u->Buffer+start-(path+4));
-        if(RtlUnicodeToUTF8N(expanded,CAP-1,&offset,path+4,(ULONG)prefix*2)!=0)
+        size_t prefix=(size_t)(u->Buffer+start-(fs->path+4));
+        if(RtlUnicodeToUTF8N(expanded,CAP-1,&offset,fs->path+4,(ULONG)prefix*2)!=0)
             return fail(ENAMETOOLONG);
     }
     for(size_t i=0;target_text[i];i++){
@@ -550,13 +583,14 @@ static int expand_link(UNICODE_STRING *u,size_t end)
     if(RtlUnicodeToUTF8N(expanded+offset,CAP-1-offset,&tail,u->Buffer+end,
         (ULONG)(u->Length-end*2))!=0) return fail(ENAMETOOLONG);
     expanded[offset+tail]=0;
-    int anchor=active;
+    int anchor=fs->active;
     if(resolve(expanded,u)) return -1;
-    return active==anchor?0:fail(EACCES);
+    return fs->active==anchor?0:fail(EACCES);
 }
 
 static int follow_prefix(UNICODE_STRING *u)
 {
+    FsWorkspace *fs=fs_workspace();
     for(size_t j=u->Length/2;j;){
         if(u->Buffer[--j]!='\\') continue;
         UNICODE_STRING part=*u;
@@ -565,7 +599,7 @@ static int follow_prefix(UNICODE_STRING *u)
         OBJECT_ATTRIBUTES oa={0};
         oa.Length=sizeof oa;
         oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
-        oa.RootDirectory=rt_root;
+        oa.RootDirectory=fs->rt_root;
         oa.ObjectName=&part;
         IO_STATUS_BLOCK io;
         HANDLE h;
@@ -594,19 +628,18 @@ typedef struct {
     int anchor,probe;
 } Lookup;
 
-static struct { int state; dev_t serial; } volumes[NS_ANCHORS];
 
 /* Only cached local volume IDs allow metadata() to run without a handle.
    Keep the original open for links, short aliases and script detection. */
 static int by_name(OBJECT_ATTRIBUTES *oa,Lookup *lookup,ULONG probe)
 {
+    FsWorkspace *fs=fs_workspace();
     UNICODE_STRING *u=oa->ObjectName;
-    if(active<0 || volumes[active].state<=0 || !u->Length) return 0;
+    if(fs->active<0 || fs->volumes[fs->active].state<=0 || !u->Length) return 0;
     for(ULONG i=u->Length/2;i && u->Buffer[i-1]!='\\';i--)
         if(u->Buffer[i-1]=='~') return 0;
     /* Avoid an extra query per entry during runs of shebang probes. */
-    static unsigned skip;
-    if(probe && skip){skip--;return 0;}
+    if(probe && fs->skip){fs->skip--;return 0;}
     IO_STATUS_BLOCK io;
     FileStat *d=&lookup->data;
     NTSTATUS s=NtQueryInformationByName(oa,&io,d,sizeof *d,(FILE_INFORMATION_CLASS)68);
@@ -615,11 +648,11 @@ static int by_name(OBJECT_ATTRIBUTES *oa,Lookup *lookup,ULONG probe)
     ULONG required=FILE_READ_ATTRIBUTES|SYNCHRONIZE;
     if((d->access&required)!=required) return 0;
     if(probe && !(d->attrs&FILE_ATTRIBUTE_DIRECTORY) && d->size>=3){
-        skip=4;
+        fs->skip=4;
         return 0;
     }
     lookup->name=*u;
-    lookup->anchor=active;
+    lookup->anchor=fs->active;
     lookup->probe=0;
     return 1;
 }
@@ -652,6 +685,7 @@ static int acquire_path(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
 static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG options,
                         int follow,Lookup *lookup,FifoTag *fifo)
 {
+    FsWorkspace *fs=fs_workspace();
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
     size_t n=0;
@@ -665,7 +699,7 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
     oa.ObjectName=&u;
-    oa.RootDirectory=rt_root;
+    oa.RootDirectory=fs->rt_root;
     if(lookup && !follow && !(options&FILE_DIRECTORY_FILE)) options|=FILE_OPEN_REPARSE_POINT;
     IO_STATUS_BLOCK io;
     for(int depth=0;depth<=32;depth++){
@@ -706,7 +740,7 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
         }
         if(lookup){
             lookup->name=u;
-            lookup->anchor=active;
+            lookup->anchor=fs->active;
             lookup->probe=probe!=0;
             if(query_stat(*h,&lookup->data)){NtClose(*h);return -1;}
         }
@@ -733,7 +767,7 @@ static int ACQUIRE_IMPL(const char *name,HANDLE *h,ULONG rights,ULONG how,ULONG 
             ino_t id;
             if(lookup) id=(ino_t)lookup->data.id;
             else if(file_id(*h,&id)){NtClose(*h);return -1;}
-            bytes=decode_link_at(rt_root,&u,&id);
+            bytes=decode_link_at(fs->rt_root,&u,&id);
             if(!bytes) return 0;
             NtClose(*h);
         }else{
@@ -834,26 +868,27 @@ static struct timespec stamp(LONGLONG t)
    can share the volume serial. Query the actual file for all other sources, including arbitrary descriptors. */
 static int volume_id(HANDLE h,int anchor,dev_t *out)
 {
+    FsWorkspace *fs=fs_workspace();
     IO_STATUS_BLOCK io;
     if(anchor>=0){
-        if(!volumes[anchor].state){
+        if(!fs->volumes[anchor].state){
             struct { ULONG type,flags; } device;
             NTSTATUS s=NtQueryVolumeInformationFile(rt_anchors[anchor],&io,&device,sizeof device,4);
             if(s || device.type!=FILE_DEVICE_DISK || (device.flags&0x10 /* FILE_REMOTE_DEVICE */))
-                volumes[anchor].state=-1;
+                fs->volumes[anchor].state=-1;
         }
-        if(volumes[anchor].state>0){
-            *out=volumes[anchor].serial;
+        if(fs->volumes[anchor].state>0){
+            *out=fs->volumes[anchor].serial;
             return 0;
         }
     }
-    static struct { LONGLONG created; ULONG serial,length; WCHAR label[256]; } volume;
+    struct { LONGLONG created; ULONG serial,length; WCHAR label[256]; } volume;
     NTSTATUS s=NtQueryVolumeInformationFile(h,&io,&volume,sizeof volume,1);
     if(s<0) return error(s);
     *out=volume.serial;
-    if(anchor>=0 && !volumes[anchor].state){
-        volumes[anchor].serial=*out;
-        volumes[anchor].state=1;
+    if(anchor>=0 && !fs->volumes[anchor].state){
+        fs->volumes[anchor].serial=*out;
+        fs->volumes[anchor].state=1;
     }
     return 0;
 }
@@ -1015,7 +1050,7 @@ int stat(const char *name,struct stat *st)
        No traversal, open or mutation through ".." is authorized here. */
     if(root_parent(name)) name="/";
     if(name && name[0]=='.' && name[1]=='.' && !name[2] &&
-       !init_dir() && location && nixspan_cwd_is_root()==1) name=".";
+       nixspan_cwd_is_root()==1 && fs_workspace()->cwd_anchor) name=".";
     if(st && name && !rt_mounts.count && name[0]=='/' && !name[1]){
         if(init_dir()) return -1;
         return metadata(rt_anchors[0],st,NULL);
@@ -1109,6 +1144,8 @@ int eaccess(const char *name,int mode){return access(name,mode);}
 /* Keep every component anchored to the descriptor. Reject traversal and reparse points. */
 static int child_name(int fd,const char *name,HANDLE *parent,UNICODE_STRING *child)
 {
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *input=fs->input;
     if(!name) return fail(EFAULT);
     if(!*name) return fail(ENOENT);
     *parent=rt_file(fd);
@@ -1406,11 +1443,12 @@ int fstat(int fd,struct stat *st)
    Regular files return zero. All failures retain their original errno. */
 static int link_metadata(int fd,const char *name,struct stat *st)
 {
+    FsWorkspace *fs=fs_workspace();
     HANDLE h,parent;
     Lookup lookup;
     if(fd==AT_FDCWD){
         if(acquire_path(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0,0,&lookup,NULL)) return -1;
-        parent=rt_root;
+        parent=fs->rt_root;
     }else{
         if(child_name(fd,name,&parent,&lookup.name) ||
            acquire_child(parent,&lookup.name,&h,0,FILE_OPEN_REPARSE_POINT)) return -1;
@@ -1490,6 +1528,7 @@ static ssize_t read_image_link(char *buf,size_t cap)
 
 ssize_t readlinkat(int fd,const char *name,char *buf,size_t cap)
 {
+    FsWorkspace *fs=fs_workspace();
     if(!buf || !cap || null_name(name)) return fail(EINVAL);
     if(name && !strcmp(name,"/proc/self/exe")) return read_image_link(buf,cap);
     struct stat st;
@@ -1498,7 +1537,7 @@ ssize_t readlinkat(int fd,const char *name,char *buf,size_t cap)
     if(n<0) return -1;
     size_t count=min(cap,(size_t)n);
     volatile char *dst=buf;
-    for(size_t i=0;i<count;i++) dst[i]=target_text[i];
+    for(size_t i=0;i<count;i++) dst[i]=fs->target_text[i];
     return (ssize_t)count;
 }
 
@@ -1671,7 +1710,9 @@ static int mutable_name(const char *name){return mutable_path(name,0);}
    File creation stays anchored to the descriptor even across renames. */
 static int directory_path(HANDLE parent,UNICODE_STRING *child)
 {
-    static struct { ULONG bytes; WCHAR name[CAP]; } dir;
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *path=fs->path;
+    struct { ULONG bytes; WCHAR name[CAP]; } dir;
     IO_STATUS_BLOCK io;
     dev_t volume;
     if(volume_id(parent,-1,&volume)) return -1;
@@ -1692,8 +1733,8 @@ static int directory_path(HANDLE parent,UNICODE_STRING *child)
         dev_t base;
         if(!rt_anchors[slot] || volume_id(rt_anchors[slot],slot,&base) || base!=volume) continue;
         if(select_anchor(slot)) return -1;
-        copy_units(path,root,6);
-        if(physical_anchor(path+4)!=slot || (slot<NS_DRIVE_FIRST && !ns_match(path,root))) continue;
+        copy_units(path,fs->root,6);
+        if(physical_anchor(path+4)!=slot || (slot<NS_DRIVE_FIRST && !ns_match(path,fs->root))) continue;
         return 0;
     }
     return fail(EACCES);
@@ -1701,6 +1742,7 @@ static int directory_path(HANDLE parent,UNICODE_STRING *child)
 
 int mkfifo(const char *name,mode_t mode)
 {
+    FsWorkspace *fs=fs_workspace();
     UNICODE_STRING u;
     if(!name) return fail(EFAULT);
     if(mutable_name(name) || resolve(name,&u)) return -1;
@@ -1709,7 +1751,7 @@ int mkfifo(const char *name,mode_t mode)
     memcpy(tag.magic,fifo_magic,sizeof tag.magic);
     if(getrandom(tag.key,sizeof tag.key,0)!=sizeof tag.key) return fail(EIO);
     OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,
-                          .RootDirectory=rt_root,.ObjectName=&u};
+                          .RootDirectory=fs->rt_root,.ObjectName=&u};
     IO_STATUS_BLOCK io;
     HANDLE h;
     NTSTATUS s=NtCreateFile(&h,FILE_WRITE_DATA|DELETE|SYNCHRONIZE,&oa,&io,NULL,
@@ -1728,31 +1770,32 @@ int mkfifo(const char *name,mode_t mode)
 
 int symlinkat(const char *target,int fd,const char *name)
 {
+    FsWorkspace *fs=fs_workspace();
     if(!target || !*target) return fail(EINVAL);
     UNICODE_STRING u;
     HANDLE parent;
     ULONG bytes=0,units;
     while(target[bytes]){
         if(bytes>=CAP-2) return fail(ENAMETOOLONG);
-        target_text[bytes]=target[bytes];
+        fs->target_text[bytes]=target[bytes];
         bytes++;
     }
-    target_text[bytes]=0;
+    fs->target_text[bytes]=0;
     if(fd==AT_FDCWD){
         if(mutable_name(name) || resolve(name,&u) || expand_link(&u,u.Length/2) || resolve(name,&u)) return -1;
-        parent=rt_root;
+        parent=fs->rt_root;
     }else{
         if(child_name(fd,name,&parent,&u) || directory_path(parent,&u)) return -1;
-        RtlInitUnicodeString(&u,path);
+        RtlInitUnicodeString(&u,fs->path);
         if(expand_link(&u,u.Length/2)) return -1;
         /* resolve reuses the conversion buffer. */
         if(child_name(fd,name,&parent,&u)) return -1;
     }
-    if(RtlUTF8ToUnicodeN(link_data.target,sizeof link_data.target-2,&units,target,bytes)!=0)
+    if(RtlUTF8ToUnicodeN(fs->link_data.target,sizeof fs->link_data.target-2,&units,target,bytes)!=0)
         return fail(EILSEQ);
-    link_data.target[units/2]=0;
-    link_data.bom=0xfeff;
-    for(int i=0;i<10;i++) link_data.cookie[i]=magic[i];
+    fs->link_data.target[units/2]=0;
+    fs->link_data.bom=0xfeff;
+    for(int i=0;i<10;i++) fs->link_data.cookie[i]=magic[i];
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
@@ -1763,7 +1806,7 @@ int symlinkat(const char *target,int fd,const char *name)
     NTSTATUS s=NtCreateFile(&h,FILE_WRITE_DATA|DELETE|SYNCHRONIZE,&oa,&io,NULL,
         FILE_ATTRIBUTE_SYSTEM,0,FILE_CREATE,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT,NULL,0);
     if(s<0){error(s);return errno==EISDIR?fail(EEXIST):-1;}
-    s=NtWriteFile(h,NULL,NULL,NULL,&io,&link_data,units+14,NULL,NULL);
+    s=NtWriteFile(h,NULL,NULL,NULL,&io,&fs->link_data,units+14,NULL,NULL);
     if(s<0 || io.Information!=units+14){
         BOOLEAN remove=TRUE;
         NtSetInformationFile(h,&io,&remove,sizeof remove,(FILE_INFORMATION_CLASS)13);
@@ -1864,6 +1907,7 @@ int rmdir(const char *name){return unlinkat(AT_FDCWD,name,AT_REMOVEDIR);}
 
 static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
 {
+    FsWorkspace *fs=fs_workspace();
     struct {
         ULONG flags;
         HANDLE parent;
@@ -1874,7 +1918,7 @@ static int name_handle(HANDLE h,int fd,const char *dest,int hardlink)
     HANDLE parent;
     if(fd==AT_FDCWD){
         if(mutable_name(dest) || resolve(dest,&u)) return -1;
-        parent=rt_root;
+        parent=fs->rt_root;
     }else if(child_name(fd,dest,&parent,&u)) return -1;
     size_t n=u.Length/2,start=n;
     while(start && u.Buffer[start-1]!='\\') --start;
@@ -1945,31 +1989,38 @@ int rename(const char *source,const char *dest){return renameat(AT_FDCWD,source,
 
 char *rt_realpath(const char *name,char *buf,size_t size)
 {
+    FsWorkspace *fs=fs_workspace();
     HANDLE h;
     if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return NULL;
     NtClose(h);
     size_t n=0;
-    while(path[4+n]) n++;
-    return display_path(buf,size,path+4,n,active);
+    while(fs->path[4+n]) n++;
+    return display_path(buf,size,fs->path+4,n,fs->active);
 }
 
 
+static int volume_mount(struct statvfs *out)
+{
+    FsWorkspace *fs=fs_workspace();
+    out->f_mntfromname[0]=(char)fs->root[4];
+    out->f_mntfromname[1]=':';
+    return display_path(out->f_mntonname,sizeof out->f_mntonname,fs->root+4,fs->rootlen-4,fs->active)?0:-1;
+}
+
 /* Query the filesystem through the same confined handle as stat. NT's
    allocation units account for quotas. There is no fixed inode pool. */
-int statvfs(const char *name,struct statvfs *out)
+static int volume_stats(HANDLE h,int anchor,struct statvfs *out)
 {
-    if(!out) return fail(EFAULT);
-    HANDLE h;
-    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
     IO_STATUS_BLOCK io;
     struct { LONGLONG total,available,free; ULONG sectors,bytes; } size;
     struct { ULONG flags,max,length; WCHAR type[64]; } attrs;
     NTSTATUS status=NtQueryVolumeInformationFile(h,&io,&size,sizeof size,7);
     if(!status) status=NtQueryVolumeInformationFile(h,&io,&attrs,sizeof attrs,5);
+    struct { ULONG type,characteristics; } device;
+    if(!status) status=NtQueryVolumeInformationFile(h,&io,&device,sizeof device,4);
     dev_t id;
-    int rc=status?error(status):volume_id(h,active,&id);
-    NtClose(h);
-    if(rc) return -1;
+    if(status) return error(status);
+    if(volume_id(h,anchor,&id)) return -1;
     if(attrs.length>sizeof attrs.type || !size.sectors || !size.bytes) return fail(EIO);
     *out=(struct statvfs){0};
     ULONG n;
@@ -1981,10 +2032,31 @@ int statvfs(const char *name,struct statvfs *out)
     out->f_bavail=(ULONGLONG)size.available;
     out->f_files=out->f_ffree=out->f_favail=UINT64_MAX;
     out->f_namemax=attrs.max;
+    if(attrs.flags&0x80000) out->f_flag|=ST_RDONLY; /* FILE_READ_ONLY_VOLUME */
+    if(!(device.characteristics&0x10)) out->f_flag|=MNT_LOCAL; /* FILE_REMOTE_DEVICE */
     out->f_fsid=id;
-    out->f_mntfromname[0]=(char)root[4];
-    out->f_mntfromname[1]=':';
-    return display_path(out->f_mntonname,sizeof out->f_mntonname,root+4,rootlen-4,active)?0:-1;
+    return anchor<0?0:volume_mount(out);
+}
+
+int statvfs(const char *name,struct statvfs *out)
+{
+    if(!out) return fail(EFAULT);
+    HANDLE h;
+    if(acquire(name,&h,FILE_READ_ATTRIBUTES,FILE_OPEN,0)) return -1;
+    int rc=volume_stats(h,fs_workspace()->active,out);
+    NtClose(h);
+    return rc;
+}
+
+int fstatvfs(int fd,struct statvfs *out)
+{
+    if(!out) return fail(EFAULT);
+    HANDLE h=rt_file(fd);
+    if(!h) return -1;
+    /* A renamed or unlinked descriptor may have no recoverable mount name.
+       Use the descriptor itself for all volume queries, including its serial. */
+    if(volume_stats(h,-1,out)) return -1;
+    return directory_path(h,NULL)?0:volume_mount(out);
 }
 
 int getmntinfo(struct statvfs **list,int flags)
@@ -2010,11 +2082,14 @@ int getmntinfo(struct statvfs **list,int flags)
 }
 static int set_cwd(void)
 {
-    used=0;
-    while(path[4+used]) used++;
-    copy_units(cwd,path+4,used);
-    cwd[used]=0;
-    location=active;
+    FsWorkspace *fs=fs_workspace();
+    size_t length=0;
+    while(fs->path[4+length]) length++;
+    RtlAcquireSRWLockExclusive(&cwd_lock);
+    copy_units(cwd,fs->path+4,length+1);
+    used=length;
+    location=fs->active;
+    RtlReleaseSRWLockExclusive(&cwd_lock);
     return 0;
 }
 
@@ -2029,17 +2104,18 @@ int chdir(const char *name)
 
 int fchdir(int fd)
 {
+    FsWorkspace *fs=fs_workspace();
     HANDLE parent=rt_file(fd),check;
     FILE_STANDARD_INFORMATION data;
     if(!parent || info(parent,&data)) return -1;
     if(!data.Directory) return fail(ENOTDIR);
     if(directory_path(parent,NULL)) return -1;
     ULONG n,len=0;
-    while(path[4+len]) len++;
-    if(RtlUnicodeToUTF8N(expanded,CAP-1,&n,path+4,len*2)!=0)
+    while(fs->path[4+len]) len++;
+    if(RtlUnicodeToUTF8N(fs->expanded,CAP-1,&n,fs->path+4,len*2)!=0)
         return fail(ENAMETOOLONG);
-    expanded[n]=0;
-    if(acquire_mode(expanded,&check,FILE_TRAVERSE|FILE_READ_ATTRIBUTES,FILE_OPEN,FILE_DIRECTORY_FILE,0))
+    fs->expanded[n]=0;
+    if(acquire_mode(fs->expanded,&check,FILE_TRAVERSE|FILE_READ_ATTRIBUTES,FILE_OPEN,FILE_DIRECTORY_FILE,0))
         return -1;
     ino_t before,after;
     int rc=file_id(parent,&before) || file_id(check,&after);
@@ -2072,12 +2148,19 @@ off_t lseek(int fd,off_t offset,int origin)
     return s<0?error(s):pos.QuadPart;
 }
 
-static HANDLE image_locks[65];
-static int lock_count;
+
+void rt_lock_cwd(void){RtlAcquireSRWLockExclusive(&cwd_lock);}
+void rt_unlock_cwd(int child)
+{
+    /* Other waiters belong to the parent. A clone has only its main thread. */
+    if(child) cwd_lock=(SRWLOCK){0};
+    else RtlReleaseSRWLockExclusive(&cwd_lock);
+}
 
 void rt_unlock_image(void)
 {
-    while(lock_count) NtClose(image_locks[--lock_count]);
+    FsWorkspace *fs=fs_workspace();
+    while(fs->lock_count) NtClose(fs->image_locks[--fs->lock_count]);
 }
 
 /* An explicit shell launch exposes only Native commands next to the running
@@ -2100,9 +2183,21 @@ static int command_chars(const char *leaf,size_t n)
     return 1;
 }
 
+const WCHAR *rt_shell_command(const char *leaf)
+{
+    if(!rt_mounts.count || !leaf) return NULL;
+    size_t n=strlen(leaf);
+    if(exe_suffix(leaf,n)) n-=4;
+    if(n==4 && !memcmp(leaf,"fish",4)) return L"fish";
+    if((n==4 && !memcmp(leaf,"bash",4)) || (n==2 && !memcmp(leaf,"sh",2))) return L"bash";
+    return NULL;
+}
+
 /* A null leaf requests the directory itself, never an empty executable. */
 static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
 {
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *path=fs->path;
     size_t n=0;
     if(leaf){
         while(leaf[n]){
@@ -2110,11 +2205,11 @@ static int command_name(const char *leaf,UNICODE_STRING *u,int *same)
             ++n;
         }
         if(exe_suffix(leaf,n)) n-=4;
-        if(rt_mounts.count &&
-           ((n==4 && leaf[0]=='b' && leaf[1]=='a' && leaf[2]=='s' && leaf[3]=='h') ||
-            (n==2 && leaf[0]=='s' && leaf[1]=='h'))){
-            leaf="bash-native";
-            n=11;
+        if(rt_shell_command(leaf)){
+            /* The Win32 entry point and the Native shell share one module.
+               Native exec loads that module through the installed worker. */
+            leaf="nxworker";
+            n=8;
         }
         if(!n || n>64) return fail(ENOENT);
         if(!command_chars(leaf,n)) return fail(EACCES);
@@ -2155,8 +2250,8 @@ static int check_image(HANDLE h,WORD subsystem)
     if(data.links!=1) return fail(EACCES);
     int system=system_file(h);
     if(system) return system>0?fail(EACCES):-1;
-    static IMAGE_DOS_HEADER mz;
-    static IMAGE_NT_HEADERS64 pe;
+    IMAGE_DOS_HEADER mz;
+    IMAGE_NT_HEADERS64 pe;
     IO_STATUS_BLOCK io;
     LARGE_INTEGER off={0};
     if(NtReadFile(h,NULL,NULL,NULL,&io,&mz,sizeof mz,&off,NULL)!=0 ||
@@ -2178,6 +2273,8 @@ static int image_file(HANDLE h){return check_image(h,IMAGE_SUBSYSTEM_NATIVE);}
 /* Only the mounted SDK has a supervising Windows console host. */
 int rt_console_image(const char *name,WCHAR *out,struct stat *st)
 {
+    FsWorkspace *fs=fs_workspace();
+    WCHAR *input=fs->input;
     if(prefix_only || !rt_mounts.count || !rt_shell_image || !name || installed(name) || null_name(name)) return 0;
     size_t n=strlen(name);
     if(!n || n>=MAX_PATH || init_dir()) return 0;
@@ -2204,8 +2301,8 @@ int rt_console_image(const char *name,WCHAR *out,struct stat *st)
     }else{
         if(resolve(name,&u)) return 0;
         n=0;
-        while(path[n]) if(++n>=ARRAYSIZE(target)) return 0;
-        copy_units(target,path,n+1);
+        while(fs->path[n]) if(++n>=ARRAYSIZE(target)) return 0;
+        copy_units(target,fs->path,n+1);
     }
     OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,.ObjectName=&u};
     HANDLE h;
@@ -2231,18 +2328,19 @@ int rt_console_image(const char *name,WCHAR *out,struct stat *st)
 
 static int lock_path(UNICODE_STRING u,int command,ULONG directory_access)
 {
+    FsWorkspace *fs=fs_workspace();
     size_t n=u.Length/2;
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
-    oa.RootDirectory=command?NULL:rt_root;
+    oa.RootDirectory=command?NULL:fs->rt_root;
     size_t start=0;
     IO_STATUS_BLOCK io;
     /* A command starts with a fixed absolute NT drive prefix. Lock every
        directory component against renames before using its child. */
     for(size_t i=command?7:0;i<=n;i++){
         if(i<n && u.Buffer[i]!='\\') continue;
-        if(lock_count>=65){rt_unlock_image();return fail(ENAMETOOLONG);}
+        if(fs->lock_count>=65){rt_unlock_image();return fail(ENAMETOOLONG);}
         UNICODE_STRING part;
         part.Buffer=u.Buffer+start;
         part.MaximumLength=part.Length=(USHORT)((i-start)*2);
@@ -2254,7 +2352,7 @@ static int lock_path(UNICODE_STRING u,int command,ULONG directory_access)
             file?FILE_SHARE_READ:FILE_SHARE_READ|FILE_SHARE_WRITE,
             FILE_SYNCHRONOUS_IO_NONALERT|(file?FILE_NON_DIRECTORY_FILE:FILE_DIRECTORY_FILE));
         if(s<0){rt_unlock_image();return error(s);}
-        image_locks[lock_count++]=h;
+        fs->image_locks[fs->lock_count++]=h;
         if(file && image_file(h)){rt_unlock_image();return -1;}
         oa.RootDirectory=h;
         start=i+1;
@@ -2264,9 +2362,10 @@ static int lock_path(UNICODE_STRING u,int command,ULONG directory_access)
 
 static int open_bin(HANDLE *out,ULONG access)
 {
+    FsWorkspace *fs=fs_workspace();
     UNICODE_STRING u;
     if(command_name(NULL,&u,NULL) || lock_path(u,1,access)) return -1;
-    *out=image_locks[--lock_count];
+    *out=fs->image_locks[--fs->lock_count];
     rt_unlock_image();
     return 0;
 }
@@ -2298,6 +2397,31 @@ int rt_bin_script(const char *name,struct stat *st)
 
 /* Check candidates relative to the directory already opened for listing.
    Never use a hint or a cached result to authorize subsequent execution. */
+/* The generic worker cannot establish that a shell is installed. Pin the
+   command and its module under the same directory lock as the worker. */
+static int lock_shell(FsWorkspace *fs,const WCHAR *shell)
+{
+    if(fs->lock_count<2 || fs->lock_count>65) return fail(EACCES);
+    OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.RootDirectory=fs->image_locks[fs->lock_count-2],
+                          .Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE};
+    HANDLE pair[2];
+    for(int i=0;i<2;i++){
+        WCHAR file[12];
+        copy_units(file,shell,4);
+        copy_units(file+4,i?L".exe":L".nx.dll",i?5:8);
+        UNICODE_STRING part;
+        RtlInitUnicodeString(&part,file);
+        oa.ObjectName=&part;
+        IO_STATUS_BLOCK io;
+        NTSTATUS s=NtOpenFile(&pair[i],FILE_READ_ATTRIBUTES|FILE_EXECUTE|FILE_READ_DATA|SYNCHRONIZE,
+            &oa,&io,FILE_SHARE_READ,FILE_SYNCHRONOUS_IO_NONALERT|FILE_NON_DIRECTORY_FILE);
+        if(s<0) return error(s);
+        fs->image_locks[fs->lock_count++]=pair[i];
+    }
+    if(check_image(pair[1],IMAGE_SUBSYSTEM_WINDOWS_CUI)) return -1;
+    return nx_valid_pair(pair[1],pair[0])?0:fail(ENOEXEC);
+}
+
 static int listed_command(DIR *d,UNICODE_STRING *part)
 {
     size_t n=part->Length/sizeof(WCHAR);
@@ -2313,6 +2437,15 @@ static int listed_command(DIR *d,UNICODE_STRING *part)
         return errno==ENOENT && rt_bin_script(name,NULL)>0;
     }
     if(n<=4 || !command_chars(leaf,n-4) || reserved(part->Buffer,n-4)) return 0;
+    if(rt_shell_command(leaf)){
+        char name[74]="/bin/";
+        memcpy(name+5,leaf,n+1);
+        UNICODE_STRING image,dos,dir;
+        if(rt_lock_image(name,&image,&dos,&dir,NULL)) return 0;
+        rt_unlock_image();
+        leaf[n-4]=0;
+        return 1;
+    }
     OBJECT_ATTRIBUTES oa={0};
     oa.Length=sizeof oa;
     oa.Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE;
@@ -2337,6 +2470,7 @@ static int listed_command(DIR *d,UNICODE_STRING *part)
 
 int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNICODE_STRING *dir,int *same)
 {
+    FsWorkspace *fs=fs_workspace();
     UNICODE_STRING u;
     int command=installed(name);
     if(same) *same=0;
@@ -2346,14 +2480,17 @@ int rt_lock_image(const char *name,UNICODE_STRING *image,UNICODE_STRING *dos,UNI
     if(n<5 || u.Buffer[n-4]!='.' || (u.Buffer[n-3]|32)!='e' ||
        (u.Buffer[n-2]|32)!='x' || (u.Buffer[n-1]|32)!='e') return fail(ENOEXEC);
     if(lock_path(u,command,0)) return -1;
-    RtlInitUnicodeString(image,path);
-    RtlInitUnicodeString(dos,path+4);
-    RtlInitUnicodeString(dir,cwd);
+    const WCHAR *shell=command?rt_shell_command(bin_alias(name)+5):NULL;
+    if(shell && lock_shell(fs,shell)){rt_unlock_image();return -1;}
+    RtlInitUnicodeString(image,fs->path);
+    RtlInitUnicodeString(dos,fs->path+4);
+    RtlInitUnicodeString(dir,fs->cwd);
     return 0;
 }
 
 static int command_info(const char *name,struct stat *st,int mode)
 {
+    FsWorkspace *fs=fs_workspace();
     if(bin_directory(name)){
         HANDLE bin;
         if(open_bin(&bin,FILE_READ_ATTRIBUTES)) return -1;
@@ -2361,12 +2498,34 @@ static int command_info(const char *name,struct stat *st,int mode)
         NtClose(bin);
         return rc;
     }
+    const char *leaf=bin_alias(name)+5;
+    if(!rt_shell_command(leaf)){
+        /* A metadata query needs just the file handle. Reject reparse points
+           on the entire NT path. Execution still pins every path component. */
+        UNICODE_STRING path;
+        if(command_name(leaf,&path,NULL)) return -1;
+        OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.ObjectName=&path,
+                              .Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE};
+        IO_STATUS_BLOCK io;
+        HANDLE h;
+        NTSTATUS s=NtOpenFile(&h,FILE_READ_ATTRIBUTES|FILE_EXECUTE|FILE_READ_DATA|SYNCHRONIZE,
+            &oa,&io,FILE_SHARE_READ,FILE_SYNCHRONOUS_IO_NONALERT|FILE_NON_DIRECTORY_FILE);
+        if(s<0){
+            error(s);
+            if(errno!=ENOENT || rt_bin_script(name,st)<=0) return -1;
+            return mode&W_OK?fail(EACCES):0;
+        }
+        int rc=image_file(h);
+        if(!rc && st) rc=metadata(h,st,NULL);
+        NtClose(h);
+        return !rc && (mode&(R_OK|W_OK))?fail(EACCES):rc;
+    }
     UNICODE_STRING image,dos,dir;
     if(rt_lock_image(name,&image,&dos,&dir,NULL)){
         if(errno!=ENOENT || rt_bin_script(name,st)<=0) return -1;
         return mode&W_OK?fail(EACCES):0;
     }
-    int rc=st?metadata(image_locks[lock_count-1],st,NULL):0;
+    int rc=st?metadata(fs->image_locks[fs->lock_count-1],st,NULL):0;
     rt_unlock_image();
     return mode&(R_OK|W_OK)?fail(EACCES):rc;
 }
@@ -2391,6 +2550,7 @@ API RtlSetDaclSecurityDescriptor(PSECURITY_DESCRIPTOR,BOOLEAN,PACL,BOOLEAN);
    and absolute drive paths. Every ordinary open still checks NT access. */
 int nixspan_enter_user_prefix(void)
 {
+    FsWorkspace *fs=fs_workspace();
     if(prefix_only) return 0;
     if(!rt_mounts.count || rt_mounts.entry[0].key[0]!='/' || rt_mounts.entry[0].key[1])
         return fail(EACCES);
@@ -2401,7 +2561,7 @@ int nixspan_enter_user_prefix(void)
     ULONG bytes;
     PSID owner=NULL;
     BOOLEAN inherited;
-    int allowed=active==1 &&
+    int allowed=fs->active==1 &&
         NtQueryInformationToken((HANDLE)(LONG_PTR)-4,TokenUser,&user,sizeof user,&bytes)==0 &&
         NtQuerySecurityObject(h,OWNER_SECURITY_INFORMATION,&security,sizeof security,&bytes)==0 &&
         RtlGetOwnerSecurityDescriptor(&security,&owner,&inherited)==0 && owner &&
@@ -2416,11 +2576,12 @@ int nixspan_enter_user_prefix(void)
 /* Never follow a reparse point, simulated link or multiply-linked file. */
 static int prefix_file(const char *name,ULONG access,ULONG share,HANDLE *out)
 {
+    FsWorkspace *fs=fs_workspace();
     if(!prefix_only || !name || name[0]!='/') return fail(EACCES);
     UNICODE_STRING u;
     if(resolve(name,&u)) return -1;
     OBJECT_ATTRIBUTES oa;
-    InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,rt_root,NULL);
+    InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,fs->rt_root,NULL);
     IO_STATUS_BLOCK io;
     HANDLE h;
     NTSTATUS s=NtOpenFile(&h,access|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
@@ -2603,6 +2764,7 @@ int fchmodat(int fd,const char *name,mode_t mode,int flags)
 
 static int make_temp(char *pattern,int directory,int tail)
 {
+    FsWorkspace *fs=fs_workspace();
     static const char alphabet[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
     if(!pattern) return fail(EINVAL);
     size_t n=0;
@@ -2630,7 +2792,7 @@ static int make_temp(char *pattern,int directory,int tail)
         UNICODE_STRING u;
         if(resolve(pattern,&u)) return -1;
         OBJECT_ATTRIBUTES oa;
-        InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,rt_root,&sd);
+        InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,fs->rt_root,&sd);
         IO_STATUS_BLOCK io;
         HANDLE h;
         NTSTATUS s=NtCreateFile(&h,FILE_GENERIC_READ|FILE_GENERIC_WRITE,&oa,&io,NULL,
@@ -2650,6 +2812,7 @@ int rt_mkdtemp(char *pattern){return make_temp(pattern,1,0);}
    exit. No second pathname lookup, replacement race or shared data access. */
 int rt_tmpfd(void)
 {
+    FsWorkspace *fs=fs_workspace();
     char name[]="/tmp/.nx-XXXXXXXXXXXXXXXX";
     /* Standalone SDK probes have a relative root and no absolute mounts. */
     const char *target=rt_mounts.count?name:name+1;
@@ -2667,7 +2830,7 @@ int rt_tmpfd(void)
         if(resolve(target,&u)) return -1;
         if(!u.Length) return fail(EACCES);
         OBJECT_ATTRIBUTES oa;
-        InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,rt_root,NULL);
+        InitializeObjectAttributes(&oa,&u,OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE,fs->rt_root,NULL);
         IO_STATUS_BLOCK io;
         HANDLE h;
         NTSTATUS status=NtCreateFile(&h,FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE,&oa,&io,NULL,

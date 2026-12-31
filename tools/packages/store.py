@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'cross'))
 from sign import sign
 from pair import verify
+from rules import executable_name
 
 ARCH = 'nixspan_x86_64_v1'
 EPOCH = 1704067200
@@ -80,6 +81,8 @@ class Repository:
             self.owners[target.lower()] = name
             if not source.is_file() or source.is_symlink() or source.stat().st_nlink != 1:
                 raise ValueError(source)
+            if target.lower().endswith('.exe'):
+                executable_name(target, source)
             if target.lower().endswith(('.exe', '.dll')):
                 self.images[target.lower()] = source
             if target.endswith('.nx.dll'):

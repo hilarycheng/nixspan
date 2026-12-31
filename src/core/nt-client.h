@@ -16,9 +16,10 @@ static inline BOOL local_section_path(WCHAR *path,size_t count,const WCHAR *name
     return swprintf_s(path,count,L"\\Sessions\\%lu\\BaseNamedObjects\\%ls",session,name+6)>=0;
 }
 
-static inline NTSTATUS start_native_at(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environment,const WCHAR *command,UNICODE_STRING *ticket,const WCHAR *cwd)
+static inline NTSTATUS start_native_at(PROCESS_INFORMATION *pi, const WCHAR *path, WCHAR *environment,const WCHAR *command,UNICODE_STRING *ticket,const WCHAR *cwd,const WCHAR *shell)
 {
-    UNICODE_STRING file={0},dos,line,dir;
+    UNICODE_STRING file={0},dos,line,dir,selector;
+    if(shell) RtlInitUnicodeString(&selector,shell);
     if(cwd) RtlInitUnicodeString(&dir,cwd);
     NativeProcessInfo info={ .length=sizeof(info) };
     PRTL_USER_PROCESS_PARAMETERS params=NULL;
@@ -26,7 +27,7 @@ static inline NTSTATUS start_native_at(PROCESS_INFORMATION *pi, const WCHAR *pat
     RtlInitUnicodeString(&line,command?command:path);
     NTSTATUS s=RtlDosPathNameToNtPathName_U_WithStatus(path,&file,NULL,NULL);
     if (s>=0) {
-        s=RtlCreateProcessParametersEx(&params,&dos,NULL,cwd?&dir:NULL,&line,environment,NULL,NULL,NULL,ticket,1);
+        s=RtlCreateProcessParametersEx(&params,&dos,NULL,cwd?&dir:NULL,&line,environment,NULL,NULL,shell?&selector:NULL,ticket,1);
         if (s>=0) {
 #ifdef NX_LIFE_HOST
             life_before_create=life_now();
@@ -48,5 +49,5 @@ static inline NTSTATUS start_native_at(PROCESS_INFORMATION *pi, const WCHAR *pat
 static inline NTSTATUS start_native(PROCESS_INFORMATION *pi,const WCHAR *path,WCHAR *environment,
                                     const WCHAR *command,UNICODE_STRING *ticket)
 {
-    return start_native_at(pi,path,environment,command,ticket,NULL);
+    return start_native_at(pi,path,environment,command,ticket,NULL,NULL);
 }

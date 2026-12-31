@@ -1,5 +1,9 @@
 #pragma once
 extern int columns,lines,max_colors;
+int tputs(const char *,int,int (*)(int));
+int tigetnum(const char *);
+int tigetflag(const char *);
+char *tigetstr(const char *);
 #define auto_right_margin 1
 #define eat_newline_glitch 1
 #define back_tab "\033[Z"

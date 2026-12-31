@@ -18,13 +18,17 @@ int getgroups(int,gid_t *);
 int chroot(const char *);
 #define fork rt_job_fork
 pid_t rt_job_fork(void);
+/* Main thread only. The child must call execve or _exit after fd setup. */
+pid_t nx_fork_exec(void);
 #define tcgetpgrp nx_tcgetpgrp
 pid_t nx_tcgetpgrp(int);
 #define tcsetpgrp nx_tcsetpgrp
 int nx_tcsetpgrp(int,pid_t);
 #define alarm nx_alarm
 unsigned nx_alarm(unsigned);
+int nice(int);
 char *getlogin(void);
+char *getpass(const char *);
 #define read nx_read
 ssize_t nx_read(int,void *,size_t);
 int execv(const char *,char *const []);

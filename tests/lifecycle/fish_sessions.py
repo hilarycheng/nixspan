@@ -8,7 +8,7 @@ import time
 from interrupt import K, Terminal, pool_status
 from leases import settled
 from offline import wait_for_pool
-from process_memory import counters, find_process, pool_counters
+from process_memory import counters, find_process, pool_counters, shell_counters, shell_processes
 from rules import installed_tools, require, session_growth
 
 TASKS = (
@@ -67,10 +67,21 @@ def batch(terms):
         require((term.cwd / 'count').read_bytes().strip() == b'2', index)
 
 
-def stop(term, crash=False):
-    if crash:
-        # Use only the child handle returned by this test's CreateProcessW.
-        require(K.TerminateProcess(term.process, 71), 'Cannot interrupt test Fish')
+def stop(term, crash=None):
+    if crash == 'interpreter':
+        # Match the running child by image, parent and the PID printed by Fish.
+        child = term.shell_handles[-1]
+        pid = K.GetProcessId(child)
+        require(pid and pid == int(term.prompt[4:-1]), 'Unexpected test interpreter')
+        victim = c.c_void_p(K.OpenProcess(1, False, pid))
+        require(victim.value, 'Cannot open test interpreter')
+        try:
+            require(K.WaitForSingleObject(child, 0) == 258 and K.TerminateProcess(victim, 71),
+                    'Cannot interrupt test interpreter')
+        finally:
+            K.CloseHandle(victim)
+    elif crash == 'launcher':
+        require(K.TerminateProcess(term.process, 71), 'Cannot interrupt test launcher')
     else:
         term.send('exit 0')
     code = c.c_uint32()
@@ -109,35 +120,42 @@ def edit_history(root, work):
     print('PASS private history, exported scopes, grouped undo, redo and command recall', flush=True)
 
 
-def interrupt_owner(terms, pool):
+def interrupt_owner(terms, pool, component):
     for term in terms:
         term.send('command sleep 3; and echo ALIVE-$fish_pid')
     deadline = time.monotonic() + 8
     while pool_status(terms[1])['active'] < len(terms):
         require(time.monotonic() < deadline, 'No concurrent jobs during crash test')
         time.sleep(.05)
-    print('Ten active jobs. Terminating the first test Fish', flush=True)
-    stop(terms[0], crash=True)
+    print('Ten active jobs. Terminating the first Fish', component, flush=True)
+    stop(terms[0], crash=component)
     for term in terms[1:]:
         out = term.until(term.prompt, 20)[0]
         require(b'ALIVE-' + term.prompt[4:-1] in out, ('Interrupted sibling', out[-300:]))
     require(K.WaitForSingleObject(pool, 0) == 258, 'Original pool exited')
     batch(terms[1:])
-    print('PASS first Fish terminated, nine active siblings and original pool survived', flush=True)
+    print('PASS interrupted Fish', component, 'with nine siblings and original pool intact', flush=True)
 
 
 def check(root):
+    wait_for_pool(root)
+    with TemporaryDirectory(dir=root/'tmp', prefix='history-') as tmp:
+        edit_history(root, Path(tmp))
+    concurrent(root)
+
+
+def concurrent(root):
     wait_for_pool(root)
     inventory = installed_tools(root)
     require(inventory, 'Missing package records')
     print('Verified', len(inventory), 'installed tools and modules', flush=True)
     with TemporaryDirectory(dir=root/'tmp', prefix='sessions-') as tmp, ExitStack() as stack:
         work = Path(tmp)
-        edit_history(root, work)
 
         def launch(i):
             term = start(root, work, i)
             stack.enter_context(term.stack)
+            term.shell_handles = shell_processes(term)
             return term
 
         terms = [launch(i) for i in range(len(TASKS))]
@@ -145,10 +163,19 @@ def check(root):
         batch(terms)
         pool = find_process(terms[1], "nxpool")
         print('PASS ten Fish sessions and tools', TOOLS, flush=True)
-        interrupt_owner(terms, pool)
-        terms[0] = launch(0)
+        for component in ('launcher', 'interpreter'):
+            interrupt_owner(terms, pool, component)
+            terms[0] = launch(0)
+            batch(terms)
+        # Fill the bounded undo history and let the restarted Windows launcher
+        # finish its first idle thread-pool transition before sampling handles.
+        cold = [counters(term.shell_handles[-1])[0] for term in terms]
+        started = time.monotonic()
+        for _ in range(64):
+            batch(terms)
+        time.sleep(max(0, started + 35 - time.monotonic()))
         batch(terms)
-        samples = []
+        samples, interpreters = [], []
         for i in range(21):
             if i:
                 for _ in range(5):
@@ -157,14 +184,20 @@ def check(root):
             time.sleep(1.25)
             state = settled(terms[1])
             require(not state['errors'] and K.WaitForSingleObject(pool, 0) == 258, state)
-            row = [counters(term.process) for term in terms]
+            row = [shell_counters(term.shell_handles) for term in terms]
             row.extend(pool_counters(state))
+            interpreters.append([counters(term.shell_handles[-1]) for term in terms] + row[-2:])
             samples.append(row)
             print('Fish, pool total and nxpool host KiB/handles', i, row, flush=True)
+        for i, initial in enumerate(cold):
+            peak = max(row[i][0] for row in interpreters)
+            require(peak <= initial + 1024, ('Fish memory since launch', i, initial, peak))
         for term in terms:
             stop(term)
     wait_for_pool(root)
     require(installed_tools(root) == inventory, 'Installed tools changed')
     print('PASS closed all test sessions and checked installed tools again', flush=True)
+    print('Fish interpreter KiB/handles', interpreters, flush=True)
+    session_growth(interpreters)
     session_growth(samples)
     print('PASS concurrent Fish memory, handles, restart and clean shutdown', flush=True)

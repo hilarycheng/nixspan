@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "core/notice.h"
 #include "core/tool.h"
 NxEndpoint rt_endpoint;
 void rt_set_parent(ULONG,ULONG);
@@ -19,7 +20,6 @@ API NtCreateNamedPipeFile(PHANDLE,ULONG,POBJECT_ATTRIBUTES,PIO_STATUS_BLOCK,ULON
 API NtSetInformationObject(HANDLE,ULONG,PVOID,ULONG);
 API NtReadFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
 API NtWriteFile(HANDLE,HANDLE,PVOID,PVOID,PIO_STATUS_BLOCK,PVOID,ULONG,PLARGE_INTEGER,PULONG);
-HANDLE rt_root;
 NsMounts rt_mounts;
 HANDLE rt_anchors[NS_ANCHORS];
 
@@ -146,6 +146,51 @@ static rt_output_fn output;
 static int has_tty;
 static ClientKey clients;
 
+/* Wake local pollers when another thread writes a notification or closes
+   a pipe. Snapshot before probing so a change cannot race the sleep.
+   Cross-process events still need the bounded timeout. */
+API RtlWaitOnAddress(volatile VOID *,PVOID,SIZE_T,PLARGE_INTEGER);
+NTSYSAPI VOID NTAPI RtlWakeAddressAll(PVOID);
+API NtCreateEvent(PHANDLE,ACCESS_MASK,POBJECT_ATTRIBUTES,ULONG,BOOLEAN);
+API NtSetEvent(HANDLE,PLONG);
+API NtWaitForMultipleObjects(ULONG,HANDLE *,ULONG,BOOLEAN,PLARGE_INTEGER);
+static LONG pipe_generation,pipe_waiters,console_waiters;
+static HANDLE poll_event;
+void rt_after_fork_io(void)
+{
+    poll_event=NULL;
+    pipe_waiters=console_waiters=0;
+}
+static void pipe_changed(void)
+{
+    InterlockedIncrement(&pipe_generation);
+    if(InterlockedCompareExchange(&pipe_waiters,0,0)) RtlWakeAddressAll(&pipe_generation);
+    if(InterlockedCompareExchange(&console_waiters,0,0)) NtSetEvent(poll_event,NULL);
+}
+static int poll_delay(LONG observed,LARGE_INTEGER interval,int console)
+{
+    if(console && rt_read_ready){
+        /* A raw key arrives in the broker process. A local pipe write can
+           also unblock the reader. Wait for either without a timer tick. */
+        HANDLE event=InterlockedCompareExchangePointer(&poll_event,NULL,NULL);
+        if(!event){
+            if(NtCreateEvent(&event,EVENT_MODIFY_STATE|SYNCHRONIZE,NULL,1,FALSE)<0) return fail(EIO);
+            HANDLE other=InterlockedCompareExchangePointer(&poll_event,event,NULL);
+            if(other){NtClose(event);event=other;}
+        }
+        HANDLE events[2]={rt_read_ready,event};
+        InterlockedIncrement(&console_waiters);
+        NTSTATUS result=InterlockedCompareExchange(&pipe_generation,0,0)!=observed?0:
+                        NtWaitForMultipleObjects(2,events,1,FALSE,&interval);
+        InterlockedDecrement(&console_waiters);
+        return result==0 || result==1 || result==0x102?0:fail(EIO);
+    }
+    InterlockedIncrement(&pipe_waiters);
+    NTSTATUS status=RtlWaitOnAddress(&pipe_generation,&observed,sizeof observed,&interval);
+    InterlockedDecrement(&pipe_waiters);
+    return status && status!=0x102?fail(EIO):0;
+}
+
 void rt_set_io(rt_input_fn in,rt_output_fn out)
 {
     input=in;
@@ -164,6 +209,7 @@ int isatty(int f)
 int close(int f)
 {
     if(!valid(f)) return fail(EBADF);
+    int pipe_closed=files[f] && !object_kind[f];
     if(files[f] && NtClose(files[f])<0) return fail(EIO);
     if(fifos[f]){fifo_release(fifos[f]);fifos[f]=NULL;}
     if(channels[f]){--channels[f]->refs;channels[f]=NULL;}
@@ -174,6 +220,7 @@ int close(int f)
     access_flags[f]=descriptor_flags[f]=0;
     int input_closed=has_tty && tty_input(terminal[f]);
     terminal[f]=object_kind[f]=0;
+    if(pipe_closed) pipe_changed();
     if(input_closed && rt_read_ready){
         for(int i=0;i<FDS;i++) if(tty_input(terminal[i])) return 0;
         if(NtClose(rt_read_ready)<0) _exit(118);
@@ -649,22 +696,22 @@ typedef struct { FifoMap map; NxEndpoint endpoint; } FifoShellMap;
 static FifoShellMap fifo_out;
 static int shell_session;
 
-static int installed_bash(void)
+static int installed_shell(void)
 {
-    static const WCHAR suffix[]=L"\\bin\\bash-native.exe";
+    static const WCHAR worker[]=L"\\bin\\nxworker.exe";
     if(!rt_shell_image || !rt_mounts.count || rt_mounts.entry[0].key[1]) return 0;
     const WCHAR *base=rt_mounts.entry[0].base;
     const WCHAR *image=rt_shell_image->Buffer;
     size_t n=rt_shell_image->Length/sizeof(WCHAR),i=0;
     while(i<n && base[i] && image[i]==base[i]) i++;
-    return !base[i] && n-i==ARRAYSIZE(suffix)-1 &&
-           !memcmp(image+i,suffix,sizeof suffix-sizeof(WCHAR));
+    return !base[i] && n-i==ARRAYSIZE(worker)-1 &&
+           !memcmp(image+i,worker,sizeof worker-sizeof(WCHAR));
 }
 
 void rt_continue_shell(UNICODE_STRING *data)
 {
     if(!shell_session || !rt_endpoint.server ||
-       outgoing.fds.magic!=FD_SHELL_MAP || !installed_bash()) return;
+       outgoing.fds.magic!=FD_SHELL_MAP || !installed_shell()) return;
     if(data->Length==sizeof(FifoMap) && fifo_out.map.length==sizeof(FdMap)){
         fifo_out.endpoint=rt_endpoint;
         data->MaximumLength=data->Length=sizeof fifo_out;
@@ -681,6 +728,69 @@ static int send_fd(HANDLE child,HANDLE *value)
 {
     HANDLE source=*value;
     return !source || !NtDuplicateObject(SELF,source,child,value,0,OBJ_INHERIT,DUPLICATE_SAME_ACCESS);
+}
+
+static int send_map(NxToolMailbox *box,HANDLE child,FifoMap *full)
+{
+    FdMap *temp=&full->base;
+    for(int i=0;i<FDS;i++) if(!send_fd(child,&temp->fd[i].h)) return 0;
+    TtyPort *t=&temp->tty;
+    if(t->magic && (!send_fd(child,&t->section) || !send_fd(child,&t->request) ||
+       !send_fd(child,&t->reply) || !send_fd(child,&t->guard) || !send_fd(child,&t->groups) ||
+       !send_fd(child,&temp->read_ready))) return 0;
+    if(box->size==sizeof *full)
+        for(int i=0;i<FDS;i++) for(int j=0;j<3;j++)
+            if(!send_fd(child,&full->hold[i][j])) return 0;
+    memcpy(box->transfer,full,box->size);
+    return 1;
+}
+
+/* Build a child-only descriptor map. A dup2 action clears FD_CLOEXEC on
+   its destination, and every copy receives its own handle in the worker. */
+int rt_copy_spawn(NxToolMailbox *box,HANDLE child,const int *sources)
+{
+    FifoMap full={0};
+    FdMap *map=&full.base;
+    map->magic=FD_MAP;
+    map->parent=(ULONG)getpid();
+    map->mounts=rt_mounts;
+    for(int i=0;i<FDS;i++){
+        int fd=sources[i];
+        if(fd==-1) continue;
+        if(fd==-2){
+            if(descriptor_flags[i]&FD_CLOEXEC || !valid(i)) continue;
+            fd=i;
+        }
+        if(!valid(fd)) return 0;
+        if(rt_is_null(fd)){
+            map->fd[i].file=MAP_NULL;
+            map->fd[i].access=access_flags[fd];
+        }else if(has_tty && terminal[fd]){
+            map->fd[i].file=1+terminal[fd];
+            if(tty_input(terminal[fd])) map->read_ready=rt_read_ready;
+            map->tty=*rt_tty_port();
+            map->tty.parent=map->parent;
+        }else{
+            if(!files[fd]) return 0;
+            Fifo *f=fifos[fd];
+            if(f){
+                full.length=sizeof(FdMap);
+                full.hold[i][0]=f->section;
+                full.hold[i][1]=f->end[0];
+                full.hold[i][2]=f->end[1];
+            }
+            map->fd[i].h=files[fd];
+            map->fd[i].access=f?f->flags:access_flags[fd];
+            map->fd[i].file=object_kind[fd];
+        }
+    }
+    box->size=!map->tty.magic?offsetof(FdMap,tty):
+        (map->read_ready?offsetof(FdMap,clients):offsetof(FdMap,read_ready));
+    if(full.length){
+        full.length=box->size;
+        box->size=sizeof full;
+    }
+    return send_map(box,child,&full);
 }
 
 int rt_copy_map(NxToolMailbox *box,HANDLE child,const UNICODE_STRING *data)
@@ -702,16 +812,7 @@ int rt_copy_map(NxToolMailbox *box,HANDLE child,const UNICODE_STRING *data)
         memcpy(&full,data->Buffer,data->Length);
         box->size=data->Length;
     }
-    for(int i=0;i<FDS;i++) if(!send_fd(child,&temp->fd[i].h)) return 0;
-    TtyPort *t=&temp->tty;
-    if(t->magic && (!send_fd(child,&t->section) || !send_fd(child,&t->request) ||
-       !send_fd(child,&t->reply) || !send_fd(child,&t->guard) || !send_fd(child,&t->groups) ||
-       !send_fd(child,&temp->read_ready))) return 0;
-    if(box->size==sizeof full)
-        for(int i=0;i<FDS;i++) for(int j=0;j<3;j++)
-            if(!send_fd(child,&full.hold[i][j])) return 0;
-    memcpy(box->transfer,&full,box->size);
-    return 1;
+    return send_map(box,child,&full);
 }
 
 
@@ -1108,7 +1209,7 @@ int rt_import_fds(NsBinding **late_data)
         if(map->magic!=FD_SHELL_MAP || !endpoint->server ||
            endpoint->pipe[ARRAYSIZE(endpoint->pipe)-1] ||
            (fifo && ((FifoMap *)map)->length!=sizeof(FdMap)) ||
-           import_map(map,fifo?sizeof(FifoMap):sizeof(FdMap)) || !installed_bash()) return -1;
+           import_map(map,fifo?sizeof(FifoMap):sizeof(FdMap)) || !installed_shell()) return -1;
         rt_endpoint=*endpoint;
         RtlSecureZeroMemory(endpoint,sizeof *endpoint);
         shell_session=1;
@@ -1244,16 +1345,17 @@ int rt_inherit_fds(BOOLEAN enable)
     return 0;
 }
 enum { PIPE_QUOTA=4096 };
-static int pipe_pair(int f[2],int duplex,int flags)
+static int pipe_pair(int f[2],int duplex,int flags,int minimum)
 {
-    static UNICODE_STRING path;
-    static OBJECT_ATTRIBUTES oa;
-    static HANDLE directory,r,w;
-    static IO_STATUS_BLOCK io;
-    static LARGE_INTEGER timeout={.QuadPart=-50000000};
+    UNICODE_STRING path;
+    OBJECT_ATTRIBUTES oa={0};
+    HANDLE directory,r,w;
+    IO_STATUS_BLOCK io;
+    LARGE_INTEGER timeout={.QuadPart=-50000000};
     if(!f) return fail(EFAULT);
     if(flags&~(O_CLOEXEC|O_NONBLOCK)) return fail(EINVAL);
-    int a=vacant(0),b=vacant(a+1);
+    if(minimum<0 || minimum>=FDS) return fail(EINVAL);
+    int a=vacant(minimum),b=vacant(a+1);
     if(b>=FDS) return fail(EMFILE);
     RtlInitUnicodeString(&path,L"\\Device\\NamedPipe\\");
     oa.Length=sizeof(oa);oa.ObjectName=&path;oa.RootDirectory=NULL;
@@ -1284,9 +1386,10 @@ static int pipe_pair(int f[2],int duplex,int flags)
     f[0]=a;f[1]=b;
     return 0;
 }
-int pipe(int f[2]){return pipe_pair(f,0,0);}
-int pipe2(int f[2],int flags){return pipe_pair(f,0,flags);}
-int rt_duplex(int f[2]){return pipe_pair(f,1,0);}
+int pipe(int f[2]){return pipe_pair(f,0,0,0);}
+int pipe2(int f[2],int flags){return pipe_pair(f,0,flags,0);}
+int rt_duplex(int f[2]){return pipe_pair(f,1,0,0);}
+int nx_pipe_above(int f[2],int minimum){return pipe_pair(f,0,O_CLOEXEC,minimum);}
 static int broken(NTSTATUS s)
 {
     return (ULONG)s==0xc000014b || (ULONG)s==0xc00000b0 || (ULONG)s==0xc00000b1;
@@ -1385,8 +1488,9 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
     LONGLONG ticks=timeout>0?((LONGLONG)timeout*freq.QuadPart+999)/1000:0;
     int backoff=1;
     for(;;){
+        LONG observed=InterlockedCompareExchange(&pipe_generation,0,0);
         if(rt_poll_signals()) return -1;
-        int ready=0;
+        int ready=0,console=0;
         for(nfds_t i=0;i<count;i++){
             int fd=set[i].fd;
             int result;
@@ -1399,7 +1503,10 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
                 result=tcp_request(fd,5,set[i].events,NULL,0);
             }else{
                 result=fd>=0 && !valid(fd)?POLLNVAL:0;
-                if(fd>=0 && (set[i].events&POLLIN)) result=readable(fd);
+                if(fd>=0 && (set[i].events&POLLIN)){
+                    result=readable(fd);
+                    if(!result && tty_input(terminal[fd])) console=1;
+                }
                 if(fd>=0 && result>=0 && (set[i].events&POLLOUT)) result|=writable(fd);
             }
             if(result<0) return -1;
@@ -1409,7 +1516,7 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
         if(ready || !timeout) return ready;
         if(timeout<0){
             LARGE_INTEGER delay={.QuadPart=-100000};
-            if(NtDelayExecution(FALSE,&delay)) return fail(EIO);
+            if(poll_delay(observed,delay,console)) return -1;
             continue;
         }
         LARGE_INTEGER now;
@@ -1421,7 +1528,7 @@ int poll(struct pollfd *set,nfds_t count,int timeout)
         LONGLONG cap=((LONGLONG)backoff*freq.QuadPart+999)/1000;
         LONGLONG pause=remaining<cap?remaining:cap;
         LARGE_INTEGER interval={.QuadPart=-((pause*10000000+freq.QuadPart-1)/freq.QuadPart)};
-        if(NtDelayExecution(FALSE,&interval)) return fail(EIO);
+        if(poll_delay(observed,interval,console)) return -1;
         if(backoff<16) backoff*=2;
     }
 }
@@ -1468,6 +1575,21 @@ ssize_t read(int f,void *buf,size_t count)
     if(rt_is_null(f)) return 0;
     if(terminal[f]==STREAM_IN) return rt_stream_read(buf,count);
     if(tty_input(terminal[f])) return input?input(buf,count):fail(EBADF);
+    /* A synchronous empty pipe read otherwise prevents cooperative
+       SIGCHLD delivery. Wait on child handles and recheck the pipe on a
+       bounded timeout. Ordinary pipes retain their direct NT read. */
+    if(!object_kind[f] && rt_child_watch()){
+        int flags=pipe_flags(f,0,0);
+        if(flags<0) return -1;
+        if(!(flags&O_NONBLOCK)) while(rt_child_watch()){
+            int ready=readable(f);
+            if(ready<0) return -1;
+            if(ready) break;
+            int signal=rt_wait_signal(~0u,-1);
+            if(signal<0) return -1;
+            if(signal) return fail(EINTR);
+        }
+    }
     /* NPFS charges a pending read against the writer's reported quota.
        Reserving the entire quota makes an empty pipe indistinguishable
        from a full pipe to poll(POLLOUT). Allow one byte of headroom.
@@ -1483,6 +1605,7 @@ ssize_t read(int f,void *buf,size_t count)
     if((ULONG)s==0xc00000d9) return fail(EAGAIN); /* STATUS_PIPE_EMPTY */
     if(broken(s)||(ULONG)s==0xc0000011) return 0;
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
+    if(!object_kind[f] && io.Information) pipe_changed();
     return (ssize_t)io.Information;
 }
 /* The minimal Native library can also be linked without POSIX signals. */
@@ -1521,5 +1644,6 @@ ssize_t write(int f,const void *buf,size_t count)
     }
     if((ULONG)s==0xc00000ae || (!s && !io.Information && !object_kind[f])) return fail(EAGAIN);
     if(s!=0) return fail((ULONG)s==0xc0000022?EBADF:EIO);
+    if(!object_kind[f] && io.Information) pipe_changed();
     return (ssize_t)io.Information;
 }

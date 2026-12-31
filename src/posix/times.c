@@ -1,10 +1,13 @@
 #include <errno.h>
+#include <sys/resource.h>
 #include <sys/times.h>
 #include <time.h>
 #include <unistd.h>
 
 int rt_process_ticks(void *,long long *,long long *);
-static long long child_user,child_kernel;
+long long rt_peak_rss(void *);
+long long rt_signals_received(void);
+static long long child_user,child_kernel,child_peak;
 static int unavailable;
 
 clock_t clock(void)
@@ -23,14 +26,37 @@ clock_t clock(void)
 void rt_child_times(void *child)
 {
     if(!child){
-        child_user=child_kernel=0;
+        child_user=child_kernel=child_peak=0;
         unavailable=0;
         return;
     }
     long long user,kernel;
     if(rt_process_ticks(child,&user,&kernel)){unavailable=1;return;}
+    long long peak=rt_peak_rss(child);
+    if(peak>child_peak) child_peak=peak;
     child_user+=user;
     child_kernel+=kernel;
+}
+
+static struct timeval to_timeval(long long ticks)
+{
+    return (struct timeval){ticks/10000000,(long)(ticks%10000000/10)};
+}
+
+int getrusage(int who,struct rusage *out)
+{
+    if(!out){errno=EFAULT;return -1;}
+    long long user,kernel,peak,signals=0;
+    if(who==RUSAGE_SELF){
+        if(rt_process_ticks((void *)-1,&user,&kernel) ||
+           (peak=rt_peak_rss((void *)-1))<0){errno=EIO;return -1;}
+        signals=rt_signals_received();
+    }else if(who==RUSAGE_CHILDREN){
+        if(unavailable){errno=EIO;return -1;}
+        user=child_user;kernel=child_kernel;peak=child_peak;
+    }else{errno=EINVAL;return -1;}
+    *out=(struct rusage){to_timeval(user),to_timeval(kernel),peak,signals};
+    return 0;
 }
 
 clock_t times(struct tms *out)

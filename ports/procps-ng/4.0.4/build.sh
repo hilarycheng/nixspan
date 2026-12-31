@@ -15,7 +15,7 @@ procps_prepare()(
     src=$work/procps-ng-4.0.4
     resource=$("$tools/clang.exe" -print-resource-dir)
     local flags=(/Gy /X /clang:-ffreestanding /clang:-fno-ms-compatibility /U_WIN32 /U_WIN64
-        /clang:-fno-short-wchar /DHAVE_CONFIG_H /I"$recipe" /FIconfig.h /I"$src/local" /I"$src/library/include"
+        /clang:-fno-short-wchar /DHAVE_CONFIG_H /DNUMA_DISABLE /DHAVE_STDIO_EXT_H /I"$recipe" /I"$src/local" /I"$src/library/include"
         /Iinclude/posix /Iinclude/libc /Iinclude /I"$resource/include" /Iinclude/freestanding
         /DNX_NAME=\"ps\" /clang:-Wno-error)
     "${cc[@]}" "${flags[@]}" /Fo"$work/" "$recipe"/{compat,readproc}.c \
@@ -30,16 +30,16 @@ procps_prepare()(
     for cmd in pgrep pkill free; do
         unit=pgrep
         if [[ $cmd == free ]]; then unit=free; fi
-        "${cc[@]}" "${flags[@]}" /UNX_NAME /DNX_NAME=\"$cmd\" /I"$work" /FIextra.h \
+        "${cc[@]}" "${flags[@]}" /UNX_NAME /DNX_NAME=\"$cmd\" /I"$work" /DNX_SELECTION \
             /Dkill=nx_procps_kill /Fo"$obj/$cmd.o" "$src/src/$unit.c"
         "${cc[@]}" "${flags[@]}" /UNX_NAME /DNX_NAME=\"$cmd\" /Fo"$obj/$cmd-name.obj" "$recipe/compat.c"
     done
-    "${cc[@]}" "${flags[@]}" /I"$work" /FIextra.h /Fo"$work/" "$recipe/selection.c" "$src/local/strutils.c"
+    "${cc[@]}" "${flags[@]}" /I"$work" /DNX_SELECTION /Fo"$work/" "$recipe/selection.c" "$src/local/strutils.c"
     "$tools/llvm-lib.exe" /out:"$obj/selection.lib" "$work"/{selection,strutils}.obj
     flags+=(/UNX_NAME /DNX_NAME=\"top\" /I"$term" /I"$work")
     "${cc[@]}" "${flags[@]}" /Fo"$work/" "$recipe/compat.c" "$term"/{console,float}.c
-    "${cc[@]}" "${flags[@]}" /FIterminal.h /Fo"$work/" "$src/src/top/top_nls.c"
-    "${cc[@]}" "${flags[@]}" /FIterminal.h /Fo"$obj/top.o" "$src/src/top/top.c"
+    "${cc[@]}" "${flags[@]}" /DNX_TOP /Fo"$work/" "$src/src/top/top_nls.c"
+    "${cc[@]}" "${flags[@]}" /DNX_TOP /Fo"$obj/top.o" "$src/src/top/top.c"
     "$tools/llvm-lib.exe" /out:"$obj/top.lib" "$work"/{compat,console,float,top_nls}.obj
     cp "$src/COPYING" "$native/COPYING.procps"
     cp "$src/COPYING.LIB" "$native/COPYING.LIB.procps"

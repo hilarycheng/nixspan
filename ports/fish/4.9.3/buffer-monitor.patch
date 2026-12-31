@@ -1,0 +1,45 @@
+--- a/src/io.rs
++++ b/src/io.rs
+@@ -20,3 +20,3 @@
+     os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd, RawFd},
+-    sync::{Arc, LazyLock, Mutex, MutexGuard},
++    sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock},
+ };
+@@ -311,3 +311,4 @@
+-    /// The id of the item in the fd monitor, used to stop the background fillthread operation.
+-    item_id: FdMonitorItemId,
++    // Builtins write directly into buffer. Start the monitor only for pipe users.
++    read_fd: Mutex<Option<OwnedFd>>,
++    item_id: OnceLock<FdMonitorItemId>,
+ }
+@@ -339,5 +340,3 @@
+         }
+-        // Our fillthread gets the read end of the pipe. Our returned Bufferfill gets the write end.
+         let buffer = IoBuffer::new(buffer_limit);
+-        let item_id = begin_filling(buffer.clone(), pipes.read);
+         Ok(Arc::new(Self {
+@@ -346,3 +345,4 @@
+             buffer,
+-            item_id,
++            read_fd: Mutex::new(Some(pipes.read)),
++            item_id: OnceLock::new(),
+         }))
+@@ -355,3 +355,5 @@
+     pub fn read_all_available(&self) {
+-        fd_monitor().with_fd(self.item_id, |fd| self.buffer.read_all_available(fd));
++        if let Some(&id) = self.item_id.get() {
++            fd_monitor().with_fd(id, |fd| self.buffer.read_all_available(fd));
++        }
+     }
+@@ -364,3 +366,3 @@
+         // Then allow the buffer to finish.
+-        let fd = fd_monitor().remove_item(filler.item_id);
++        let fd = filler.item_id.get().and_then(|&id| fd_monitor().remove_item(id));
+         filler.buffer.complete_and_take_buffer(fd)
+@@ -376,2 +378,6 @@
+     fn source_fd(&self) -> RawFd {
++        self.item_id.get_or_init(|| {
++            let fd = self.read_fd.lock().unwrap().take().unwrap();
++            begin_filling(self.buffer.clone(), fd)
++        });
+         self.write_fd.as_raw_fd()

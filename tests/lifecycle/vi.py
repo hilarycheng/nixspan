@@ -129,7 +129,31 @@ def interactive(root, here, project, shell):
     print('PASS', shell, 'vi saved and cancelled Git commits and released both locks', flush=True)
 
 
+def timer_check(root):
+    with TemporaryDirectory(dir=root / 'tmp', prefix='timer-') as tmp:
+        here = Path(tmp)
+        (here / 'timer.vim').write_bytes(b"""if !has('timers') || !has('reltime')
+  cquit 70
+endif
+function! RecordTimer(id) abort
+  call writefile(['fired'], 'timer-result')
+endfunction
+let id = timer_start(5, 'RecordTimer')
+for i in range(100)
+  if filereadable('timer-result')
+    break
+  endif
+  sleep 10m
+endfor
+qa!
+""")
+        command(root, here, 'fish', 'vi -Nu NONE -U NONE -i NONE -es -S timer.vim')
+        assert (here / 'timer-result').read_bytes().splitlines() == [b'fired']
+        print('PASS vi timers and relative clock', flush=True)
+
+
 def run(root):
+    timer_check(root)
     for shell in ('fish', 'bash'):
         for editor in ('vi', 'vim'):
             recovery(root, shell, editor)

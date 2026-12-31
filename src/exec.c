@@ -118,14 +118,17 @@ prepare:
        for nested exec, including the console broker for wget and curl.
        Match installed commands only, never a local file with that leaf. */
     const char *cmd=!strncmp(name,"/usr/bin/",9)?name+4:name;
-    if(rt_shell_image && rt_mounts.count &&
-       (!strcmp(cmd,"/bin/env") || !strcmp(cmd,"/bin/env.exe") ||
-        !strcmp(cmd,"/bin/sh") || !strcmp(cmd,"/bin/sh.exe") ||
-        !strcmp(cmd,"/bin/zsh") || !strcmp(cmd,"/bin/zsh.exe") ||
-        !strcmp(cmd,"/bin/bash") || !strcmp(cmd,"/bin/bash.exe"))) same=1;
+    UNICODE_STRING selector;
+    const WCHAR *shell=NULL;
+    if(rt_shell_image && rt_mounts.count){
+        if(!strncmp(cmd,"/bin/",5)) shell=rt_shell_command(cmd+5);
+        if(shell || !strcmp(cmd,"/bin/env") || !strcmp(cmd,"/bin/env.exe") ||
+           !strcmp(cmd,"/bin/zsh") || !strcmp(cmd,"/bin/zsh.exe")) same=1;
+    }
+    if(shell) RtlInitUnicodeString(&selector,shell);
     if(rt_endpoint.server && !same && !client_command(name) &&
        (!strncmp(name,"/bin/",5) || !strncmp(name,"/usr/bin/",9))){
-        int id=rt_dispatch(slot,dos,dir,line,env,spawn,tty);
+        int id=rt_dispatch(slot,dos,dir,line,env,spawn,tty,NULL);
         rt_unlock_image();
         if(id<0 || spawn) return id;
         rt_drop_fds();
@@ -140,7 +143,7 @@ prepare:
     if(inherit<0){rt_unlock_image();return -1;}
     /* An alias such as env can receive the descriptor map, but never the
        session extension. Compare the locked destination with our own image. */
-    if(!spawn && !tty && same && rt_shell_image && RtlEqualUnicodeString(rt_shell_image,&dos,FALSE))
+    if(!spawn && !tty && shell && RtlEqualUnicodeString(rt_shell_image,&dos,FALSE))
         rt_continue_shell(&data);
     if(tty){
         port=*tty;
@@ -151,7 +154,8 @@ prepare:
         data.MaximumLength=data.Length=sizeof port;
         inherit=1;
     }
-    NTSTATUS s=RtlCreateProcessParametersEx(&params,&dos,NULL,&dir,&line,env,NULL,NULL,NULL,spawn && !tty?NULL:&data,1);
+    NTSTATUS s=RtlCreateProcessParametersEx(&params,&dos,NULL,&dir,&line,env,NULL,NULL,shell?&selector:NULL,
+        spawn && !tty?NULL:&data,1);
     if(s>=0){
         child.length=sizeof child;
         s=RtlCreateUserProcess(&image,OBJ_CASE_INSENSITIVE,params,NULL,NULL,NULL,(BOOLEAN)inherit,NULL,NULL,&child);
@@ -185,6 +189,30 @@ prepare:
     wait_image(id);
 }
 
+/* The worker protocol accepts installed Native tools only. Shells, scripts
+   and Windows programs must go through the normal exec path. */
+pid_t rt_spawn_tool(const char *name,char *const argv[],char *const envp[],const int *sources,int count)
+{
+    if(count!=RT_FDS) return fail(EINVAL);
+    if(!rt_endpoint.server || !rt_shell_image || !rt_mounts.count || client_command(name))
+        return fail(ENOTSUP);
+    const char *cmd=!strncmp(name,"/usr/bin/",9)?name+4:name;
+    if(strncmp(cmd,"/bin/",5) || rt_shell_command(cmd+5) ||
+       !strcmp(cmd,"/bin/env") || !strcmp(cmd,"/bin/env.exe") ||
+       !strcmp(cmd,"/bin/zsh") || !strcmp(cmd,"/bin/zsh.exe")) return fail(ENOTSUP);
+    UNICODE_STRING image,dos,dir,line;
+    WCHAR *env;
+    int slot=rt_vacancy(),same=0;
+    if(slot<0 || rt_clean_handles() || rt_pack(argv,envp,&line,&env)) return -1;
+    if(rt_lock_image(name,&image,&dos,&dir,&same)){
+        if(errno==ENOENT && rt_bin_script(name,NULL)>0) return fail(ENOTSUP);
+        return -1;
+    }
+    int id=same?fail(ENOTSUP):rt_dispatch(slot,dos,dir,line,env,1,NULL,sources);
+    rt_unlock_image();
+    return id;
+}
+
 /* Launch an installed module with copied stdio, retaining the caller's
    descriptors for repeated invocations. Never use a host path or fork. */
 pid_t rt_run_tool(const char *name,char *const argv[])
@@ -195,7 +223,7 @@ pid_t rt_run_tool(const char *name,char *const argv[])
     int slot=rt_vacancy();
     if(slot<0 || rt_pack(argv,environ,&line,&env) ||
        rt_lock_image(name,&image,&dos,&dir,NULL)) return -1;
-    int id=rt_dispatch(slot,dos,dir,line,env,0,NULL);
+    int id=rt_dispatch(slot,dos,dir,line,env,0,NULL,NULL);
     rt_unlock_image();
     return id;
 }

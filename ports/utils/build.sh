@@ -96,11 +96,11 @@ utils()(
         local libs
         port_libs "$name"
         (
-            NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "${libs[@]}"
+            NIXSPAN_TOOL_MODULES=1 link_native "$name" "$obj/$name.o" "${libs[@]}" || exit 1
             echo "$name OK"
         ) &
         jobs+=("$!")
-        if (( ${#jobs[@]} >= 4 )); then
+        if (( ${#jobs[@]} >= ${NIXSPAN_JOBS:-4} )); then
             for pid in "${jobs[@]}"; do wait "$pid" || failed=1; done
             (( failed == 0 )) || exit 1
             jobs=()

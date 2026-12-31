@@ -4,7 +4,8 @@ set -euo pipefail
 runs=${NIXSPAN_BENCH_RUNS:-5}
 repeat=${NIXSPAN_BENCH_REPEAT:-3}
 [[ $runs =~ ^[1-9][0-9]?$ && $repeat =~ ^[1-9][0-9]?$ ]] || exit 2
-[[ -f $out/fish.exe && -f $out/interop/omf/init.fish && -f $out/interop/git/ucrt64/bin/git.exe ]]
+exe=$(fish_test_image)
+[[ -f $exe && -f $out/interop/omf/init.fish && -f $out/interop/git/ucrt64/bin/git.exe ]]
 "${cc[@]}" /UNATIVE /MD /Fo"$obj/fish-bench.obj" tests/fish-bench.c
 "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
     /guard:cf /cetcompat /subsystem:console /include:wmain /out:"$out/fish-bench.exe" \
@@ -31,9 +32,9 @@ runner=$PWD/$out/fish-bench.exe
 git_dir=$PWD/$out/interop/git/ucrt64/bin
 msys_path="$(cygpath -aw "$git_dir");$(cygpath -aw /usr/bin);$SYSTEMROOT\\System32"
 declare -A engines
-engines[nixspan]=$(cygpath -aw "$out/fish.exe")
+engines[nixspan]=$(cygpath -aw "$exe")
 engines[msys2]=$(cygpath -aw "$work/reference/usr/bin/fish.exe")
-sha256sum "$out/fish.exe" "$work/reference/usr/bin/fish.exe" /usr/bin/msys-2.0.dll "$git_dir/git.exe"
+sha256sum "$exe" "$work/reference/usr/bin/fish.exe" /usr/bin/msys-2.0.dll "$git_dir/git.exe"
 (
     unset SSH_CLIENT SSH_TTY GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR
     export MSYS2_ENV_CONV_EXCL='PATH;HOME;OMF_PATH;OMF_CONFIG;NIXSPAN_PROMPT;BENCH_GIT_BIN'

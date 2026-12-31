@@ -15,7 +15,8 @@ build_zip()(
     bsdtar -xf "$archive" -C "$work" zip30
     src=$work/zip30
     "$tools/clang.exe" --driver-mode=cl --target=x86_64-pc-windows-msvc /nologo /TC /O2 /MT /GS /guard:cf \
-        /FIwindows.h /clang:-Wno-deprecated-non-prototype /DWIN32 /DNO_ASM /DNO_ASM_CRC /Dzftello=_ftelli64 /Dzfseeko=_fseeki64 /DNO_WIN32_OEM /D_CRT_SECURE_NO_WARNINGS /I"$src" /Fo"$work/" /c \
+        /clang:-Wno-deprecated-non-prototype /DWIN32 /DNO_ASM /DNO_ASM_CRC /Dzftello=_ftelli64 /Dzfseeko=_fseeki64 /DNO_WIN32_OEM /D_CRT_SECURE_NO_WARNINGS \
+        /Iports/info-zip/3.0/include /I"$src" /Fo"$work/" /c \
         "$src"/{zip,crypt,ttyio,zipfile,zipup,fileio,util,crc32,globals,deflate,trees}.c \
         "$src"/win32/{win32,win32zip,nt}.c
     "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \

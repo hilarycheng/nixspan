@@ -1,25 +1,10 @@
 #include "core/tool-loader.h"
-#include "core/tool-pair.h"
 #include "core/tool.h"
 #include <stdint.h>
 #include <intrin.h>
 
 __declspec(dllimport) __declspec(noreturn) void NTAPI RtlExitUserProcess(NTSTATUS);
 extern uintptr_t __security_cookie;
-
-static HANDLE pin(const WCHAR *path)
-{
-    UNICODE_STRING name;
-    if(RtlDosPathNameToNtPathName_U_WithStatus(path,&name,NULL,NULL)<0) return NULL;
-    OBJECT_ATTRIBUTES oa={.Length=sizeof oa,.ObjectName=&name,
-                          .Attributes=OBJ_CASE_INSENSITIVE|OBJ_DONT_REPARSE};
-    IO_STATUS_BLOCK io;
-    HANDLE file;
-    NTSTATUS status=NtOpenFile(&file,FILE_READ_DATA|FILE_READ_ATTRIBUTES|SYNCHRONIZE,&oa,&io,
-                               FILE_SHARE_READ,FILE_NON_DIRECTORY_FILE|FILE_SYNCHRONOUS_IO_NONALERT);
-    RtlFreeUnicodeString(&name);
-    return status<0?NULL:file;
-}
 
 static int dispatch(void)
 {
@@ -32,13 +17,7 @@ static int dispatch(void)
     while(base && path.text[base-1]!='\\') base--;
     if(base<3 || base==end || end-base>64) return 126;
     for(ULONG i=base;i<end;i++) if(!nx_tool_char(path.text[i])) return 126;
-    HANDLE exe=pin(path.text);
-    if(!exe) return 126;
-    for(ULONG i=0;i<8;i++) path.text[end+i]=L".nx.dll"[i];
-    HANDLE dll=pin(path.text);
-    if(!dll || !nx_valid_pair(exe,dll)) return 126;
-    /* Lock files until exit. Standalone launches keep the original arguments and descriptors. */
-    return nx_invoke(path.text,NULL);
+    return nx_invoke_pair(&path,end);
 }
 
 void __stdcall entry(void *unused)

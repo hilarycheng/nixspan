@@ -23,6 +23,7 @@
 #define IGNCR 0x80u
 #define IXOFF 0x1000u
 #define OPOST 1u
+#define ONLCR 4u
 #define CS5 0u
 #define CS6 0x10u
 #define CS7 0x20u

@@ -10,6 +10,7 @@ API NtUnmapViewOfSection(HANDLE,PVOID);
 API NtDelayExecution(BOOLEAN,PLARGE_INTEGER);
 API NtSetEvent(HANDLE,PLONG);
 int rt_copy_map(NxToolMailbox *,HANDLE,const UNICODE_STRING *);
+int rt_copy_spawn(NxToolMailbox *,HANDLE,const int *);
 pid_t rt_record_loan(int,const NxLease *);
 
 int rt_exchange(HANDLE pipe,void *bytes,ULONG count,int write)
@@ -56,7 +57,9 @@ static HANDLE rt_connect(void)
         NTSTATUS s=NtOpenFile(&h,GENERIC_READ|FILE_WRITE_DATA|SYNCHRONIZE,&oa,&io,
                                FILE_SHARE_READ|FILE_SHARE_WRITE,0);
         if(!s) return h;
-        if((ULONG)s!=0xc00000ae && (ULONG)s!=0xc00000ab) break;
+        /* All listening instances can be claimed at the same time. No
+           request has been delivered yet, so a busy open is safe to retry. */
+        if((ULONG)s!=0xc00000ac && (ULONG)s!=0xc00000ae && (ULONG)s!=0xc00000ab) break;
         LARGE_INTEGER delay={.QuadPart=-20000};
         NtDelayExecution(FALSE,&delay);
     }
@@ -64,7 +67,7 @@ static HANDLE rt_connect(void)
 }
 
 static int rt_dispatch(int slot,UNICODE_STRING dos,UNICODE_STRING dir,UNICODE_STRING line,
-                       const WCHAR *env,int spawn,const TtyPort *tty)
+                       const WCHAR *env,int spawn,const TtyPort *tty,const int *sources)
 {
     BYTE req[536]={'N','X','P','1',NX_CLAIM,1};
     ULONG end=dos.Length/2-4,base=end;
@@ -103,7 +106,9 @@ static int rt_dispatch(int slot,UNICODE_STRING dos,UNICODE_STRING dir,UNICODE_ST
     box->endpoint=rt_endpoint;
     box->warm.launch.mounts=rt_mounts;
     box->warm.launch.offer=(LaunchOffer){.magic=NS_LAUNCH,.parent=r.caller,.child=r.pid};
-    if(!spawn){
+    if(sources){
+        if(!rt_copy_spawn(box,r.process,sources)) goto done;
+    }else if(!spawn){
         UNICODE_STRING data;
         if(rt_begin_transfer(&data,0,"")<0) goto done;
         int copied=rt_copy_map(box,r.process,&data);

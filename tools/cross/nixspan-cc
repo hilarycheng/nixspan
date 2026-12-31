@@ -22,12 +22,17 @@ for arg; do
     if [[ $previous == -o ]]; then output=$arg; fi
     previous=$arg
 done
-if [[ ${NIXSPAN_TOOL_MODULES:-0} == 1 && $output == *.exe ]]; then
+if [[ ${NIXSPAN_TOOL_MODULES:-0} == 1 && $output == *.exe ]] ||
+   [[ ${NIXSPAN_SHELL_MODULES:-0} == 1 && $output == bash.exe ]]; then
     module=${output%.exe}.nx.dll
+    # GNU Make expects its target to exist. The Bash recipe installs this DLL
+    # beside the Win32 launcher, which supplies the executable for its pair.
+    if [[ ${NIXSPAN_SHELL_MODULES:-0} == 1 && $output == bash.exe ]]; then module=$output; fi
     "$cc" "${args[@]}" -nostdlib -fuse-ld=lld "$@" -o "$module" \
         -Wl,/subsystem:native,/dll,/noentry,/noimplib,/export:nx_tool_v1,/nodefaultlib,/dynamicbase,/highentropyva,/nxcompat \
         -Wl,/incremental:no,/opt:ref,/guard:cf,/cetcompat,/threads:1 \
         "$lib/crt0.obj" "$lib/posix.lib" "$lib/libc.lib" "$lib/ntdll.lib" "$lib/jump.lib" "$lib/support.lib"
+    [[ $module != "$output" ]] || exit 0
     python3 -B "$root/tools/cross/pair.py" --stub "$lib/tool-stub.exe" "$output" "$module"
 else
     "$cc" "${args[@]}" -nostdlib -fuse-ld=lld "$@" \

@@ -81,16 +81,19 @@ static int poll_with_resize(struct pollfd *fds,nfds_t count,int ms)
     else{
         /* The console broker reports size on demand. Bound the polling
            interval only when an application registered a resize handler. */
-        static unsigned short rows,cols;
+        static unsigned dimensions;
         for(;;){
-            int changed=rows && (size.ws_row!=rows || size.ws_col!=cols);
-            rows=size.ws_row;
-            cols=size.ws_col;
-            if(changed){
-                raise(SIGWINCH);
-                errno=EINTR;
-                rc=-1;
-                break;
+            unsigned next=((unsigned)size.ws_row<<16)|size.ws_col;
+            unsigned previous=__atomic_exchange_n(&dimensions,next,__ATOMIC_RELAXED);
+            if(previous && next!=previous){
+                /* A masked resize stays pending until the caller restores the
+                   signal mask. It must not interrupt a pselect or ppoll wait. */
+                sigset_t mask;
+                if(sigprocmask(SIG_SETMASK,NULL,&mask) || raise(SIGWINCH)) return -1;
+                if(!sigismember(&mask,SIGWINCH)){
+                    errno=EINTR;
+                    return -1;
+                }
             }
             int slice=ms<0 || ms>150?150:ms;
             rc=poll(fds,count,slice);

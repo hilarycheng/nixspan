@@ -171,7 +171,7 @@ def bootstrap(prefix, work, packages):
     install('nixspan-runtime', RUNTIME_PACKAGE, 'Nixspan x64 worker pool and runtime', 'MIT', {
         'bin/nxpool.exe': CLANG / 'pool/nxpool.exe', 'bin/nxworker.exe': CLANG / 'pool/nxworker.exe',
         'usr/share/licenses/nixspan/LICENSE': Path('LICENSE')}, provides=[ABI])
-    install('pacman', '7.1.0-2', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
+    install('pacman', '7.1.0-3', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
         **pairs(BUILD / 'pacman', 'pacman'), 'etc/pacman.conf': Path('ports/pacman/7.1.0/pacman.conf'),
         'etc/pacman.d/repository.pub': KEY / 'repository.pub',
         'usr/share/licenses/pacman/COPYING': BUILD / 'pacman/COPYING',
@@ -183,25 +183,19 @@ def bootstrap(prefix, work, packages):
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
     install('bash', '5.3.20-10', 'GNU Bash', 'GPL-3.0-or-later', {
-        'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
+        **pairs(CLANG / 'utility-shells', 'bash'),
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1'], cwd=work / 'fish',
-                   input=(FISH / 'prompt-pwd.patch').read_bytes(), check=True)
     install('fish', '4.9.3-10', 'Fish shell', 'GPL-2.0-only', {
-        'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
+        **pairs(CLANG / 'utility-shells', 'fish'),
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
         'etc/fish/interactive.fish': FISH / 'interactive.fish',
         'etc/fish/completions/git.fish': FISH / 'git.fish',
         **tree(work / 'fish/share', 'usr/share/fish')}, [ABI])
     packages.database()
-
-
-def names(path, variable):
-    return Path(path).read_text().split(variable + '=(', 1)[1].split(')', 1)[0].split()
 
 
 def add_gawk(repo):
@@ -217,7 +211,7 @@ def add_gawk(repo):
 
 def catalogue(repo, work, include_downloads):
     def utility(name, version, commands, desc, licenses=(), console='', extras=None, deps=(),
-                license_id='custom', provides=(), revision=2):
+                license_id='custom', provides=(), revision=3):
         files = pairs(UTILS, commands)
         for item in licenses:
             files[f'usr/share/licenses/{name}/COPYING.{item}'] = UTILS / ('COPYING.' + item)
@@ -274,31 +268,31 @@ def catalogue(repo, work, include_downloads):
             license_id='MIT')
     utility('zstd', '1.6.0', 'zstd unzstd zstdcat', 'Zstandard CLI and shared library',
             console='zstd.exe unzstd.exe zstdcat.exe libzstd.dll zstd-LICENSE', license_id='BSD-3-Clause')
-    repo.add('bzip2', '1.0.8-2', 'Bzip2 compression and recovery tools', 'bzip2-1.0.6', {
+    repo.add('bzip2', '1.0.8-3', 'Bzip2 compression and recovery tools', 'bzip2-1.0.6', {
         **pairs(BUILD / 'bzip2', 'bzip2 bunzip2 bzcat bzip2recover'),
         'usr/share/licenses/bzip2/LICENSE': BUILD / 'bzip2/LICENSE'}, [ABI])
-    repo.add('pkgconf', '2.5.1-2', 'Package compiler and linker flags', 'ISC', {
+    repo.add('pkgconf', '2.5.1-3', 'Package compiler and linker flags', 'ISC', {
         **pairs(BUILD / 'pkgconf', 'pkgconf pkg-config'),
         'usr/share/licenses/pkgconf/COPYING': BUILD / 'pkgconf/COPYING'}, [ABI], ['pkg-config'])
-    repo.add('make', '4.4.1-2', 'GNU Make', 'GPL-3.0-or-later', {
+    repo.add('make', '4.4.1-3', 'GNU Make', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'make', 'make'),
         'usr/share/licenses/make/COPYING': BUILD / 'make/COPYING'}, [ABI, 'bash', 'coreutils'])
     add_gawk(repo)
-    repo.add('nano', '9.3-2', 'GNU nano with wide-character ncurses', 'GPL-3.0-or-later', {
+    repo.add('nano', '9.3-3', 'GNU nano with wide-character ncurses', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'nano', 'nano'),
         'usr/share/licenses/nano/COPYING': BUILD / 'nano/COPYING',
         'usr/share/licenses/nano/ncurses': BUILD / 'ncurses/COPYING'}, [ABI])
-    repo.add('bc', '1.07.1-2', 'GNU bc and dc calculators', 'GPL-3.0-or-later', {
+    repo.add('bc', '1.07.1-3', 'GNU bc and dc calculators', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'bc', 'bc dc'),
         'usr/share/licenses/bc/COPYING': BUILD / 'bc/COPYING',
         'usr/share/licenses/bc/COPYING.LIB': BUILD / 'bc/COPYING.LIB'}, [ABI], ['dc'])
-    repo.add('jq', '1.8.2-2', 'JSON command-line processor', 'MIT', {
+    repo.add('jq', '1.8.2-3', 'JSON command-line processor', 'MIT', {
         **pairs(BUILD / 'jq', 'jq'),
         'usr/share/licenses/jq/COPYING': BUILD / 'jq/COPYING',
         'usr/share/licenses/jq/onig-COPYING': BUILD / 'jq/onig-COPYING',
         'usr/share/licenses/jq/musl-COPYRIGHT': BUILD / 'libm/COPYRIGHT'}, [ABI])
     png = BUILD / 'pngcrush'
-    repo.add('pngcrush', '1.8.13-2', 'Lossless PNG optimizer', 'custom', {
+    repo.add('pngcrush', '1.8.13-3', 'Lossless PNG optimizer', 'custom', {
         **pairs(png, 'pngcrush'), 'usr/share/licenses/pngcrush/LICENSE': png / 'LICENSE',
         'usr/share/licenses/pngcrush/libpng': png / 'libpng-LICENSE',
         'usr/share/licenses/pngcrush/zlib': BUILD / 'libarchive/zlib-README'}, [ABI])
@@ -316,11 +310,11 @@ def complete(repo, work, include_downloads):
              build_byobu(work, extract),
              [ABI, 'nixspan-runtime>=1-8', 'bash>=5.3.20-6', 'fish>=4.9.3-5', 'tmux>=3.8a-3',
               'coreutils>=9.7-4', 'python>=3.14.11-2', 'awk', 'grep', 'sed', 'findutils', 'less'])
-    core = names('ports/coreutils/9.7/build.sh', 'gnu_programs')
+    core = rules.programs('ports/coreutils/9.7/build.sh', 'gnu_programs')
     repo.add('coreutils', '9.7-6', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
         'usr/share/licenses/coreutils/COPYING.coreutils': UTILS / 'COPYING.coreutils'}, [ABI])
-    cert = BUILD / 'upstream/cacert-2026-12-03.pem'
+    cert = PORTS / 'cacert.pem'
     if checksum(cert) != 'e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12':
         raise ValueError('Unexpected CA bundle')
     repo.add('ca-certificates', '20261203-2', 'Mozilla CA bundle', 'MPL-2.0',
@@ -349,7 +343,7 @@ def complete(repo, work, include_downloads):
     runtime = tree(nv / 'share/nvim', 'share/nvim')
     if 'share/nvim/runtime/doc/tags' not in runtime or not (nv / 'lib/nvim/parser/lua.dll').is_file():
         raise ValueError('Missing Neovim runtime or Lua parser')
-    repo.add('neovim', '0.12.7-2', 'Neovim editor with LuaJIT and Tree-sitter', 'Apache-2.0 AND Vim', {
+    repo.add('neovim', '0.12.7-3', 'Neovim editor with LuaJIT and Tree-sitter', 'Apache-2.0 AND Vim', {
         **pairs(UTILS, 'nvim'),
         'ports/nvim.exe': nv / 'bin/nvim.exe',
         'ports/win32yank.exe': nv / 'bin/win32yank.exe',
@@ -382,13 +376,13 @@ def wheel_installer(work):
 def add_git_and_zsh(repo):
     # Both tools link the SDK statically. Rebuild them even when reusing a signed catalogue.
     zsh = BUILD / 'zsh'
-    repo.add('zsh', '5.9.2-3', 'Z shell with ZLE and programmable completion', 'custom', {
+    repo.add('zsh', '5.9.2-4', 'Z shell with ZLE and programmable completion', 'custom', {
         **pairs(zsh, 'zsh'), **tree(zsh / 'share', 'usr/share/zsh'),
         'usr/share/licenses/zsh/LICENCE': zsh / 'LICENCE',
         'usr/share/licenses/zsh/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/zsh/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'coreutils'])
     git = BUILD / 'git'
-    repo.add('git', '2.56.1-3', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
+    repo.add('git', '2.56.1-4', 'Git with SSH and HTTPS transport', 'GPL-2.0-only', {
         **pairs(git, 'git git-upload-pack git-receive-pack git-upload-archive git-remote-http git-remote-https'),
         **tree(git / 'templates', 'usr/share/git-core/templates'),
         'usr/share/licenses/git/COPYING': git / 'COPYING'}, [ABI, 'ca-certificates', 'openssh', 'coreutils'])
@@ -400,25 +394,25 @@ def finish_catalogue(repo, work, include_downloads):
              'MIT AND (Apache-2.0 OR BSD-2-Clause)', wheel_installer(work), [ABI, 'python=3.14.11-2', 'bash'])
     # Keep the Win32 console editor and its runtime. Native vi shares the
     # runtime files and can inherit a terminal directly from Git or tmux.
-    repo.add('vi', '9.1.1230-1', 'Vim for native terminals and Git', 'Vim', {
+    repo.add('vi', '9.1.1230-2', 'Vim for native terminals and Git', 'Vim', {
         **pairs(BUILD / 'vim-native', 'vi'),
         'usr/share/licenses/vi/ncurses': BUILD / 'ncurses/COPYING',
-        'usr/share/licenses/vi/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'vim=9.1.1230-2'])
+        'usr/share/licenses/vi/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'vim=9.1.1230-3'])
     ssh = BUILD / 'openssh'
-    repo.add('openssh', '10.6p2-3', 'OpenSSH client suite', 'custom', {
+    repo.add('openssh', '10.6p2-4', 'OpenSSH client suite', 'custom', {
         **pairs(ssh, 'ssh ssh-add ssh-agent ssh-keygen scp sftp'),
         'etc/ssh/ssh_config': ssh / 'ssh_config',
         'usr/share/licenses/openssh/LICENCE': ssh / 'LICENCE',
         'usr/share/licenses/openssh/zlib': ssh / 'zlib-README',
         'usr/share/licenses/openssh/openssl': BUILD / 'openssl/LICENSE.txt'}, [ABI])
-    repo.add('rsync', '3.5.2-3', 'Local and SSH file synchronization', 'GPL-3.0-or-later', {
+    repo.add('rsync', '3.5.2-4', 'Local and SSH file synchronization', 'GPL-3.0-or-later', {
         **pairs(BUILD / 'rsync', 'rsync'),
         'usr/share/licenses/rsync/COPYING': BUILD / 'rsync/COPYING',
         'usr/share/licenses/rsync/popt': BUILD / 'popt/COPYING',
         'usr/share/licenses/rsync/zlib': BUILD / 'libarchive/zlib-README',
         'usr/share/licenses/rsync/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'openssh>=10.6p2-3'])
     tmux = BUILD / 'tmux'
-    repo.add('tmux', '3.8a-4', 'Terminal multiplexer', 'ISC', {
+    repo.add('tmux', '3.8a-5', 'Terminal multiplexer', 'ISC', {
         **pairs(tmux, 'tmux'),
         'usr/share/doc/tmux/example_tmux.conf': tmux / 'example_tmux.conf',
         'usr/share/man/man1/tmux.1': tmux / 'tmux.1',
@@ -437,13 +431,13 @@ def finish_catalogue(repo, work, include_downloads):
     for path in ('font/devutf8/DESC', 'font/devascii/DESC', 'tmac/eqnrc', 'tmac/troffrc', 'tmac/mandoc.tmac'):
         if not (roff / 'usr/share/groff' / path).is_file():
             raise ValueError('Missing groff data ' + path)
-    repo.add('groff', '1.25.0-1', 'GNU troff and terminal formatting tools', 'GPL-3.0-or-later', {
+    repo.add('groff', '1.25.0-2', 'GNU troff and terminal formatting tools', 'GPL-3.0-or-later', {
         **pairs(UTILS, commands),
         **tree(roff / 'ports', 'ports'),
         **tree(roff / 'usr', 'usr')}, [ABI, 'bash>=5.3.20-7', 'fish>=4.9.3-6'])
     manuals = BUILD / 'man-db/stage'
     port = Path('ports/man-db/2.13.3')
-    repo.add('man-db', '2.13.3-1', 'Manual lookup, indexing and keyword search', 'GPL-3.0-or-later', {
+    repo.add('man-db', '2.13.3-2', 'Manual lookup, indexing and keyword search', 'GPL-3.0-or-later', {
         **pairs(manuals / 'bin', 'man-db manpath mandb whatis apropos lexgrog accessdb'),
         **tree(manuals / 'usr', 'usr'),
         'bin/man': port / 'man',
@@ -456,7 +450,7 @@ def finish_catalogue(repo, work, include_downloads):
     repo.add('nixspan-man-pages', '1-2', 'Offline command manuals for Nixspan', 'custom',
              {**tree(pages, 'usr/share'), 'usr/share/man/man7/nixspan.7': Path('ports/manuals/nixspan.7')},
              [ABI, 'man-db'])
-    wanted = set(names('ports/utils/build.sh', 'utility_programs'))
+    wanted = set(rules.programs('ports/utils/build.sh', 'utility_programs'))
     actual = {key[4:-4] for key in repo.owners if key.startswith('bin/') and key.endswith('.exe')}
     if not include_downloads:
         wanted -= {'wget', 'curl'}
@@ -490,7 +484,7 @@ def bundle(root, archive, folder):
 def assemble(prefix, trial, output):
     if not trial:
         identity = rules.identity()
-        rules.verify_pool()
+        rules.verify_runtime()
     if prefix.parent != BUILD or prefix.exists() or not prefix.name.startswith('pooltest-'):
         raise ValueError('Use a new pooltest- subdirectory of build')
     prefix.mkdir()
@@ -509,10 +503,11 @@ def assemble(prefix, trial, output):
                       executables=images, database_sha256=checksum(db),
                       public_key_sha256=checksum(KEY / 'repository.pub'))
         if not trial:
-            rules.verify_pool()
             report['release'] = identity
             report['image_sha256'] = {k: checksum(v) for store in (base, repo)
                                       for k, v in store.images.items()}
+            rules.verify_runtime(report['image_sha256'])
+            rules.shell_images(report['image_sha256'])
             (prefix / 'VERSION.txt').write_bytes((identity['version'] + '\n').encode('ascii'))
         (prefix / 'manifest.json').write_bytes((json.dumps(report, indent=2, sort_keys=True) + '\n').encode())
         shutil.copyfile(db, prefix / 'var/lib/pacman/sync/nixspan.db')

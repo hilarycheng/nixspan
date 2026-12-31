@@ -364,7 +364,7 @@ fn transaction<'s>(pool: &Pool, pipe: &mut Pipe, role: i32, scope: &'s thread::S
             pipe.hello();
             break;
         }
-        if seq == 1 && matches!(role, 2 | 3) && r[4] == CLAIM {
+        if seq == 1 && matches!(role, 2..=4) && r[4] == CLAIM {
             lend(pool, pipe, &r);
             break;
         }
@@ -385,7 +385,7 @@ fn transaction<'s>(pool: &Pool, pipe: &mut Pipe, role: i32, scope: &'s thread::S
             }
             break;
         }
-        if role == 3 {
+        if matches!(role, 3 | 4) {
             break;
         }
         let Some((op, path)) = decode(&r, seq) else {
@@ -431,7 +431,7 @@ fn serve(depth: usize, managed: bool) -> Result<u8, &'static str> {
             scope.spawn(move || {
                 loop {
                     match pipe.accept() {
-                        role @ 1..=3 => {
+                        role @ 1..=4 => {
                             let stop = transaction(pool, &mut pipe, role, scope);
                             pipe.disconnect();
                             if stop {

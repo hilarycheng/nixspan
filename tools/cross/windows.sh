@@ -21,7 +21,7 @@ link_tool sdk-session "$obj/sdk-session.obj" "$sys/lib/crt0.obj" "$sys/lib/posix
     cp "$sys/lib/probe.exe" "$probe/"
     result=$(cd "$probe"; ../nsh.exe -c './probe.exe')
     printf '%s\n' "$result"
-    [[ $(grep -c '^PASS ' <<< "$result") == 7 ]]
+    [[ $(grep -c '^PASS ' <<< "$result") == 8 ]]
     # Exercise the SDK locks and TLS callbacks with Win32 threads as well.
     "${cc[@]}" /UNATIVE /Fo"$probe/sync-win.obj" tests/sync-win.c
     "$tools/lld-link.exe" /nologo /subsystem:console /dynamicbase /guard:cf /cetcompat \

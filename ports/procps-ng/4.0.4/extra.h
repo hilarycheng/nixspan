@@ -1,6 +1,8 @@
 #pragma once
 #include <signal.h>
-union sigval {int sival_int;void *sival_ptr;};
 int sigqueue(pid_t,int,union sigval);
 int usleep(unsigned);
-pid_t getsid(pid_t);
+/* pgrep -s filters the Windows session ID in the process snapshot.
+   The SDK getsid() instead reports the calling terminal's POSIX session. */
+pid_t nx_procps_getsid(pid_t);
+#define getsid nx_procps_getsid

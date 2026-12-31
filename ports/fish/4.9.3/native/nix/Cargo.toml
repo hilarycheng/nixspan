@@ -1,0 +1,27 @@
+[package]
+name = "nix"
+version = "0.31.3"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+libc = "=0.2.187"
+bitflags = "=2.11.1"
+getrandom = "=0.4.2"
+
+[features]
+default = []
+event = []
+feature = []
+fs = []
+hostname = []
+inotify = []
+mman = []
+process = []
+resource = []
+signal = []
+term = []
+user = []

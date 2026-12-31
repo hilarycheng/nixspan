@@ -86,5 +86,7 @@ sha256sum -c "$work/pristine"
          $1 == "GuardCFCheckDispatch:" && $2 ~ /^0x[1-9a-fA-F]/ { cfg=1 }
          $1 == "SecurityCookie:" && $2 ~ /^0x[1-9a-fA-F]/ { cookie=1 }
          END { exit !native || !cfg || !cookie || count!=1 || bad }'
-mv bash.exe "$out/bash.exe"
-echo "Built $out/bash.exe"
+image=bash.exe
+if [[ ${NIXSPAN_SHELL_MODULES:-0} == 1 ]]; then image=bash.nx.dll; fi
+mv bash.exe "$out/$image"
+echo "Built $out/$image"

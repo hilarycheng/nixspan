@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 char *nx_strcpy(char *d,size_t capacity,const char *s)
 {
@@ -78,5 +79,28 @@ int asprintf(char **out,const char *fmt,...)
     va_start(ap,fmt);
     int n=vasprintf(out,fmt,ap);
     va_end(ap);
+    return n;
+}
+
+int dprintf(int fd,const char *fmt,...)
+{
+    char *text;
+    va_list ap;
+    va_start(ap,fmt);
+    int n=vasprintf(&text,fmt,ap);
+    va_end(ap);
+    if(n<0) return -1;
+    for(int done=0;done<n;){
+        ssize_t written=write(fd,text+done,(size_t)(n-done));
+        if(written<0 && errno==EINTR) continue;
+        if(written<=0){
+            int saved=written<0?errno:EIO;
+            free(text);
+            errno=saved;
+            return -1;
+        }
+        done+=(int)written;
+    }
+    free(text);
     return n;
 }

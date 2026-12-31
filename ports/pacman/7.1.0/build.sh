@@ -19,8 +19,18 @@ cd "$work"
 tar -xf "$source_archive" pacman-package-manager-7.1.0/{lib/libalpm,src/common,src/pacman,COPYING}
 src=$work/pacman-package-manager-7.1.0
 cc=$root/tools/cross/nixspan-cc
-flags=(-std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -O2 -DHAVE_CONFIG_H -include "$port/config.h"
-    -I"$port" -I"$root/build/signing" -I"$src/src/pacman" -I"$src/src/common" -I"$src/lib/libalpm" -I"$arc/include" -I"$ssl/include" -I"$curl/include" -I"$gnu")
+flags=(-std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -O2 -DHAVE_CONFIG_H
+    -I"$port" -I"$src/src/pacman" -I"$src/src/common" -I"$src/lib/libalpm" -I"$arc/include" -I"$ssl/include" -I"$curl/include" -I"$gnu")
+# The CLI expects the port's feature settings in every translation unit.
+# Accept only flags, literal paths, versions and the configured filesystem type.
+string='^"[a-zA-Z0-9_./-]+"$'
+while IFS='# ' read -r prefix directive name value; do
+    [[ -z $prefix ]]
+    [[ $directive == pragma && $name == once && -z $value ]] && continue
+    [[ $directive == define && $name =~ ^[A-Z_][A-Z_0-9]*$ ]]
+    [[ $value == 1 || $value =~ $string || "$name=$value" == 'FSSTATSTYPE=struct statvfs' ]]
+    flags+=("-D$name=$value")
+done <"$port/config.h"
 mkdir lib cli
 # Only getopt belongs in this link. The rest of gnulib carries utility-specific
 # replacements for functions provided by the full Nixspan SDK.
@@ -40,18 +50,15 @@ done
     "$cc" "${flags[@]}" -Dinline= -c "$src/lib/libalpm/alpm_list.c"
     "$cc" "${flags[@]}" -Darchive_read_extract2=nx_extract -c "${units[@]}" "$src/src/common/"*.c
     llvm-ar rcs ../alpm.lib ./*.o
-) &
-pid=$!
+)
 (
     cd cli
     files=("$src/src/pacman/"{callback,check,conf,database,deptest,files,package,query,remove,sighandler,sync,upgrade,util}.c)
     "$cc" "${flags[@]}" -Dalpm_trans_commit=nx_commit -c "${files[@]}"
-    "$cc" "${flags[@]}" -c "$port/include.c" "$port/prefix.c"
+    "$cc" "${flags[@]}" --embed-dir="$root/build/signing" -c "$port/include.c" "$port/prefix.c"
     "$cc" "${flags[@]}" -Dmain=nx_pacman_main -Dneeds_root=nx_requires_privilege \
         -Dparseconfig=nx_parse_config -c "$src/src/pacman/pacman.c"
-) || failed=1
-wait "$pid" || failed=1
-[[ -z ${failed:-} ]] || exit 1
+)
 NIXSPAN_TOOL_MODULES=1 "$cc" -o pacman.exe cli/*.o alpm.lib "$arc/archive.lib" "$arc/zlib.lib" \
     "$curl/libcurl.a" "$ssl/libssl.a" "$ssl/libcrypto.a"
 "${PYTHON:-python3}" -B "$root/tools/cross/pair.py" --verify pacman.exe pacman.nx.dll

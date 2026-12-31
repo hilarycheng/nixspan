@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from offline import run, wait_for_pool
 
 
-def check(shell, launcher):
+def check(shell):
     clang = Path('build/clang')
     with TemporaryDirectory(dir='build', prefix='pooltest-start ') as tmp:
         root = Path(tmp).resolve()
@@ -19,9 +19,9 @@ def check(shell, launcher):
         (root / 'etc/fstab').touch()
         for name in ('nxpool.exe', 'nxworker.exe'):
             shutil.copyfile(clang / 'pool' / name, root / 'bin' / name)
-        shutil.copyfile(clang / 'slow-start/utility-shells' / launcher, root / f'bin/{shell}.exe')
-        if shell == 'bash':
-            shutil.copyfile('build/bash/bash.exe', root / 'bin/bash-native.exe')
+        for suffix in ('.exe', '.nx.dll'):
+            name = shell + suffix
+            shutil.copyfile(clang / 'slow-start/utility-shells' / name, root / 'bin' / name)
         start = time.monotonic()
         try:
             run(root, 'echo ready', b'ready', shell=shell, timeout=30)
@@ -33,5 +33,5 @@ def check(shell, launcher):
 
 
 if __name__ == '__main__':
-    check('fish', 'fish-pool.exe')
-    check('bash', 'bash.exe')
+    check('fish')
+    check('bash')

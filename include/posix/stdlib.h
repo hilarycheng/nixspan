@@ -1,5 +1,8 @@
 #pragma once
 #include_next <stdlib.h>
+#ifdef _GNU_SOURCE
+#include <alloca.h>
+#endif
 typedef struct { long long quot,rem; } lldiv_t;
 static inline lldiv_t lldiv(long long n,long long d)
 {

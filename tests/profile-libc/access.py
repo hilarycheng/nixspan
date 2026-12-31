@@ -20,7 +20,7 @@ def verify_changes(lab,repo,env,flags):
     path.write_bytes(b'A')
     kernel=ctypes.windll.kernel32
     kernel.CreateFileW.restype=ctypes.c_void_p
-    args=[lab/'bin/fish-pool.exe','-N','-P','-c','access-check changes']
+    args=[lab/'bin/fish.exe','-N','-P','-c','access-check changes']
     with subprocess.Popen(args,cwd=repo,env=env,creationflags=flags,
                           stdin=subprocess.PIPE,stdout=subprocess.PIPE) as child:
         timer=threading.Timer(90,child.kill)
@@ -76,7 +76,7 @@ def run(tag,round_id):
         for i in range(16):
             shutil.copyfile(lab/'bin/nxpool.exe',repo/f'tool{i}.exe')
         def check(cmd):
-            p=subprocess.run([lab/'bin/fish-pool.exe','-N','-P','-c',cmd],cwd=repo,env=env,
+            p=subprocess.run([lab/'bin/fish.exe','-N','-P','-c',cmd],cwd=repo,env=env,
                              creationflags=flags,capture_output=True,stdin=subprocess.DEVNULL,timeout=60)
             assert not p.returncode and not p.stderr,(tag,cmd,p.returncode,p.stderr[:200])
             return p.stdout

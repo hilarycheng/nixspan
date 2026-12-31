@@ -2,7 +2,9 @@
 # Each invocation gets fresh host tools, a new installation and new ZIPs.
 package_sdk()(
     runtime
-    source tools/cross/windows.sh
+    source tools/utility-shells.sh
+    fish_sdk
+    sha256sum "$out/pool/"{nxpool,nxworker}.exe > "$host/pool.sha256"
     unset NX_UTILS
     source ports/utils/build.sh
     utils
@@ -20,7 +22,11 @@ package_native()(
         zsh/5.9.2 libevent/2.1.13 tmux/3.8a sqlite/3.55.0 slang/2.3.3 newt/0.52.25 \
         groff/1.25.0 gdbm/1.26 libpipeline/1.5.8 man-db/2.13.3; do
         echo "Building $recipe"
-        bash "ports/$recipe/build.sh"
+        if [[ $recipe == bash/* ]]; then
+            NIXSPAN_SHELL_MODULES=1 bash "ports/$recipe/build.sh"
+        else
+            bash "ports/$recipe/build.sh"
+        fi
     done
     bash ports/vim/9.1.1230/native.sh
     bash ports/openssl/3.6.3/build.sh socket
@@ -29,12 +35,10 @@ package_native()(
 )
 
 package_shells()(
-    export NIXSPAN_BASH=$(cygpath -aw /usr/bin/bash.exe)
-    export NIXSPAN_FISH_VENDOR=${NIXSPAN_FISH_VENDOR:-$(cygpath -aw build/fish/offline/config.toml)}
-    python.exe -B ports/fish/4.9.3/shell.py
     bash ports/manuals/build.sh
-    source tools/package-runtime.sh
-    [[ -s $out/utility-shells/fish-pool.exe && -s $out/utility-shells/bash.exe ]]
+    source tools/utility-shells.sh
+    fish_module
+    native=$out/utility-shells shell_module bash build/bash/bash.nx.dll
 )
 
 package_console()(
@@ -63,7 +67,7 @@ package_console()(
 
 package_windows()(
     local tag=${NIXSPAN_RELEASE_TAG:?Run tools/release.py build through MINI}
-    [[ -f build/identity.json && ! -e build/pool-hashes.json ]]
+    [[ -f build/identity.json && ! -e build/runtime-hashes.json ]]
     python.exe -B tools/packages/rules.py preflight
     local prefix=build/pooltest-base-$tag release=build/releases-$tag
     local split=$release-split
@@ -85,14 +89,15 @@ package_windows()(
     local signing
     signing=$(cygpath -au "${NIXSPAN_SIGNING:?Missing MINI signing directory}")
     [[ -f $signing/repository.pem ]] || { echo 'Missing original MINI signing key' >&2; exit 1; }
-    python.exe -B tools/packages/sign.py --key-dir "$NIXSPAN_SIGNING" --config ports/pacman/7.1.0/pacman.conf
-    cp "$signing/repository.h" build/signing/
+    python.exe -B tools/packages/sign.py --key-dir "$NIXSPAN_SIGNING" --public-dir build/signing \
+        --config ports/pacman/7.1.0/pacman.conf
     # Parallelize within individual recipes. Keep compilers out of release tests.
     package_sdk
     package_native
     package_shells
-    python.exe -B tools/packages/rules.py capture
     package_console
+    sha256sum -c "$host/pool.sha256"
+    python.exe -B tools/packages/rules.py capture
     python.exe -B tools/packages/release.py "$prefix" --output "$release"
     python.exe -B tests/lifecycle/release.py "$release"
     python.exe -B tools/packages/split.py "$release" "$split"

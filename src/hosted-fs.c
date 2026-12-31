@@ -3,7 +3,6 @@
 #include <stdarg.h>
 
 #include "core/mount.h"
-HANDLE rt_root;
 NsMounts rt_mounts;
 HANDLE rt_anchors[NS_ANCHORS];
 

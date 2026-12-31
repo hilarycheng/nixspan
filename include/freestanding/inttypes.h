@@ -20,3 +20,9 @@
 #define PRIoPTR __UINTPTR_FMTo__
 #define PRIxPTR __UINTPTR_FMTx__
 #define PRIXPTR __UINTPTR_FMTX__
+#define PRIdMAX __INTMAX_FMTd__
+#define PRIiMAX __INTMAX_FMTi__
+#define PRIuMAX __UINTMAX_FMTu__
+#define PRIoMAX __UINTMAX_FMTo__
+#define PRIxMAX __UINTMAX_FMTx__
+#define PRIXMAX __UINTMAX_FMTX__

@@ -1,0 +1,34 @@
+# Isolated consumer beside an unchanged Fish tree, SDK sources and Cargo vendor directory.
+[package]
+name = "nixspan-fish"
+version = "4.9.3"
+edition = "2024"
+publish = false
+
+[lib]
+path = "link.rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+fish = { path = "../fish", default-features = false }
+fish-common = { path = "../fish/crates/common" }
+fish-widestring = { path = "../fish/crates/widestring" }
+fish-printf = { path = "../fish/crates/printf", features = ["widestring"] }
+fish-feature-flags = { path = "../fish/crates/feature-flags" }
+fish-wgetopt = { path = "../fish/crates/wgetopt" }
+libc = "=0.2.187"
+nix = { version = "=0.31.3", default-features = false }
+
+[patch.crates-io]
+libc = { path = "libc" }
+nix = { path = "nix" }
+
+[profile.release]
+debug = 0
+panic = "abort"
+opt-level = 3
+codegen-units = 8
+incremental = false
+
+[profile.release.build-override]
+opt-level = 0

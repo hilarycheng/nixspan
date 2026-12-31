@@ -1,0 +1,68 @@
+--- a/src/editable_line.rs
++++ b/src/editable_line.rs
+@@ -196,2 +196,32 @@
+         self.undo_history.edits.push(edit);
++    }
++
++    /// Retain recent undo groups across prompts, without limiting edits to a live line.
++    pub fn trim_submitted_edits(&mut self) {
++        const MAX_EDITS: usize = 64;
++        const MAX_CHARS: usize = 64 * 1024 / size_of::<char>();
++        let history = &mut self.undo_history;
++        history.edits.truncate(history.edits_applied);
++        let mut budget = MAX_CHARS;
++        let mut first = history.edits.len();
++        for edit in history.edits.iter().rev().take(MAX_EDITS) {
++            let Some(left) = budget.checked_sub(edit.old.len() + edit.replacement.len()) else {
++                break;
++            };
++            budget = left;
++            first -= 1;
++        }
++        if first == 0 {
++            return;
++        }
++        // Discard the entire group if the limit falls inside it.
++        if let Some(group) = history.edits[first - 1].group_id {
++            while history.edits.get(first).is_some_and(|e| e.group_id == Some(group)) {
++                first += 1;
++            }
++        }
++        history.edits.drain(..first);
++        history.edits.shrink_to(MAX_EDITS * 2);
++        history.edits_applied -= first;
++        history.may_coalesce = false;
+     }
+--- a/src/reader/reader.rs
++++ b/src/reader/reader.rs
+@@ -866,2 +866,3 @@
+         reader.clear(EditableLineTag::Commandline);
++        reader.command_line.trim_submitted_edits();
+         reader.update_buff_pos(EditableLineTag::Commandline, None);
+--- a/src/history/history.rs
++++ b/src/history/history.rs
+@@ -851,2 +851,16 @@
+     fn resolve_pending(&mut self) {
++        // Private history never runs the disk compactor. Keep the newest
++        // copy, but only after the command can see the previous history.
++        if self.has_pending_item
++            && let Some((last, prior)) = self.new_items.split_last()
++            && last.persist_mode == PersistenceMode::Memory
++            && let Some(i) = prior.iter().rposition(|item| {
++                item.persist_mode == PersistenceMode::Memory && item.contents == last.contents
++            })
++        {
++            self.new_items.remove(i);
++            if i < self.first_unwritten_new_item_index {
++                self.first_unwritten_new_item_index -= 1;
++            }
++        }
+         self.has_pending_item = false;
+--- a/src/env/impl/environment.rs
++++ b/src/env/impl/environment.rs
+@@ -561,2 +561,5 @@
+             let mut generations = std::mem::take(&mut self.export_array_generations);
++            // Reuse the allocation, but compare only the current scope chain.
++            // Appending stale generations invalidates every subsequent cache hit.
++            generations.clear();
+             self.enumerate_generations(|r#gen| generations.push(r#gen));

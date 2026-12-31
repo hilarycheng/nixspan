@@ -6,6 +6,14 @@ from interrupt import K
 from rules import require
 
 
+def pool_counters(state):
+    """Sample the whole idle pool and its long-lived host from one status reply."""
+    total = state['private_kib'], state['handles']
+    host = state['host_private_kib'], state['host_handles']
+    require(all(0 < part <= whole for part, whole in zip(host, total)), state)
+    return total, host
+
+
 def find_process(term, image):
     # The Zsh launcher is Bash. Sample the actual installed shell process.
     pids = (c.c_uint32 * 16384)()

@@ -8,7 +8,7 @@ import time
 from interrupt import K, Terminal, pool_status
 from leases import settled
 from offline import wait_for_pool
-from process_memory import counters, find_process
+from process_memory import counters, find_process, pool_counters
 from rules import installed_tools, require, session_growth
 
 TASKS = (
@@ -80,6 +80,35 @@ def stop(term, crash=False):
     term.stack.close()
 
 
+def edit_history(root, work):
+    # Exercise the real reader beyond the cross-prompt undo limit.
+    (work / 'nested').mkdir()
+    init = 'function fish_prompt; echo -n NXedit">"; end'
+    term = Terminal(root, work, 'fish', command=[root/'bin/fish.exe', '-N', '-P', '-i', '-C', init],
+                    ready=b'NXedit>')
+    with term.stack:
+        for _ in range(36):
+            term.run('cd nested')
+            term.run('cd ..')
+        recent = term.run('printf "recent-%s-%s-%s-end" "$history[1]" "$history[2]" "$history[3]"')
+        require(b'recent-cd ..-cd nested--end' in recent, recent)
+        exported = term.run(
+            'set -gx NX_SCOPE outer; set -l first (command printenv NX_SCOPE); '
+            'begin; set -lx NX_SCOPE inner; set -g second (command printenv NX_SCOPE); end; '
+            'cd nested; printf "scopes-%s-%s-%s-%s" $first $second '
+            '(command printenv NX_SCOPE) (path basename (command printenv PWD))')
+        require(b'scopes-outer-inner-outer-nested' in exported, exported)
+        term.run('bind U undo; bind R redo; bind X begin-undo-group '
+                 "'commandline -i \"+ \"' 'commandline -i 3' end-undo-group")
+        for command, expected in [('math 4XU1', b'41'), ('math 5 XUR9', b'44'),
+                                  ('math 17 + 26', b'43'), ('U', b'43')]:
+            result = term.run(command)
+            require(expected in result, (command, result))
+        stop(term)
+    wait_for_pool(root)
+    print('PASS private history, exported scopes, grouped undo, redo and command recall', flush=True)
+
+
 def interrupt_owner(terms, pool):
     for term in terms:
         term.send('command sleep 3; and echo ALIVE-$fish_pid')
@@ -104,6 +133,7 @@ def check(root):
     print('Verified', len(inventory), 'installed tools and modules', flush=True)
     with TemporaryDirectory(dir=root/'tmp', prefix='sessions-') as tmp, ExitStack() as stack:
         work = Path(tmp)
+        edit_history(root, work)
 
         def launch(i):
             term = start(root, work, i)
@@ -127,9 +157,10 @@ def check(root):
             time.sleep(1.25)
             state = settled(terms[1])
             require(not state['errors'] and K.WaitForSingleObject(pool, 0) == 258, state)
-            row = [counters(term.process) for term in terms] + [(state['private_kib'], state['handles'])]
+            row = [counters(term.process) for term in terms]
+            row.extend(pool_counters(state))
             samples.append(row)
-            print('Fish and pool KiB/handles', i, row, flush=True)
+            print('Fish, pool total and nxpool host KiB/handles', i, row, flush=True)
         for term in terms:
             stop(term)
     wait_for_pool(root)

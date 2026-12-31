@@ -20,7 +20,7 @@ from leases import settled
 from offline import run, wait_for_pool
 import developer_repo
 import fish_sessions
-from process_memory import counters, find_process
+from process_memory import counters, find_process, pool_counters
 import rules
 import sdk_session
 from rules import require
@@ -59,7 +59,8 @@ def interactive(root, work, repo, paths, shell, *, switching=False):
 def switch_sample(term, handle):
     pool = settled(term)
     require(not pool['errors'], pool)
-    return (*counters(handle), pool['private_kib'], pool['handles'])
+    total, host = pool_counters(pool)
+    return (*counters(handle), *total, *host)
 
 
 def measure_prompt(root, work, repo, paths, shell, *, switching=False):

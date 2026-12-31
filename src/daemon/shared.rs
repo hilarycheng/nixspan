@@ -226,19 +226,25 @@ impl Pool {
     }
     fn status(&self) -> String {
         let s = self.inner.lock().unwrap();
-        let mut usage = Worker::usage(None);
+        // Keep the aggregate for existing clients. Ready workers are replaced
+        // after a lease, so also report the long-lived host independently.
+        let host = Worker::usage(None);
+        let mut usage = host;
         for w in &s.ready {
             usage = usage
                 .zip(Worker::usage(Some(w)))
                 .map(|(a, b)| std::array::from_fn(|i| a[i].saturating_add(b[i])));
         }
         let mem = usage
-            .map(|[private, ws, handles]| {
+            .zip(host)
+            .map(|([private, ws, handles], [host_private, _, host_handles])| {
                 format!(
-                    "private_kib={} ws_kib={} handles={}",
+                    "private_kib={} ws_kib={} handles={} host_private_kib={} host_handles={}",
                     private / 1024,
                     ws / 1024,
-                    handles
+                    handles,
+                    host_private / 1024,
+                    host_handles
                 )
             })
             .unwrap_or_else(|| "usage=unavailable".to_string());

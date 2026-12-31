@@ -141,12 +141,12 @@ class Policy(unittest.TestCase):
                 developer_repo.verify(lambda _: next(invalid))
 
     def test_concurrent_fish_sessions(self):
-        samples = [[(20000, 100)] * 11 for _ in range(21)]
+        samples = [[(20000, 100)] * 12 for _ in range(21)]
         rules.session_growth(samples)
         for bad in (samples[:-1], [row[:-1] for row in samples]):
             with self.assertRaises(ValueError):
                 rules.session_growth(bad)
-        for index in range(11):
+        for index in range(12):
             for field in range(2):
                 bad = [row.copy() for row in samples]
                 for i, row in enumerate(bad):
@@ -169,7 +169,7 @@ class Policy(unittest.TestCase):
 
     def test_folder_switch_speed_and_completion(self):
         stable = [20] * 100
-        samples = [(16000, 70, 19000, 700)] * 101
+        samples = [(16000, 70, 19000, 700, 1500, 200)] * 101
         rules.folder_switch(stable, stable, samples)
         for bad in (stable[:-1], stable[:-1] + [50], stable[:80] + [23] * 20):
             with self.assertRaises(ValueError):
@@ -180,9 +180,9 @@ class Policy(unittest.TestCase):
             rules.folder_switch(stable, stable, samples[:-1])
 
     def test_folder_switch_leaks(self):
-        for column in range(4):
+        for column in range(6):
             for growth in ([i for i in range(101)], [0]*80 + [2048]*21):
-                samples = [[16000, 70, 19000, 700] for _ in range(101)]
+                samples = [[16000, 70, 19000, 700, 1500, 200] for _ in range(101)]
                 for sample, extra in zip(samples, growth):
                     sample[column] += extra
                 with self.subTest(column=column), self.assertRaises(ValueError):

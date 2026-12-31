@@ -211,11 +211,11 @@ def prompt_latency(shell, entering, leaving, keys):
 
 
 def session_growth(samples):
-    require(len(samples) == 21 and all(len(row) == 11 for row in samples),
-            'Expected ten live shells and one pool over twenty rounds')
+    labels = [f'Fish {i}' for i in range(10)] + ['pool', 'nxpool host']
+    require(len(samples) == 21 and all(len(row) == len(labels) for row in samples),
+            'Expected ten shells, pool totals and host counters over twenty rounds')
     failures = []
-    for index, series in enumerate(zip(*samples, strict=True)):
-        label = 'pool' if index == 10 else f'Fish {index}'
+    for label, series in zip(labels, zip(*samples, strict=True), strict=True):
         for kind, values in zip(('KiB', 'handles'), zip(*series, strict=True), strict=True):
             require(min(values) > 0, f'Invalid {label} {kind}')
             windows = [median(values[i:i+4]) for i in range(1, 21, 4)]
@@ -239,8 +239,9 @@ def folder_switch(entering, leaving, snapshots):
         if last > first + max(1, first * .10):
             failures.append(f'{label} slowed from {first} to {last} ms')
     columns = list(zip(*snapshots, strict=True))
-    require(len(columns) == 4, 'Incomplete shell or pool telemetry')
-    for label, values in zip(('shell KiB', 'shell handles', 'pool KiB', 'pool handles'), columns):
+    labels = ('shell KiB', 'shell handles', 'pool KiB', 'pool handles', 'host KiB', 'host handles')
+    require(len(columns) == len(labels), 'Incomplete shell or pool telemetry')
+    for label, values in zip(labels, columns):
         require(min(values) > 0, f'Invalid {label}')
         windows = [median(values[i:i+20]) for i in range(1, 101, 20)]
         tolerance = 1024 if label.endswith('KiB') else 0

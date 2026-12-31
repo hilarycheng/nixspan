@@ -18,7 +18,8 @@ def run(work, check):
            FISH_SHA256)
     fish = work / f'fish-{VERSION}'
     shutil.copytree(ROOT / 'src/rust/posix', work / 'posix')
-    for patch in ['cargo-windows.patch', 'shell-sdk.patch', 'shell-spawn.patch', 'shell-std.patch', 'prompt-time.patch']:
+    for patch in ['cargo-windows.patch', 'shell-sdk.patch', 'shell-spawn.patch', 'shell-std.patch',
+                  'prompt-time.patch', 'session-memory.patch']:
         subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1',
                         '-i', HERE / patch], cwd=fish, check=True)
     target, _, rust, env = cargo_target(work, fish)

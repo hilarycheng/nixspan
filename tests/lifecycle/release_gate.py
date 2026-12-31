@@ -1,6 +1,5 @@
 """Final Windows checks against the exact ZIP pair, including the previous installation."""
 from concurrent.futures import ThreadPoolExecutor
-import ctypes as c
 import json
 import math
 import os
@@ -16,10 +15,12 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'tools/packages')]
 from fish_input import cursor, search_path, setup, typing
 from git_gc import fixture, git
-from interrupt import K, Terminal, env_for, in_use
+from interrupt import Terminal, env_for, in_use
 from leases import settled
 from offline import run, wait_for_pool
 import developer_repo
+import fish_sessions
+from process_memory import counters, find_process
 import rules
 import sdk_session
 from rules import require
@@ -55,40 +56,10 @@ def interactive(root, work, repo, paths, shell, *, switching=False):
     measure_prompt(root, work, repo, paths, shell, switching=switching)
 
 
-def shell_handle(term):
-    # The Zsh launcher is Bash. Sample the actual installed shell process.
-    pids = (c.c_uint32 * 16384)()
-    size = c.c_uint32()
-    require(K.K32EnumProcesses(pids, c.sizeof(pids), c.byref(size)) and size.value < c.sizeof(pids),
-            'Cannot enumerate shell processes')
-    expected = term.root / 'bin' / (term.shell + '.exe')
-    K.OpenProcess.restype = c.c_void_p
-    matches = []
-    for pid in pids[:size.value // 4]:
-        handle = c.c_void_p(K.OpenProcess(0x410, False, pid))
-        if not handle.value:
-            continue
-        name = c.create_unicode_buffer(32768)
-        length = c.c_uint32(len(name))
-        if K.QueryFullProcessImageNameW(handle, 0, name, c.byref(length)) and Path(name.value) == expected:
-            term.stack.callback(K.CloseHandle, handle)
-            matches.append(handle)
-        else:
-            K.CloseHandle(handle)
-    require(len(matches) == 1, f'Expected one active {expected}, found {len(matches)}')
-    return matches[0]
-
-
 def switch_sample(term, handle):
     pool = settled(term)
     require(not pool['errors'], pool)
-    # PROCESS_MEMORY_COUNTERS_EX contains two DWORDs and nine SIZE_T fields.
-    counters = (c.c_size_t * 10)()
-    counters[0] = c.sizeof(counters)
-    handles = c.c_uint32()
-    require(K.K32GetProcessMemoryInfo(handle, counters, c.sizeof(counters))
-            and K.GetProcessHandleCount(handle, c.byref(handles)), 'Shell process unavailable')
-    return (counters[-1] // 1024, handles.value, pool['private_kib'], pool['handles'])
+    return (*counters(handle), pool['private_kib'], pool['handles'])
 
 
 def measure_prompt(root, work, repo, paths, shell, *, switching=False):
@@ -122,7 +93,7 @@ def measure_prompt(root, work, repo, paths, shell, *, switching=False):
             time.sleep(.15)  # Allow the initial ZLE switch to raw mode.
         entering, leaving, keys = [], [], []
         if switching:
-            handle = shell_handle(term)
+            handle = find_process(term, shell)
             snapshots = [switch_sample(term, handle)]
         for i in range(100 if switching else 30):
             start = time.perf_counter()
@@ -142,7 +113,8 @@ def measure_prompt(root, work, repo, paths, shell, *, switching=False):
         if switching:
             stats('switch into Git', entering, 100)
             stats('switch out of Git', leaving, 100)
-            print(shell, 'shell KiB, handles, pool KiB, handles', snapshots, flush=True)
+            print('Folder samples', shell, json.dumps(dict(entering=entering, leaving=leaving,
+                                                           samples=snapshots)), flush=True)
         else:
             background.result()
             stats('cd dirty', entering, 30)
@@ -285,7 +257,8 @@ def stress(root, shell):
         def command(text):
             return git(root, repo, text, shell)
 
-        developer_repo.populate(repo, command)
+        # Creating tens of thousands of loose objects is setup, outside all timing samples.
+        developer_repo.populate(repo, lambda text: git(root, repo, text, shell, timeout=900))
         branches = developer_repo.verify(command)
         dirty = command('status --porcelain --untracked-files=all')
         require(dirty.count(b' M file-') + dirty.startswith(b'M file-') == 2000
@@ -369,7 +342,7 @@ def check(candidate, report):
                 else:
                     run(root, 'pacman -S --noconfirm git zsh oh-my-fish')
                     installed(root, report)
-                for test in (shell_tests, maven):
+                for test in (fish_sessions.check, shell_tests, maven):
                     try:
                         test(root)
                     except Exception as error:

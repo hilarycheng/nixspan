@@ -140,6 +140,33 @@ class Policy(unittest.TestCase):
             with self.assertRaises(ValueError):
                 developer_repo.verify(lambda _: next(invalid))
 
+    def test_concurrent_fish_sessions(self):
+        samples = [[(20000, 100)] * 11 for _ in range(21)]
+        rules.session_growth(samples)
+        for bad in (samples[:-1], [row[:-1] for row in samples]):
+            with self.assertRaises(ValueError):
+                rules.session_growth(bad)
+        for index in range(11):
+            for field in range(2):
+                bad = [row.copy() for row in samples]
+                for i, row in enumerate(bad):
+                    row[index] = (20000 + i * 4, 100) if field == 0 else (20000, 100 + i)
+                with self.assertRaises(ValueError):
+                    rules.session_growth(bad)
+
+    def test_installed_tools(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            record = root / 'var/lib/pacman/local/sample-1/files'
+            record.parent.mkdir(parents=True)
+            record.write_text('%FILES%\nbin/\nbin/foo.exe\nbin/foo.nx.dll\n')
+            (root / 'bin').mkdir()
+            (root / 'bin/foo.exe').touch()
+            with self.assertRaisesRegex(ValueError, 'Missing installed tool'):
+                rules.installed_tools(root)
+            (root / 'bin/foo.nx.dll').touch()
+            self.assertEqual(rules.installed_tools(root), {'bin/foo.exe', 'bin/foo.nx.dll'})
+
     def test_folder_switch_speed_and_completion(self):
         stable = [20] * 100
         samples = [(16000, 70, 19000, 700)] * 101

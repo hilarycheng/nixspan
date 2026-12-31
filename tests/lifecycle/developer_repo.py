@@ -27,11 +27,11 @@ def history(stream):
 def populate(repo, command):
     repo.mkdir()
     command('init -q -b demo')
-    batch = repo.parent / 'history.input'
+    batch = repo / 'history.input'
     try:
         with batch.open('w', encoding='ascii', newline='\n') as stream:
             history(stream)
-        command('fast-import --quiet < ../history.input')
+        command('fast-import --quiet < history.input')
     finally:
         batch.unlink(missing_ok=True)
     command('reset --hard -q HEAD')

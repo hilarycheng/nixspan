@@ -149,7 +149,19 @@ def inspect_pair(folder, identity, previous):
     return report
 
 
+def installed_tools(root):
+    tools = set()
+    for record in (root / 'var/lib/pacman/local').glob('*/files'):
+        for name in record.read_text(encoding='utf-8').splitlines():
+            if name.startswith('bin/') and not name.endswith('/'):
+                allowed(name)
+                require((root / name).is_file(), f'Missing installed tool {name} from {record.parent.name}')
+                tools.add(name)
+    return tools
+
+
 def check_install(root, report):
+    installed_tools(root)
     require((root / 'VERSION.txt').read_text('ascii') == report['release']['version'] + '\n',
             'Installed version mismatch')
     images = report['image_sha256']
@@ -196,6 +208,21 @@ def prompt_latency(shell, entering, leaving, keys):
             failures.append(error)
     if failures:
         raise ExceptionGroup(f'{shell} latency checks failed', failures)
+
+
+def session_growth(samples):
+    require(len(samples) == 21 and all(len(row) == 11 for row in samples),
+            'Expected ten live shells and one pool over twenty rounds')
+    failures = []
+    for index, series in enumerate(zip(*samples, strict=True)):
+        label = 'pool' if index == 10 else f'Fish {index}'
+        for kind, values in zip(('KiB', 'handles'), zip(*series, strict=True), strict=True):
+            require(min(values) > 0, f'Invalid {label} {kind}')
+            windows = [median(values[i:i+4]) for i in range(1, 21, 4)]
+            tolerance = 1024 if kind == 'KiB' else 0
+            if windows[-1] > windows[0] + tolerance or all(a < b for a, b in zip(windows, windows[1:])):
+                failures.append((label, kind, windows))
+    require(not failures, failures)
 
 
 def folder_switch(entering, leaving, snapshots):

@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interrupt import env_for
 
 
-def git(root, repo, args, shell='fish', *, path_file=None):
+def git(root, repo, args, shell='fish', *, path_file=None, timeout=300):
     env = env_for(root, root / 'tmp')
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0')
     command = 'git ' + args
@@ -22,7 +22,7 @@ def git(root, repo, args, shell='fish', *, path_file=None):
         command = 'zsh -f -c ' + shlex.quote(command)
     flags = ['-N', '-P'] if launcher == 'fish' else []
     result = subprocess.run([root / 'bin' / (launcher + '.exe'), *flags, '-c', command],
-                            cwd=repo, env=env, input=b'', capture_output=True, timeout=300,
+                            cwd=repo, env=env, input=b'', capture_output=True, timeout=timeout,
                             creationflags=subprocess.CREATE_NO_WINDOW)
     assert result.returncode == 0 and not result.stderr, (
         shell, command, result.returncode, result.stdout[-400:], result.stderr[-900:])

@@ -410,6 +410,7 @@ static int addresses(void)
     v6.s6_addr[9]=1;
     CHECK(!IN6_IS_ADDR_V4MAPPED(&v6));
     CHECK(inet_pton(AF_UNSPEC,"::",&v6)==-1 && errno==EAFNOSUPPORT);
+    CHECK(errno==EPFNOSUPPORT);
     int pair[2],kind=0;
     socklen_t n=sizeof kind;
     CHECK(!socketpair(AF_UNIX,SOCK_STREAM,0,pair));

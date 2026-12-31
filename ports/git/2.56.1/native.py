@@ -9,7 +9,7 @@ import tarfile
 import tempfile
 
 sys.dont_write_bytecode = True
-from probe import CC, FALLBACKS, HERE, LIB, ROOT, run, source
+from probe import CC, FALLBACKS, LIB, ROOT, run, source
 
 ZLIB = 'zlib-1.3.1'
 DIGEST = '9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23'
@@ -45,24 +45,22 @@ def compile_unit(src, args):
 
 def native(src):
     work = src.parent
-    local = work / 'local.obj'
-    compile_unit(src, ['-O2', '-std=c17', '-U_MSC_VER', '-include', HERE / 'local.h',
-                       '-c', HERE / 'local.c', '-o', local])
     curl = ROOT / 'build/libcurl'
     ssl = ROOT / 'build/openssl'
     libs = [curl / 'libcurl.a', ssl / 'libssl.a', ssl / 'libcrypto.a']
     defines = [*FALLBACKS, 'NO_RUST', 'NO_TCLTK', 'NO_EXPAT', 'NO_PERL', 'NO_PYTHON',
-               'NO_POSIX_GOODIES', 'NO_REGEX', 'NO_FNMATCH_CASEFOLD', 'NO_NSEC', 'HAVE_STRINGS_H', 'HAVE_GETRANDOM']
+               'NO_POSIX_GOODIES', 'NO_REGEX', 'NO_FNMATCH_CASEFOLD', 'NO_NSEC',
+               'HAVE_STRINGS_H', 'HAVE_GETRANDOM', 'HAVE_DEV_TTY']
     defines.remove('NO_CURL')
-    flags = ('-O1 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 '
-             '-Wno-error=incompatible-function-pointer-types -DNO_STRUCT_ITIMERVAL '
-             f'-DHAVE_STRCHRNUL -I../{ZLIB} -include {HERE}/local.h')
+    flags = ('-O2 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 '
+             '-Wno-error=incompatible-function-pointer-types '
+             f'-DHAVE_STRCHRNUL -I../{ZLIB}')
     subprocess.run(['make', '-s', '-j4', 'git.exe', 'git-remote-http.exe', 'X=.exe',
                     f'CURL_CFLAGS=-DCURL_STATICLIB -I{curl}/include', 'CURL_LDFLAGS=' + ' '.join(map(str, libs)), f'CC={CC}', 'AR=llvm-ar',
                     'RANLIB=llvm-ranlib', 'uname_S=Nixspan', 'uname_M=x86_64',
                     'SHELL_PATH=/bin/bash', 'prefix=/usr', 'bindir=/bin', 'gitexecdir=/bin', 'sysconfdir=/etc',
                     'template_dir=/usr/share/git-core/templates', 'DEFAULT_PAGER=cat',
-                    'EXTLIBS=../zlib.lib ../local.obj', f'CFLAGS={flags}',
+                    'EXTLIBS=../zlib.lib', f'CFLAGS={flags}',
                     *[f'{key}=1' for key in defines]], cwd=src, check=True,
                    env=dict(os.environ, NIXSPAN_TOOL_MODULES='1'))
     run(src, 'make', '-C', 'templates', 'SHELL_PATH=/bin/bash')

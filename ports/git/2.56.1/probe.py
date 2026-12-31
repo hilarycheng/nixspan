@@ -17,7 +17,7 @@ SHA = 'f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f'
 BUILTINS = 'config describe diff name-rev rev-list rev-parse symbolic-ref'.split()
 OBJECTS = [f'builtin/{x}.o' for x in BUILTINS]
 FALLBACKS = '''NO_CURL NO_OPENSSL NO_GETTEXT NO_PTHREADS NO_UNIX_SOCKETS NO_ICONV
-NO_MMAP NO_PREAD NO_GETPAGESIZE NO_STRLCPY NO_STRCASESTR NO_MEMMEM NO_STRTOUMAX
+NO_GETPAGESIZE NO_STRLCPY NO_STRCASESTR NO_MEMMEM NO_STRTOUMAX
 NO_MKDTEMP NO_SETITIMER NO_SYS_SELECT_H NO_WRITEV'''.split()
 QUERIES = [
     'rev-parse --git-dir', 'config --bool bash.showDirtyState',
@@ -55,22 +55,18 @@ def source(work):
 
 def host_build(src):
     options = [*FALLBACKS, 'NO_REGEX', 'NO_RUST', 'NO_TCLTK', 'NO_EXPAT', 'NO_PERL', 'NO_PYTHON']
-    build = run(src, 'make', '-s', '-j2', 'git', 'CC=gcc',
+    build = run(src, 'make', '-s', '-j1', 'git', 'CC=gcc',
                 *[x + '=YesPlease' for x in options], 'HAVE_SYNC_FILE_RANGE=', 'HAVE_SYSINFO=',
                 'HAVE_GETDELIM=', 'HAVE_GETRANDOM=', 'LDFLAGS=-Wl,--gc-sections',
                 'CFLAGS=-O1 -ffunction-sections -fdata-sections -fno-builtin -std=gnu17', check=False)
     if build.returncode:
         raise SystemExit(build.stderr[-2000:])
-    trace = HERE / 'trace.c'
-    targets = re.findall(r'^WRAP\([^,]+,(\w+),', trace.read_text(), re.M)
-    run(src, 'gcc', '-std=gnu17', '-Wall', '-Wextra', '-Werror', '-O1', '-ffunction-sections',
-        '-fdata-sections', '-Wl,--gc-sections', *['-Wl,--wrap=' + n for n in targets],
-        trace, 'git.o', *sorted((src / 'builtin').glob('*.o')), 'common-main.o', 'libgit.a', '-lz', '-o', '../traced')
-    return targets
+    return ('abs atexit chmod flockfile freeaddrinfo fsync ftruncate64 funlockfile getaddrinfo getrandom '
+            'getrlimit64 gmtime_r link localtime_r mkstemp64 strchrnul utime').split()
 
 
 def native_scan(src):
-    flags = ['-std=gnu17', '-U_MSC_VER', '-I.', '-Icompat/regex', '-DNO_STRUCT_ITIMERVAL',
+    flags = ['-std=gnu17', '-U_MSC_VER', '-I.', '-Icompat/regex',
              '-DHAVE_CLOCK_GETTIME', *['-D' + name for name in FALLBACKS]]
     result = {}
     for obj in ['git.o', 'common-main.o', *OBJECTS]:
@@ -96,7 +92,7 @@ def symbols(src, targets):
     gaps = {s.removesuffix('64') for s in targets} - sdk
     external = sorted(imports - sdk - gaps)
     if gaps - imports - {'atexit'}:
-        raise SystemExit('Unexpected host imports. Check the wrapper list against nm -D -u git.')
+        raise SystemExit('Unexpected host imports. Check the trace list against nm -D -u git.')
     return dict(candidates=sorted(gaps), other_host_symbols=external)
 
 
@@ -134,16 +130,22 @@ def fixtures(work):
     yield 'detached-packed', sub
 
 
-def exercise(work):
+def exercise(work, src, targets):
+    # Observe the original host binary. No extra objects are linked into Git.
+    trace = work / 'calls.log'
     rows = []
     for scenario, cwd in fixtures(work):
         for query in QUERIES:
-            ref, actual = [run(cwd, executable, *query.split(), check=False)
-                           for executable in ('/usr/bin/git', work / 'traced')]
-            if actual.returncode != ref.returncode or actual.stdout != ref.stdout:
+            args = query.split()
+            ref = run(cwd, '/usr/bin/git', *args, check=False)
+            trace.unlink(missing_ok=True)
+            actual = run(cwd, 'ltrace', '-o', trace, '-e', '+'.join(targets), src / 'git', *args, check=False)
+            events = trace.read_text()
+            if (not events.rstrip().endswith(f'+++ exited (status {ref.returncode}) +++')
+                    or actual.stdout != ref.stdout):
                 raise SystemExit(f'{scenario}: {query}: {actual.stderr} != {ref.stderr}')
-            hits = re.findall(r'^NXCALL (\w+)$', actual.stderr, re.M)
-            rows.append(dict(scenario=scenario, query=query, status=actual.returncode,
+            hits = re.findall(r'^git->(\w+)\(', events, re.M)
+            rows.append(dict(scenario=scenario, query=query, status=ref.returncode,
                              host_calls=sorted({s.removesuffix('64') for s in hits})))
     return rows
 
@@ -165,7 +167,7 @@ def main():
         src = source(work)
         targets = host_build(src)
         report = dict(version='2.56.1', sha256=SHA, native=native_scan(src),
-                      symbols=symbols(src, targets), linux_checks=exercise(work))
+                      symbols=symbols(src, targets), linux_checks=exercise(work, src, targets))
         print(json.dumps(report, indent=2))
 
 

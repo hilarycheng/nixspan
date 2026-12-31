@@ -21,6 +21,8 @@ port=$root/ports/openssh/10.6p2
 export CPPFLAGS="-I$ssl/include -U_MSC_VER -fgnuc-version=4.2.1 -DHAVE_CLOCK_T"
 export ac_cv_func_malloc_0_nonnull=yes ac_cv_func_realloc_0_nonnull=yes
 export ac_cv_have_decl_readv=yes ac_cv_have_decl_writev=yes
+# The SDK maps setlinebuf to its own symbol. The TCP bridge lacks IP_TOS.
+export ac_cv_func_setlinebuf=yes
 cp "$ssl/libcrypto.a" crypto.lib
 # Reuse the SDK zlib that libarchive builds. The Windows linker resolves
 # -lz as z.lib in the current build directory.
@@ -31,11 +33,11 @@ if [[ $(uname -s) == MSYS_NT* ]]; then build=x86_64-pc-msys; fi
     --bindir=/bin --sysconfdir=/etc/ssh --with-ssl-dir="$ssl" --with-zlib="$zlib" \
     --without-pam --without-kerberos5 --without-libedit --disable-strip
 grep -qx '#define WITH_ZLIB 1' config.h
-flags="-O2 -I$port/include -include $port/config.h"
-make -s -j4 CFLAGS="$flags" CFLAGS_NOPIE="$flags" libssh.a openbsd-compat/libopenbsd-compat.a
+flags="-O2 -I$port/include -DIP_TOS_IS_BROKEN=1"
+make -s -j"${NUMBER_OF_PROCESSORS:-1}" CFLAGS="$flags" CFLAGS_NOPIE="$flags" libssh.a openbsd-compat/libopenbsd-compat.a
 cp libssh.a ssh.lib
 cp openbsd-compat/libopenbsd-compat.a openbsd-compat.lib
-NIXSPAN_TOOL_MODULES=1 make -s -j4 CFLAGS="$flags" CFLAGS_NOPIE="$flags" \
+NIXSPAN_TOOL_MODULES=1 make -s -j"${NUMBER_OF_PROCESSORS:-1}" CFLAGS="$flags" CFLAGS_NOPIE="$flags" \
     ssh.exe ssh-keygen.exe scp.exe sftp.exe ssh-agent.exe ssh-add.exe
 for cmd in ssh ssh-keygen scp sftp ssh-agent ssh-add; do
     python3 -B "$root/tools/cross/pair.py" --verify "$cmd.exe" "$cmd.nx.dll"

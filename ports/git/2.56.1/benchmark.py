@@ -4,6 +4,7 @@ import ctypes
 import json
 import os
 import re
+import shutil
 import statistics
 import subprocess
 import sys
@@ -32,16 +33,14 @@ def peak_kib(proc):
     return mem.peak // 1024
 
 
-def profile(engine, shell, repo, theme, rounds, env):
+def profile(engine, shell, repo, rounds, env):
     tool = 'git'
-    text = (theme / 'fish_prompt.fish').read_text(encoding='utf-8')
-    text = text.replace('and [ (id -u)', 'and command -q id; and [ (id -u)')
     setup = ['set -g theme_git_worktree_support yes', 'set -g theme_display_git_untracked no',
              'set -g theme_display_git_default_branch yes', 'set -g theme_ignore_ssh_awareness yes',
              'set -g theme_display_user no', 'set -g theme_display_hostname no']
-    for name in ['__bobthefish_colors', '__bobthefish_glyphs']:
-        setup.append((theme / (name + '.fish')).read_text(encoding='utf-8'))
-    setup.append(text)
+    # Load the unmodified functions from the same test fixture for both engines.
+    for name in ['__bobthefish_colors', '__bobthefish_glyphs', 'fish_prompt']:
+        setup.append('source ../theme/' + name + '.fish; or exit 69')
     setup.extend(['command -q ' + tool + '; or exit 70', 'fish_prompt', 'echo', 'echo NXREADY'])
     queries = []
     for q in QUERIES:
@@ -51,9 +50,7 @@ def profile(engine, shell, repo, theme, rounds, env):
             'true', 'fish_prompt', 'echo', 'echo NXPROMPT']
     cycles = ' '.join(map(str, range(rounds + 1)))
     program = '\n'.join([*setup, 'for cycle in ' + cycles, *body, 'end'])
-    script = repo.parent / (engine + '.fish')
-    script.write_text(program, encoding='utf-8')
-    commands = [str(shell), '-N', '-P', '../' + script.name]
+    commands = [str(shell), '-N', '-P', '-c', program]
     rows, codes, output, failures = [], [], [], []
     peak = 0
     with (repo.parent / (engine + '.stderr')).open('wb') as errors:
@@ -109,6 +106,7 @@ def main():
     repo, home = folder/'repo', folder/'home'
     repo.mkdir()
     home.mkdir()
+    shutil.copytree(args.theme, folder / 'theme')
     env = {k: v for k, v in os.environ.items() if k.upper() in
            ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC','USER')}
     env.update(HOME=str(home), PATH='/usr/bin:/bin', GIT_CONFIG_NOSYSTEM='1',
@@ -154,7 +152,7 @@ def main():
                 stats = [statistics.median(v for k,v in samples if k==j)/1000 for j in (0,1)]
                 report[engine + '-' + binary] = stats
                 print(engine, binary, stats, flush=True)
-        data = profile(engine, shell, repo, args.theme, args.rounds, e)
+        data = profile(engine, shell, repo, args.rounds, e)
         report[engine] = data
         print({k:v for k,v in data.items() if k!='rows'}, flush=True)
         (folder/'result.json').write_text(json.dumps(report, indent=2))

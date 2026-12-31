@@ -32,6 +32,7 @@ cd "$work/bash-5.3"
 for n in {001..020}; do
     patch --batch --forward --fuzz=0 -s -p0 < "$cache/bash53-$n"
 done
+patch --batch --forward --fuzz=0 -s -p0 < "$recipe/drive-root.patch"
 # Check that building never rewrites the upstream shell or Readline sources.
 sha256sum shell.c execute_cmd.c parse.y jobs.c nojobs.c lib/readline/{readline,rltty,complete,display}.c > "$work/pristine"
 

@@ -1,5 +1,6 @@
-"""Exercise libc from both packaged shells in a disposable Windows installation."""
+"""Exercise libc from packaged shells in a disposable Windows installation."""
 from contextlib import contextmanager
+import shlex
 import ctypes as c
 import msvcrt
 from pathlib import Path
@@ -41,20 +42,46 @@ def deny_writes(path):
             raise c.WinError(c.get_last_error())
 
 
-def test(root):
+@contextmanager
+def probe(root):
+    staged = []
+    try:
+        for ext in ('.exe', '.nx.dll'):
+            source = Path('build/clang/native/sdk-session' + ext)
+            target = root / 'bin' / source.name
+            with source.open('rb') as src, target.open('xb') as dest:
+                staged.append(target)
+                shutil.copyfileobj(src, dest)
+        yield
+    finally:
+        wait_for_pool(root)
+        for target in staged:
+            target.unlink()
+
+
+def shell_command(root, shell, text, status=0):
+    if shell == 'zsh':
+        shell = 'bash'
+        text = 'zsh -f -c ' + shlex.quote(text)
+    return command(root, root / 'home', shell, text, expected=status)
+
+
+def allocation(root, shell):
+    assert shell_command(root, shell, 'command sdk-session memory').strip() == b'PASS memory'
+    print('PASS', shell, '64, 128 and 256 MiB allocation and page checks', flush=True)
+
+
+def test(root, shells=('fish', 'bash')):
     sid = current_user()
-    for ext in ('.exe', '.nx.dll'):
-        source = Path('build/clang/native/sdk-session' + ext)
-        target = root / 'bin' / source.name
-        assert not target.exists()
-        shutil.copyfile(source, target)
     with project_mount(root) as folder:
         path = folder / 'input'
         path.write_bytes(b'preserved\n')
         drive = '/' + path.drive[0].lower() + path.as_posix()[2:]
-        for shell in ('fish', 'bash'):
+        for shell in shells:
+            allocation(root, shell)
+
             def run(text, status=0):
-                return command(root, root / 'home', shell, 'cd /projects && ' + text, expected=status)
+                return shell_command(root, shell, 'cd /projects && ' + text, status)
             for mode in (drive, path.as_posix()):
                 probe = f"command sdk-session {sid} '{mode}' "
                 with deny_writes(path):
@@ -73,7 +100,7 @@ def test(root):
                 assert run(probe + 'free').strip() == b'PASS SDK session'
                 assert path.read_bytes() == b'preserved\n' and not (folder / 'output').exists()
             assert run('command cat input | command cat | command wc -c').strip() == b'10'
-            statuses = 'echo $pipestatus' if shell == 'fish' else 'echo "${PIPESTATUS[@]}"'
+            statuses = 'echo "${PIPESTATUS[@]}"' if shell == 'bash' else 'echo $pipestatus'
             assert run('command yes ok | command head -c 1 > /dev/null; ' + statuses).strip() == b'141 0'
             assert run('command cat input > copy && command mv copy final && command cat final') == b'preserved\n'
             assert (folder / 'final').read_bytes() == b'preserved\n'
@@ -90,7 +117,5 @@ if __name__ == '__main__':
         root = Path(tmp).resolve()
         with ZipFile(source / 'nixspan-base-windows-x64.zip') as archive:
             archive.extractall(root)
-        try:
+        with probe(root):
             test(root)
-        finally:
-            wait_for_pool(root)

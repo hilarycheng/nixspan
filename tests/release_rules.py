@@ -1,0 +1,282 @@
+"""Run on the release controller without a VM or build cache."""
+from contextlib import chdir
+from hashlib import sha256
+from io import BytesIO
+import json
+from pathlib import Path
+import subprocess as sp
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'tools'))
+import release
+from packages import rules
+
+
+class Policy(unittest.TestCase):
+    def test_versions(self):
+        for good in ['0.9.8', '1.10.0', '0.0.0']:
+            rules.version(good)
+        for bad in ['1-12', '098', '1.2', '0.9.8-beta', 'v0.9.8', '01.2.3',
+                    '1.02.3', '1.2.03', '1.2.3+4', '1.2.3.4', '1.2.3 ', '1.2.３']:
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                rules.version(bad)
+
+    def test_monotonic(self):
+        for new in ('0.9.8', '0.10.0', '1.0.0'):
+            rules.advance('0.9.7', new)
+        for new in ('0.9.7', '0.9.6', '0.10.1', '1.0.1', '1.1.0'):
+            with self.assertRaises(ValueError):
+                rules.advance('0.9.7', new)
+
+    def test_message(self):
+        self.assertTrue(release.english('fix(pool): rebuild worker binaries\n\nCheck the new package.'))
+        for bad in ['fix: \u4fee\u5fa9', 'Update runtime\n\n\u6709\u4e2d\u6587', 'feat: corriger les erreurs', '', '1234']:
+            self.assertFalse(release.english(bad), bad)
+
+    def test_hook_and_bypass(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            def git(*args, ok=True):
+                result = sp.run(['git', '-c', 'user.name=Test', '-c', 'user.email=t@example.invalid',
+                                 '-c', 'commit.gpgsign=false', *args], capture_output=True)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+            git('init', '-q')
+            Path('tools').symlink_to(ROOT / 'tools', target_is_directory=True)
+            git('config', 'core.hooksPath', str(ROOT / '.githooks'))
+            git('commit', '--allow-empty', '-m', 'Add release checks')
+            git('commit', '--allow-empty', '-m', 'Fix staging', '-m', '\u4e2d\u6587', ok=False)
+            release.history()
+            Path('VERSION').write_text('1-12')
+            git('add', 'VERSION')
+            git('commit', '-m', 'Update version', ok=False)
+            Path('VERSION').write_text('0.9.8')
+            git('add', 'VERSION')
+            git('commit', '-m', 'Update version')
+            git('commit', '--allow-empty', '--no-verify', '-m', '\u4e2d\u6587')
+            with self.assertRaisesRegex(ValueError, 'Non-English'):
+                release.history()
+
+    def test_package_change(self):
+        def manifest(ver, digest):
+            return dict(public_key_sha256='key', packages={},
+                        base={'git': dict(VERSION=ver, SHA256SUM=digest)})
+        old = manifest('2.56.1-3', 'before')
+        rules.check_packages(old, manifest('2.56.1-4', 'after'))
+        for ver in ('2.56.1-3', '2.56.1-2', '2.55.2-4'):
+            with self.assertRaises(ValueError):
+                rules.check_packages(old, manifest(ver, 'after'))
+
+    def test_pool_replacement(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            pool = Path('build/clang/pool')
+            pool.mkdir(parents=True)
+            for name in rules.POOL:
+                (pool / Path(name).name).write_bytes(b'compiled')
+            Path('build/pool-hashes.json').write_text(json.dumps(rules.pool_hashes()))
+            rules.verify_pool()
+            (pool / 'nxpool.exe').write_bytes(b'from previous zip')
+            with self.assertRaisesRegex(ValueError, 'changed after compilation'):
+                rules.verify_pool()
+
+    def test_required_shells(self):
+        calls = []
+        rules.both_shells(calls.append)
+        self.assertEqual(calls, ['fish', 'zsh'])
+        for failing in ('fish', 'zsh'):
+            calls.clear()
+
+            def check(shell):
+                calls.append(shell)
+                if shell == failing:
+                    raise RuntimeError(shell)
+
+            with self.assertRaises(ExceptionGroup) as result:
+                rules.both_shells(check)
+            self.assertEqual(calls, ['fish', 'zsh'])
+            self.assertEqual(str(result.exception.exceptions[0]), failing)
+
+    def test_maven_coverage(self):
+        expected = {(v, shell, style) for v in ('3.9.8', '3.9.16')
+                    for shell in ('fish', 'bash', 'zsh') for style in ('windows', 'posix')}
+        expected.update((v, 'cmd', 'windows') for v in ('3.9.8', '3.9.16'))
+        self.assertCountEqual(expected, rules.maven_cases())
+
+    def test_latency(self):
+        rules.latency([49.999]*30, 30)
+        for data in ([], [1]*29, [1]*29+[50], [float('nan')]*30):
+            with self.assertRaises(ValueError):
+                rules.latency(data, 30)
+
+    def test_prompt_latency(self):
+        self.assertEqual(rules.PATH_COUNTS, (100, 300, 600))
+        for shell in ('fish', 'zsh'):
+            rules.prompt_latency(shell, [1]*30, [1]*30, [1]*180)
+            for column in range(3):
+                with self.subTest(shell=shell, column=column):
+                    samples = [[1]*30, [1]*30, [1]*180]
+                    samples[column][-1] = 50
+                    with self.assertRaises(ExceptionGroup):
+                        rules.prompt_latency(shell, *samples)
+                    samples[column].pop()
+                    with self.assertRaises(ExceptionGroup):
+                        rules.prompt_latency(shell, *samples)
+
+    def test_memory(self):
+        rules.growth([500, 501, 502], 5)
+        for data in ([500], [500, 501, 5621]):
+            with self.assertRaises(ValueError):
+                rules.growth(data, 5)
+
+    def test_exclusions(self):
+        for bad in ['build/out.exe', 'tmp/bench.exe', 'bin/abc-test.exe', 'bin/foo.obj',
+                    'tests/setup.py', 'samples/HelloWorld.java', 'src/pom.xml', 'lib/libtest.a',
+                    'bin/HelloWorld.jar', 'sample/input.txt', 'test/tmp.txt', 'data/CMakeCache.txt',
+                    'bin/../oops', 'repo/repository.pem', 'bin/id_ed25519', 'bin/x.PDB']:
+            with self.assertRaises(ValueError):
+                rules.allowed(bad)
+        rules.allowed('bin/nxpool.exe')
+        rules.allowed('usr/share/licenses/bc/COPYING.LIB')
+
+    @patch.object(release.sp, 'run')
+    def test_wrong_guest(self, run):
+        run.return_value.returncode = 0
+        run.return_value.stdout = b'wrong-host'
+        with self.assertRaisesRegex(ValueError, 'Unexpected MINI guest'):
+            release.start_mini()
+        self.assertIn('mini', run.call_args.args[0])
+
+    @patch.object(release, 'start_mini')
+    def test_abort_before_publication(self, start):
+        with TemporaryDirectory() as tmp, patch.object(release, 'DIST', Path(tmp)):
+            with patch.object(release, 'preflight', return_value=('0.9.8', Path(tmp), 'HEAD')),\
+                    patch.object(release, 'remote', side_effect=[None, None, TimeoutError(), None]) as remote:
+                with self.assertRaises(TimeoutError):
+                    release.build()
+            start.assert_called_once()
+            self.assertIn('rmdir', remote.call_args.args[0])
+            self.assertFalse((Path(tmp) / 'latest').is_symlink())
+            self.assertFalse((Path(tmp) / '0.9.8').exists())
+            self.assertFalse(list(Path(tmp).glob('.candidate-*')))
+
+
+class Archives(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.identity = dict(version='0.9.8', commit='abc', build='123', builder='MINI')
+        self.prior = dict(public_key_sha256='key', base={}, packages={})
+
+    def pair(self, pool=b'fresh', member='bin/git.exe', preinstalled=None):
+        folder = self.folder
+        payload = BytesIO()
+        with tarfile.open(fileobj=payload, mode='w:gz') as archive:
+            item = tarfile.TarInfo(member)
+            item.size = 3
+            archive.addfile(item, BytesIO(b'git'))
+        data = payload.getvalue()
+        digest = sha256(data).hexdigest()
+        hashes = {name: sha256(b'fresh').hexdigest() for name in rules.POOL}
+        hashes['bin/git.exe'] = sha256(b'git').hexdigest()
+        report = dict(self.prior, release=self.identity, runtime='0.9.8',
+                      preinstalled=['git'] if preinstalled else [], image_sha256=hashes, executables=dict.fromkeys(hashes),
+                      database_sha256=sha256(b'db').hexdigest(),
+                      packages={'git': dict(SHA256SUM=digest, FILENAME='git.pkg.tar.gz')})
+        manifest = json.dumps(report).encode()
+        (folder / 'manifest.json').write_bytes(manifest)
+        with ZipFile(folder / rules.BASE, 'w') as base:
+            base.writestr('manifest.json', manifest)
+            base.writestr('VERSION.txt', '0.9.8\n')
+            if preinstalled:
+                base.writestr('bin/git.exe', preinstalled)
+            base.writestr('bin/nxpool.exe', pool)
+            base.writestr('bin/nxworker.exe', b'fresh')
+        with ZipFile(folder / rules.REPO, 'w') as repo:
+            repo.writestr('repo/nixspan.db', b'db')
+            repo.writestr('repo/git.pkg.tar.gz', data)
+            repo.writestr('repo/proofs/' + digest + '.sig', b'proof')
+        sums = [rules.digest(folder / n) + '  ' + n for n in rules.FILES - {'SHA256SUMS'}]
+        (folder / 'SHA256SUMS').write_text('\n'.join(sums))
+
+    def verify(self):
+        return rules.inspect_pair(self.folder, self.identity, self.prior)
+
+    def installation(self):
+        self.pair()
+        report = self.verify()
+        with ZipFile(self.folder / rules.BASE) as base:
+            base.extractall(self.folder)
+        for name in rules.REQUIRED_IMAGES:
+            if name not in rules.POOL:
+                (self.folder / name).write_bytes(b'git')
+                report['image_sha256'][name] = sha256(b'git').hexdigest()
+        rules.check_install(self.folder, report)
+        return report
+
+    def test_image_and_install(self):
+        report = self.installation()
+        for name in rules.REQUIRED_IMAGES:
+            with self.subTest(name=name):
+                path = self.folder / name
+                original = path.read_bytes()
+                path.write_bytes(b'old')
+                with self.assertRaisesRegex(ValueError, 'Stale installed'):
+                    rules.check_install(self.folder, report)
+                path.write_bytes(original)
+
+    def test_missing_installed_shell(self):
+        report = self.installation()
+        for name in ('bin/fish.exe', 'bin/bash.exe', 'bin/zsh.exe', 'bin/zsh.nx.dll'):
+            with self.subTest(name=name):
+                path = self.folder / name
+                path.unlink()
+                with self.assertRaisesRegex(ValueError, 'Missing installed'):
+                    rules.check_install(self.folder, report)
+                path.write_bytes(b'git')
+
+    def test_preinstalled_package_must_match_repo(self):
+        self.pair(preinstalled=b'git')
+        self.verify()
+        self.pair(preinstalled=b'old')
+        with self.assertRaisesRegex(ValueError, 'Preinstalled image mismatch'):
+            self.verify()
+
+    def test_stale_pool_even_with_matching_zip_checksum(self):
+        self.pair(pool=b'old')
+        with self.assertRaisesRegex(ValueError, 'fresh build'):
+            self.verify()
+
+    def test_nested_test_binary(self):
+        self.pair(member='bin/git-test.exe')
+        with self.assertRaisesRegex(ValueError, 'test file'):
+            self.verify()
+
+    def test_bad_runtime_version(self):
+        self.pair()
+        manifest = self.folder / 'manifest.json'
+        manifest.write_text(manifest.read_text().replace('"runtime": "0.9.8"', '"runtime": "1-12"'))
+        sums = [rules.digest(self.folder / n) + '  ' + n for n in rules.FILES - {'SHA256SUMS'}]
+        (self.folder / 'SHA256SUMS').write_text('\n'.join(sums))
+        with self.assertRaisesRegex(ValueError, 'Runtime version'):
+            self.verify()
+
+    def test_previous_build(self):
+        self.pair()
+        self.identity['build'] = 'another'
+        with self.assertRaisesRegex(ValueError, 'build ID'):
+            self.verify()
+
+    def test_extraneous_file(self):
+        self.pair()
+        (self.folder / 'build.log').touch()
+        with self.assertRaises(ValueError):
+            self.verify()
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

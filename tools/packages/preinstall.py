@@ -11,6 +11,7 @@ from zipfile import ZipFile
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
 from release import bundle, checksum
+import rules
 sys.path.insert(0, str(HERE.parents[2] / 'tests/lifecycle'))
 from offline import run, ssh_prompt, wait_for_pool
 import cpython
@@ -61,6 +62,10 @@ def verify(root, manifest):
 
 
 def build(folder):
+    info = rules.identity()
+    rules.verify_pool()
+    rules.require(json.loads((folder / 'manifest.json').read_bytes())['release'] == info,
+                  'Only preinstall the active MINI build')
     source = folder / 'nixspan-windows-x64.zip'
     target = folder / 'nixspan-full-windows-x64.zip'
     if target.exists() or folder.parent != Path.cwd() / 'build' or not folder.name.startswith('releases'):

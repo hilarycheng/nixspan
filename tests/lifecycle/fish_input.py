@@ -46,7 +46,9 @@ def search_path(work, count, files):
     paths.append(f'/tmp/{work.name}/' + last.name)
     quoted = ' '.join("'" + p.replace("'", "\\'") + "'" for p in paths)
     (work / 'path.fish').write_bytes(f'set -gx PATH {quoted}\n'.encode())
-    print('Fish PATH entries', len(paths), 'including', len(extra), 'host entries, files', files,
+    zpaths = ' '.join("'" + p.replace("'", "'\\''") + "'" for p in paths)
+    (work / 'path.zsh').write_bytes(f'path=({zpaths})\n(( $#path == {len(paths)} ))\n'.encode())
+    print('Shell PATH entries', len(paths), 'including', len(extra), 'host entries, files', files,
           'in', len(folders) + (count > 1), 'test directories', flush=True)
 
 
@@ -132,13 +134,14 @@ def typing(term, row, column, interval):
             for y, x in POSITION.findall(data):
                 count = int(x) - column
                 if int(y) == row and len(delays) < count <= len(sent):
-                    delays.extend(round(1000 * (now - t), 1) for t in sent[len(delays):count])
+                    delays.extend(1000 * (now - t) for t in sent[len(delays):count])
         if key != ord('c'):
             time.sleep(max(0, deadline - time.perf_counter()))
     print('Fish git gc without Enter, ms per key', delays, flush=True)
-    assert len(delays) == len(sent) and max(delays) < 500, delays
+    assert len(delays) == len(sent), delays
     term.write(b'\x15')  # Ctrl+U, never execute the command.
     cursor(term, lambda data, y, x: (y, x) == (row, column))
+    return delays
 
 
 def exercise(root, work, count, files):
@@ -152,7 +155,8 @@ def exercise(root, work, count, files):
     with term.stack:
         row, column = cursor(term, lambda data, y, x: b'demo' in data and x > 1)
         for interval in (.08, .08, .04, .12):
-            typing(term, row, column, interval)
+            delays = typing(term, row, column, interval)
+            assert max(delays) < 50, delays
         assert not list((repo / '.git/objects/pack').glob('*.pack'))
         term.send('functions -q __fish_git_needs_command; echo BEFORE-TAB-$status')
         term.until(rb'BEFORE-TAB-1')

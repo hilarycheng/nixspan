@@ -279,7 +279,8 @@ Use the [cross compiler](#native-cross-compiler) above and run the matching Wind
 The [recipe](../ports/bash/5.3.20/build.sh) downloads missing files into `build/bash/upstream`.
 It checks all 21 [pinned hashes](../ports/bash/5.3.20/upstream.sha256) and applies GNU patches 001 through 020 without fuzz.
 It builds a fresh copy with upstream configure, Make, Readline, history and termcap.
-There are no Nixspan source patches. [Two object rules](../ports/bash/5.3.20/rules.mk) supply declarations and select the envp adapter.
+[One path patch](../ports/bash/5.3.20/drive-root.patch) preserves Windows drive roots during command lookup and exec.
+[Two object rules](../ports/bash/5.3.20/rules.mk) supply declarations and select the envp adapter.
 Host GCC builds the generators. The target uses the private Native SDK and only imports NTDLL.
 The recipe checks that the target linker refuses a duplicate getenv.
 The verified target probes cover /dev paths, sigsetjmp, allocating getcwd and wait status layout.

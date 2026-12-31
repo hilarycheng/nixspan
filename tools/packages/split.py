@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 HERE = Path(__file__).resolve()
 sys.path.insert(0, str(HERE.parent))
+import rules
 from refresh import extract
 from preinstall import probe_startup
 from offline import run, wait_for_pool
@@ -14,6 +15,8 @@ from release import KEY, bundle, checksum
 
 
 def split(source, target):
+    identity = rules.identity()
+    rules.verify_pool()
     if (not __debug__ or source.parent != Path.cwd() / 'build' or target.parent != source.parent
             or not all(p.name.startswith('releases-') for p in (source, target)) or target.exists()):
         raise ValueError('Use an existing and a new build/releases-* directory')
@@ -41,6 +44,8 @@ def split(source, target):
             (root / name).mkdir()
         manifest = root / 'manifest.json'
         report = json.loads(manifest.read_bytes())
+        rules.require(report['release'] == identity, 'Only split this MINI build')
+        rules.check_install(root, report)
         report['preinstalled'] = sorted([*report['base'], 'coreutils'])
         manifest.write_bytes((json.dumps(report, indent=2, sort_keys=True) + '\n').encode())
         repo = work / 'repo'

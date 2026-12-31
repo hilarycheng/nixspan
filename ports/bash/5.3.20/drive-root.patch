@@ -1,0 +1,35 @@
+--- general.c
++++ general.c
+@@ -836,12 +836,23 @@
+   return (0);
+ }
+
++/* Nixspan accepts both separators after a drive. C:foo is drive-relative. */
++static int
++drive_rooted (const char *s)
++{
++  return (((s[0] >= 'A' && s[0] <= 'Z') || (s[0] >= 'a' && s[0] <= 'z'))
++          && s[1] == ':' && (s[2] == '/' || s[2] == '\\'));
++}
++
+ /* Return 1 if STRING is an absolute program name; it is absolute if it
+    contains any slashes.  This is used to decide whether or not to look
+    up through $PATH. */
+ int
+ absolute_program (const char *string)
+ {
++  if (drive_rooted (string))
++    return (1);
++
+ #ifndef __MSYS__
+   return ((char *)mbschr (string, '/') != (char *)NULL);
+ #else
+@@ -913,7 +924,7 @@
+
+   file = (*file == '~') ? bash_tilde_expand (file, 0) : savestring (file);
+
+-  if (ABSPATH(file))
++  if (ABSPATH(file) || drive_rooted (file))
+     return (file);
+
+   ret = sh_makepath ((char *)NULL, file, (MP_DOCWD|MP_RMDOT));

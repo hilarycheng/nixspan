@@ -3,6 +3,7 @@
 #include "internal.h"
 #include <fcntl.h>
 #include "libc/stdio.h"
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -39,6 +40,18 @@ static int current_user(const char *expected)
 
 int main(int argc,char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"memory")){
+        for(size_t size=64u<<20;size<=(256u<<20);size*=2){
+            unsigned char *buffer=malloc(size);
+            CHECK(buffer);
+            volatile unsigned char *pages=buffer;
+            for(size_t i=0;i<size;i+=4096) pages[i]=42;
+            for(size_t i=0;i<size;i+=4096) CHECK(pages[i]==42);
+            free(buffer);
+        }
+        puts("PASS memory");
+        return 0;
+    }
     CHECK(argc==4 && !current_user(argv[1]));
     CHECK(getuid()!=0 && geteuid()==getuid() && getgid()!=0 && getegid()==getgid());
     CHECK(setuid(0)==-1 && errno==EPERM && seteuid(0)==-1 && errno==EPERM);

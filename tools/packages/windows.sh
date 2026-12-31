@@ -61,8 +61,9 @@ package_console()(
 )
 
 package_windows()(
-    local tag=${NIXSPAN_RELEASE_TAG:-$(date -u +%Y%m%d-%H%M%S)}
-    [[ $tag =~ ^[A-Za-z0-9_-]+$ ]]
+    local tag=${NIXSPAN_RELEASE_TAG:?Run tools/release.py build through MINI}
+    [[ -f build/identity.json && ! -e build/pool-hashes.json ]]
+    python.exe -B tools/packages/rules.py preflight
     local prefix=build/pooltest-base-$tag release=build/releases-$tag
     local split=$release-split
     [[ ! -e $prefix && ! -L $prefix && ! -e $release && ! -L $release && ! -e $split && ! -L $split ]] ||
@@ -80,25 +81,23 @@ package_windows()(
     vcbin=$(cygpath -au "${VCToolsInstallDir:?Run llvm.cmd from a VS x64 build environment}/bin/Hostx64/x64")
     [[ -x $vcbin/link.exe ]]
     export PATH="$vcbin:$PATH"
-    local init=()
-    if [[ ! -e build/signing/repository.pem ]]; then
-        [[ ! -e build/signing/repository.pub && ! -e build/signing/repository.h ]] ||
-            { echo 'Restore the original repository key on the builder.' >&2; exit 1; }
-        init+=(--initialize)
-    fi
-    python.exe -B tools/packages/sign.py --key-dir build/signing \
-        --config ports/pacman/7.1.0/pacman.conf "${init[@]}"
+    local signing
+    signing=$(cygpath -au "${NIXSPAN_SIGNING:?Missing MINI signing directory}")
+    [[ -f $signing/repository.pem ]] || { echo 'Missing original MINI signing key' >&2; exit 1; }
+    python.exe -B tools/packages/sign.py --key-dir "$NIXSPAN_SIGNING" --config ports/pacman/7.1.0/pacman.conf
+    cp "$signing/repository.h" build/signing/
     # Parallelize within individual recipes. Keep compilers out of release tests.
     package_sdk
     package_native
     package_shells
+    python.exe -B tools/packages/rules.py capture
     package_console
     python.exe -B tools/packages/release.py "$prefix" --output "$release"
     python.exe -B tests/lifecycle/release.py "$release"
     python.exe -B tools/packages/split.py "$release" "$split"
     python.exe -B tests/lifecycle/split_packages.py "$split"
     python.exe -B tests/lifecycle/sdk_session.py "$split"
-    echo "Verified base and offline repository in $split"
+    echo "Candidate only. Waiting for mandatory installation and stress checks."
 )
 
 package_windows

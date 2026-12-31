@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Validate history, run release checks on MINI and promote only verified Windows builds."""
+import argparse
+from contextlib import ExitStack
+from functools import cache
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess as sp
+import sys
+import time
+from tempfile import TemporaryDirectory
+
+sys.dont_write_bytecode = True
+from packages import rules
+from packages.rules import require
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / 'dist'
+MINI = ['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=yes',
+        '-o', 'IdentitiesOnly=yes',
+        '-i', str(Path.home() / '.ssh/mini'), '-J', 'mini', '-p', '22222', 'builder@127.0.0.1']
+
+
+def git(*args):
+    return sp.check_output(['git', '--no-replace-objects', *args])
+
+
+@cache
+def dictionary():
+    return set(Path('/usr/share/dict/american-english').read_text().lower().split())
+
+
+def english(message):
+    # The controller runs on Ubuntu. Ignore conventional commit labels and paths
+    # when looking for English prose. Always check the entire message for Unicode.
+    if re.search(r'[^\x20-\x7e\t\n\r]', message) or not message.strip():
+        return False
+    for line in message.strip().splitlines():
+        line = re.sub(r'^\w+(?:\([^)]*\))?!?:\s+', '', line)
+        line = re.sub(r'\S+[./]\S+', '', line)
+        words = re.findall('[a-z]{2,}', line.lower())
+        if words and sum(w in dictionary() for w in words) / len(words) < .4:
+            return False
+    return bool(re.search('[a-zA-Z]{2,}', message))
+
+
+def history():
+    require(git('rev-parse', '--is-shallow-repository').strip() == b'false', 'Full Git history required')
+    fields = git('log', '--no-show-signature', '-z', '--format=%H%x00%B', 'HEAD').decode().split('\0')
+    bad = [oid[:12] for oid, msg in zip(fields[:-1:2], fields[1::2], strict=True) if not english(msg)]
+    require(not bad, 'Non-English commit messages: ' + ', '.join(bad))
+
+
+def previous():
+    # 097 is the last release before the triplet policy.
+    latest = DIST / 'latest'
+    if latest.is_symlink():
+        folder = latest.resolve(strict=True)
+        require(folder.parent == DIST, 'Invalid latest link')
+        rules.version(folder.name)
+        return folder.name, folder
+    require(not latest.exists(), 'Refusing to replace an unmanaged latest directory')
+    return '0.9.7', DIST / '097'
+
+
+def preflight():
+    version = rules.current()
+    old, folder = previous()
+    rules.advance(old, version)
+    for path in DIST.iterdir():
+        if path.is_dir() and re.fullmatch(r'\d+\.\d+\.\d+', path.name):
+            require(rules.version(path.name) < rules.version(version), 'Version already used or older than dist')
+    require(not git('tag', '--list', version, 'v' + version), 'Version already tagged')
+    history()
+    require(not git('status', '--porcelain', '--untracked-files=all'), 'Commit all release inputs first')
+    require(git('config', '--get', 'core.hooksPath').strip() == b'.githooks', 'Run tools/release.py install')
+    require(os.access('.githooks/commit-msg', os.X_OK), 'Inactive commit hook')
+    rules.checksums(folder)
+    return version, folder, git('rev-parse', 'HEAD').decode().strip()
+
+
+def start_mini():
+    sp.run(['ssh', '-n', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', 'mini',
+            'cd nixspan-win && (test -s vm.pid || ./start-isolated.sh)'], check=True, timeout=30)
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        probe = sp.run([*MINI, 'hostname'], stdin=sp.DEVNULL, capture_output=True, timeout=30)
+        if probe.returncode == 0:
+            require(probe.stdout.strip().lower() == b'win', 'Unexpected MINI guest')
+            return
+        if b'Permission denied' in probe.stderr or b'Host key' in probe.stderr:
+            raise ValueError(probe.stderr.decode(errors='replace'))
+        time.sleep(3)
+    raise TimeoutError('MINI release VM did not become ready')
+
+
+def remote(command, **kwargs):
+    sp.run([*MINI, command], check=True, timeout=6 * 3600, **kwargs)
+
+
+def build():
+    import fcntl
+    DIST.mkdir(exist_ok=True)
+    with ExitStack() as stack:
+        lock = os.open(DIST, os.O_RDONLY | os.O_DIRECTORY)
+        stack.callback(os.close, lock)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        version, old, commit = preflight()
+        start_mini()
+        job = secrets.token_hex(8)
+        ident = dict(version=version, commit=commit, build=job, builder='MINI')
+        dest = 'nx-' + job
+        with TemporaryDirectory(dir=DIST, prefix='.candidate-') as tmp:
+            work = Path(tmp)
+            # Keep the deployment directory free of logs and build inputs.
+            archive = work / 'source.tar'
+            with archive.open('wb') as out:
+                sp.run(['git', 'archive', '--format=tar', commit], check=True, stdout=out)
+            output = work / 'out'
+            output.mkdir()
+            remote(f'mkdir {dest}')
+            try:
+                with archive.open('rb') as stream:
+                    remote(f'cd /d {dest} && tar.exe -xf -', stdin=stream)
+                cd = f'cd /d {dest} && set "PATH=%USERPROFILE%\\python312;%PATH%" && '
+                remote(cd + f'python.exe -B tools/packages/mini.py {commit} {job}')
+                # Previous binaries are unavailable during compilation or packaging.
+                remote(cd + 'mkdir previous')
+                for name in sorted(rules.FILES):
+                    with (old / name).open('rb') as data:
+                        remote(cd + f'python.exe -c "import sys,pathlib; pathlib.Path(\'previous/{name}\').write_bytes(sys.stdin.buffer.read())"', stdin=data)
+                remote(cd + 'python.exe -B tests/lifecycle/release_gate.py')
+                for name in sorted(rules.FILES):
+                    with (output / name).open('xb') as data:
+                        remote(cd + f'python.exe -c "import sys,pathlib; sys.stdout.buffer.write(pathlib.Path(\'verified/{name}\').read_bytes())"', stdout=data)
+            finally:
+                remote(f'rmdir /s /q {dest} && if exist {dest} exit /b 1')
+            rules.inspect_pair(output, ident, json.loads((old / 'manifest.json').read_bytes()))
+            require(preflight() == (version, old, commit), 'Inputs changed during release')
+            # Both moves are on the distribution filesystem. Keep old releases immutable.
+            output.rename(DIST / version)
+            pointer = work / 'latest'
+            pointer.symlink_to(version, target_is_directory=True)
+            pointer.replace(DIST / 'latest')
+            print('RELEASE READY', version, commit, DIST / version)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    commands.add_parser('message').add_argument('file', type=Path)
+    commands.add_parser('install', help='Enable the commit message hook in this checkout')
+    commands.add_parser('history', help='Audit every message reachable from HEAD')
+    commands.add_parser('test', help='Run the release policy tests')
+    commands.add_parser('check', help='Check local release inputs without contacting MINI')
+    commands.add_parser('build', help='Build and verify on MINI, then update dist/latest')
+    args = parser.parse_args()
+    if args.command != 'message':
+        os.chdir(ROOT)
+    if args.command == 'message':
+        msg = sp.check_output(['git', 'stripspace', '--strip-comments'], input=args.file.read_bytes())
+        require(english(msg.decode()), 'Write the commit subject and body in English')
+        if git('diff', '--cached', '--name-only', '--', 'VERSION').strip():
+            rules.version(git('show', ':VERSION').decode('ascii').removesuffix('\n'))
+    elif args.command == 'history':
+        history()
+    elif args.command == 'install':
+        existing = sp.run(['git', 'config', '--get', 'core.hooksPath'], capture_output=True, check=False)
+        require(existing.stdout.strip() in (b'', b'.githooks'), 'A different hooks path is active')
+        sp.run(['git', 'config', '--local', 'core.hooksPath', '.githooks'], check=True)
+    else:
+        sp.run([sys.executable, '-B', 'tests/release_rules.py'], check=True)
+        if args.command == 'check':
+            print(preflight())
+        elif args.command == 'build':
+            build()
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, sp.SubprocessError) as error:
+        sys.exit(f'BLOCKED: {error}')

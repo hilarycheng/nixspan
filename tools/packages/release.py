@@ -2,17 +2,19 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rules
 from audit import audit
 from build_byobu import build_byobu
-from reuse import reuse
 from store import ARCH, BASE_DIRS, EPOCH, Repository, safe_target
 
 BUILD = Path('build')
@@ -20,8 +22,9 @@ CLANG = BUILD / 'clang'
 UTILS = CLANG / 'utils'
 PORTS = CLANG / 'ports'
 BASE = Path('tools/packages/base')
-KEY = BUILD / 'signing'
-RUNTIME_VERSION = '1-12'
+KEY = Path(os.environ.get('NIXSPAN_SIGNING', BUILD / 'signing'))
+# Preserve libalpm's package revision and the existing dependency ordering.
+RUNTIME_PACKAGE = '1-12'
 # ABI compatibility is independent of the runtime package release.
 ABI = 'nixspan-sdk-abi=1'
 FISH = Path('ports/fish/4.9.3')
@@ -117,6 +120,8 @@ def build_omf(work):
         raise ValueError('Missing OMF repository list')
     port = Path('ports/oh-my-fish/043699af')
     return {**tree(omf, 'usr/share/omf'),
+            **tree(port / 'git', 'usr/share/omf/lib/git'),
+            'usr/share/omf/themes/default/functions/fish_right_prompt.fish': port / 'fish_right_prompt.fish',
             'etc/fish/omf/omf.fish': port / 'omf.fish',
             'usr/libexec/omf/awk': port / 'awk',
             'usr/libexec/omf/query.awk': port / 'query.awk'}
@@ -144,7 +149,7 @@ def defaults(prefix):
     shutil.copyfile(BASE / 'zshrc', prefix / 'home/.zshrc')
 
 
-def bootstrap(prefix, work, packages, previous=None):
+def bootstrap(prefix, work, packages):
     for name in (*BASE_DIRS, 'home/.config/fish/functions', 'home/.config/fish/completions',
                  'home/.config/omf', 'home/.cache/fish', 'home/.local/share/fish', 'var/lib/pacman/local',
                  'var/lib/pacman/sync', 'var/cache/pacman/pkg', 'var/log', 'tmp', 'repo'):
@@ -164,36 +169,29 @@ def bootstrap(prefix, work, packages, previous=None):
             shutil.copyfile(source, destination)
         register(prefix, packages.records[name], files)
 
-    install('nixspan-runtime', RUNTIME_VERSION, 'Nixspan x64 worker pool and runtime', 'MIT', {
+    install('nixspan-runtime', RUNTIME_PACKAGE, 'Nixspan x64 worker pool and runtime', 'MIT', {
         'bin/nxpool.exe': CLANG / 'pool/nxpool.exe', 'bin/nxworker.exe': CLANG / 'pool/nxworker.exe',
         'usr/share/licenses/nixspan/LICENSE': Path('LICENSE')}, provides=[ABI])
-    if previous:
-        replaced = {'bash', 'fish', 'nixspan-runtime'}
-        for name, files in reuse(previous, packages, work, replaced, prefix, abi=ABI):
-            register(prefix, packages.records[name], files)
-        if set(packages.records) != {'nixspan-runtime', 'pacman'} or (
-                ABI not in packages.records['pacman']['DEPENDS'].splitlines() or
-                (prefix / 'etc/pacman.d/repository.pub').read_bytes() != (KEY / 'repository.pub').read_bytes()):
-            raise ValueError('Incompatible bootstrap')
-    else:
-        install('pacman', '7.1.0-2', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
-            **pairs(BUILD / 'pacman', 'pacman'), 'etc/pacman.conf': Path('ports/pacman/7.1.0/pacman.conf'),
-            'etc/pacman.d/repository.pub': KEY / 'repository.pub',
-            'usr/share/licenses/pacman/COPYING': BUILD / 'pacman/COPYING',
-            'usr/share/licenses/pacman/libarchive': BUILD / 'libarchive/COPYING',
-            'usr/share/licenses/pacman/zlib': BUILD / 'libarchive/zlib-README',
-            'usr/share/licenses/pacman/libcurl': BUILD / 'libcurl/COPYING',
-            'usr/share/licenses/pacman/openssl': BUILD / 'openssl/LICENSE.txt'}, [ABI])
+    install('pacman', '7.1.0-2', 'Pacman with native libalpm 16', 'GPL-2.0-or-later', {
+        **pairs(BUILD / 'pacman', 'pacman'), 'etc/pacman.conf': Path('ports/pacman/7.1.0/pacman.conf'),
+        'etc/pacman.d/repository.pub': KEY / 'repository.pub',
+        'usr/share/licenses/pacman/COPYING': BUILD / 'pacman/COPYING',
+        'usr/share/licenses/pacman/libarchive': BUILD / 'libarchive/COPYING',
+        'usr/share/licenses/pacman/zlib': BUILD / 'libarchive/zlib-README',
+        'usr/share/licenses/pacman/libcurl': BUILD / 'libcurl/COPYING',
+        'usr/share/licenses/pacman/openssl': BUILD / 'openssl/LICENSE.txt'}, [ABI])
     extract(BUILD / 'bash/upstream/bash-5.3.tar.gz',
             '0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba',
             work / 'bash', lambda s: s == 'COPYING')
-    install('bash', '5.3.20-9', 'GNU Bash', 'GPL-3.0-or-later', {
+    install('bash', '5.3.20-10', 'GNU Bash', 'GPL-3.0-or-later', {
         'bin/bash.exe': CLANG / 'utility-shells/bash.exe', 'bin/bash-native.exe': BUILD / 'bash/bash.exe',
         'usr/share/licenses/bash/COPYING': work / 'bash/COPYING'}, [ABI])
     extract(BUILD / 'fish/fish-4.9.3.tar.xz',
             '20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c',
             work / 'fish', lambda s: s == 'COPYING' or s.startswith(('share/functions/', 'share/completions/')))
-    install('fish', '4.9.3-9', 'Fish shell', 'GPL-2.0-only', {
+    subprocess.run(['patch', '--batch', '--forward', '--fuzz=0', '-p1'], cwd=work / 'fish',
+                   input=(FISH / 'prompt-pwd.patch').read_bytes(), check=True)
+    install('fish', '4.9.3-10', 'Fish shell', 'GPL-2.0-only', {
         'bin/fish.exe': CLANG / 'utility-shells/fish-pool.exe',
         'usr/share/licenses/fish/COPYING': work / 'fish/COPYING',
         'etc/fish/nixspan.fish': BASE / 'nixspan.fish', 'etc/fish/precreate.fish': FISH / 'precreate.fish',
@@ -417,7 +415,7 @@ def finish_catalogue(repo, work, include_downloads):
         'usr/share/licenses/tmux/libevent': BUILD / 'libevent/LICENSE',
         'usr/share/licenses/tmux/ncurses': BUILD / 'ncurses/COPYING',
         'usr/share/licenses/tmux/musl': BUILD / 'libm/COPYRIGHT'}, [ABI, 'bash', 'coreutils'])
-    repo.add('oh-my-fish', '1.043699af-3', 'Oh My Fish with default and bobthefish themes', 'MIT',
+    repo.add('oh-my-fish', '1.043699af-4', 'Oh My Fish with default and bobthefish themes', 'MIT',
              build_omf(work), [ABI, 'fish>=4.9.3-7', 'bash', 'git', 'grep', 'sed',
                                'coreutils', 'findutils', 'awk', 'gawk'], ['omf'])
     roff = BUILD / 'groff/stage'
@@ -478,51 +476,33 @@ def bundle(root, archive, folder):
     print(archive, checksum(archive), flush=True)
 
 
-# These tools can be carried forward together after clearing the build tree.
-# Match the authenticated database records before using the installed versions.
-REUSABLE_TOOLS = {'byobu': '7.25-2', 'coreutils': '9.7-5',
-                  'ca-certificates': '20261203-2', 'python': '3.14.11-2', 'neovim': '0.12.7-2'}
-
-
-def assemble(prefix, trial, output, previous=None, keep_tools=False):
-    if keep_tools and not previous:
-        raise ValueError('--keep-tools requires --reuse')
-    if previous and (previous.parent != BUILD or not previous.name.startswith('releases-')
-                     or previous.resolve() != previous.absolute() or trial):
-        raise ValueError('Use a trusted release directly under build')
+def assemble(prefix, trial, output):
+    if not trial:
+        identity = rules.identity()
+        rules.verify_pool()
     if prefix.parent != BUILD or prefix.exists() or not prefix.name.startswith('pooltest-'):
         raise ValueError('Use a new pooltest- subdirectory of build')
     prefix.mkdir()
     with TemporaryDirectory(dir=BUILD) as scratch:
         work = Path(scratch)
         base = Repository(work / 'bootstrap', KEY)
-        bootstrap(prefix, work, base, previous)
+        bootstrap(prefix, work, base)
         print('PASS bootstrap', sorted(base.records), flush=True)
         repo = Repository(prefix / 'repo', KEY)
-        if previous:
-            replaced = {'nixspan-tools', 'groff', 'man-db', 'nixspan-man-pages', 'oh-my-fish',
-                        'git', 'zsh', 'openssh', 'rsync', 'tmux', 'vi', 'python-installer'}
-            if not keep_tools:
-                replaced.update(REUSABLE_TOOLS)
-            for name, _ in reuse(previous, repo, work, replaced, abi=ABI):
-                if ABI not in repo.records[name]['DEPENDS'].splitlines():
-                    raise ValueError('Incompatible runtime dependency for ' + name)
-            if keep_tools:
-                for name, version in REUSABLE_TOOLS.items():
-                    if repo.records.get(name, {}).get('VERSION') != version:
-                        raise ValueError('Missing or incompatible signed package ' + name)
-                db = finish_catalogue(repo, work, True)
-            else:
-                db = complete(repo, work, True)
-        else:
-            db = catalogue(repo, work, not trial)
+        db = catalogue(repo, work, not trial)
         if set(repo.owners) & set(base.owners):
             raise ValueError('Package conflicts with the base')
         images = audit(base, repo)
-        report = dict(architecture=ARCH, runtime='nixspan-runtime=' + RUNTIME_VERSION, sdk_abi=ABI,
+        report = dict(architecture=ARCH, runtime=rules.current(), sdk_abi=ABI,
                       base=base.records, packages=repo.records,
                       executables=images, database_sha256=checksum(db),
                       public_key_sha256=checksum(KEY / 'repository.pub'))
+        if not trial:
+            rules.verify_pool()
+            report['release'] = identity
+            report['image_sha256'] = {k: checksum(v) for store in (base, repo)
+                                      for k, v in store.images.items()}
+            (prefix / 'VERSION.txt').write_bytes((identity['version'] + '\n').encode('ascii'))
         (prefix / 'manifest.json').write_bytes((json.dumps(report, indent=2, sort_keys=True) + '\n').encode())
         shutil.copyfile(db, prefix / 'var/lib/pacman/sync/nixspan.db')
         print('PASS repository', len(repo.records), 'packages', len(repo.owners), 'files', flush=True)
@@ -543,8 +523,5 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=Path, default=BUILD / 'releases')
     parser.add_argument('--trial', action='store_true',
                         help='Build a test tree without the optional wget and curl clients')
-    parser.add_argument('--reuse', type=Path, help='Reuse unchanged, signed packages from a previous release')
-    parser.add_argument('--keep-tools', action='store_true',
-                        help='Reuse matching signed tool versions without their build caches')
     args = parser.parse_args()
-    assemble(args.prefix, args.trial, args.output, args.reuse, args.keep_tools)
+    assemble(args.prefix, args.trial, args.output)

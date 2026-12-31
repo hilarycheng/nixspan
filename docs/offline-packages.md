@@ -342,30 +342,17 @@ Supply the matching vendored Cargo sources for Fish in `build/fish/offline/confi
 Use `NIXSPAN_FISH_VENDOR` to select another vendor configuration.
 The package build runs Cargo offline. It does not fetch missing crates.
 
-```cmd
-set NIXSPAN_RELEASE_TAG=local01
-llvm.cmd packages
+Run the [release controller](../tools/release.py) from a clean Linux checkout.
+It builds from a committed snapshot on MINI and verifies the downloads before updating the local release directory.
+
+```sh
+python3 -B tools/release.py install
+python3 -B tools/release.py check
+python3 -B tools/release.py build
 ```
 
-This command builds the packages and tests both the combined installation and the split ZIPs.
-The tag selects `build/pooltest-base-local01` for staging and `build/releases-local01` for the combined builder release.
-Distribute the two ZIPs in `build/releases-local01-split`.
-Choose a fresh tag each time or omit it for a UTC timestamp.
-Recipes use the Windows processor count for supported parallel builds.
-
-The first run creates the repository signing key before compiling pacman.
-Keep `build/signing/repository.pem` on the builder and back it up privately.
-Reuse the original key when publishing packages for an existing base.
-
-To assemble and retest existing build outputs, use fresh output directories.
-
-```cmd
-python -B tools/packages/release.py build/pooltest-package --output build/releases
-python -B tests/lifecycle/release.py build/releases
-```
-
-The second command validates the checksums and extracts the actual ZIP into a disposable path containing spaces.
-It installs the catalogue through pacman and exercises Fish and Bash without host utilities on PATH.
+Keep the original signing key on MINI.
+The controller tests both a clean installation and an upgrade using the previous release.
 The suite also checks interactive Ctrl+C, package ownership, client loopback transfers and shell cleanup.
 The Windows builder's Python needs Paramiko for the SSH test peer. Neither ZIP includes that dependency.
 Both the Base installation test and the relocated Full test use temporary keys on loopback.
@@ -377,16 +364,6 @@ The combined archive remains the builder input for the following exports.
 
 ## Separate base and repository
 
-Use a verified combined release and a fresh output directory under `build`.
-The builder checks the public key against the trusted release key. Splitting requires no new signatures.
-Existing package binaries, archives, repository database and signatures stay unchanged.
-
-```cmd
-python -B tools/packages/split.py build/releases-combined-096 build/releases-096
-python -B tests/lifecycle/split_packages.py build/releases-096
-python -B tests/lifecycle/sdk_session.py build/releases-096
-```
-
 The builder probes Fish startup before installing the signed coreutils package through pacman.
 Only the startup probe retries a daemon connection failure. The builder never retries a package transaction.
 It keeps the populated sync database and its proof in the base so both shells can list packages immediately.
@@ -395,35 +372,9 @@ The test requires host Python with Paramiko and temporary loopback connections.
 It checks the first `pacman -Sl` in `fish.cmd` against every package name and version before any sync.
 It also checks standalone queries, missing proofs, selective installation, later sync, dependency checks and removal.
 It runs Git over SSH in both shells after removing an unrelated tool, then restores the five preinstalled packages.
-Copy both ZIPs, `manifest.json` and `SHA256SUMS` into the local `dist` release folder after verification.
-Use the combined release as the input for subsequent builder operations such as `--reuse`.
+Use the matching ZIPs and checksums from `dist/latest` after the controller reports success.
 
-## Optional preinstalled archive
-
-After the release tests pass, run this command once on the Windows builder.
-
-```cmd
-python -B tools/packages/preinstall.py build/releases
-```
-
-The helper installs the signed offline catalogue using pacman and restores the original home, cache, logs and temporary directory.
-It extracts the resulting archive elsewhere and checks package versions, executable names, pacman, Git, tmux and Fish prompts.
-Only the shell startup probe retries if the daemon is unavailable. Package transactions run once.
-The helper adds the full archive to SHA256SUMS after testing both SSH prompt detection paths.
-Users can extract `nixspan-full-windows-x64.zip` alone and open `fish.cmd` or `bash.cmd`.
-
-## Refresh the defaults of an existing release
-
-Use a trusted builder directory, never a user's live installation.
-For a launcher or default profile change, reuse the original signed packages without rebuilding executables.
-
-```cmd
-python -B tools/packages/refresh.py build/releases-073 build/releases-074
-```
-
-The output directory must be new. The helper validates the source archives and seeds the default profile.
-It installs the catalogue via pacman, repacks the full ZIP and checks it after relocation.
-It leaves the original release, signing key, package versions and user profiles untouched.
+## Windows OpenSSH
 
 To enter Fish directly over Windows OpenSSH, extract the full ZIP under the current Windows user profile.
 Request a terminal on the client and adjust the folder to match the extracted version.
@@ -499,8 +450,8 @@ env/bin/python -c 'import sys; print(sys.prefix)'
 ```
 
 The interpreter supports statically linked modules. Windows PYD and Linux SO files cannot load.
-Use copies for virtual environments. The 32 MiB worker limit can prevent ensurepip and pip from importing their dependencies.
-Pip installation and Python threads remain unsupported. The session pool keeps its existing memory budget.
+Use copies for virtual environments.
+Pip installation and Python threads remain unsupported.
 A Python job can contain up to 16 processes.
 Subprocess cancellation uses handles retained for the original child. It does not reopen caller-supplied process IDs.
 The build uses the matching Windows host interpreter for generators and source-checked bytecode.
@@ -532,36 +483,13 @@ The builder verifies the pinned SHA-256 values and excludes the Windows launcher
 Run `python -B tests/lifecycle/wheels.py build/pooltest-example` in a disposable full installation.
 These tests stage a private project mount, restore its original fstab and check for leftover files.
 
-## Reuse packages from a previous builder release
+## Offline build inputs
 
-Use this only for a compatible SDK with unchanged dependency packages.
-Build the SDK, runtime, shells, coreutils, Python and editor first.
-Rebuild Git and Zsh against the current SDK. Both link it statically, even with `--keep-tools`.
-The builder needs the same private signing key and pinned certificate bundle.
-The signed database, archive proofs, SHA-256 digests, architecture, runtime dependency and Native pairs are checked again.
-The runtime provides `nixspan-sdk-abi=1`. Packages requiring newer behavior also specify a minimum runtime version.
-When upgrading from runtime 1-4, the builder verifies the existing archives before migrating their dependency metadata.
-It increments each affected package release and signs the new archive. Other compatible archives retain their original signatures.
-Use a new prefix. Never merge the two repositories.
-
-```cmd
-python -B tools/packages/release.py build/pooltest-base-076 --output build/releases-076 --reuse build/releases-075
-python -B tools/packages/preinstall.py build/releases-076
-```
-
-After clearing build caches, add `--keep-tools` to `--reuse` only for a compatible signed builder release.
-The builder checks exact versions for coreutils, Byobu, Python, Neovim and ca-certificates.
-It takes the base launchers from current build outputs.
 Rebuild OpenSSH, rsync, tmux, terminal Vim, groff and man-db before packaging the manuals and Oh My Fish.
 The terminal Vim recipe is `ports/vim/9.1.1230/native.sh`. Build ncurses and libm first.
 OpenSSH needs both OpenSSL and the SDK zlib from the libarchive build.
 Keep the OMF and default theme archives from [the pinned inputs](../ports/fish/4.9.3/interop.py) under `build/interop`.
 Keep the matching `build/win-tools-src/bobthefish.tar.gz`. The builder verifies all three SHA-256 hashes.
-Keep both original ZIPs for bootstrap packages and the base. Keep the signing key on the Windows builder.
-
-The preinstallation check installs, queries and removes Python and Neovim before installing the complete catalogue.
-It runs the interpreter and editor checks again in the relocated full installation.
-
 ## Session startup and foreground cancellation
 
 Release 097 includes Fish 4.9.3-9, Git 2.56.1-3 and Zsh 5.9.2-3.

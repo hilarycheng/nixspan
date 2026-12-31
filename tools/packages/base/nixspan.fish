@@ -20,4 +20,7 @@ if status is-interactive; and test -f /usr/share/omf/init.fish
     set -g fish_function_path $fish_function_path[1] /etc/fish/omf \
         $omf_functions/{compat,core,index,packages,themes,bundle,util,repo,cli,search} \
         $fish_function_path[2..-1]
+    # Resolve cd and the default prompt helpers after user overrides.
+    # Leave repository discovery and dirty checks until the prompt is drawn.
+    functions -q cd git_is_repo git_branch_name git_is_touched
 end

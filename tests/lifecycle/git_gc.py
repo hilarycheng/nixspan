@@ -10,10 +10,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interrupt import env_for
 
 
-def git(root, repo, args, shell='fish'):
+def git(root, repo, args, shell='fish', *, path_file=None):
     env = env_for(root, root / 'tmp')
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL='/dev/null', GIT_TERMINAL_PROMPT='0')
     command = 'git ' + args
+    if path_file is not None:
+        assert shell in ('fish', 'zsh') and Path(path_file).name == path_file
+        command = f'source /tmp/{path_file}/path.{shell} && ' + command
     launcher = 'bash' if shell == 'zsh' else shell
     if shell == 'zsh':
         command = 'zsh -f -c ' + shlex.quote(command)
@@ -26,13 +29,13 @@ def git(root, repo, args, shell='fish'):
     return result.stdout.strip()
 
 
-def fixture(root, repo, files=424):
+def fixture(root, repo, files=424, shell='fish'):
     repo.mkdir()
     for i in range(files):
         (repo / f'file-{i}').write_bytes(f'fixture {i}\n'.encode())
-    git(root, repo, 'init -q -b demo')
-    git(root, repo, 'add .')
-    git(root, repo, '-c user.name=Tester -c user.email=test@example.invalid commit -qm fixture')
+    git(root, repo, 'init -q -b demo', shell)
+    git(root, repo, 'add .', shell)
+    git(root, repo, '-c user.name=Tester -c user.email=test@example.invalid commit -qm fixture', shell)
 
 
 def collect(root, repo, files):

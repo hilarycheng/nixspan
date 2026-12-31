@@ -77,7 +77,7 @@ def ssh_prompt(root):
 
 def smoke(root):
     base = run(root, 'pacman -Q', b'pacman 7.1.0-2')
-    assert all(item in base.splitlines() for item in (b'bash 5.3.20-9', b'fish 4.9.3-9', b'nixspan-runtime 1-12'))
+    assert all(item in base.splitlines() for item in (b'bash 5.3.20-10', b'fish 4.9.3-10', b'nixspan-runtime 1-12'))
     run(root, 'pacman -Qo /bin/pacman.exe', b'owned by pacman')
     run(root, 'pacman -Sl', b'nixspan coreutils 9.7-5')
     assert not (root / 'bin/ls.exe').exists()
@@ -159,7 +159,7 @@ def smoke(root):
     run(root, 'pacman -R --noconfirm byobu', b'removing byobu')
     assert not (root / 'bin/byobu').exists() and not (root / 'usr/libexec/byobu/byobu').exists()
     run(root, 'pacman -S --noconfirm oh-my-fish', b'installing oh-my-fish')
-    run(root, 'pacman -Qo /usr/libexec/omf/query.awk', b'owned by oh-my-fish 1.043699af-3')
+    run(root, 'pacman -Qo /usr/libexec/omf/query.awk', b'owned by oh-my-fish 1.043699af-4')
     run(root, 'omf list', b'bobthefish', interactive=True)
     with tempfile.TemporaryDirectory(dir=root / 'home/.config/omf') as folder:
         marker = Path(folder) / 'personal'

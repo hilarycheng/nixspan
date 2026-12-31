@@ -1,0 +1,18 @@
+--- a/share/functions/prompt_pwd.fish
++++ b/share/functions/prompt_pwd.fish
+@@ -2,2 +2,15 @@
+ function prompt_pwd --description 'short CWD for the prompt'
++    # Both the default prompt and the terminal title request this format.
++    # Keep custom paths, lengths and help on the regular argument parser.
++    if not set -q argv[1]; and not set -q fish_prompt_pwd_dir_length; and not set -q fish_prompt_pwd_full_dirs
++        or begin
++            test (count $argv) = 4; and test "$argv[1]" = -d; and test "$argv[2]" = 1
++            and test "$argv[3]" = -D; and test "$argv[4]" = 1
++        end
++        set -l home (string escape --style=regex -- ~)
++        set -l display (string replace -r -- "^$home(\$|/)" '~$1' "$PWD")
++        set display (string replace -ra '[[:cntrl:]]' '' -- "$display")
++        string join / -- (string replace -ar -- '(\.?[^/])[^/]*/' '$1/' "$display")
++        return
++    end
+     set -l options h/help d/dir-length= D/full-length-dirs=

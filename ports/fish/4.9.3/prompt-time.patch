@@ -1,0 +1,26 @@
+--- a/src/builtins/status.rs
++++ b/src/builtins/status.rs
+@@ -62,2 +62,3 @@
+     (BuildInfo, "build-info", "buildinfo"),
++    (LocalTime, "local-time"),
+     (CurrentCommand, "current-command"),
+@@ -690,2 +691,19 @@
+                 }
++                LocalTime => {
++                    // The default right prompt needs local time on every repaint.
++                    use std::time::{SystemTime, UNIX_EPOCH};
++                    let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
++                        return Err(STATUS_CMD_ERROR);
++                    };
++                    let seconds = now.as_secs() as libc::time_t;
++                    let mut tm = std::mem::MaybeUninit::uninit();
++                    // SAFETY: localtime_r initializes tm on success and retains no pointers.
++                    if unsafe { libc::localtime_r(&seconds, tm.as_mut_ptr()) }.is_null() {
++                        return Err(STATUS_CMD_ERROR);
++                    }
++                    let tm = unsafe { tm.assume_init() };
++                    streams.out.appendln(&str2wcstring(&format!(
++                        "{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec
++                    )));
++                }
+                 CurrentCommand => {

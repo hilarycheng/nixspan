@@ -114,13 +114,14 @@ prepare:
         }
         return -1;
     }
-    /* env and the installed interpreter need the shell descriptor map
+    /* env and the installed interpreters need the shell descriptor map
        for nested exec, including the console broker for wget and curl.
        Match installed commands only, never a local file with that leaf. */
     const char *cmd=!strncmp(name,"/usr/bin/",9)?name+4:name;
     if(rt_shell_image && rt_mounts.count &&
        (!strcmp(cmd,"/bin/env") || !strcmp(cmd,"/bin/env.exe") ||
         !strcmp(cmd,"/bin/sh") || !strcmp(cmd,"/bin/sh.exe") ||
+        !strcmp(cmd,"/bin/zsh") || !strcmp(cmd,"/bin/zsh.exe") ||
         !strcmp(cmd,"/bin/bash") || !strcmp(cmd,"/bin/bash.exe"))) same=1;
     if(rt_endpoint.server && !same && !client_command(name) &&
        (!strncmp(name,"/bin/",5) || !strncmp(name,"/usr/bin/",9))){

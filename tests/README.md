@@ -461,8 +461,13 @@ Copy these build artifacts to the same paths in the Windows VM.
 - `build/rust-abi/x86_64-pc-windows-msvc/probe.lib`
 - `build/rust-abi/x86_64-pc-windows-msvc/libcompiler_builtins.rlib`
 
-Run `llvm.cmd rust-abi` there. The Native launcher runs each probe in a temporary directory.
+Run `llvm.cmd rust-abi` there with the POSIX SDK build prerequisites.
+The command rebuilds the SDK, runs its C tests and checks the Rust declarations against the exported symbols.
+The Native launcher runs each probe in a temporary directory.
 Both probes use core and alloc. They test the SDK independently of Fish and Rust std.
+The POSIX tests cover directory traversal, vectored I/O, signals, synchronization, TLS and connected stream sockets.
+The SDK provides synchronization primitives without Native pthread creation. Socket tests use numeric addresses and local stream pairs.
+The datagram check expects `ENOTSUP`.
 
 For a separate compile diagnostic, run `bash tests/rust-abi/cargo.sh std`.
 This command maps Rust 1.97.1's libc dependency to the local bindings for this experiment only.

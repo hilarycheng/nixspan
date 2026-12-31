@@ -31,6 +31,8 @@ macro_rules! check {
     };
 }
 
+mod posix;
+
 // Force real code generation for stack probing and compiler arithmetic
 // intrinsics. Constant folding would otherwise hide missing linker inputs.
 #[inline(never)]
@@ -116,6 +118,7 @@ pub extern "C" fn main(argc: c_int, _: *const *const c_char) -> c_int {
         b"PASS C layout, long, sysconf, errno and clock\n"
     ));
     check!(native::cwd().is_some());
+    check!(posix::test() == 0);
 
     // SAFETY: the launcher creates an isolated working directory. All buffers
     // remain live for their synchronous SDK calls. No borrowed descriptor escapes.
@@ -163,7 +166,11 @@ pub extern "C" fn main(argc: c_int, _: *const *const c_char) -> c_int {
             _exit(native::exec(&args));
         }
         let mut status = 0;
-        check!(waitpid(pid, &raw mut status, 0) == pid && status == 37 << 8);
+        check!(
+            waitpid(pid, &raw mut status, 0) == pid
+                && WIFEXITED(status)
+                && WEXITSTATUS(status) == 37
+        );
     }
     check!(native::output(b"PASS fork, execvp and waitpid\n"));
     0

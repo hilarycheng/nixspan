@@ -9,56 +9,69 @@ import sys
 
 if __package__:
     from . import upstream
-    from .rules import current, fish_inputs, require, verify_source
+    from .rules import current, digest, fish_inputs, maven_cases, require, verify_source
 else:
     # Embedded Windows Python can omit the script directory from sys.path.
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from rules import current, fish_inputs, require, verify_source
+    from rules import current, digest, fish_inputs, maven_cases, require, verify_source
     import upstream
 
 
-ARCHIVES = ('fish/fish-4.9.3.tar.xz', 'git/git-2.56.1.tar.xz', 'git/zlib-1.3.1.tar.gz',
-            'interop/omf.tar.gz', 'interop/theme.tar.gz',
-            'openssl/openssl-3.6.3.tar.gz', 'openssh/openssh-10.6p2.tar.gz',
-            'clients/busybox-w32-FRP-6354-g5f09fb446.tgz', 'libcurl/curl-8.24.0.tar.xz',
-            'bash/upstream/bash-5.3.tar.gz', *(f'bash/upstream/bash53-{i:03d}' for i in range(1, 21)))
+LLVM_TOOLS = ('clang', 'lld-link', 'llvm-ar', 'llvm-lib', 'llvm-nm')
 
 
-def check_cache(cache):
-    manifest = Path(__file__).with_name('cache-inputs.txt')
-    for name in (*ARCHIVES, *manifest.read_text().splitlines(), 'llvm-host/clang64/bin/clang.exe'):
+def cache_manifest():
+    entries = {}
+    for line in Path(__file__).with_name('cache-inputs.txt').read_text(encoding='utf-8').splitlines():
+        sha, name = line.split('  ', 1)
+        require(re.fullmatch('[0-9a-f]{64}', sha) and name not in entries and
+                name.split('/')[0] in ('upstream', 'win-tools-src', 'bash', 'git', 'fish', 'interop',
+                                       'clients', 'libcurl', 'openssh', 'openssl') and
+                not set(name.split('/')) & {'', '.', '..'} and not re.search(r'[:\\]', name),
+                f'Invalid cache entry: {name}')
+        entries[name] = sha
+    require(entries, 'Empty MINI cache manifest')
+    return entries
+
+
+def check_cache(cache, entries):
+    problems = []
+    for name, expected in entries.items():
         path = cache / name
-        valid = path.is_dir() and any(path.iterdir()) if name.endswith('/') else path.is_file() and path.stat().st_size
-        require(valid and path.resolve() == path.absolute(), f'Missing, empty or redirected cache input: {name}')
+        if not path.is_file() or path.resolve() != path.absolute():
+            problems.append(f'missing or redirected: {name}')
+        elif digest(path) != expected:
+            problems.append(f'SHA-256 mismatch: {name}')
+    if problems:
+        raise ValueError(f'{len(problems)} cache input errors: ' + ', '.join(problems[:3]))
+    for tool in LLVM_TOOLS:
+        exe = cache / 'llvm-host/clang64/bin' / (tool + '.exe')
+        require(exe.is_file() and exe.stat().st_size, f'Missing LLVM tool: {tool}')
 
 
-def copy_inputs(cache, build):
-    # Packages and previous outputs can share the cache parent. Only import
-    # the dedicated toolchains, dependency caches and named source archives.
-    def exclude(folder, names):
-        folder = Path(folder)
+def check_java():
+    jdk = Path(os.environ.get('JAVA_HOME') or Path.home() / 'Program Files/Java/jdk-21')
+    for name in ('java.exe', 'javac.exe'):
+        require((jdk / 'bin' / name).is_file(), f'Missing JDK input: {name}')
+    for version in sorted({case[0] for case in maven_cases()}):
+        for command in ('mvn', 'mvn.cmd'):
+            name = f'apache-maven-{version}/bin/{command}'
+            require((Path.home() / name).is_file(), f'Missing Maven input: {name}')
+
+
+def copy_inputs(cache, build, entries):
+    # Keep the preinstalled toolchain separate from the locked download cache.
+    def reject_links(folder, names):
         for name in names:
-            path = folder / name
+            path = Path(folder) / name
             require(not path.is_symlink() and not getattr(path, 'is_junction', lambda: False)(),
                     f'Redirected cache input {path}')
-        if folder not in (cache / 'upstream', cache / 'win-tools-src'):
-            return []
-        extras = {'stb_sprintf.h', 'cacert-2026-12-03.pem'} if folder.name == 'upstream' else {
-            'hashes', 'fd-crates', 'fzf-mods', 'neovim', 'rg-crates', 'sphinx', 'win32yank-crates'}
-        retired = {
-            'python-3.14.11-embed-amd64.zip', 'python3.14_3.14.11.orig.tar.xz',
-            'installer-1.1.0.tar.gz', 'packaging-26.4-py3-none-any.whl', 'byobu_7.25.orig.tar.gz',
-            'sqlite3_3.55.0.orig.tar.xz', 'slang2_2.3.3.orig.tar.xz', 'newt_0.52.25.orig.tar.xz',
-        }
-        return [name for name in names if name in retired or name not in extras and
-                (not (folder / name).is_file() or not name.endswith(
-                    ('.tar.gz', '.tar.bz2', '.tar.xz', '.tar.zst', '.tgz', '.zip', '.whl')))]
+        return []
 
-    for name in ('llvm-host', 'win-tools-src', 'upstream'):
-        source = cache / name
-        require(source.is_dir() and source.resolve() == source.absolute(), f'Missing or redirected cache {name}')
-        shutil.copytree(source, build / name, ignore=exclude)
-    for name in ARCHIVES:
+    source = cache / 'llvm-host'
+    require(source.is_dir() and source.resolve() == source.absolute(), 'Missing or redirected LLVM cache')
+    shutil.copytree(source, build / 'llvm-host', ignore=reject_links)
+    for name in entries:
         source = cache / name
         require(source.is_file() and source.resolve() == source.absolute(), f'Missing or redirected input {name}')
         target = build / name
@@ -85,8 +98,10 @@ def main(commit, job, source_hash):
     patches = upstream.tree(Path('.'), approved)
     # Copy only the builder's offline inputs. Never clone a previous build tree.
     cache = Path(os.environ.get('NIXSPAN_INPUTS', Path.home() / 'src/nxutils26/build')).resolve(strict=True)
-    check_cache(cache)
-    copy_inputs(cache, build)
+    entries = cache_manifest()
+    check_cache(cache, entries)
+    check_java()
+    copy_inputs(cache, build, entries)
     # Keep the private key in the persistent signing directory.
     signing = Path.home() / 'src/nxutils26/build/signing'
     require((signing / 'repository.pem').is_file(), 'Missing signing key')

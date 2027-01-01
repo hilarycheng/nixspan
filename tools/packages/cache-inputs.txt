@@ -1,75 +1,412 @@
-upstream/binutils_2.47.orig.tar.xz
-upstream/cacert-2026-12-03.pem
-upstream/coreutils_9.7.orig.tar.xz
-upstream/curl-8.24.0.tar.xz
-upstream/diffutils_3.12.orig.tar.xz
-upstream/file-5.48.tar.gz
-upstream/findutils_4.11.0.orig.tar.xz
-upstream/gnu-which_2.21+dfsg.orig.tar.gz
-upstream/grep_3.12.orig.tar.xz
-upstream/htop-3.5.3.tar.xz
-upstream/less_668.orig.tar.gz
-upstream/libarchive_3.8.11.orig.tar.xz
-upstream/make-4.4.1-3-x86_64.pkg.tar.zst
-upstream/pacman-package-manager_7.1.0.orig.tar.xz
-upstream/patch-2.8.1-1-x86_64.pkg.tar.zst
-upstream/procps_4.0.4.orig.tar.xz
-upstream/sed_4.9.orig.tar.xz
-upstream/stb_sprintf.h
-upstream/tree_2.2.1.orig.tar.gz
-upstream/util-linux-2.32.1.tar.xz
-upstream/util-linux_2.42.4.orig.tar.xz
-upstream/vim_9.1.1230.orig.tar.xz
-upstream/wget-1.25.0.tar.gz
-upstream/zip_3.0.orig.tar.gz
-win-tools-src/7zip_26.06+dfsg.orig.tar.xz
-win-tools-src/bash-completion_2.16.0.orig.tar.gz
-win-tools-src/bc_1.07.1.orig.tar.gz
-win-tools-src/bison-3.8.2-5-x86_64.pkg.tar.zst
-win-tools-src/bobthefish.tar.gz
-win-tools-src/brotli-1.2.1.tar.gz
-win-tools-src/bzip2_1.0.8.orig.tar.gz
-win-tools-src/cmake-4.5.2-windows-x86_64.zip
-win-tools-src/diffutils-3.12-1-x86_64.pkg.tar.zst
-win-tools-src/dos2unix_7.5.7.orig.tar.gz
-win-tools-src/fd-crates/
-win-tools-src/fzf-mods/
-win-tools-src/fzf_0.74.5.orig.tar.gz
-win-tools-src/gawk_5.3.2.orig.tar.xz
-win-tools-src/gdbm_1.26.orig.tar.gz
-win-tools-src/git-manpages-2.56.1.tar.xz
-win-tools-src/go1.27.5.windows-amd64.zip
-win-tools-src/groff_1.25.0.orig.tar.gz
-win-tools-src/hashes
-win-tools-src/htop-3.5.3.tar.xz
-win-tools-src/jq_1.8.2.orig.tar.gz
-win-tools-src/libevent-2.1.13-stable.tar.gz
-win-tools-src/libpipeline_1.5.8.orig.tar.gz
-win-tools-src/libpng1.6_1.6.59.orig.tar.gz
-win-tools-src/m4-1.4.21-1-x86_64.pkg.tar.zst
-win-tools-src/make-4.4.1.tar.gz
-win-tools-src/make-dfsg_4.4.1.orig.tar.xz
-win-tools-src/man-db_2.13.3.orig.tar.xz
-win-tools-src/musl_1.2.6.orig.tar.gz
-win-tools-src/nano_9.3.orig.tar.xz
-win-tools-src/ncurses_6.6+20260608.orig.tar.gz
-win-tools-src/neovim/
-win-tools-src/neovim_0.12.7.orig.tar.xz
-win-tools-src/ninja-win.zip
-win-tools-src/perl-5.44.0-1-x86_64.pkg.tar.zst
-win-tools-src/pkgconf-3.0.11-1-x86_64.pkg.tar.zst
-win-tools-src/pkgconf_2.5.1.orig.tar.xz
-win-tools-src/pngcrush_1.8.13.orig.tar.xz
-win-tools-src/popt_1.19+dfsg.orig.tar.xz
-win-tools-src/rg-crates/
-win-tools-src/ripgrep-16.0.0.tar.gz
-win-tools-src/rsync_3.5.2+ds1.orig.tar.xz
-win-tools-src/rust-fd-find_10.5.2.orig.tar.gz
-win-tools-src/sphinx/
-win-tools-src/tmux-3.8a.tar.gz
-win-tools-src/vim_9.1.1230.orig.tar.xz
-win-tools-src/win32yank-0.1.1.tar.gz
-win-tools-src/win32yank-crates/
-win-tools-src/xz-5.8.5.tar.xz
-win-tools-src/zsh_5.9.2.orig.tar.xz
-win-tools-src/zstd-1.6.0.tar.gz
+0d5cd86965f869a26cf64f4b71be7b96f90a3ba8b3d74e27e8e9d9d5550f31ba  bash/upstream/bash-5.3.tar.gz
+1f608434364af86b9b45c8b0ea3fb3b165fb830d27697e6cdfc7ac17dee3287f  bash/upstream/bash53-001
+e385548a00130765ec7938a56fbdca52447ab41fabc95a25f19ade527e282001  bash/upstream/bash53-002
+f245d9c7dc3f5a20d84b53d249334747940936f09dc97e1dcb89fc3ab37d60ed  bash/upstream/bash53-003
+9591d245045529f32f0812f94180b9d9ce9023f5a765c039b852e5dfc99747d0  bash/upstream/bash53-004
+cca1ef52dbbf433bc98e33269b64b2c814028efe2538be1e2c9a377da90bc99d  bash/upstream/bash53-005
+29119addefed8eff91ae37fd51822c31780ee30d4a28376e96002706c995ff10  bash/upstream/bash53-006
+c0976bbfffa1453c7cfdd62058f206a318568ff2d690f5d4fa048793fa3eb299  bash/upstream/bash53-007
+097cd723cbfb8907674ac32214063a3fd85282657ec5b4e544d2c0f719653fb4  bash/upstream/bash53-008
+eee30fe78a4b0cb2fe20e010e00308899cfc613e0774ebb3c8557a1552f24f8c  bash/upstream/bash53-009
+cf76f1cce2ea300c18bff9f002d21f280cc931acd17c28518110b93fe6e72569  bash/upstream/bash53-010
+0298df8f5ea2a31d3be43ed7d269c5b3c7c342dd5b570bea7f64d66dcbbe7531  bash/upstream/bash53-011
+d71379b39bebaedaf123414414e77fb458a0a43b9ad3116594c6df7ca6754573  bash/upstream/bash53-012
+042f9cda967e24bf4211944697441e93d06ff42b4b998629a98a1b249279f200  bash/upstream/bash53-013
+bd4360b401d38507e358783dcad8536a99c6789f0d3a5bd0cfb8c4a34144696c  bash/upstream/bash53-014
+55b79ceee2fc27f6767eed697e939a7eb2fe2a28c01556bd75f18d581014f46e  bash/upstream/bash53-015
+9ea29b266b7d24cb34d0ff3f1c4631e4d527bfe2d1ef15d17cdb924bf31ef767  bash/upstream/bash53-016
+443b927b45c1558ca72052410f8b8f6e5152b617ed707061a2781d4375b0d1c3  bash/upstream/bash53-017
+ae715d76c50341d7d7095e9a8d2eeed1ca9546152c2ac7289206f90cf30ac697  bash/upstream/bash53-018
+a25c581e4d0057dea3833918438a930e2e86ee4c6dc17fe15267b7f04cbc4e3d  bash/upstream/bash53-019
+df217ed3a9122aa2286d9b67bbe348661b6a9db262b580c29150dae55d532896  bash/upstream/bash53-020
+950d2c73e979e54c65c7723668406d1d6e740fc474f41516a82ddae805fbf24b  clients/busybox-w32-FRP-6354-g5f09fb446.tgz
+20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c  fish/fish-4.9.3.tar.xz
+f0b0bf89264b9bd2e1c640363e7529643989da76281600473c50745cd34a607f  git/git-2.56.1.tar.xz
+9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23  git/zlib-1.3.1.tar.gz
+e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28  interop/MinGit-2.56.1.2-64-bit.zip
+58ddf98db4c3be02908047384e4e39b01b332396028d047fab7c13b41e82cc06  interop/omf.tar.gz
+df59d8c33f14d757f0969eeed2ad497fa3a5e1167929f88f6160713cbe445b91  interop/theme.tar.gz
+fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174  libcurl/curl-8.24.0.tar.xz
+9ae44872090cf2f06b3cf9ff147e7f16f309671340763ed2f99248398ae29d5b  openssh/openssh-10.6p2.tar.gz
+243a86649cf6f23eeb6a2ff2456e09e5d77dd9018a54d3d96b0c6bdd6ba6c7f1  openssl/openssl-3.6.3.tar.gz
+590dbe0f5835f66992df096d3602d0271103f90cf8557a5d124f693c2b40d7ec  upstream/PDCurses-3.9.tar.gz
+ce42ea86f13688adadca942b375224775b98265c3a6f4a04b0ea898a06c65efb  upstream/binutils_2.47.orig.tar.xz
+e356a5219f234da64b8589947e3a6f1ed9fc0906358c8d354d804bf3c0ff2f12  upstream/cacert-2026-12-03.pem
+e8bb26ad0293f9b5a1fc43fb42ba970e312c66ce92c1b0b16713d7500db251bf  upstream/coreutils_9.7.orig.tar.xz
+fc2186817a3966cc99567da5d7284bcd5ed0538d654a634f666ebeeeebe4b174  upstream/curl-8.24.0.tar.xz
+7c8b7f9fc8609141fdea9cece85249d308624391ff61dedaf528fcb337727dfd  upstream/diffutils_3.12.orig.tar.xz
+ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283  upstream/file-5.48.tar.gz
+bfd19cb06cc71f3352d567e90284d8cdac02ac89774bbeadf0b533b0c11432fd  upstream/findutils_4.11.0.orig.tar.xz
+0e209f9ad7edf5f4d1cc325142add7eb5ff94e8b13c6745438276e320bf297e5  upstream/fish-4.9.3-1-x86_64.pkg.tar.zst
+0d3cfbda99a560b024006d785c9c4cc5605736948ce63b446776a278d58cbdab  upstream/gnu-which_2.21+dfsg.orig.tar.gz
+2649b27c0e90e632eadcd757be06c6e9a4f48d941de51e7c0f83ff76408a07b9  upstream/grep_3.12.orig.tar.xz
+a8b164386494cb85bb255a415a3f5f80afe7a0c4491da5d113b3a0f951087e65  upstream/htop-3.5.3.tar.xz
+2819f55564d86d542abbecafd82ff61e819a3eec967faa36cd3e68f1596a44b8  upstream/less_668.orig.tar.gz
+a3dc0872b1b39da34dc18ef1b944f0f11ffd37425d70ae04be679279f1cf43d2  upstream/libarchive_3.8.11.orig.tar.xz
+0de7784c615309bf05565c5963741cee43ba440187871bb29c88ca4e26000fb4  upstream/libpcre2_32-10.49-1-x86_64.pkg.tar.zst
+af0bdba17f06fe037f0194069adaa31a8fe45f1a11381501896aea1fae37bd5d  upstream/make-4.4.1-3-x86_64.pkg.tar.zst
+abed8e61942a78717821c914c5a8675e4bbbfddd0673a72d5d83b114edd14f99  upstream/pacman-package-manager_7.1.0.orig.tar.xz
+f2cf4b5ad0c87efd42f5c458ec9c1aba573980af4879a485590e153edc4eacf6  upstream/patch-2.8.1-1-x86_64.pkg.tar.zst
+22870d6feb2478adb617ce4f09a787addaf2d260c5a8aa7b17d889a962c5e42e  upstream/procps_4.0.4.orig.tar.xz
+6e226b732e1cd739464ad6862bd1a1aba42d7982922da7a53519631d24975181  upstream/sed_4.9.orig.tar.xz
+e0b8c56e1084602290b9a17ef59f429b5293deb8cb9d8b0f20a14abc39b56520  upstream/stb_sprintf.h
+68ac45dc78c0c311ada06200ffc3c285e74223ba208061f8d15ffac25e44b2ec  upstream/tree_2.2.1.orig.tar.gz
+86e6707a379c7ff5489c218cfaf1e3464b0b95acf7817db0bc5f179e356a67b2  upstream/util-linux-2.32.1.tar.xz
+fbd62a100ab7bb8746ba0661255c3c48185b1e9021507c624da01fbc696330ec  upstream/util-linux_2.42.4.orig.tar.xz
+203640cca8fa97603868ef42f34eeb723803ab15fd141b68b1cba54b7993b2bf  upstream/vim_9.1.1230.orig.tar.xz
+766e48423e79359ea31e41db9e5c289675947a7fcf2efdcedb726ac9d0da3784  upstream/wget-1.25.0.tar.gz
+f0e8bb1f9b7eb0b01285495a2699df3a4b766784c1765a8f1aeedf63c0806369  upstream/zip_3.0.orig.tar.gz
+a7840bea960366d153359863732dc216b518f223c0d0e666921be726e9996e7c  win-tools-src/7zip_26.06+dfsg.orig.tar.xz
+c4d7edf0b035d8f6ed33294380326bde1fb8a4a8e24699566d545b4276141cc2  win-tools-src/bash-completion_2.16.0.orig.tar.gz
+62adfca89b0a1c0164c2cdca59ca210c1d44c3ffc46daf9931cf4942664cb02a  win-tools-src/bc_1.07.1.orig.tar.gz
+7439ca784a9909e0730a513d3aff15852c3b292ac85053fa2dd7a2a19c1ce04c  win-tools-src/bison-3.8.2-5-x86_64.pkg.tar.zst
+71c058daf1b59e74dbeff203611aa4cd0e883c9d071aac4ee6438099239599cb  win-tools-src/bobthefish.tar.gz
+98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f  win-tools-src/brotli-1.2.1.tar.gz
+ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269  win-tools-src/bzip2_1.0.8.orig.tar.gz
+146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d  win-tools-src/cmake-4.5.2-windows-x86_64.zip
+7902c8ce3d4dd69a0f5e98dc9d5c83c17b23314ba486169db57ef6e2835ce3b6  win-tools-src/diffutils-3.12-1-x86_64.pkg.tar.zst
+669ee27120ae71589f638fe3a167d6ea54f8633f5ab1b282551bd7a7c9510dfa  win-tools-src/dos2unix_7.5.7.orig.tar.gz
+c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba  win-tools-src/fd-crates/aho-corasick-1.1.5.crate
+824a212faf96e9acacdbd09febd34438f8f711fb84e09a8916013cd7815ca28d  win-tools-src/fd-crates/anstream-1.0.0.crate
+940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000  win-tools-src/fd-crates/anstyle-1.0.14.crate
+52ce7f38b242319f7cabaa6813055467063ecdc9d355bbb4ce0c68908cd8130e  win-tools-src/fd-crates/anstyle-parse-1.0.0.crate
+40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc  win-tools-src/fd-crates/anstyle-query-1.1.5.crate
+291e6a250ff86cd4a820112fb8898808a366d8f9f58ce16d1f538353ad55747d  win-tools-src/fd-crates/anstyle-wincon-3.0.11.crate
+330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470  win-tools-src/fd-crates/anyhow-1.0.104.crate
+0144c58b55af0133ec3963ce5e4d07aad866e3bbcfdcddbf4590dbd7ad6ff557  win-tools-src/fd-crates/argmax-0.4.0.crate
+bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a  win-tools-src/fd-crates/bitflags-1.3.2.crate
+3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06  win-tools-src/fd-crates/bitflags-2.13.2.crate
+cdeb9d870516001442e364c5220d3574d2da8dc765554b4a617230d33fa58ef5  win-tools-src/fd-crates/block2-0.6.2.crate
+6bb31b46c14244e20ee9984b11bf5c992b91fb6939fea616e3512c8baecdbe5f  win-tools-src/fd-crates/bstr-1.13.1.crate
+86e055fa6e3e40ad6187ba25b6855eeb635d5271f8e0f0e1e9a5826b8d75bea0  win-tools-src/fd-crates/cc-1.10.0.crate
+4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600  win-tools-src/fd-crates/cfg-if-1.0.5.crate
+f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527  win-tools-src/fd-crates/cfg_aliases-0.2.2.crate
+aa8876b300ab35ba921adea3dfd70157a46249b33f95c9084ae5709785478946  win-tools-src/fd-crates/clap-4.6.7.crate
+ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d  win-tools-src/fd-crates/clap_builder-4.6.7.crate
+037e2a1a92236d0aff7e845093f64661d6df4c02c9fcc61a60e9e1d736fa392f  win-tools-src/fd-crates/clap_complete-4.6.11.crate
+f9c751b79415d4e559e3d1fcf128e09e720eb673a06d26cf6f392d37d75b66e0  win-tools-src/fd-crates/clap_derive-4.6.7.crate
+1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486  win-tools-src/fd-crates/clap_lex-1.1.1.crate
+1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570  win-tools-src/fd-crates/colorchoice-1.0.5.crate
+98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1  win-tools-src/fd-crates/crossbeam-channel-0.5.17.crate
+622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a  win-tools-src/fd-crates/crossbeam-deque-0.8.8.crate
+dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d  win-tools-src/fd-crates/crossbeam-epoch-0.9.21.crate
+a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6  win-tools-src/fd-crates/crossbeam-utils-0.8.23.crate
+e0b1fab2ae45819af2d0731d60f2afe17227ebb1a1538a236da84c93e9a60162  win-tools-src/fd-crates/ctrlc-3.5.2.crate
+e4a0795ac740cb54d7b3775c9c17345f6aaecf884c01733b39d6017738e0e3e1  win-tools-src/fd-crates/defmt-1.2.0.crate
+840bb056bd99c495c9188198a258ab787c79f306d864db3e6e8451442d6d8366  win-tools-src/fd-crates/defmt-macros-1.2.0.crate
+71958f69fb2de856c5dd51ac9377e986ca1aa5919f931bf5395a807277f889a0  win-tools-src/fd-crates/defmt-parser-1.1.0.crate
+56254986775e3233ffa9c4d7d3faaf6d36a2c09d30b20687e9f88bc8bafc16c8  win-tools-src/fd-crates/diff-0.1.13.crate
+1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38  win-tools-src/fd-crates/dispatch2-0.3.1.crate
+39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb  win-tools-src/fd-crates/errno-0.3.14.crate
+de48cc4d1c1d97a20fd819def54b890cadde72ed3ad0c614822a0a433361be96  win-tools-src/fd-crates/etcetera-0.11.0.crate
+59ae66425802d6a903e268ae1a08b8c38ba143520f227a205edf4e9c7e3e26d5  win-tools-src/fd-crates/faccess-0.2.4.crate
+da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223  win-tools-src/fd-crates/fastrand-2.5.0.crate
+5c287a33c7f0a620c38e641e7f60827713987b3c0f26e8ddc9462cc69cf75759  win-tools-src/fd-crates/filetime-0.2.29.crate
+1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48  win-tools-src/fd-crates/find-msvc-tools-0.1.15.crate
+300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099  win-tools-src/fd-crates/getrandom-0.4.3.crate
+f98b0d85522dc0a824cfebbc9594ff4a9b289c568bea0370319dfbdf20ccdd2d  win-tools-src/fd-crates/globset-0.4.21.crate
+2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea  win-tools-src/fd-crates/heck-0.5.0.crate
+484be5657551d7868d67587df967fb4fcbe9d266a761cc855aaa148fda0b3cc7  win-tools-src/fd-crates/ignore-0.4.34.crate
+a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695  win-tools-src/fd-crates/is_terminal_polyfill-1.70.2.crate
+b2b005715dcbeb0089a3c0dab99f2ff1cc3b2525323552703d648585d342a383  win-tools-src/fd-crates/jiff-0.2.38.crate
+5e52fe76043ccecc9005d2305ebaadf7d7fc0cc89ca6baa10a94d6bc68c7128c  win-tools-src/fd-crates/jiff-core-0.1.1.crate
+2cc9817253cf7c7ee4684451bd327e88d6f3658014e54a29198625590650695c  win-tools-src/fd-crates/jiff-static-0.2.38.crate
+fa8377070c6bae868759445e5a77f66d84f0b72f3a054bfb00e6d038b8282da7  win-tools-src/fd-crates/jiff-tzdb-0.1.9.crate
+875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8  win-tools-src/fd-crates/jiff-tzdb-platform-0.1.3.crate
+65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a  win-tools-src/fd-crates/libc-0.2.191.crate
+32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53  win-tools-src/fd-crates/linux-raw-sys-0.12.1.crate
+f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6  win-tools-src/fd-crates/log-0.4.34.crate
+d60e266dfb1426eb2d24792602e041131fdc0236bb7007abc0e589acafd60929  win-tools-src/fd-crates/lscolors-0.21.0.crate
+cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98  win-tools-src/fd-crates/memchr-2.8.3.crate
+74523f3a35e05aba87a1d978330aef40f67b0304ac79c1c00b294c9830543db6  win-tools-src/fd-crates/nix-0.30.1.crate
+cf20d2fde8ff38632c426f1165ed7436270b44f199fc55284c38276f9db47c3d  win-tools-src/fd-crates/nix-0.31.3.crate
+b11ce00d2594068e8a27c9146fdc5cf9f3ac38eb42c7cd34d05fea618873ac9f  win-tools-src/fd-crates/normpath-1.5.2.crate
+7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5  win-tools-src/fd-crates/nu-ansi-term-0.50.3.crate
+08849bbd4767dfae9457696856ae1c84fe4e0281bbe4a7abff2d0e06fb7981f8  win-tools-src/fd-crates/objc2-0.6.5.crate
+ef25abbcd74fb2609453eb695bd2f860d389e457f67dc17cafc8b8cbc89d0c33  win-tools-src/fd-crates/objc2-encode-4.1.0.crate
+9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50  win-tools-src/fd-crates/once_cell-1.21.4.crate
+384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe  win-tools-src/fd-crates/once_cell_polyfill-1.70.2.crate
+05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85  win-tools-src/fd-crates/portable-atomic-1.15.0.crate
+10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715  win-tools-src/fd-crates/portable-atomic-util-0.2.8.crate
+985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9  win-tools-src/fd-crates/proc-macro2-1.0.107.crate
+1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001  win-tools-src/fd-crates/quote-1.0.47.crate
+f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf  win-tools-src/fd-crates/r-efi-6.0.0.crate
+f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d  win-tools-src/fd-crates/regex-1.13.1.crate
+ad8553b9b26413251cbf30e620595c7a41b3887f03da04579c0e6b0d6a06b4b2  win-tools-src/fd-crates/regex-automata-0.4.18.crate
+d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4  win-tools-src/fd-crates/regex-syntax-0.8.11.crate
+e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa  win-tools-src/fd-crates/rustix-1.1.6.crate
+93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502  win-tools-src/fd-crates/same-file-1.0.6.crate
+67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48  win-tools-src/fd-crates/serde_core-1.0.229.crate
+e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348  win-tools-src/fd-crates/serde_derive-1.0.229.crate
+f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba  win-tools-src/fd-crates/shlex-2.0.1.crate
+7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f  win-tools-src/fd-crates/strsim-0.11.1.crate
+872831b642d1a07999a962a351ed35b955ea2cfc8f3862091e2a240a84f17297  win-tools-src/fd-crates/syn-2.0.119.crate
+d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b  win-tools-src/fd-crates/syn-3.0.9.crate
+32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd  win-tools-src/fd-crates/tempfile-3.27.0.crate
+230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874  win-tools-src/fd-crates/terminal_size-0.4.4.crate
+124953e7f67cb0b2fcfb87e899e4ae5a64fb68e2e160767933cc67b646fb0042  win-tools-src/fd-crates/test-case-3.4.0.crate
+bd097615b407247e102046ba34426bb594923ab3554cf0f3cdfed050f1a5a3e8  win-tools-src/fd-crates/test-case-core-3.4.0.crate
+f4ce35ece947bccac166e1ded639133827a953f69a48ba134d17f91108333082  win-tools-src/fd-crates/test-case-macros-3.4.0.crate
+09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e  win-tools-src/fd-crates/thiserror-2.0.21.crate
+fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524  win-tools-src/fd-crates/thiserror-impl-2.0.21.crate
+a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563  win-tools-src/fd-crates/unicode-ident-1.0.27.crate
+06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821  win-tools-src/fd-crates/utf8parse-0.2.2.crate
+29790946404f91d9c5d06f9874efddea1dc06c5efe94541a7d6863108e3a5e4b  win-tools-src/fd-crates/walkdir-2.5.0.crate
+5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419  win-tools-src/fd-crates/winapi-0.3.9.crate
+ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6  win-tools-src/fd-crates/winapi-i686-pc-windows-gnu-0.4.0.crate
+c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22  win-tools-src/fd-crates/winapi-util-0.1.11.crate
+712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f  win-tools-src/fd-crates/winapi-x86_64-pc-windows-gnu-0.4.0.crate
+f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5  win-tools-src/fd-crates/windows-link-0.2.1.crate
+ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc  win-tools-src/fd-crates/windows-sys-0.61.2.crate
+0c88370cf0270677ff2aec34fefcd3b8d2ed5160bf0aca56d45c1c0a63483b51  win-tools-src/fzf-mods/github.com/charlievieth/fastwalk/@v/list
+fe8e9a03450c78136b4660f1da0bd8795ccb109ba71bace640f3969c12d471a2  win-tools-src/fzf-mods/github.com/charlievieth/fastwalk/@v/v1.0.14.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/charlievieth/fastwalk/@v/v1.0.14.lock
+663f7905754c96d807ce61a7e83521cd676192efe0986926451d4fc4353e25a0  win-tools-src/fzf-mods/github.com/charlievieth/fastwalk/@v/v1.0.14.mod
+08fb812ab587d7bb10d70d88adce496218e7501c7b1719138937a54d81f5fec9  win-tools-src/fzf-mods/github.com/charlievieth/fastwalk/@v/v1.0.14.zip
+0ad17e284cefb451460e188296a4aeea37f2b48caa1906e4be3cc9261d3d472b  win-tools-src/fzf-mods/github.com/charlievieth/fastwalk/@v/v1.0.14.ziphash
+145aabe1106cd123b7123194b94bcf8bff4442caf1c5336c3e2c9c671f4895ca  win-tools-src/fzf-mods/github.com/gdamore/encoding/@v/list
+ba4a700bd315d2987ccb7b1d953e23375b091ad0f982169181d55c08762ac09e  win-tools-src/fzf-mods/github.com/gdamore/encoding/@v/v1.0.1.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/gdamore/encoding/@v/v1.0.1.lock
+67621ac302247c0bc8fa24bbf137210836e0c06d67c4116c8c8f981e163d0043  win-tools-src/fzf-mods/github.com/gdamore/encoding/@v/v1.0.1.mod
+e584303c743306ae55be21a5703900d0628aa2ef840ce49d5f0bbf7c51379e33  win-tools-src/fzf-mods/github.com/gdamore/encoding/@v/v1.0.1.zip
+4d35eb8dd441f3dc52978f2e6f4df056f81c85ce536b4504b53e268ab4b886b0  win-tools-src/fzf-mods/github.com/gdamore/encoding/@v/v1.0.1.ziphash
+df9d41ca51168884ddd5095b76cc421220dfa4fa8a7800e77441c0224dd0f404  win-tools-src/fzf-mods/github.com/gdamore/tcell/v2/@v/list
+a01a42e4dc96d38cb203fdfd43d563b180825f717c69a46b4281f2a4631556dc  win-tools-src/fzf-mods/github.com/gdamore/tcell/v2/@v/v2.9.0.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/gdamore/tcell/v2/@v/v2.9.0.lock
+88d4c59e9c7fa9f32d8ec69461c951538bb868806c156caa6d29cf7e5f4233fd  win-tools-src/fzf-mods/github.com/gdamore/tcell/v2/@v/v2.9.0.mod
+e36d0cb01474c5456b4fd28dc6b0c1dc115d1788ed174885afd4bf5fa2b9af42  win-tools-src/fzf-mods/github.com/gdamore/tcell/v2/@v/v2.9.0.zip
+b5ac58f16f56a039810e2c045697eb130c5ef91b591ce84957a1dbc7ba6bc4fd  win-tools-src/fzf-mods/github.com/gdamore/tcell/v2/@v/v2.9.0.ziphash
+57def63cddd295828607f56020d8b9470db15830d0eee76d38ff0828cef8b6c8  win-tools-src/fzf-mods/github.com/junegunn/go-shellwords/@v/list
+8ce584d957778e1607932d1140bf13e01d6a3059eaf844d007ae802a40388689  win-tools-src/fzf-mods/github.com/junegunn/go-shellwords/@v/v0.0.0-20250127100254-2aa3b3277741.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/junegunn/go-shellwords/@v/v0.0.0-20250127100254-2aa3b3277741.lock
+32bccca5be88ab4131622159bdf8e7bf7555249edc3e03138f1e39d85ed419e9  win-tools-src/fzf-mods/github.com/junegunn/go-shellwords/@v/v0.0.0-20250127100254-2aa3b3277741.mod
+98c5c4410d555d1268b4048ddd9acaf925660fb19e65d746a70f0ba5c6308616  win-tools-src/fzf-mods/github.com/junegunn/go-shellwords/@v/v0.0.0-20250127100254-2aa3b3277741.zip
+9167afdf91ab61ee5be1aa6764e40ce447b70dee6e78f0d44ccd4c83146fcbfd  win-tools-src/fzf-mods/github.com/junegunn/go-shellwords/@v/v0.0.0-20250127100254-2aa3b3277741.ziphash
+76d01424beffc6fd5f69a6176dba1718af62c629485922d8eee75a3a8087e5d5  win-tools-src/fzf-mods/github.com/lucasb-eyer/go-colorful/@v/list
+743596bdc92719c1d8c6057751c1932c594a11dd68c12be8828ca89dd4163635  win-tools-src/fzf-mods/github.com/lucasb-eyer/go-colorful/@v/v1.2.0.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/lucasb-eyer/go-colorful/@v/v1.2.0.lock
+84f9c38e9884ab013c837cb16aee139500d3d5c6ccab02439881db2ecf28f660  win-tools-src/fzf-mods/github.com/lucasb-eyer/go-colorful/@v/v1.2.0.mod
+78d5d0e0737f0f54bbed77b6dfa847d8c871bed2668a9dc44328c7c3411ada10  win-tools-src/fzf-mods/github.com/lucasb-eyer/go-colorful/@v/v1.2.0.zip
+e7073b8e16bddb1a2580e0121fbe7cc957f9d708b8979ced4d3fb522f85c97d4  win-tools-src/fzf-mods/github.com/lucasb-eyer/go-colorful/@v/v1.2.0.ziphash
+a4cc1ad8c421e921ac79a418f12049554e6bd3941b202899321d7b391eb1a548  win-tools-src/fzf-mods/github.com/mattn/go-isatty/@v/list
+76aa6cee4d454b8565295124a808daaae4c805275a2787ef47ae489686d50cd1  win-tools-src/fzf-mods/github.com/mattn/go-isatty/@v/v0.0.24.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/mattn/go-isatty/@v/v0.0.24.lock
+41b885f68c2fa4dfb26a8ffa30d095a931b27699b6b2b1974af3949400dc060f  win-tools-src/fzf-mods/github.com/mattn/go-isatty/@v/v0.0.24.mod
+4fcffec0bae0ad4af7bf96e2497a817d85de64af19ffe31d82bda362148234b8  win-tools-src/fzf-mods/github.com/mattn/go-isatty/@v/v0.0.24.zip
+f9d31209aad88a36fb0e90dffe86a3c013ad5c5005c36ad949473ccffac130b4  win-tools-src/fzf-mods/github.com/mattn/go-isatty/@v/v0.0.24.ziphash
+6f6107fd4592f8651d116a8e17abe04f18a4ec8c51b12c078b72af49b6fb2b38  win-tools-src/fzf-mods/github.com/mattn/go-runewidth/@v/list
+aef281792d587a65d6fa4cf1cfde5e762d7f0c2ae6ca2fc913adcb1740c72a06  win-tools-src/fzf-mods/github.com/mattn/go-runewidth/@v/v0.0.16.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/mattn/go-runewidth/@v/v0.0.16.lock
+216c93d19310612c81d5c741024989f83897d2333c3a9f967b58b1317587f519  win-tools-src/fzf-mods/github.com/mattn/go-runewidth/@v/v0.0.16.mod
+179d2d900c76ee3560fbeda60d0237a3be6acb734d0cb7423b55e5ccb0cedbca  win-tools-src/fzf-mods/github.com/mattn/go-runewidth/@v/v0.0.16.zip
+763dc3a897d8b2ccdb861f03ee511a116a23024c7a6132a2a3101fbd10893aa6  win-tools-src/fzf-mods/github.com/mattn/go-runewidth/@v/v0.0.16.ziphash
+a54e6579b2cc6bbb84bbf9f457f0a5504708e02e73796453e135efe2f0a9a3f0  win-tools-src/fzf-mods/github.com/rivo/uniseg/@v/list
+6c7318a27a8d5473a8eb661e75fb00528176e0efc59310ed277ca13bd12a53f1  win-tools-src/fzf-mods/github.com/rivo/uniseg/@v/v0.2.0.mod
+37af97355d2409f00be924c87dc07138e0de850881363c7751075b73b3f2f7d0  win-tools-src/fzf-mods/github.com/rivo/uniseg/@v/v0.4.7.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/github.com/rivo/uniseg/@v/v0.4.7.lock
+a1e174890fc9f252450211fadeb53756f9cf5ab7b19697765f9fb255f81ea898  win-tools-src/fzf-mods/github.com/rivo/uniseg/@v/v0.4.7.mod
+b995e4aa0cc1e5779cc61138ac925cb8c1e963e40c80e4b93ee8553812ebb792  win-tools-src/fzf-mods/github.com/rivo/uniseg/@v/v0.4.7.zip
+2bbb2b454420d96b0cd876081634ea9628da0a5526d72f9f5169a00666375d1f  win-tools-src/fzf-mods/github.com/rivo/uniseg/@v/v0.4.7.ziphash
+5e5cba2e006d4c44185bb8f55c5434ed7b9eb984c2b2e739fd8b02cbf8a55e70  win-tools-src/fzf-mods/github.com/yuin/goldmark/@v/list
+ee7fe4466203a01d3ac19adc134cdec99bc6de71992c28f3dd9a74480bff0603  win-tools-src/fzf-mods/github.com/yuin/goldmark/@v/v1.4.13.mod
+158fa9ebfd8c122610bbecd34c2478c8b8131b86f30de3baca19f4e02cd01e9d  win-tools-src/fzf-mods/golang.org/x/crypto/@v/list
+33ed070a5a66e0960685ac5386440e1b59899e74d8a38a1180685e72a2195ded  win-tools-src/fzf-mods/golang.org/x/crypto/@v/v0.0.0-20190308221718-c2843e01d9a2.mod
+cd6311612a2aa4d0d7e03c41b3aa1fbc2d5f895ab3f61089fab80bfe9f8f5485  win-tools-src/fzf-mods/golang.org/x/crypto/@v/v0.0.0-20210921155107-089bfa567519.mod
+529849cac534645666aa13b4dc6d6f349fd30366ec4b630e17041c709acefb61  win-tools-src/fzf-mods/golang.org/x/mod/@v/list
+42d19023ff8f2eae700bc5495f371ecd998a22d19ba985d0af5f69900b254083  win-tools-src/fzf-mods/golang.org/x/mod/@v/v0.6.0-dev.0.20220419223038-86c51ed26bb4.mod
+624567459c6e9947ac4abde0b7034ee61dcbb6a9373f5970094c0bb3e8121964  win-tools-src/fzf-mods/golang.org/x/mod/@v/v0.8.0.mod
+308a27f7b2f7da17af8f301dd0ac1b3bae43cc8e8c30b0ef979a7c7e57fa0ad6  win-tools-src/fzf-mods/golang.org/x/net/@v/list
+e6efdaf78a29503f080cf6d2615e289cfb1d9e3ab7d570f53668eca2b4ab41da  win-tools-src/fzf-mods/golang.org/x/net/@v/v0.0.0-20190620200207-3b0461eec859.mod
+fef5896d103a0bce5055fdb5e96e830944334792437865347718edceb633348a  win-tools-src/fzf-mods/golang.org/x/net/@v/v0.0.0-20210226172049-e18ecbb05110.mod
+b315c52647d2da2f76e5cdb9d367e1d6727784236a9bffb612192b19b10a128d  win-tools-src/fzf-mods/golang.org/x/net/@v/v0.0.0-20220722155237-a158d28d115b.mod
+41ec76ea2172f3ee3031e38f9a535939a584d6bb35ef480854fdcb8c2026701b  win-tools-src/fzf-mods/golang.org/x/net/@v/v0.6.0.mod
+408c474ecba4c2c9ddb4adcbc0d36674f31db4be16b1ea76881e26a37483e352  win-tools-src/fzf-mods/golang.org/x/sync/@v/list
+421f6139686d5891f3dc5a563d0995780d3279f65cad4d225cea52686794161c  win-tools-src/fzf-mods/golang.org/x/sync/@v/v0.0.0-20190423024810-112230192c58.mod
+421f6139686d5891f3dc5a563d0995780d3279f65cad4d225cea52686794161c  win-tools-src/fzf-mods/golang.org/x/sync/@v/v0.0.0-20220722155255-886fb9371eb4.mod
+421f6139686d5891f3dc5a563d0995780d3279f65cad4d225cea52686794161c  win-tools-src/fzf-mods/golang.org/x/sync/@v/v0.1.0.mod
+b867f70c4c2a7adc49bc5d6c24387e4ae463475137ad8e5991da67185b963d7e  win-tools-src/fzf-mods/golang.org/x/sys/@v/list
+8969115e4a39108848324e79a1bd8a8445230e6e3aaccbe9f8057fb50fffc8c1  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.0.0-20190215142949-d0b11bdaac8a.mod
+181979e8bd57d2d9e064182da86c9a6111aa69755e888f08431ece4742aec343  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.0.0-20201119102817-f84b799fce68.mod
+f033333096fe198f3151deed93f2deba74e50bbfe7739134045bc3b7ce4a5024  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.0.0-20210615035016-665e8c7367d1.mod
+f033333096fe198f3151deed93f2deba74e50bbfe7739134045bc3b7ce4a5024  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.0.0-20220520151302-bc2c85ada10a.mod
+f033333096fe198f3151deed93f2deba74e50bbfe7739134045bc3b7ce4a5024  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.0.0-20220722155257-8c9f86f7a55f.mod
+629c51c87e17eb316cdb749c8a1136d9efe5bcff9f1297644f93d0d97049073a  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.35.0.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.35.0.lock
+f67e3e18f4c08e60a7e80726ab36b691fdcea5b81ae1c696ff64caf518bcfe3d  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.35.0.mod
+dc3c20611168aaa8fda0d71999be1a5222a0ba57bc767c978a590e41ff2ede35  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.35.0.zip
+bcf237f9c2285fff31ea11f46b70fefbe4d905af7b2469ce7760571d3de1fb88  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.35.0.ziphash
+f033333096fe198f3151deed93f2deba74e50bbfe7739134045bc3b7ce4a5024  win-tools-src/fzf-mods/golang.org/x/sys/@v/v0.5.0.mod
+17fc8182b7cfde8c631c392fe0630125497709bf2dda0bc6512c16359d7e67fc  win-tools-src/fzf-mods/golang.org/x/term/@v/list
+4cbab14f7706771b271d995a1b3cc131fe5a246aadc7ee6d1ba6f0bd894781fa  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.0.0-20201126162022-7de9c90e9dd1.mod
+740794e2914f5cc87e25656c5843222b2c65665821205f45632a0477c8d3f79b  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.0.0-20210927222741-03fcf44c2211.mod
+08bfc5d143b6bafd686600f8464881d7f679ad846a24b8f48b92ae0e4164cd1d  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.34.0.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.34.0.lock
+a5ff80baa7f2639db9ed9df46ef6ce29fd1ab1b4275e9b8a6856aa9b8ecde27a  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.34.0.mod
+22281cbf30560433d57de8d72c1151f9cac2917795dc6e9f694f7a525bb5309c  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.34.0.zip
+333b89b0ab917fc6994804b01aaff4bab714d04c2af03e0376ffc240a12c1c0b  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.34.0.ziphash
+0d6f58228aadc1a6528e6755da018516566e3ae5c5201f7ade1773f56fa8d934  win-tools-src/fzf-mods/golang.org/x/term/@v/v0.5.0.mod
+a1f7d046f69bc5531a906a180299b4f297ada2eb0c10424f3bfd6d95ea1eea10  win-tools-src/fzf-mods/golang.org/x/text/@v/list
+971579f17e9abc5926ab76214f533bd517cf4925c885243ac4755a1a0a7c69ef  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.14.0.mod
+aff3b5b51801143bdf9dd42b63db12c462b83b0687ac0a43560e8c13cc4ad245  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.28.0.info
+e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.28.0.lock
+5114acdbfab7e7a097808d0bd4cdf06e3a3043e4bc5e4e4974715d664502698a  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.28.0.mod
+46259e1416ae7ec6adf1867c5f9fab32af0476a148e3c95f1dfbb134f4acf48d  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.28.0.zip
+a6578f51b302b950a64b547031d9d3f75b14bd3126ed885a891c29997feab8b1  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.28.0.ziphash
+36879d586fd8001e84da8787190a11e4f78749e2a81dfe8b9b6931899fff31cf  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.3.0.mod
+fbb7a88ed140515e790eca7a10ffd319c9786b11c6a6c7e59f80f7fb37bb4542  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.3.3.mod
+c45d669089427bc4635d07b185f9b9680332d1c48c75b3c49cb715b81a04a5b0  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.3.7.mod
+15929e76fce04aea4c92a354426bb43370684645a4ee03f2e75d0c2eb1466304  win-tools-src/fzf-mods/golang.org/x/text/@v/v0.7.0.mod
+e1dfc9b0a492a22cd92b27fe2cef472ce13be7eed3ebc00f4e091d9171777dbc  win-tools-src/fzf-mods/golang.org/x/tools/@v/list
+a0e02f0678fe62dc3c4b4bc77fa912c9b70de10fa9f7cf2f7aad0337392b52af  win-tools-src/fzf-mods/golang.org/x/tools/@v/v0.0.0-20180917221912-90fa682c2a6e.mod
+88d479265f886f5e598d76c003d0f257b42dbf1b895d820a12b5ab0b3501aca1  win-tools-src/fzf-mods/golang.org/x/tools/@v/v0.0.0-20191119224855-298f0cb1881e.mod
+2a8b9365898f0822face65ba089a1353e68a65d342f300ca317cceccde6421f3  win-tools-src/fzf-mods/golang.org/x/tools/@v/v0.1.12.mod
+830ed78dcd3e9927c412e2641230308447749d513d31024d276e2443b2016609  win-tools-src/fzf-mods/golang.org/x/tools/@v/v0.6.0.mod
+9718701a21faae0ee1f8fc28486c5efface11140ab52b349b8269830f622c907  win-tools-src/fzf-mods/golang.org/x/xerrors/@v/list
+aa5e3ec9bb7b9f681609efac019d9de1a7ba7719248ff1eaa27e78882db3d7f5  win-tools-src/fzf-mods/golang.org/x/xerrors/@v/v0.0.0-20190717185122-a985d3407aa7.mod
+4167bf94b6adb280a53a467bc7a3ce3e4c9cfe34a6f03e89e557afa233c79309  win-tools-src/fzf_0.74.5.orig.tar.gz
+3b2a95bc6de68e2dc833ce547e366d62001274f8b892c6424f34f70d321cda70  win-tools-src/gawk_5.3.2.orig.tar.xz
+6a24504a14de4a744103dcb936be976df6fbe88ccff26065e54c1c47946f4a5e  win-tools-src/gdbm_1.26.orig.tar.gz
+6ea093f15745a9ac85fe1b1d4fe488413d54e68d0fcb10bab62f047f362cf6de  win-tools-src/git-manpages-2.56.1.tar.xz
+d32fac0b088b92c35df5c230fd5e8a71f3b68c5196c5c53dd349cbcb989e1847  win-tools-src/go1.27.5.windows-amd64.zip
+24d103a07eb79e418963bce206c8771b649871f83bda2fd4c2e65529c1c56921  win-tools-src/groff_1.25.0.orig.tar.gz
+a8b164386494cb85bb255a415a3f5f80afe7a0c4491da5d113b3a0f951087e65  win-tools-src/htop-3.5.3.tar.xz
+71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af  win-tools-src/jq_1.8.2.orig.tar.gz
+f7e9383b8c0baa81b687e5b5eecc01beefaf1b19b64151d95ed61647fe7a315c  win-tools-src/libevent-2.1.13-stable.tar.gz
+1b1203ca152ccd63983c3f2112f7fe6fa5afd453218ede5153d1b31e11bb8405  win-tools-src/libpipeline_1.5.8.orig.tar.gz
+2540302a1844ad2b2b501977abecfa850f265f97b78f065a712ab4074a89f5b5  win-tools-src/libpng1.6_1.6.59.orig.tar.gz
+b561e8871c7599502d9fae7196ee965b3fed3d7af09154eb8d2f5e4d9e5e5106  win-tools-src/m4-1.4.21-1-x86_64.pkg.tar.zst
+dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3  win-tools-src/make-4.4.1.tar.gz
+3b16b00ea1079af9f8096bbc71ff7cc00c249fc6a862003da3c42308a0adb0fe  win-tools-src/make-dfsg_4.4.1.orig.tar.xz
+7c10ac705433c740af91264fc29eee471090ead63a408541ab9736284a8c9deb  win-tools-src/man-db_2.13.3.orig.tar.xz
+d585fd3b613c66151fc3249e8ed44f77020cb5e6c1e635a616d3f9f82460512a  win-tools-src/musl_1.2.6.orig.tar.gz
+a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d  win-tools-src/nano_9.3.orig.tar.xz
+3b91eb714ba61b9ebfcfe09cf8e7c1c45cf2e8a6282f5887fb942db514ae93bd  win-tools-src/ncurses_6.6+20260608.orig.tar.gz
+478baf2599bfbc882c355288c9cb6f92e0e7dda435fa04031fa5b607cf3f414c  win-tools-src/neovim/LIBUV.tar.gz
+4b155d67d2246c1ffa7ad7bc466c1ea899bbc40fef0257cc9c03cecbaed4352a  win-tools-src/neovim/LPEG.tar.gz
+f5dc30e7b1fda856ee4d392be457642c1f0c259264a9b9bfbcb680302ce88fc2  win-tools-src/neovim/LUA_COMPAT53.tar.gz
+e60cd2f3057aa39d33d1c895a20087ab54494d9a1ca45aa488ff0378af42df48  win-tools-src/neovim/LUAJIT.tar.gz
+e8b8774b31d24be4fcf2b021b90599ecccc8e476c61efcc59c3c10cab813a885  win-tools-src/neovim/LUV.tar.gz
+ece24c3c5e2a76384075e830c7139b59fce8fb01e4ef8436fab08bbe10444c89  win-tools-src/neovim/TREESITTER.tar.gz
+25dd4bb3dec770769a407e0fc803f424ce02c494a56ce95fedc525316dcf9b48  win-tools-src/neovim/TREESITTER_C.tar.gz
+cf01b93f4b61b96a6d27942cf28eeda4cbce7d503c3bef773a8930b3d778a2d9  win-tools-src/neovim/TREESITTER_LUA.tar.gz
+df845b1ab7c7c163ec57d7fa17170c92b04be199bddab02523636efec5224ab6  win-tools-src/neovim/TREESITTER_MARKDOWN.tar.gz
+c2b23b9a54cffcc999ded4a5d3949daf338bebb7945dece229f832332e6e6a7d  win-tools-src/neovim/TREESITTER_QUERY.tar.gz
+93cafb9a0269420362454ace725a118ff1c3e08dcdfdc228aa86334b54d53c2a  win-tools-src/neovim/TREESITTER_VIM.tar.gz
+020e8f117f648c8697fca967995c342e92dbd81dab137a115cc7555207fbc84f  win-tools-src/neovim/TREESITTER_VIMDOC.tar.gz
+370ecb07fbbc20d91d1b350c55f1c806b06bf86797e164081ccc977fc9b3af7a  win-tools-src/neovim/UNIBILIUM.tar.gz
+abfed50b6d4da51345713661370290f4f4747263ee73dc90356299dfc7990c78  win-tools-src/neovim/UTF8PROC.tar.gz
+66eeeb674a492fb6d550c634499daea05a24436bcc6c8aa6d4726638fa206997  win-tools-src/neovim_0.12.7.orig.tar.xz
+07fc8261b42b20e71d1720b39068c2e14ffcee6396b76fb7a795fb460b78dc65  win-tools-src/ninja-win.zip
+ac867944ae3ba31d50893acf8e77d03584cd8756a61d89778b8c8db8835e420b  win-tools-src/perl-5.44.0-1-x86_64.pkg.tar.zst
+7a0ab528bac969e66d65f3a0a510cbc85dad3d8a201b421aab94c485a8eb9022  win-tools-src/pkgconf-3.0.11-1-x86_64.pkg.tar.zst
+cd05c9589b9f86ecf044c10a2269822bc9eb001eced2582cfffd658b0a50c243  win-tools-src/pkgconf_2.5.1.orig.tar.xz
+3b4eac8c5c69fe0894ad63534acedf6375b420f7038f7fc003346dd352618350  win-tools-src/pngcrush_1.8.13.orig.tar.xz
+4cd0cd2963d0c4078f65949599d97135c15ee6c09cf3a36a9a1b2753025bb06b  win-tools-src/popt_1.19+dfsg.orig.tar.xz
+c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba  win-tools-src/rg-crates/aho-corasick-1.1.5.crate
+330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470  win-tools-src/rg-crates/anyhow-1.0.104.crate
+3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed  win-tools-src/rg-crates/arbitrary-1.5.0.crate
+a680398c10c7bc0488067c4612226ea905a85f607134b69f3068d505d58c4214  win-tools-src/rg-crates/bstr-1.14.0.crate
+02f0e023adb368345ce0ca6cdfc0f24a06554468d0e8503e14a0841de79bfa69  win-tools-src/rg-crates/cc-1.11.3.crate
+4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600  win-tools-src/rg-crates/cfg-if-1.0.5.crate
+7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48  win-tools-src/rg-crates/core_detect-1.0.0.crate
+98b0cc327b5bc766e7fda9c9260cc0fa81b43a8e240440422dff70788e3f9ef1  win-tools-src/rg-crates/crossbeam-channel-0.5.17.crate
+622f3fc73690be383c7214310406f28a90e6edeadc3cea882f9d71e495b9711a  win-tools-src/rg-crates/crossbeam-deque-0.8.8.crate
+dc74980687109a3b14c72fd458107bf0baa1da1a1a805e178d15501ba9b86d9d  win-tools-src/rg-crates/crossbeam-epoch-0.9.21.crate
+a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6  win-tools-src/rg-crates/crossbeam-utils-0.8.23.crate
+1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac  win-tools-src/rg-crates/derive_arbitrary-1.5.0.crate
+89253175e704ab869b04f9db224d38630e0211a53841a79181deae0889e169f5  win-tools-src/rg-crates/encoding_rs-0.8.44.crate
+fba3fe847045ecff794b9c138293a80db914678c453ad63fbf0c6a9eb6e00b22  win-tools-src/rg-crates/encoding_rs_io-0.1.8.crate
+1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48  win-tools-src/rg-crates/find-msvc-tools-0.1.15.crate
+300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099  win-tools-src/rg-crates/getrandom-0.4.3.crate
+e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b  win-tools-src/rg-crates/glob-0.3.4.crate
+3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4  win-tools-src/rg-crates/itoa-1.0.19.crate
+1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3  win-tools-src/rg-crates/jobserver-0.1.35.crate
+803ec87c9cfb29b9d2633f20cba1f488db3fd53f2158b1024cbefb47ba05d413  win-tools-src/rg-crates/lexopt-0.3.2.crate
+65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a  win-tools-src/rg-crates/libc-0.2.191.crate
+5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c  win-tools-src/rg-crates/log-0.4.35.crate
+cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98  win-tools-src/rg-crates/memchr-2.8.3.crate
+6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157  win-tools-src/rg-crates/memmap2-0.9.12.crate
+743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d  win-tools-src/rg-crates/multiversion_no_op-1.0.0.crate
+9e970b0fcce0c7ee6ef662744ff711f21ccd6f11b7cf03cd187a80e89797fc67  win-tools-src/rg-crates/pcre2-0.2.11.crate
+18b9073c1a2549bd409bf4a32c94d903bb1a09bf845bc306ae148897fa0760a4  win-tools-src/rg-crates/pcre2-sys-0.2.10.crate
+f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548  win-tools-src/rg-crates/pkg-config-0.3.34.crate
+985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9  win-tools-src/rg-crates/proc-macro2-1.0.107.crate
+1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001  win-tools-src/rg-crates/quote-1.0.47.crate
+f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf  win-tools-src/rg-crates/r-efi-6.0.0.crate
+9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857  win-tools-src/rg-crates/regex-1.13.2.crate
+41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158  win-tools-src/rg-crates/regex-automata-0.4.19.crate
+d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6  win-tools-src/rg-crates/regex-syntax-0.8.12.crate
+cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f  win-tools-src/rg-crates/rustversion-1.0.23.crate
+93fc1dc3aaa9bfed95e02e6eadabb4baf7e3078b0bd1b4d7b6b0b68378900502  win-tools-src/rg-crates/same-file-1.0.6.crate
+94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49  win-tools-src/rg-crates/scopeguard-1.2.0.crate
+4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba  win-tools-src/rg-crates/serde-1.0.229.crate
+67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48  win-tools-src/rg-crates/serde_core-1.0.229.crate
+e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348  win-tools-src/rg-crates/serde_derive-1.0.229.crate
+e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6  win-tools-src/rg-crates/serde_json-1.0.154.crate
+f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba  win-tools-src/rg-crates/shlex-2.0.1.crate
+e3a9fe34e3e7a50316060351f37187a3f546bce95496156754b601a5fa71b76e  win-tools-src/rg-crates/simdutf8-0.1.5.crate
+4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79  win-tools-src/rg-crates/syn-3.0.10.crate
+06794f8f6c5c898b3275aebefa6b8a1cb24cd2c6c79397ab15774837a0bc5755  win-tools-src/rg-crates/termcolor-1.4.1.crate
+6ecfad6c3abc80a577f2b91c1e412ee57e7a060d430b553c1b0c940974ebcd49  win-tools-src/rg-crates/textwrap-0.16.4.crate
+1a2825c78386b4ae0314074867860ba9577875de945f05992c38815cbec327f0  win-tools-src/rg-crates/tikv-jemalloc-sys-0.7.1+5.3.1-0-g81034ce1f1373e37dc865038e1bc8eeecf559ce8.crate
+249f09e49ab1609436f34c776e84231bead18d6a955f119f939bdc1d847561bd  win-tools-src/rg-crates/tikv-jemallocator-0.7.0.crate
+a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563  win-tools-src/rg-crates/unicode-ident-1.0.27.crate
+b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403  win-tools-src/rg-crates/walkdir-2.5.1.crate
+c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22  win-tools-src/rg-crates/winapi-util-0.1.11.crate
+f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5  win-tools-src/rg-crates/windows-link-0.2.1.crate
+ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc  win-tools-src/rg-crates/windows-sys-0.61.2.crate
+29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b  win-tools-src/rg-crates/zmij-1.0.23.crate
+17e7a1a0db80ed9618a0963c7ae4aecb8fce25c70cf7ebed514daf2b38a0d153  win-tools-src/ripgrep-16.0.0.tar.gz
+a2cc02b428f109d15b0b60d859ae74e2dcbabd23254296df5399714f74cbbdff  win-tools-src/rsync_3.5.2+ds1.orig.tar.xz
+f7e6acb754467c87dddb589ea068a0b07249da8b99231fec1c329419c9cfc72e  win-tools-src/rust-fd-find_10.5.2.orig.tar.gz
+fc6786402dc3fcb2de3cabd5fe455a2db534b371124f1f21de8731783dec828b  win-tools-src/sphinx/alabaster-1.0.0-py3-none-any.whl
+e2b422b277c2b9a9630c1d7903c2a00d0830c409c59ac8cae9081c92f1aeba35  win-tools-src/sphinx/babel-2.18.0-py3-none-any.whl
+3c52e209ba0a4ad7aebe60436a4ab349c39e1e602e8c134221e546902ad25897  win-tools-src/sphinx/certifi-2026.5.20-py3-none-any.whl
+3dce51d0f5e7951f8bb4900c257dad282f49190fdbebecd4ba99bcc41fef404d  win-tools-src/sphinx/charset_normalizer-3.4.7-py3-none-any.whl
+4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6  win-tools-src/sphinx/colorama-0.4.6-py2.py3-none-any.whl
+d0013f540772d1420576855455d050a2180186c91c15779301ac2ccb3eeb68de  win-tools-src/sphinx/docutils-0.22.4-py3-none-any.whl
+cc246e3a3f89580c3a951b5ad298ca4638078b2cdd4f115654332b5c26daded5  win-tools-src/sphinx/idna-3.16-py3-none-any.whl
+5667c5bbb57ab3f1fa4bc366f4fbc971db3d5ed011fd2715fd8001f782718d96  win-tools-src/sphinx/imagesize-2.0.0-py2.py3-none-any.whl
+85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67  win-tools-src/sphinx/jinja2-3.1.6-py3-none-any.whl
+722695808f4b6457b320fdc131280796bdceb04ab50fe1795cd540799ebe1698  win-tools-src/sphinx/markupsafe-3.0.3.tar.gz
+5fc45236b9446107ff2415ce77c807cee2862cb6fac22b8a73826d0693b0980e  win-tools-src/sphinx/packaging-26.2-py3-none-any.whl
+81a9e26dd42fd28a23a2d169d86d7ac03b46e2f8b59ed4698fb4785f946d0176  win-tools-src/sphinx/pygments-2.20.0-py3-none-any.whl
+2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0  win-tools-src/sphinx/requests-2.34.2-py3-none-any.whl
+647ba99caddc2cc1e55a51e4360689115551bf4476d90e8162cf8c345fe233c7  win-tools-src/sphinx/roman_numerals-4.1.0-py3-none-any.whl
+6cd7b3897da8d6c9ffb968a6781fa6532dce9c3618a4b127d920dab764a19064  win-tools-src/sphinx/snowballstemmer-3.0.1-py3-none-any.whl
+c84fdd4e782504495fe4f2c0b3413d6c2bf388589bb352d439b2a3bb99991978  win-tools-src/sphinx/sphinx-9.1.0-py3-none-any.whl
+4cd3f0ec4ac5dd9c17ec65e9ab272c9b867ea77425228e68ecf08d6b28ddbdb5  win-tools-src/sphinx/sphinxcontrib_applehelp-2.0.0-py3-none-any.whl
+aefb8b83854e4b0998877524d1029fd3e6879210422ee3780459e28a1f03a8a2  win-tools-src/sphinx/sphinxcontrib_devhelp-2.0.0-py3-none-any.whl
+166759820b47002d22914d64a075ce08f4c46818e17cfc9470a9786b759b19f8  win-tools-src/sphinx/sphinxcontrib_htmlhelp-2.1.0-py3-none-any.whl
+2ec2eaebfb78f3f2078e73666b1415417a116cc848b72e5172e596c871103178  win-tools-src/sphinx/sphinxcontrib_jsmath-1.0.1-py2.py3-none-any.whl
+b18a828cdba941ccd6ee8445dbe72ffa3ef8cbe7505d8cd1fa0d42d3f2d5f3eb  win-tools-src/sphinx/sphinxcontrib_qthelp-2.0.0-py3-none-any.whl
+6e2cb0eef194e10c27ec0023bfeb25badbbb5868244cf5bc5bdc04e4464bf331  win-tools-src/sphinx/sphinxcontrib_serializinghtml-2.0.0-py3-none-any.whl
+9fb4c81ebbb1ce9531cce37674bbc6f1360472bc18ca9a553ede278ef7276897  win-tools-src/sphinx/urllib3-2.7.0-py3-none-any.whl
+fabf29af2d69e2760f3d07aed912f281907290a25ec4459e31e4b8cff154d0c9  win-tools-src/tmux-3.8a.tar.gz
+203640cca8fa97603868ef42f34eeb723803ab15fd141b68b1cba54b7993b2bf  win-tools-src/vim_9.1.1230.orig.tar.xz
+194126f114e3736e6e03bbf69ace9a2125ecfa2fc69bd1760d42fdd6adea1b37  win-tools-src/win32yank-0.1.1.tar.gz
+c982642fa9e8606056828ee9a8505737230110bb1099153c79efe865c59d12ba  win-tools-src/win32yank-crates/aho-corasick-1.1.5.crate
+7191c27c2357d9b7ef96baac1773290d4ca63b24205b82a3fd8a0637afcf0362  win-tools-src/win32yank-crates/clipboard-win-4.5.0.crate
+7f3f119846c823f9eafcf953a8f6ffb6ed69bf6240883261a7f13b634579a51f  win-tools-src/win32yank-crates/docopt-1.1.1.crate
+64f18991e7bf11e7ffee451b5318b5c1a73c52d0d0ada6e5a3017c8c1ced6a21  win-tools-src/win32yank-crates/error-code-2.3.1.crate
+20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb  win-tools-src/win32yank-crates/lazy_static-1.5.1.crate
+65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a  win-tools-src/win32yank-crates/libc-0.2.191.crate
+cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98  win-tools-src/win32yank-crates/memchr-2.8.3.crate
+985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9  win-tools-src/win32yank-crates/proc-macro2-1.0.107.crate
+1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001  win-tools-src/win32yank-crates/quote-1.0.47.crate
+9807af0e638c12e753aa1b4e601791bf2a8f71274023c8bbeec12fc149950857  win-tools-src/win32yank-crates/regex-1.13.2.crate
+41d60ef07df457506a0a1a2073112eb4aae5733dbd2813c3da77d1b0fd441158  win-tools-src/win32yank-crates/regex-automata-0.4.19.crate
+d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6  win-tools-src/win32yank-crates/regex-syntax-0.8.12.crate
+4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba  win-tools-src/win32yank-crates/serde-1.0.229.crate
+67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48  win-tools-src/win32yank-crates/serde_core-1.0.229.crate
+e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348  win-tools-src/win32yank-crates/serde_derive-1.0.229.crate
+9e08d8363704e6c71fc928674353e6b7c23dcea9d82d7012c8faf2a3a025f8d0  win-tools-src/win32yank-crates/str-buf-1.0.6.crate
+73473c0e59e6d5812c5dfe2a064a6444949f089e20eec9a2e5506596494e4623  win-tools-src/win32yank-crates/strsim-0.10.0.crate
+4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79  win-tools-src/win32yank-crates/syn-3.0.10.crate
+a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563  win-tools-src/win32yank-crates/unicode-ident-1.0.27.crate
+5c839a674fcd7a98952e593242ea400abe93992746761e38641405d28b00f419  win-tools-src/win32yank-crates/winapi-0.3.9.crate
+ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6  win-tools-src/win32yank-crates/winapi-i686-pc-windows-gnu-0.4.0.crate
+712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f  win-tools-src/win32yank-crates/winapi-x86_64-pc-windows-gnu-0.4.0.crate
+753b33d20371fc0765e202763ef7771000b255fcb0b73951cf8c2baa86be47d2  win-tools-src/xz-5.8.5.tar.xz
+bc6737138e68aba0647b4f776a8e2785c750fb545af6e6a7d6d554e72d1b4c37  win-tools-src/zsh_5.9.2.orig.tar.xz
+2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8  win-tools-src/zstd-1.6.0.tar.gz

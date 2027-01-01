@@ -118,23 +118,36 @@ class Policy(unittest.TestCase):
     def test_mini_cache_cannot_overlay_outputs(self):
         with TemporaryDirectory() as tmp:
             cache, build = Path(tmp) / 'cache', Path(tmp) / 'build'
-            required = (*mini.ARCHIVES, 'upstream/stb_sprintf.h',
-                        'llvm-host/clang64/bin/clang.exe', 'win-tools-src/sphinx/dependency.whl')
+            entries = dict.fromkeys(('git/git-2.56.1.tar.xz', 'upstream/stb_sprintf.h',
+                                     'win-tools-src/sphinx/dependency.whl'), sha256(b'input').hexdigest())
+            required = (*entries, *(f'llvm-host/clang64/bin/{tool}.exe' for tool in mini.LLVM_TOOLS))
             old = ('git/git.exe', 'git/previous.tar.gz', 'fish/offline/fish.exe', 'interop/fish-pool.exe',
                    'releases/old.tar.gz', 'bash/upstream/script.sh', 'foreign/upstream/old.patch',
-                   'upstream/nxpool.exe', 'win-tools-src/old/nxworker.exe', 'signing/repository.pem')
+                   'win-tools-src/sphinx/stale.whl', 'upstream/nxpool.exe', 'win-tools-src/old/nxworker.exe', 'signing/repository.pem')
             for name in (*required, *old):
                 path = cache / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'input')
-            with self.assertRaisesRegex(ValueError, 'cache input'):
-                mini.check_cache(cache)
-            mini.copy_inputs(cache, build)
+            mini.check_cache(cache, entries)
+            mini.copy_inputs(cache, build, entries)
             self.assertEqual({p.relative_to(build).as_posix() for p in build.rglob('*') if p.is_file()},
                              set(required))
+            nested = cache / 'win-tools-src/sphinx/dependency.whl'
+            nested.write_bytes(b'wrong')
+            with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch: win-tools-src/sphinx/dependency'):
+                mini.check_cache(cache, entries)
+            nested.unlink()
+            with self.assertRaisesRegex(ValueError, 'missing or redirected: win-tools-src/sphinx/dependency'):
+                mini.check_cache(cache, entries)
             (cache / 'git/git-2.56.1.tar.xz').unlink()
             with self.assertRaisesRegex(ValueError, 'Missing or redirected input'):
-                mini.copy_inputs(cache, Path(tmp) / 'missing')
+                mini.copy_inputs(cache, Path(tmp) / 'missing', entries)
+
+    def test_mini_downloads(self):
+        entries = mini.cache_manifest()
+        for path in ('upstream/PDCurses-3.9.tar.gz', 'upstream/fish-4.9.3-1-x86_64.pkg.tar.zst',
+                     'upstream/libpcre2_32-10.49-1-x86_64.pkg.tar.zst', 'interop/MinGit-2.56.1.2-64-bit.zip'):
+            self.assertIn(path, entries)
 
     def test_git_source_archive(self):
         with TemporaryDirectory() as tmp:

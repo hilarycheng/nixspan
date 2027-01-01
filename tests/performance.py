@@ -219,7 +219,7 @@ def windows(case):
             case(f'{compiler} I/O', lambda: native(run(compiler / 'runner.exe', '--io-bench', capture='data')))
         for option in ('phases', 'suspended', 'memory', 'handles', 'schedule', 'functions'):
             case(option, lambda: phases(option))
-    case('Interop', lambda: script('ports/fish/4.9.3/interop.py', 'build/clang/interop'), measured=False)
+    case('Interop', lambda: script('ports/fish/4.9.3/interop.py', 'build/clang/interop', '--offline'), measured=False)
     case('Profile fixture', lambda: script('tests/profile-fixture.py'), measured=False)
     case('Fish', fish)
     case('Git metadata build', lambda: llvm('metadata'), measured=False)

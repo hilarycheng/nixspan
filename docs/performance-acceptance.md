@@ -33,9 +33,25 @@ Host Python runs the controller, build tools and test drivers. The upstream sour
 ## MINI build output
 
 The default run stays silent on success. Use `--progress` for package results such as `AWK SUCCESS`.
-Before compilation, MINI checks the archives listed in `tools/packages/mini.py` and the [cache manifest](../tools/packages/cache-inputs.txt).
-A trailing slash denotes a required nonempty directory. Recipes verify their pinned hashes before using inputs.
-Keep binutils, Vim, util-linux and the CA bundle under `upstream/` in the MINI input cache.
+
+### MINI cache preflight
+
+Before Windows compilation, MINI verifies each [locked input](../tools/packages/cache-inputs.txt) by relative path and SHA-256.
+The default cache is `~/src/nxutils26/build`. Set `NIXSPAN_INPUTS` to use another cache root.
+Only listed downloads enter the workspace. Missing, redirected or modified inputs stop the build.
+The short report includes the failure count and examples. Individual recipes still verify their own upstream checksums.
+
+- Keep htop and PDCurses under `upstream/`, alongside the MSYS2 Fish and PCRE2 benchmark packages.
+- Keep MinGit, OMF and the default theme under `interop/`. The benchmark uses offline staging.
+- Lock individual Cargo crates, Go proxy files, Neovim dependencies and Sphinx distributions under `win-tools-src/`.
+- Update the manifest with every direct or indirect dependency change. Verify new files against the upstream recipe or lockfile.
+
+The preinstalled LLVM toolchain, JDK and Maven launchers have separate presence checks.
+The Linux Fish builder independently verifies its pinned Rust and LLVM inputs with `inputs.sha256`.
+The standalone LLVM bootstrap uses the MSYS2 package database. Acceptance uses the installed toolchain.
+
+### Build diagnostics
+
 The SDK reports runtime, Fish ABI and utilities separately. Utility failures identify the active dependency.
 MINI captures each recipe locally and discards successful logs without reading them.
 A failed recipe stops the build. MINI sends the package name, exit code and a short diagnostic.

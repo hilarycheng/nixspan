@@ -2,10 +2,13 @@
 from hashlib import file_digest
 from pathlib import Path
 import shutil
+import sys
 import tarfile
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent / 'cross')]
 from sign import openssl
 from store import ARCH, safe_target
 from pair import verify

@@ -10,6 +10,7 @@ import subprocess as sp
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import perf
 from lifecycle.acceptance import emit, kill_tree, short, watchdog
 

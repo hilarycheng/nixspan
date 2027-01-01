@@ -43,6 +43,14 @@ def failure(script, error, log):
 
 def run(filename):
     script = Path(filename).resolve()
+    # run_path does not add the script directory on embedded Python.
+    tests = Path(__file__).resolve().parent
+    paths = [script.parent]
+    if script.parent != tests:
+        paths.append(tests)
+    if script.parent == tests / 'lifecycle':
+        paths.extend((tests.parent / 'tools/packages', tests.parent / 'tools/cross'))
+    sys.path[:0] = [str(path) for path in paths]
     build = Path('build').resolve()
     with tempfile.TemporaryDirectory(prefix='nx-test-') as tmp, tempfile.TemporaryFile() as log:
         scratch = Path(tmp)

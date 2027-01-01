@@ -1,7 +1,10 @@
 """Read private bytes and open handles from the Windows test installation."""
 import ctypes as c
 from pathlib import Path
+import sys
 
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'tools/packages')]
 from interrupt import K
 from rules import require
 

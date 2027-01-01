@@ -15,6 +15,7 @@ import time
 from tempfile import TemporaryDirectory
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from packages import rules, upstream
 from packages.rules import require
 

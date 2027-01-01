@@ -9,6 +9,7 @@ import tarfile
 import tempfile
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from probe import CC, FALLBACKS, LIB, ROOT, run, source
 
 ZLIB = 'zlib-1.3.1'

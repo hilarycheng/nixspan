@@ -11,6 +11,13 @@ import re
 import tarfile
 from zipfile import ZipFile
 
+if __package__:
+    from . import upstream
+else:
+    # Windows starts this script in a fresh, isolated interpreter for each build phase.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import upstream
+
 BASE = 'nixspan-base-windows-x64.zip'
 REPO = 'nixspan-repo-windows-x64.zip'
 FILES = {BASE, REPO, 'SHA256SUMS', 'manifest.json'}
@@ -337,19 +344,11 @@ def source_archive(path):
 
 
 def verify_source(expected, root=Path('.')):
-    if __package__:
-        from .upstream import source_files
-    else:
-        from upstream import source_files
-    actual = source_digest({name: digest(path) for name, path in source_files(root)})
+    actual = source_digest({name: digest(path) for name, path in upstream.source_files(root)})
     require(actual == expected, 'Source tree differs from the Git archive')
 
 
 def identity():
-    if __package__:
-        from . import upstream
-    else:
-        import upstream
     info = json.loads(Path('build/identity.json').read_bytes())
     verify_source(info['source_sha256'])
     patches = upstream.tree(Path('.'), info.pop('upstream', []))

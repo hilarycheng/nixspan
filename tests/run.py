@@ -10,6 +10,7 @@ import sys
 from time import monotonic
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_rules
 from packages import rules
 from packages.acceptance_run import Acceptance, summary

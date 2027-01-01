@@ -144,6 +144,7 @@ API NtDuplicateObject(HANDLE,HANDLE,HANDLE,PHANDLE,ACCESS_MASK,ULONG,ULONG);
 static rt_input_fn input;
 static rt_output_fn output;
 static int has_tty;
+static int git_tool,git_input=-1;
 static ClientKey clients;
 
 /* Wake local pollers when another thread writes a notification or closes
@@ -160,6 +161,14 @@ void rt_after_fork_io(void)
 {
     poll_event=NULL;
     pipe_waiters=console_waiters=0;
+    /* Git replaces stdin with its helper protocol pipe after fork. Keep
+       an existing interactive reader private until the helper exec. */
+    if(git_tool && git_input<0 && has_tty && terminal[0]==NS_INPUT &&
+       terminal[2]==NS_ERROR && !(descriptor_flags[0]&FD_CLOEXEC) && !rt_separate_session()){
+        int saved=errno;
+        git_input=fcntl(0,F_DUPFD_CLOEXEC,FDS-1);
+        errno=saved;
+    }
 }
 static void pipe_changed(void)
 {
@@ -219,6 +228,7 @@ int close(int f)
     advisory[f].owner=0;
     access_flags[f]=descriptor_flags[f]=0;
     int input_closed=has_tty && tty_input(terminal[f]);
+    if(f==git_input) git_input=-1;
     terminal[f]=object_kind[f]=0;
     if(pipe_closed) pipe_changed();
     if(input_closed && rt_read_ready){
@@ -811,6 +821,21 @@ int rt_copy_map(NxToolMailbox *box,HANDLE child,const UNICODE_STRING *data)
         if(data->Length>sizeof(FdMap) && data->Length!=sizeof full) return 0;
         memcpy(&full,data->Buffer,data->Length);
         box->size=data->Length;
+        /* git remote-https runs through git before git-remote-https.
+           Only forward the saved reader along this native tool chain. */
+        if(git_tool && git_input>=0 && terminal[git_input]==NS_INPUT &&
+           temp->tty.magic && temp->fd[0].h && temp->fd[1].h &&
+           temp->fd[2].file==1+NS_ERROR && !rt_separate_session() &&
+           (!memcmp(box->tool,L"git",sizeof L"git") ||
+            !memcmp(box->tool,L"git-remote-http",sizeof L"git-remote-http") ||
+            !memcmp(box->tool,L"git-remote-https",sizeof L"git-remote-https"))){
+            temp->fd[git_input].file=1+NS_INPUT;
+            temp->fd[git_input].access=O_CLOEXEC;
+            temp->read_ready=rt_read_ready;
+            ULONG *length=box->size==sizeof full?&full.length:&box->size;
+            if(rt_read_ready && *length==offsetof(FdMap,read_ready))
+                *length=offsetof(FdMap,clients);
+        }
     }
     return send_map(box,child,&full);
 }
@@ -1099,6 +1124,7 @@ static int receive_launch(const LaunchTicket *ticket,NsBinding **late_data)
     ULONG transfer_size=0;
     if(tool){
         const volatile NxToolMailbox *box=view;
+        git_tool=box->tool[0]=='g' && box->tool[1]=='i' && box->tool[2]=='t' && !box->tool[3];
         parent=box->caller;
         if(!parent || parent>MAXLONG || parent==(ULONG)getpid()) return -1;
         rt_endpoint=box->endpoint;
@@ -1276,6 +1302,10 @@ static int import_map(FdMap *map,ULONG length)
             }
             if(!extended || kind<2 || kind>1+TTY_RDWR_ERR) return -1;
             terminal[i]=kind-1;
+            if(kind==1+NS_INPUT && map->fd[i].access==O_CLOEXEC){
+                descriptor_flags[i]=FD_CLOEXEC;
+                if(git_tool) git_input=i;
+            }
             if(tty_input(terminal[i])) console_input=1;
             access_flags[i]=duplex_tty(terminal[i])?O_RDWR:
                 (kind==2 || kind==1+STREAM_IN)?O_RDONLY:O_WRONLY;

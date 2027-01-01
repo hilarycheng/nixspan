@@ -8,6 +8,7 @@
 typedef struct { char *dst; size_t room,total; } Output;
 #ifdef NX_STB_FLOAT
 #include <stb_sprintf.h>
+#include <wchar.h>
 #endif
 enum Length { FLOAT_LEN, NORMAL, BYTE_LEN, SHORT_LEN, LONG_LEN, WIDE_LEN, SIZE_LEN };
 
@@ -132,9 +133,17 @@ static int render(Output *out,const char *p,va_list ap)
         const char *text;
         size_t size,head=0,zeros=0;
         if(spec=='s' || spec=='c'){
-            if(len!=NORMAL) return reject(EINVAL);
             zero=0;
-            if(spec=='c'){
+#ifdef NX_STB_FLOAT
+            if(spec=='c' && len==LONG_LEN){
+                mbstate_t state={0};
+                size=wcrtomb(buffer,(wchar_t)va_arg(ap,wint_t),&state);
+                if(size==(size_t)-1) return -1;
+                text=buffer;
+            }else
+#endif
+            if(len!=NORMAL) return reject(EINVAL);
+            else if(spec=='c'){
                 buffer[0]=(char)va_arg(ap,int);
                 text=buffer;
                 size=1;

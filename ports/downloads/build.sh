@@ -55,8 +55,10 @@ mkdir wgetbuild curlbuild
 (
     cd wgetbuild
     if [[ -z $prefix ]]; then
-        # Ask gnulib for its native Windows nanosleep implementation.
-        export ac_cv_search_nanosleep=no
+        # MinGW time.h defines nanosleep inline through Winpthreads. Let configure
+        # link-check it and avoid gnulib's duplicate implementation when cross-compiling.
+        LIBS+=" -lwinpthread"
+        export gl_cv_func_nanosleep=yes
         CPPFLAGS+=" -I$(cygpath -am "$root/ports/downloads/ucrt")"
     fi
     ../wget-1.25.0/configure "${host_flags[@]}" --host=$HOST --without-libpsl --disable-nls --disable-iri \

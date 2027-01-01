@@ -70,7 +70,7 @@ def exercise(root, cwd, shell):
             local.write_bytes(b'#!' + interpreter.encode() + b'\nfalse\necho continued\n')
             run('"./script file \u9999\u6e2f"', stdout=b'continued\n')
         for invalid in (b'/bin/sh -c', b'/bin/bash -e extra', b'/usr/bin/env sh -e',
-                        b'/bin/python3 -e', b'/bin/sh\0-e', b'/bin/sh' + b' ' * 250):
+                        b'/bin/sh\0-e', b'/bin/sh' + b' ' * 250):
             local.write_bytes(b'#!' + invalid + b'\necho unexpected\n')
             run('"./script file \u9999\u6e2f"', None)
         installed.write_bytes(b'#!/bin/bash -e\nfalse\necho unexpected\n')

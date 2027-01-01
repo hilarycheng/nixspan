@@ -28,7 +28,12 @@ def copy_inputs(cache, build):
             return []
         extras = {'stb_sprintf.h', 'cacert-2026-12-03.pem'} if folder.name == 'upstream' else {
             'hashes', 'fd-crates', 'fzf-mods', 'neovim', 'rg-crates', 'sphinx', 'win32yank-crates'}
-        return [name for name in names if name not in extras and
+        retired = {
+            'python-3.14.11-embed-amd64.zip', 'python3.14_3.14.11.orig.tar.xz',
+            'installer-1.1.0.tar.gz', 'packaging-26.4-py3-none-any.whl', 'byobu_7.25.orig.tar.gz',
+            'sqlite3_3.55.0.orig.tar.xz', 'slang2_2.3.3.orig.tar.xz', 'newt_0.52.25.orig.tar.xz',
+        }
+        return [name for name in names if name in retired or name not in extras and
                 (not (folder / name).is_file() or not name.endswith(
                     ('.tar.gz', '.tar.bz2', '.tar.xz', '.tar.zst', '.tgz', '.zip', '.whl')))]
 

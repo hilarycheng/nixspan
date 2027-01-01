@@ -2,7 +2,7 @@
 
 The first milestone is a working pacman installation that can install, upgrade
 and remove one Nixspan utility in an isolated prefix. Use the same package
-workflow for Git, OpenSSH, tmux, CPython, Byobu, Oh My Fish (OMF), terminal
+workflow for Git, OpenSSH, tmux, Oh My Fish (OMF), terminal
 editors and Zsh.
 
 Checked items record completed work. Unchecked items include remaining work
@@ -131,7 +131,7 @@ Keep the existing client tools available.
       Fish and Bash. Detach, close the launching shell and reattach from a new
       terminal. Verify the server exits when its final session ends.
 
-## 6. CPython
+## 6. CPython (historical)
 
 - [x] Build CPython 3.14.11 against the Nixspan SDK. Ship matched python
       and python3 pairs with separate interpreter state for each invocation.
@@ -144,9 +144,9 @@ Keep the existing client tools available.
       records, environment isolation, collisions and concurrent installation.
 
 Further Python changes are on hold, including pip memory use and extension support.
-Keep the release 090 interpreter and `nxwheel` for existing users and Byobu.
+The current release excludes CPython, `nxwheel` and Byobu from packaging and acceptance.
 
-## 7. Byobu
+## 7. Byobu (historical)
 
 - [x] Package upstream shell scripts, status helpers, key bindings and tmux
       configuration. Test launch, split, navigation, detach and reattach.

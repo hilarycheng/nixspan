@@ -19,7 +19,7 @@ def check(root, shell):
     for section, names in (
         ('1', 'ls echo cp chmod mkdir git git-status fish fish-tutorial bash zsh'),
         ('1', 'ssh scp sftp top ps htop free grep sed find jq vim make less rsync nano'),
-        ('1', 'curl wget file tree gawk pkgconf bc dc python fd fzf bzip2 dos2unix'),
+        ('1', 'curl wget file tree gawk pkgconf bc dc fd fzf bzip2 dos2unix'),
         ('1fish', 'echo'),
         ('5', 'ssh_config gitignore magic rsyncd.conf nanorc pc'),
         ('7', 'gitcli gittutorial nixspan'),
@@ -49,8 +49,7 @@ def check(root, shell):
     with TemporaryDirectory(prefix='reading ', dir=root / 'tmp') as folder:
         term = Terminal(root, Path(folder), shell)
         with term.stack:
-            for name, pattern in (('git-status', b'working tree'), ('wget', b'network downloader'),
-                                  ('python', b'interpreted, interactive')):
+            for name, pattern in (('git-status', b'working tree'), ('wget', b'network downloader')):
                 term.send('man ' + name)
                 page, _ = term.until(pattern, 20)
                 assert b'warning:' not in page and in_use(root / 'ports/less.exe'), page[:500]

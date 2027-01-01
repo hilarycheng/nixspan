@@ -19,7 +19,6 @@ ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269  win-tools-src/
 dd16fb1d67bfab79a72f5e8390735c49e3e8e70b4945a15ab1f81ddb78658fb3  win-tools-src/make-4.4.1.tar.gz  COPYING doc/make.1
 a9affc52c9596ee0682bcdd4ceb3c0b235eb221d83d733dfd9b0dff45897cb0d  win-tools-src/nano_9.3.orig.tar.xz  COPYING,COPYING.DOC doc/nano.1 doc/nanorc.5
 cd05c9589b9f86ecf044c10a2269822bc9eb001eced2582cfffd658b0a50c243  win-tools-src/pkgconf_2.5.1.orig.tar.xz  COPYING man/pc.5 man/pkgconf-personality.5 man/pkgconf.1
-700b6544c39dab58dcde2d9358e77a3408995aa1bf9fa6eb51105432fe4e6335  win-tools-src/python3.14_3.14.11.orig.tar.xz  LICENSE Misc/python.man
 a2cc02b428f109d15b0b60d859ae74e2dcbabd23254296df5399714f74cbbdff  win-tools-src/rsync_3.5.2+ds1.orig.tar.xz  COPYING rsync.1 rsyncd.conf.5
 f7e6acb754467c87dddb589ea068a0b07249da8b99231fec1c329419c9cfc72e  win-tools-src/rust-fd-find_10.5.2.orig.tar.gz  LICENSE-MIT,LICENSE-APACHE doc/fd.1
 203640cca8fa97603868ef42f34eeb723803ab15fd141b68b1cba54b7993b2bf  win-tools-src/vim_9.1.1230.orig.tar.xz  runtime/doc/uganda.txt runtime/doc/vim.1 runtime/doc/xxd.1

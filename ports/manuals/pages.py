@@ -57,7 +57,7 @@ def collect(work, stage, generated):
         save('htop.1', template.replace(b'@PACKAGE_STRING@', b'htop 3.5.3'))
     # These archives each have one top-level source directory.
     names = {'grep.in.1': 'grep.1', 'less.nro': 'less.1', 'file.man': 'file.1',
-             'magic.man': 'magic.5', 'python.man': 'python.1'}
+             'magic.man': 'magic.5'}
     for line in Path(__file__).with_name('sources.txt').read_text().splitlines():
         if line.startswith('#'):
             continue

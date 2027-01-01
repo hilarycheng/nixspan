@@ -23,6 +23,13 @@ The final installation and stress suite allows up to two hours, subject to the r
 The controller reserves time for remote cleanup. Individual runtime scripts normally allow ten minutes.
 Maven allows thirty minutes. These deadlines protect the runner from hangs.
 
+## Python scope
+
+The release excludes the Native Python interpreter, python-installer and Byobu.
+The runner omits their package, runtime, performance and boundary checks.
+This also excludes the Python-based console control fixture.
+Host Python runs the controller, build tools and test drivers. The upstream source policy still applies.
+
 ## MINI build output
 
 The default run stays silent on success. Use `--progress` for package results such as `AWK SUCCESS`.

@@ -1,5 +1,11 @@
 # Portable packages for Windows x64
 
+## Current package scope
+
+This release excludes Native CPython, the offline wheel installer and Byobu.
+Byobu needs Python and snack for its F9 configuration menu. Use tmux directly.
+Build and acceptance tools still use host Python.
+
 ## Use the prebuilt installation
 
 Extract `nixspan-base-windows-x64.zip` into a new, short, local NTFS path owned by your Windows account.
@@ -27,10 +33,8 @@ pacman -S rsync
 pacman -S bash-completion
 pacman -S zsh
 pacman -S tmux
-pacman -S byobu
 pacman -S nano
 pacman -S neovim
-pacman -S python
 pacman -S fd fzf dos2unix 7zip vim
 pacman -Q
 pacman -Qo /bin/ls.exe
@@ -98,32 +102,6 @@ Use `tmux attach -t work` to reconnect. Exit the last pane to stop the server.
 Each server uses a local worker job with a 16-process limit and a 256 MiB budget.
 Panes use Windows pseudoconsoles. Bash and Fish can start a pane directly.
 Other commands run through Bash. Use `tmux kill-session -t work` to close all panes in that session.
-
-### Byobu
-
-Install `byobu` from the matching base. Run `byobu` or `byobu-tmux` from Fish or Bash.
-Press F2 for a window and F3 for the previous window.
-Shift+F2 splits a pane. Shift+F3 switches panes. F6 detaches.
-Close the terminal and run `byobu` again in the same installation to reconnect.
-Exit each pane to finish. Byobu uses a separate tmux socket directory under `/tmp/byobu`.
-It leaves shell startup files alone.
-
-The first launch seeds `profile.tmux` in the Byobu configuration directory if missing.
-The profile loads upstream key bindings and uses tmux formats for the clock, session and pane count.
-This keeps status refreshes inside the running server and avoids extra processes.
-Upstream may warn about the 16-process limit. The job limit still applies.
-Press F9 for the upstream configuration menu. Use Tab, the arrow keys, Space and Enter to apply changes.
-Exit all panes and start a new session to reload the profile.
-The native status line uses the date, time and session toggles. Other Linux monitors remain inactive.
-The key binding page sets the control prefix. F12 remains available.
-Use Esc to leave a menu. Ctrl+C interrupts the configuration program and restores the terminal.
-Screen and automatic login hooks are outside this package.
-
-For packaging, put [Byobu 7.25](https://deb.debian.org/debian/pool/main/b/byobu/byobu_7.25.orig.tar.gz)
-in `build/win-tools-src`. The [recipe](../tools/packages/build_byobu.py) pins its SHA-256.
-Run `python -B tests/lifecycle/byobu.py build/pooltest-example` against a disposable Full installation.
-The test uses real function keys and checks for open images and locks after the last pane closes.
-It also changes the date and prefix through F9, restarts the server and tries the new prefix.
 
 ## Terminal manuals
 
@@ -410,7 +388,6 @@ Use `#!/bin/sh`, `#!/bin/bash`, `#!/bin/sh -e` or `#!/bin/bash -e`.
 The corresponding `/usr/bin` spellings also work.
 Only a direct shell shebang accepts `-e`. The interpreter receives the script path and each argument separately.
 The `env` form accepts a single supported interpreter name without flags.
-Use the matching Python package for Python scripts.
 Keep installed scripts as regular files without additional links.
 The launcher checks Windows read and execute access at each invocation.
 
@@ -439,63 +416,6 @@ The console process uses a Windows job limited to 16 processes and 256 MiB.
 Closing its job terminates any remaining helpers. Child jobs and the embedded terminal use Windows commands.
 The editor receives the configured home and installation-local temporary directory.
 The adapters leave the Windows token and file permissions unchanged.
-
-## CPython
-
-Install the python package from the matching base. It includes CPython 3.14.11 and its standard library.
-Revision 2 adds the built-in `_snack` extension and the matching `snack.py`.
-Build [S-Lang](../ports/slang/2.3.3/build.sh) and [newt](../ports/newt/0.52.25/build.sh) before CPython.
-Place [slang2](https://deb.debian.org/debian/pool/main/s/slang2/slang2_2.3.3.orig.tar.xz)
-and [newt](https://deb.debian.org/debian/pool/main/n/newt/newt_0.52.25.orig.tar.xz) archives in `build/win-tools-src`.
-The recipes pin SHA-256 values and compile unchanged sources against the SDK.
-S-Lang uses the terminal descriptions from ncurses. The console adapter preserves the configured interrupt character.
-Neither S-Lang nor newt adds a background service.
-
-Run `python -B tests/lifecycle/console_modes.py build/pooltest-example` to test noncanonical input in both shells.
-The test covers custom and disabled interrupt characters, queued input and restoration through a second descriptor.
-Both `python` and `python3` run Native executables built with the SDK.
-The bundled shell adapters recognize Python shebangs, including `#!/usr/bin/env python3`.
-
-```sh
-python3 --version
-python3 -c 'import sqlite3, ssl; print(sqlite3.sqlite_version, ssl.OPENSSL_VERSION)'
-python3 -m venv --copies --without-pip env
-env/bin/python -c 'import sys; print(sys.prefix)'
-```
-
-The interpreter supports statically linked modules. Windows PYD and Linux SO files cannot load.
-Use copies for virtual environments.
-Pip installation and Python threads remain unsupported.
-A Python job can contain up to 16 processes.
-Subprocess cancellation uses handles retained for the original child. It does not reopen caller-supplied process IDs.
-The build uses the matching Windows host interpreter for generators and source-checked bytecode.
-It retains the target sources and uses portable filenames in tracebacks.
-
-### Install a local Python library
-
-Use `pacman -S python-installer` for the offline installer. It pulls in the matching Nixspan Python.
-The following example works in Fish or Bash without network access.
-Use a new environment name. A project directory mounted through `etc/fstab` also works.
-
-```sh
-python3 -B -m venv --copies --without-pip 'project env'
-nxwheel 'project env' /usr/libexec/nxwheel/packaging-26.4-py3-none-any.whl
-'project env/bin/python' -B -c 'import packaging; print(packaging.__version__)'
-```
-
-The example prints `26.4`. The global interpreter and other environments do not gain this package.
-Use trusted `py3-none-any` library wheels. Verify their source separately.
-RECORD checks detect mismatched contents but cannot authenticate the publisher.
-Install dependencies individually. The command does not resolve them or download anything.
-It excludes native extensions, entry points, installation schemes under `.data` and startup `.pth` files.
-Use a fresh environment for upgrades. Existing top-level modules and package directories block installation.
-
-The package contains [PyPA installer 1.1.0](https://pypi.org/project/installer/1.1.0/)
-and the [packaging 26.4 wheel](https://pypi.org/project/packaging/26.4/).
-Place `installer-1.1.0.tar.gz` and `packaging-26.4-py3-none-any.whl` under `build/win-tools-src`.
-The builder verifies the pinned SHA-256 values and excludes the Windows launchers.
-Run `python -B tests/lifecycle/wheels.py build/pooltest-example` in a disposable full installation.
-These tests stage a private project mount, restore its original fstab and check for leftover files.
 
 ## Offline build inputs
 

@@ -135,14 +135,10 @@ def verify(root):
     run('mandb')
     run('manuals')
     run('omf')
-    run('cpython')
-    run('wheels')
-    run('console_modes')
-    run('python_tls')
     for phase in range(1, 7):
         run('utils', str(phase))
     for name in ('clients', 'console_tools', 'compression', 'pngcrush', 'bzip2', 'pkgconf', 'make', 'bc',
-                 'gawk', 'nano', 'jq', 'rsync', 'completion', 'zsh', 'tmux', 'byobu', 'interrupt'):
+                 'gawk', 'nano', 'jq', 'rsync', 'completion', 'zsh', 'tmux', 'interrupt'):
         run(name)
     report = json.loads((root / 'manifest.json').read_bytes())
     actual = {item.relative_to(root).as_posix().lower()

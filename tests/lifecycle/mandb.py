@@ -74,7 +74,6 @@ def reader(root, work, shell):
     run(root, 'man man', b'manual', shell=shell)
     run(root, 'man -P cat groff', b'front end', shell=shell)
     run(root, 'man 1 tmux', b'terminal multiplexer', shell=shell)
-    run(root, 'man byobu', b'byobu', shell=shell)
     doc = work / 'test page.1'
     doc.write_bytes(b'.TH SAMPLE 1\n.SH NAME\nsample \\- an offline example\n.SH TEXT\n'
                     + 'Hong Kong \u9999\u6e2f\n'.encode())

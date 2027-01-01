@@ -14,7 +14,6 @@ from release import bundle, checksum
 import rules
 sys.path.insert(0, str(HERE.parents[2] / 'tests/lifecycle'))
 from offline import run, ssh_prompt, wait_for_pool
-import cpython
 import neovim
 
 
@@ -82,8 +81,6 @@ def build(folder):
             manifest = json.loads((root / 'manifest.json').read_bytes())
             if 'neovim' in manifest['packages']:
                 neovim.transaction(root)
-            if 'python' in manifest['packages']:
-                cpython.transaction(root)
             run(root, 'pacman -S --noconfirm nixspan-tools', b'installing nixspan-tools', timeout=360)
             verify(root, manifest)
             # Restore the original home and empty cache, logs and temporary directory.
@@ -129,10 +126,6 @@ def build(folder):
                 neovim.smoke(moved)
             if 'vi' in manifest['packages']:
                 run(moved, 'vi --version', b'Vi IMproved 9.1')
-            if 'python' in manifest['packages']:
-                cpython.smoke(moved)
-            if 'python-installer' in manifest['packages']:
-                run(moved, 'nxwheel --version', b'PyPA installer 1.1.0', shell='bash')
         digest = checksum(output)
         sums = folder / 'SHA256SUMS'
         updated = work / 'checks'

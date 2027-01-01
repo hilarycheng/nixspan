@@ -14,7 +14,6 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rules
 from audit import audit
-from build_byobu import build_byobu
 from store import ARCH, BASE_DIRS, EPOCH, Repository, safe_target
 
 BUILD = Path('build')
@@ -306,10 +305,6 @@ def catalogue(repo, work, include_downloads):
 
 
 def complete(repo, work, include_downloads):
-    repo.add('byobu', '7.25-2', 'Byobu with tmux and F9 configuration', 'GPL-3.0-only',
-             build_byobu(work, extract),
-             [ABI, 'nixspan-runtime>=1-8', 'bash>=5.3.20-6', 'fish>=4.9.3-5', 'tmux>=3.8a-3',
-              'coreutils>=9.7-4', 'python>=3.14.11-2', 'awk', 'grep', 'sed', 'findutils', 'less'])
     core = rules.programs('ports/coreutils/9.7/build.sh', 'gnu_programs')
     repo.add('coreutils', '9.7-6', 'GNU core utilities', 'GPL-3.0-or-later', {
         **pairs(UTILS, ' '.join(core)),
@@ -319,26 +314,6 @@ def complete(repo, work, include_downloads):
         raise ValueError('Unexpected CA bundle')
     repo.add('ca-certificates', '20261203-2', 'Mozilla CA bundle', 'MPL-2.0',
              {'etc/ssl/cert.pem': cert, 'etc/ssl/cacert.pem': cert, 'ports/cacert.pem': cert}, [ABI])
-    python = BUILD / 'python/stage'
-    # Installed names resolve to Native pairs. venv copies the small
-    # extensionless launchers into its own bin directory.
-    launchers = {f'bin/{name}{ext}': python / ('python' + ext) if ext else
-                 Path('ports/python/3.14.11/venv-launcher')
-                 for name in ('python', 'python3') for ext in ('', '.exe', '.nx.dll')}
-    repo.add('python', '3.14.11-2', 'CPython with SQLite, TLS, venv and snack',
-             'Python-2.0 AND LGPL-2.0-only AND GPL-2.0-or-later', {
-        **launchers, **tree(python / 'lib', 'usr/lib'),
-        'usr/share/licenses/python/LICENSE': python / 'LICENSE',
-        'usr/share/licenses/python/expat': python / 'expat-LICENSE',
-        'usr/share/licenses/python/openssl': BUILD / 'openssl-socket/LICENSE.txt',
-        'usr/share/licenses/python/sqlite': BUILD / 'sqlite/LICENSE.md',
-        'usr/share/licenses/python/ncurses': BUILD / 'ncurses/COPYING',
-        'usr/share/licenses/python/newt': BUILD / 'newt/COPYING',
-        'usr/share/licenses/python/slang': BUILD / 'slang/COPYING',
-        'usr/share/licenses/python/zlib': BUILD / 'libarchive/zlib-README',
-        'usr/share/licenses/python/bzip2': BUILD / 'bzip2/LICENSE',
-        'usr/share/licenses/python/musl': BUILD / 'libm/COPYRIGHT'},
-        [ABI, 'nixspan-runtime>=1-5', 'fish>=4.9.3-3', 'bash>=5.3.20-3', 'ca-certificates>=20261203-2'], ['python3'])
     nv = BUILD / 'neovim'
     runtime = tree(nv / 'share/nvim', 'share/nvim')
     if 'share/nvim/runtime/doc/tags' not in runtime or not (nv / 'lib/nvim/parser/lua.dll').is_file():
@@ -352,25 +327,6 @@ def complete(repo, work, include_downloads):
         **tree(nv / 'licenses', 'usr/share/licenses/neovim')},
         [ABI, 'fish>=4.9.3-2', 'bash>=5.3.20-2'], ['nvim'])
     return finish_catalogue(repo, work, include_downloads)
-
-
-def wheel_installer(work):
-    source = work / 'pypa'
-    extract(BUILD / 'win-tools-src/installer-1.1.0.tar.gz',
-            '5adc0c01ce62d809989e246987cd68944fe5df8af562d0358f65b2ab15cb5de7',
-            source, lambda name: name == 'LICENSE' or
-            (name.startswith('src/installer/') and name.endswith(('.py', 'py.typed'))))
-    # The private copy of packaging validates wheel names and Python versions.
-    # Neither dependency installs a Windows launcher or a global site package.
-    wheel = BUILD / 'win-tools-src/packaging-26.4-py3-none-any.whl'
-    if checksum(wheel) != '81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2':
-        raise ValueError(wheel)
-    port = Path('ports/installer/1.1.0')
-    return {'bin/nxwheel': port / 'nxwheel',
-            'usr/libexec/nxwheel/install.py': port / 'install.py',
-            **tree(source / 'src/installer', 'usr/libexec/nxwheel/installer'),
-            'usr/libexec/nxwheel/' + wheel.name: wheel,
-            'usr/share/licenses/python-installer/LICENSE': source / 'LICENSE'}
 
 
 def add_git_and_zsh(repo):
@@ -390,8 +346,6 @@ def add_git_and_zsh(repo):
 
 def finish_catalogue(repo, work, include_downloads):
     add_git_and_zsh(repo)
-    repo.add('python-installer', '1.1.0-1', 'Offline pure Python wheel installation for a virtual environment',
-             'MIT AND (Apache-2.0 OR BSD-2-Clause)', wheel_installer(work), [ABI, 'python=3.14.11-2', 'bash'])
     # Keep the Win32 console editor and its runtime. Native vi shares the
     # runtime files and can inherit a terminal directly from Git or tmux.
     repo.add('vi', '9.1.1230-2', 'Vim for native terminals and Git', 'Vim', {
@@ -447,7 +401,7 @@ def finish_catalogue(repo, work, include_downloads):
     for page in ('man1/ls.1', 'man1/git.1', 'man1/echo.1fish', 'man5/ssh_config.5', 'man7/gitcli.7'):
         if not (pages / 'man' / page).is_file():
             raise ValueError('Missing command manual ' + page)
-    repo.add('nixspan-man-pages', '1-2', 'Offline command manuals for Nixspan', 'custom',
+    repo.add('nixspan-man-pages', '1-3', 'Offline command manuals for Nixspan', 'custom',
              {**tree(pages, 'usr/share'), 'usr/share/man/man7/nixspan.7': Path('ports/manuals/nixspan.7')},
              [ABI, 'man-db'])
     wanted = set(rules.programs('ports/utils/build.sh', 'utility_programs'))
@@ -459,7 +413,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-15', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-16', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 

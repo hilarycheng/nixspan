@@ -77,9 +77,6 @@ def check_packages(old, new):
 
 
 def allowed(name):
-    # CPython deliberately ships checked-hash bytecode alongside its standard library.
-    name = re.sub(r'^(usr/lib/python3[.]14/(?:[a-zA-Z0-9_]+/)*)__pycache__(?:/([a-zA-Z0-9_-]+)[.]cpython-314[.]pyc)?/?$',
-                  r'\1\2.py', name)
     parts = name.lower().rstrip('/').split('/')
     require(not any(p in ('', '.', '..', '.git', '__pycache__', 'test', 'tests', 'fixtures', 'build',
                           'target', 'sample', 'samples', 'unit-test', 'unit-tests', 'cmakefiles') for p in parts)

@@ -152,7 +152,12 @@ def exercise(root, old, new, next_base, shell):
     verify_pair(root / 'bin/rev.exe', dll)
     verify(root, old)
     run(root, 'pacman -Syu --noconfirm', b'upgrading', shell=shell, timeout=300)
-    verify(root, new)
+    # Pacman keeps installed packages that leave the repository.
+    images = set(new['executables'])
+    if 'python' in old['packages'] and 'python' not in new['packages']:
+        launchers = {f'bin/{name}{ext}' for name in ('python', 'python3') for ext in ('.exe', '.nx.dll')}
+        images.update(launchers.intersection(old['executables']))
+    verify(root, dict(new, packages={**old['packages'], **new['packages']}, executables=images))
     installed_files(root, new, changed)
     run(root, 'pacman -Syu --noconfirm', b'nothing to do', shell=other)
     run(root, 'pacman -Qo /bin/rev.nx.dll', b'owned by util-linux', shell=other)
@@ -172,7 +177,11 @@ def check(previous, current, shells):
     for key in ('architecture', 'runtime', 'sdk_abi', 'public_key_sha256'):
         assert old[key] == new[key], key
     assert old['base'] == new['base'], 'A new base requires a fresh installation'
+    retired = old['packages'].keys() - new['packages'].keys()
+    assert retired <= {'python', 'python-installer', 'byobu'}, retired
     for name, info in old['packages'].items():
+        if name in retired:
+            continue
         current_info = new['packages'][name]
         if current_info['VERSION'] == info['VERSION']:
             assert current_info['SHA256SUM'] == info['SHA256SUM'], name

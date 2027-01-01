@@ -36,21 +36,23 @@ else
 fi
 P=$work/PDCurses-3.9
 make -C "$P/wincon" -j"${NUMBER_OF_PROCESSORS:-2}" CC="$CC" AR="$AR" pdcurses.a
-cd htop-3.5.3
+source_dir=$work/htop-3.5.3
+mkdir target
+cd target
 mkdir -p inc/sys
 touch inc/{term,langinfo,pwd,grp}.h inc/sys/{utsname,resource,select,wait}.h
-cp "$recipe/compat.h" inc/
 CPPFLAGS="-I$PWD/inc" CURSES_CFLAGS="-I$P" \
     CURSES_LIBS="$P/wincon/pdcurses.a -luser32 -ladvapi32" \
-    ./configure "${host[@]}" --host=$T --disable-unicode --disable-hwloc --disable-affinity --disable-dependency-tracking
+    "$source_dir/configure" "${host[@]}" --host=$T --disable-unicode --disable-hwloc --disable-affinity --disable-dependency-tracking
 
 # Use the release's own object list and platform ABI. Replace the sample
 # providers at link time, keeping upstream sources untouched.
 echo 'nxobjects: $(htop_OBJECTS)' > platform.mk
 # Keep upstream Process.h out of <process.h> lookups on case-insensitive volumes.
-make -j"${NUMBER_OF_PROCESSORS:-2}" -f Makefile -f platform.mk nxobjects DEFAULT_INCLUDES="-iquote ." \
-    CFLAGS="-O1 -include $PWD/inc/compat.h -Dwgetch=nx_wgetch"
-"$CC" -iquote . -Iinc -Iunsupported -I"$P" -include inc/compat.h -DNDEBUG -O2 \
+includes="-iquote $recipe/include -iquote . -iquote $source_dir"
+make -j"${NUMBER_OF_PROCESSORS:-2}" -f Makefile -f platform.mk nxobjects DEFAULT_INCLUDES="$includes" \
+    CFLAGS="-O1 -Dwgetch=nx_wgetch"
+"$CC" -iquote "$recipe/include" -iquote . -iquote "$source_dir" -Iinc -I"$source_dir/unsupported" -I"$P" -DNDEBUG -O2 \
     -c "$recipe/windows.c" -o windows.o
 rename=()
 while read -r sym; do
@@ -62,4 +64,4 @@ done
 "$CC" -static -s -o htop.exe *.o generic/*.o unsupported/*.o "$P/wincon/pdcurses.a" \
     -luser32 -ladvapi32 -lpsapi -lntdll -lws2_32
 cp --remove-destination htop.exe "$out/htop.exe"
-cp --remove-destination COPYING "$out/htop-LICENSE"
+cp --remove-destination "$source_dir/COPYING" "$out/htop-LICENSE"

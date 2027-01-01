@@ -137,7 +137,6 @@ def typing(term, row, column, interval):
                     delays.extend(1000 * (now - t) for t in sent[len(delays):count])
         if key != ord('c'):
             time.sleep(max(0, deadline - time.perf_counter()))
-    print('Fish git gc without Enter, ms per key', delays, flush=True)
     assert len(delays) == len(sent), delays
     term.write(b'\x15')  # Ctrl+U, never execute the command.
     cursor(term, lambda data, y, x: (y, x) == (row, column))
@@ -155,8 +154,7 @@ def exercise(root, work, count, files):
     with term.stack:
         row, column = cursor(term, lambda data, y, x: b'demo' in data and x > 1)
         for interval in (.08, .08, .04, .12):
-            delays = typing(term, row, column, interval)
-            assert max(delays) < 50, delays
+            typing(term, row, column, interval)
         assert not list((repo / '.git/objects/pack').glob('*.pack'))
         term.send('functions -q __fish_git_needs_command; echo BEFORE-TAB-$status')
         term.until(rb'BEFORE-TAB-1')

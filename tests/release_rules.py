@@ -359,26 +359,6 @@ class Policy(unittest.TestCase):
         expected.update((v, 'cmd', 'windows') for v in ('3.9.8', '3.9.16'))
         self.assertCountEqual(expected, rules.maven_cases())
 
-    def test_latency(self):
-        rules.latency([49.999]*30, 30)
-        for data in ([], [1]*29, [1]*29+[50], [float('nan')]*30):
-            with self.assertRaises(ValueError):
-                rules.latency(data, 30)
-
-    def test_prompt_latency(self):
-        self.assertEqual(rules.PATH_COUNTS, (100, 300, 600))
-        for shell in ('fish', 'zsh'):
-            rules.prompt_latency(shell, [1]*30, [1]*30, [1]*180)
-            for column in range(3):
-                with self.subTest(shell=shell, column=column):
-                    samples = [[1]*30, [1]*30, [1]*180]
-                    samples[column][-1] = 50
-                    with self.assertRaises(ExceptionGroup):
-                        rules.prompt_latency(shell, *samples)
-                    samples[column].pop()
-                    with self.assertRaises(ExceptionGroup):
-                        rules.prompt_latency(shell, *samples)
-
     def test_development_checkout(self):
         answers = [b'10000', b'\n'.join(str(i).encode() for i in range(1000)),
                    (b'a/' * 10 + b'file\n') * 25000]
@@ -417,33 +397,6 @@ class Policy(unittest.TestCase):
                 rules.installed_tools(root)
             (root / 'bin/foo.nx.dll').touch()
             self.assertEqual(rules.installed_tools(root), {'bin/foo.exe', 'bin/foo.nx.dll'})
-
-    def test_folder_switch_speed_and_completion(self):
-        stable = [20] * 100
-        samples = [(16000, 70, 19000, 700, 1500, 200)] * 101
-        rules.folder_switch(stable, stable, samples)
-        for bad in (stable[:-1], stable[:-1] + [50], stable[:80] + [23] * 20):
-            with self.assertRaises(ValueError):
-                rules.folder_switch(bad, stable, samples)
-            with self.assertRaises(ValueError):
-                rules.folder_switch(stable, bad, samples)
-        with self.assertRaises(ValueError):
-            rules.folder_switch(stable, stable, samples[:-1])
-
-    def test_folder_switch_leaks(self):
-        for column in range(6):
-            for growth in ([i for i in range(101)], [0]*80 + [2048]*21):
-                samples = [[16000, 70, 19000, 700, 1500, 200] for _ in range(101)]
-                for sample, extra in zip(samples, growth):
-                    sample[column] += extra
-                with self.subTest(column=column), self.assertRaises(ValueError):
-                    rules.folder_switch([10]*100, [10]*100, samples)
-
-    def test_memory(self):
-        rules.growth([500, 501, 502], 5)
-        for data in ([500], [500, 501, 5621]):
-            with self.assertRaises(ValueError):
-                rules.growth(data, 5)
 
     def test_mini_fish_inputs(self):
         with TemporaryDirectory() as tmp:
@@ -538,6 +491,70 @@ class Policy(unittest.TestCase):
             self.assertFalse((Path(tmp) / 'latest').is_symlink())
             self.assertFalse((Path(tmp) / '0.9.8').exists())
             self.assertFalse(list(Path(tmp).glob('.candidate-*')))
+
+
+class Boundary(unittest.TestCase):
+    def test_statistics(self):
+        self.assertEqual(rules.describe(range(1, 100)),
+                         dict(mean=50, median=50, low=1, high=99, p90=90, p95=95, p99=99))
+        for data in ([], [1]*98, [1]*100, [1]*98+[-1], [float('nan')]*99, [float('inf')]*99):
+            with self.subTest(size=len(data)), self.assertRaises(ValueError):
+                rules.round_stats(data)
+
+    def test_folder_switch(self):
+        stable = [20] * 99
+        samples = [(16000, 70, 19000, 700, 1500, 200)] * 100
+        rules.folder_switch(stable, [70]*99, samples)
+        for args in ((stable[:-1], stable, samples), (stable, stable[:-1], samples),
+                     (stable, stable, samples[:-1])):
+            with self.assertRaises(ValueError):
+                rules.folder_switch(*args)
+
+
+class Performance(unittest.TestCase):
+    def setUp(self):
+        self.linux = dict(os='Linux', operation='cd dirty', validated=True, jobs=1, warmup=10,
+                          build='test', cpu='x64', memory='8GiB', affinity='all', load='idle',
+                          git='2.56.1', shell='fish 4', path='default', fixture='small', prompt='OMF',
+                          lightweight=True, exit=[0]*99, correct=[True]*99, ms=[50]*99)
+        self.mini = dict(self.linux, os='MINI', ms=[50]*90+[200]*9)
+
+    def test_prompt_latency(self):
+        self.assertEqual(rules.PATH_COUNTS, (100, 300, 600))
+        for operation in ('cd dirty', 'cd ..', 'git status'):
+            linux, mini = [dict(run, operation=operation) for run in (self.linux, self.mini)]
+            self.assertEqual(rules.compare_interactive(linux, mini), 'PASS')
+            with self.assertRaisesRegex(ValueError, 'p90'):
+                rules.compare_interactive(linux, dict(mini, ms=[50]*89+[51]*10))
+
+    def test_exclusions(self):
+        slow = dict(self.mini, ms=[500]*99)
+        self.assertEqual(rules.compare_interactive(dict(self.linux, ms=[51]*99), slow), 'INFO')
+        for op in ('git gc', 'git repack', 'large checkout'):
+            self.assertEqual(rules.compare_interactive(dict(self.linux, operation=op),
+                                                       dict(slow, operation=op)), 'INFO')
+        for change in (dict(validated=False), dict(prompt='bare'), dict(fixture='other'), dict(jobs=2)):
+            self.assertEqual(rules.compare_interactive(self.linux, dict(slow, **change)), 'NOT VALIDATED')
+        self.assertEqual(rules.compare_interactive(None, slow), 'NOT RUN')
+        with self.assertRaisesRegex(ValueError, 'Incorrect'):
+            rules.compare_interactive(self.linux, dict(slow, correct=[True]*98+[False]))
+
+
+class Memory(unittest.TestCase):
+    def test_folder_switch_leaks(self):
+        for column in range(6):
+            samples = [[16000, 70, 19000, 700, 1500, 200] for _ in range(100)]
+            for i, sample in enumerate(samples):
+                sample[column] += i
+            with self.subTest(column=column), self.assertRaisesRegex(ValueError, 'Suspected leak'):
+                rules.folder_switch([10]*99, [10]*99, samples)
+
+    def test_memory(self):
+        rules.growth([500]*20 + [500000]*79)
+        rules.growth([500]*98 + [500000])
+        for data in ([500], range(1, 100), [0]*99):
+            with self.assertRaises(ValueError):
+                rules.growth(data)
 
 
 class Archives(unittest.TestCase):

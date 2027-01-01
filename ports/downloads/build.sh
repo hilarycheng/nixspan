@@ -51,28 +51,16 @@ export OPENSSL_CFLAGS="$CPPFLAGS" OPENSSL_LIBS="-lssl -lcrypto $LIBS" HOST=x86_6
 mkdir wgetbuild curlbuild
 (
     cd wgetbuild
+    if [[ -z $prefix ]]; then
+        # Ask gnulib for its native Windows nanosleep implementation.
+        export ac_cv_search_nanosleep=no
+        CPPFLAGS+=" -I$(cygpath -am "$root/ports/downloads/ucrt")"
+    fi
     ../wget-1.25.0/configure "${host_flags[@]}" --host=$HOST --without-libpsl --disable-nls --disable-iri \
         --without-zlib --without-libiconv-prefix \
         --disable-rpath --with-ssl=openssl --without-metalink \
         --disable-dependency-tracking
-    if [[ -z $prefix ]]; then
-        # UCRT declares __daylight() before exposing the daylight variable.
-        # Apply gnulib's alias after that declaration. Use its nanosleep
-        # implementation instead of the inline Winpthreads wrapper.
-        # Only include the UCRT header here. gnulib's generated time.h
-        # imports its stdio.h too early for the orig_fopen declaration.
-        cat >wget-time.h <<CONF
-#include "$(cygpath -am .)/src/config.h"
-#undef __daylight
-#include "$(cygpath -am "$(dirname "$(command -v clang)")/../include/time.h")"
-#define __daylight daylight
-#define nanosleep nx_wget_nanosleep
-int nanosleep(const struct timespec *, struct timespec *);
-CONF
-        make -j"${NUMBER_OF_PROCESSORS:-2}" CPPFLAGS="$CPPFLAGS -include $(cygpath -am wget-time.h)"
-    else
-        make -j"${NUMBER_OF_PROCESSORS:-2}"
-    fi
+    make -j"${NUMBER_OF_PROCESSORS:-2}"
 )
 (
     cd curlbuild

@@ -14,7 +14,7 @@ echo "d86128b264933ad88c295b3a58127c2f29c8cb68334dd2e6a310b0a36436c64f  $archive
 tar -xf "$archive" --strip-components=1 -C "$work"
 cd "$work/src"
 export CC=$root/tools/cross/nixspan-cc
-export CFLAGS="-O2 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -D_GNU_SOURCE -I$port -I$root/build/libm/include -include sys/select.h"
+export CFLAGS="-O2 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -D_GNU_SOURCE -I$port -I$root/build/libm/include"
 objects=(sldisply.o slsmg.o slutty.o slgetkey.o slsignal.o slutf8.o slwcwidth.o
          slwclut.o slcommon.o slmalloc.o slmisc.o slkeypad.o slkeymap.o
          slerr.o slstring.o slupper.o sllower.o slischar.o slexcept.o)

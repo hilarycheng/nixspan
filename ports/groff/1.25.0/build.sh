@@ -28,7 +28,7 @@ cp "$root/tools/utf8.manifest" utf8.manifest
 echo '1 24 "utf8.manifest"' > utf8.rc
 llvm-windres -i utf8.rc -o utf8.o
 programs=(groff troff grotty tbl preconv eqn pic soelim)
-"${build[@]}" CXXFLAGS="$CXXFLAGS -include $port/compat.h" LIBS="nxcompat.a utf8.o" \
+"${build[@]}" DEFAULT_INCLUDES="-I$port/include -I. -Isrc/include" LIBS="nxcompat.a utf8.o" \
     groff_OBJECTS="src/roff/groff/groff.o nxpipeline.o" "${programs[@]/%/.exe}" \
     NX_DATA="$work/stage/usr/share/groff" nx-data nx-man
 mkdir -p stage/ports stage/usr/share/licenses/groff stage/usr/share/man/man1

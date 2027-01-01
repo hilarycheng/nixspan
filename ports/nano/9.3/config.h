@@ -1,0 +1,43 @@
+#pragma once
+#define PACKAGE "nano"
+#define PACKAGE_NAME "GNU nano"
+#define PACKAGE_STRING "GNU nano 9.3"
+#define VERSION "9.3"
+#define PACKAGE_VERSION VERSION
+#define LOCALEDIR "/usr/share/locale"
+#define SYSCONFDIR "/etc"
+#define NANO_REG_EXTENDED REG_EXTENDED
+#define _GL_CONFIG_H_INCLUDED 1
+#define _GL_UNUSED __attribute__((unused))
+#define GNULIB_TEXT_DOMAIN "nano"
+#define alloca __builtin_alloca
+#define HAVE_DEFINE_KEY 1
+#define HAVE_GETOPT_H 1
+#define HAVE_KEY_DEFINED 1
+#define HAVE_LIMITS_H 1
+#define HAVE_SET_ESCDELAY 1
+#define HAVE_SYS_PARAM_H 1
+#define HAVE_TERMIOS_H 1
+#define HAVE_TERM_H 1
+#define HAVE_WAITPID 1
+#define HAVE_WCHAR_H 1
+#define HAVE_WCRTOMB 1
+#define HAVE_WCSLEN 1
+#define HAVE_WCTOMB 1
+#define HAVE_WCTYPE_H 1
+#define HAVE_WCWIDTH 1
+#define HAVE_WINT_T 1
+#define ENABLE_BROWSER 1
+#define ENABLE_COMMENT 1
+#define ENABLE_EXTRA 1
+#define ENABLE_HELP 1
+#define ENABLE_HISTORIES 1
+#define ENABLE_JUSTIFY 1
+#define ENABLE_LINENUMBERS 1
+#define ENABLE_MOUSE 1
+#define ENABLE_MULTIBUFFER 1
+#define ENABLE_OPERATINGDIR 1
+#define ENABLE_TABCOMP 1
+#define ENABLE_UTF8 1
+#define ENABLE_WORDCOMPLETION 1
+#define ENABLE_WRAPPING 1

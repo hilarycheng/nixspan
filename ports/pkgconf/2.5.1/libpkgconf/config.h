@@ -1,0 +1,22 @@
+#pragma once
+#define HAVE_DECL_PLEDGE 0
+#define HAVE_DECL_UNVEIL 0
+#define HAVE_DECL_STRNDUP 1
+#define HAVE_DECL_STRLCAT 0
+#define HAVE_DECL_STRLCPY 0
+#define HAVE_DECL_REALLOCARRAY 1
+#define HAVE_UNISTD_H 1
+#define HAVE_STRINGS_H 1
+#define HAVE_SYS_STAT_H 1
+#define HAVE_SYS_TYPES_H 1
+#define HAVE_STDINT_H 1
+#define HAVE_INTTYPES_H 1
+#define PACKAGE "pkgconf"
+#define PACKAGE_NAME PACKAGE
+#define PACKAGE_BUGREPORT "https://github.com/pkgconf/pkgconf/issues/new"
+#define PACKAGE_VERSION "2.5.1"
+#define VERSION PACKAGE_VERSION
+#define PERSONALITY_PATH "/usr/share/pkgconfig/personality.d"
+#define PKG_DEFAULT_PATH "/usr/lib/pkgconfig:/usr/share/pkgconfig"
+#define SYSTEM_INCLUDEDIR "/usr/include"
+#define SYSTEM_LIBDIR "/usr/lib"

@@ -105,6 +105,7 @@ def verify(root):
         subprocess.run([sys.executable, '-B', path, root, *args], check=True, timeout=600)
     run('offline')
     clients(root)
+    run('git_https')
     run('git_gc')
     run('fish_input')
     peer = Path(__file__).resolve().parents[2] / 'ports/openssh/10.6p2/verify.py'

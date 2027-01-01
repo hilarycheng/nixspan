@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
 out=$root/build/gdbm
-port=$root/ports/gdbm/1.26
 [[ ! -L $out && -f $NIXSPAN_LIBDIR/probe.exe ]]
 mkdir -p "$out"
 work=$(mktemp -d "$out/work.XXXXXXXX")
@@ -21,6 +20,6 @@ sh configure --prefix=/usr --host=x86_64-unknown-none --build=x86_64-pc-msys \
     --disable-memory-mapped-io --disable-rpath --without-readline
 # The Native worker runs one command on one thread. Its freestanding
 # module has no Windows CRT TLS directory for GDBM's errno slot.
-make -j"${NUMBER_OF_PROCESSORS:-2}" -C src libgdbm.la CFLAGS="$CFLAGS -D__thread= -include $port/platform.h"
+make -j"${NUMBER_OF_PROCESSORS:-2}" -C src libgdbm.la CFLAGS="$CFLAGS -D__thread="
 cp src/.libs/libgdbm.a "$out/gdbm.lib"
 cp src/gdbm.h COPYING "$out/"

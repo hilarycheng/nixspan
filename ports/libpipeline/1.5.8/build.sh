@@ -4,7 +4,6 @@ set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
 out=$root/build/libpipeline
-port=$root/ports/libpipeline/1.5.8
 [[ ! -L $out && -f $NIXSPAN_LIBDIR/probe.exe ]]
 mkdir -p "$out"
 work=$(mktemp -d "$out/work.XXXXXXXX")
@@ -23,6 +22,8 @@ sh configure --prefix=/usr --host=x86_64-unknown-none --build=x86_64-pc-msys \
 # gnulib sets per-file guards before config.h. Including that header early
 # redirects the allocator wrappers back to themselves.
 make -j"${NUMBER_OF_PROCESSORS:-2}" -C gl/lib
-make -j"${NUMBER_OF_PROCESSORS:-2}" -C lib CFLAGS="$CFLAGS -include $port/platform.h"
+# The two static libraries must have distinct debug symbols in man-db.
+names="-Dinit_debug=nx_pipeline_init_debug -Ddebug_level=nx_pipeline_debug_level -Ddebug=nx_pipeline_debug"
+make -j"${NUMBER_OF_PROCESSORS:-2}" -C lib CFLAGS="$CFLAGS $names"
 cp lib/.libs/libpipeline.a "$out/pipeline.lib"
 cp lib/pipeline.h COPYING "$out/"

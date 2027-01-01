@@ -37,7 +37,7 @@ LIBOBJS := $(filter-out %reallocarray.o %daemon.o,$(LIBOBJS))
 proc.o: CPPFLAGS += -Dsocketpair=nx_control_pair
 tmux_LDADD += nx-stream.o nx-pane.o nx-service.o
 MAKE
-flags+=(-include "$port/include/native.h" -Disatty=nx_isatty -Dnx_tcgetattr=nx_service_get
+flags+=(-Disatty=nx_isatty -Dnx_tcgetattr=nx_service_get
     -Dnx_tcsetattr=nx_service_set -Dtcflush=nx_service_flush -Dioctl=nx_service_ioctl
     -Dclose=nx_service_close -Dexecvp=nx_service_execvp -Dexecl=nx_service_execl)
 NIXSPAN_TOOL_MODULES=1 make -j"${NUMBER_OF_PROCESSORS:-2}" -f Makefile -f nx.mk \

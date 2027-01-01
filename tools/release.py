@@ -210,7 +210,8 @@ def main():
         require(existing.stdout.strip() in (b'', b'.githooks'), 'A different hooks path is active')
         sp.run(['git', 'config', '--local', 'core.hooksPath', '.githooks'], check=True)
     else:
-        sp.run([sys.executable, '-B', 'tests/release_rules.py'], check=True)
+        if sp.call([sys.executable, '-B', 'tests/run.py']):
+            raise SystemExit(1)
         if args.command == 'check':
             print(preflight())
         elif args.command == 'build':

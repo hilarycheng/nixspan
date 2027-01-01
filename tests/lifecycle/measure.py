@@ -23,7 +23,7 @@ EXPECTED = [0, 0, 0, 0, 0, 1, 0, 128, 0, 0, 0, 0]
 PHASES = ['caller', 'image', 'mailbox', 'job', 'parameters', 'create', 'verify',
           'handles', 'monitor', 'resume_to_entry', 'fds', 'env', 'argv', 'git_init',
           'command_exit_handlers', 'exit_to_signal', 'wait_cleanup']
-WARM = 3
+WARM = 10
 
 
 def direct(lab, env):
@@ -138,9 +138,9 @@ def fish(root, cwd, env, rounds, mode):
 
 def describe(rows):
     values = sorted(rows)
-    return dict(n=len(values), minimum=values[0], p10=values[len(values)//10],
-                median=statistics.median(values), p90=values[9*len(values)//10],
-                mean=statistics.mean(values))
+    return dict(mean=statistics.mean(values), median=statistics.median(values),
+                low=values[0], high=values[-1],
+                **{f'p{p}': values[(len(values)*p-1)//100] for p in (90, 95, 99)})
 
 
 def summarize(rows):
@@ -150,7 +150,7 @@ def summarize(rows):
 def main():
     arg = argparse.ArgumentParser()
     arg.add_argument('lab',type=Path)
-    arg.add_argument('--rounds',type=int,default=21)
+    arg.add_argument('--rounds',type=int,default=99)
     args = arg.parse_args()
     elevated = ctypes.windll.shell32.IsUserAnAdmin() if WIN else os.geteuid()==0
     if elevated or not 3<=args.rounds<=99:

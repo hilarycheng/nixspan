@@ -1,0 +1,5 @@
+#include "scripts/pnglibconf.h.prebuilt"
+#undef PNG_FLOATING_POINT_SUPPORTED
+#undef PNG_FLOATING_ARITHMETIC_SUPPORTED
+#define PNG_DISABLE_ADLER32_CHECK_SUPPORTED
+#define PNG_INTEL_SSE_OPT 0

@@ -3,6 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 root=$PWD
+port=$root/ports/pngcrush/1.8.13
 out=$root/build/pngcrush
 arc=$root/build/libarchive
 [[ ! -L $out && -f $arc/zlib.lib && -f $NIXSPAN_LIBDIR/probe.exe ]]
@@ -18,14 +19,7 @@ cd "$work"
 png=libpng-1.6.59
 src=pngcrush-1.8.13-nolib
 cc=$root/tools/cross/nixspan-cc
-cat >pnglibconf.h <<'CONF'
-#include "scripts/pnglibconf.h.prebuilt"
-#undef PNG_FLOATING_POINT_SUPPORTED
-#undef PNG_FLOATING_ARITHMETIC_SUPPORTED
-#define PNG_DISABLE_ADLER32_CHECK_SUPPORTED
-#define PNG_INTEL_SSE_OPT 0
-CONF
-flags=(-std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -DPNGCRUSH_USE_CLOCK_GETTIME=1 -O2 -I. -I"$png" -I"$arc/include")
+flags=(-std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -DPNGCRUSH_USE_CLOCK_GETTIME=1 -O2 -I"$port" -I. -I"$png" -I"$arc/include")
 "$cc" "${flags[@]}" -c "$png"/png{,error,get,mem,pread,read,rio,rtran,rutil,set,trans,wio,write,wtran,wutil}.c
 llvm-ar rcs png.lib ./*.o
 NIXSPAN_TOOL_MODULES=1 "$cc" "${flags[@]}" "$src/pngcrush.c" png.lib "$arc/zlib.lib" -o pngcrush.exe

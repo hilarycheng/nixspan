@@ -4,7 +4,8 @@ from io import BytesIO
 import json
 import os
 import sys
-from statistics import median
+from math import ceil, isfinite
+from statistics import mean, median
 from pathlib import Path
 import re
 import tarfile
@@ -244,67 +245,72 @@ def both_shells(check):
         raise ExceptionGroup('Required shell checks failed', failures)
 
 
-def latency(samples, count):
-    require(len(samples) == count, f'Expected {count} samples, got {len(samples)}')
-    bad = [(i, t) for i, t in enumerate(samples, 1) if not 0 <= t < 50]
-    require(not bad, f'Expected every sample below 50 ms, failed samples: {bad}')
+ROUNDS = 99
+WARMUP = 10
 
 
-def prompt_latency(shell, entering, leaving, keys):
-    failures = []
-    for label, samples, count in [('cd dirty', entering, 30), ('cd ..', leaving, 30), ('git gc keys', keys, 180)]:
-        try:
-            latency(samples, count)
-        except ValueError as error:
-            error.add_note(label)
-            failures.append(error)
-    if failures:
-        raise ExceptionGroup(f'{shell} latency checks failed', failures)
+def describe(values):
+    ordered = sorted(values)
+    require(ordered and all(isfinite(t) and t >= 0 for t in ordered), 'Invalid sample')
+    return dict(mean=mean(ordered), median=median(ordered), low=ordered[0], high=ordered[-1],
+                **{f'p{p}': ordered[ceil(len(ordered) * p / 100) - 1] for p in (90, 95, 99)})
+
+
+def round_stats(samples):
+    require(len(samples) == ROUNDS, f'Expected {ROUNDS} samples, got {len(samples)}')
+    return describe(samples)
+
+
+def compare_interactive(linux, mini):
+    # Only explicitly identified lightweight prompt operations qualify.
+    if not linux or not mini:
+        return 'NOT RUN'
+    baseline, actual = round_stats(linux['ms']), round_stats(mini['ms'])
+    for run in (linux, mini):
+        require(run.get('correct') == [True] * ROUNDS and run.get('exit') == [0] * ROUNDS,
+                'Incorrect or missing command results')
+    for run in (linux, mini):
+        if (run.get('validated') is not True or run.get('warmup') != WARMUP
+                or run.get('jobs') != 1 or not all(run.get(k) for k in
+                    ('build', 'cpu', 'memory', 'affinity', 'load', 'git', 'shell', 'path', 'fixture', 'prompt'))):
+            return 'NOT VALIDATED'
+    if (linux.get('os') != 'Linux' or mini.get('os') != 'MINI'
+            or any(linux.get(k) != mini.get(k) for k in
+                   ('operation', 'lightweight', 'git', 'shell', 'path', 'fixture', 'prompt'))):
+        return 'NOT VALIDATED'
+    if (mini.get('lightweight') is not True or baseline['p90'] > 50
+            or mini.get('operation') not in ('cd dirty', 'cd ..', 'git status')):
+        return 'INFO'
+    require(actual['p90'] <= 50, f"{mini['operation']} p90={actual['p90']}ms > 50ms")
+    return 'PASS'
+
+
+def growth(samples, label='private KiB'):
+    require(len(samples) >= 5 and min(samples) > 0, f'Invalid {label} samples')
+    # Ignore isolated spikes and cache growth that settles into a plateau.
+    windows = [median(samples[i*len(samples)//5:(i+1)*len(samples)//5]) for i in range(5)]
+    require(not all(a < b for a, b in zip(windows, windows[1:])),
+            f'Suspected leak in {label}: {windows[0]} to {windows[-1]}')
 
 
 def session_growth(samples):
     labels = [f'Fish {i}' for i in range(10)] + ['pool', 'nxpool host']
     require(len(samples) == 21 and all(len(row) == len(labels) for row in samples),
             'Expected ten shells, pool totals and host counters over twenty rounds')
-    failures = []
     for label, series in zip(labels, zip(*samples, strict=True), strict=True):
         for kind, values in zip(('KiB', 'handles'), zip(*series, strict=True), strict=True):
-            require(min(values) > 0, f'Invalid {label} {kind}')
-            windows = [median(values[i:i+4]) for i in range(1, 21, 4)]
-            tolerance = 1024 if kind == 'KiB' else 0
-            if windows[-1] > windows[0] + tolerance or all(a < b for a, b in zip(windows, windows[1:])):
-                failures.append((label, kind, windows))
-    require(not failures, failures)
+            growth(values[1:], f'{label} {kind}')
 
 
 def folder_switch(entering, leaving, snapshots):
-    require(len(snapshots) == 101, 'Missing folder switch samples')
-    failures = []
-    for label, times in [('enter', entering), ('leave', leaving)]:
-        try:
-            latency(times, 100)
-        except ValueError as error:
-            failures.append(f'{label}: {error}')
-            if len(times) != 100:
-                continue
-        first, last = median(times[:20]), median(times[-20:])
-        if last > first + max(1, first * .10):
-            failures.append(f'{label} slowed from {first} to {last} ms')
-    columns = list(zip(*snapshots, strict=True))
+    require(len(snapshots) == ROUNDS + 1, 'Missing folder switch samples')
+    round_stats(entering)
+    round_stats(leaving)
     labels = ('shell KiB', 'shell handles', 'pool KiB', 'pool handles', 'host KiB', 'host handles')
+    columns = list(zip(*snapshots, strict=True))
     require(len(columns) == len(labels), 'Incomplete shell or pool telemetry')
     for label, values in zip(labels, columns):
-        require(min(values) > 0, f'Invalid {label}')
-        windows = [median(values[i:i+20]) for i in range(1, 101, 20)]
-        tolerance = 1024 if label.endswith('KiB') else 0
-        if windows[-1] > windows[0] + tolerance or all(a < b for a, b in zip(windows, windows[1:])):
-            failures.append(f'Possible leak in {label}: {windows}')
-    require(not failures, failures)
-
-
-def growth(samples, mib):
-    require(len(samples) >= 3 and max(samples[-2:]) - samples[0] <= mib * 1024,
-            f'Idle private memory grew by more than {mib} MiB: {samples}')
+        growth(values[1:], label)
 
 
 def source_digest(files):

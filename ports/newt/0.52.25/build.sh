@@ -13,7 +13,7 @@ echo "93221ec1f76c824eef797f396559d70655a5f9ed9aa57166a906857789c62bd2  $archive
 tar -xf "$archive" --strip-components=1 -C "$work"
 cd "$work"
 export CC=$root/tools/cross/nixspan-cc
-export CFLAGS="-O2 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -D_GNU_SOURCE -D__unix__ -include alloca.h -I$port -I$root/build/slang"
+export CFLAGS="-O2 -std=gnu17 -U_MSC_VER -fgnuc-version=4.2.1 -D_GNU_SOURCE -D__unix__ -I$port -I$root/build/slang"
 objects=(newt.o button.o form.o checkbox.o entry.o label.o listbox.o scrollbar.o
          textbox.o scale.o grid.o windows.o buttonbar.o checkboxtree.o)
 "$CC" $CFLAGS -I. -c "$port/console.c" -o console.o

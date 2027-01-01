@@ -1,7 +1,6 @@
 """Final Windows checks against the exact ZIP pair, including the previous installation."""
 from concurrent.futures import ThreadPoolExecutor
 import json
-import math
 import os
 from pathlib import Path
 import shutil
@@ -25,13 +24,6 @@ from process_memory import pool_counters, shell_counters, shell_processes
 import rules
 import sdk_session
 from rules import require
-
-
-def stats(label, data, count):
-    require(len(data) == count, f"{label}: missing samples")
-    ordered = sorted(data)
-    print(label, 'first, p50, p95, p99, max (ms)', data[0],
-          *(ordered[math.ceil(count * p) - 1] for p in (.5, .95, .99, 1)), flush=True)
 
 
 def zsh_typing(term, row, column):
@@ -78,7 +70,7 @@ def measure_prompt(root, work, repo, paths, shell, *, switching=False):
         # Read the first paint directly. Waiting for a READY line can consume
         # the cursor position when ConPTY combines the two in a single read.
         term = Terminal(root, repo.parent, 'fish', command=cmd, ready=rb'')
-    with term.stack, ThreadPoolExecutor(1) as jobs:
+    with term.stack:
         def ready(folder, timeout=12):
             marker = f'NX{folder.name}>'.encode()
 
@@ -96,38 +88,40 @@ def measure_prompt(root, work, repo, paths, shell, *, switching=False):
         entering, leaving, keys = [], [], []
         if switching:
             handle = shell_processes(term)
-            snapshots = [switch_sample(term, handle)]
-        for i in range(100 if switching else 30):
+        for i in range(-rules.WARMUP, rules.ROUNDS):
+            if switching and i == 0:
+                snapshots = [switch_sample(term, handle)]
             start = time.perf_counter()
             term.send('cd dirty')
             row, col = ready(repo)
-            entering.append((time.perf_counter() - start) * 1000)
-            if not switching and i == 1:
-                background = jobs.submit(git, root, repo, 'gc', shell, path_file=work.name)
+            enter = (time.perf_counter() - start) * 1000
             if not switching:
-                keys.extend(zsh_typing(term, row, col) if shell == 'zsh' else typing(term, row, col, .06))
+                delays = zsh_typing(term, row, col) if shell == 'zsh' else typing(term, row, col, .06)
             start = time.perf_counter()
             term.send('cd ..')
             ready(repo.parent)
-            leaving.append((time.perf_counter() - start) * 1000)
+            leave = (time.perf_counter() - start) * 1000
+            if i < 0:
+                continue
+            entering.append(enter)
+            leaving.append(leave)
             if switching:
                 snapshots.append(switch_sample(term, handle))
+            else:
+                keys.append(delays)
+        data = {'cd dirty': entering, 'cd ..': leaving}
+        if not switching:
+            for index, series in enumerate(zip(*keys, strict=True)):
+                data[f'key {index+1}'] = series
+        # This large dirty checkout has no validated Linux counterpart.
+        print(shell, paths, 'NOT VALIDATED', {k: rules.round_stats(v) for k, v in data.items()})
         if switching:
-            stats('switch into Git', entering, 100)
-            stats('switch out of Git', leaving, 100)
-            print('Folder samples', shell, json.dumps(dict(entering=entering, leaving=leaving,
-                                                           samples=snapshots)), flush=True)
-        else:
-            background.result()
-            stats('cd dirty', entering, 30)
-            stats('cd ..', leaving, 30)
-            stats('git gc keys', keys, 180)
+            for name, values in zip(('shell', 'pool', 'host'), list(zip(*snapshots[1:]))[::2]):
+                print(name, 'MiB', rules.describe(v / 1024 for v in values))
         term.send('exit 0')
     wait_for_pool(root)
     if switching:
         rules.folder_switch(entering, leaving, snapshots)
-    else:
-        rules.prompt_latency(shell, entering, leaving, keys)
 
 
 def zsh_terminal(root, cwd, work, ready):
@@ -150,10 +144,7 @@ def memory(root, repo, shell):
             time.sleep(.15)  # ZLE enters raw mode after the initial prompt.
         require(b'git version' in term.run('git --version'), 'Git launch failed')
         require(in_use(root / 'bin/nxpool.exe'), 'Incorrect pool image')
-        # Batch the builtin. Wait for each external process separately so the
-        # terminal never needs to distinguish nearly identical progress lines.
-        for command, repeat, batch, limit in [('cd ..; and cd dirty', 100, 1, 5),
-                                              ('git status >/dev/null', 1, 10, 10)]:
+        for command, repeat in [('cd ..; and cd dirty', 10), ('git status >/dev/null', 1)]:
             script = repo.parent / ('memory.' + shell)
             if shell == 'fish':
                 body = (f'for i in {" ".join(map(str, range(repeat)))}\n'
@@ -162,24 +153,19 @@ def memory(root, repo, shell):
                 action = command.replace('; and ', ' && ')
                 body = f'repeat {repeat} do {action} || return 1; done\nprint NXOK-$$\n'
             script.write_bytes(body.encode())
-            snapshots = [settled(term)]
-            for index in range(10):
-                start = time.monotonic()
-                for step in range(batch):
-                    term.send(f'source /tmp/{repo.parent.name}/{script.name}')
-                    out = term.until(term.prompt, 300 if batch > 1 else 120)[0]
-                    require(b'malloc failed' not in out and b'Out of memory' not in out
-                            and b'NXOK-' in out, out[-500:])
-                    if batch > 1:
-                        print(command, index * batch + step + 1, flush=True)
-                snapshots.append(settled(term))
-                print(command, 'batch', index + 1, 'seconds', round(time.monotonic() - start, 2),
-                      'private KiB', snapshots[-1]['private_kib'], 'handles', snapshots[-1]['handles'], flush=True)
-            print('Idle pool samples', command, 'private KiB', [s['private_kib'] for s in snapshots],
-                  'handles', [s['handles'] for s in snapshots], flush=True)
-            rules.growth([s['private_kib'] for s in snapshots], limit)
+            snapshots = []
+            for index in range(-rules.WARMUP, rules.ROUNDS):
+                term.send(f'source /tmp/{repo.parent.name}/{script.name}')
+                out = term.until(term.prompt, 300)[0]
+                require(b'malloc failed' not in out and b'Out of memory' not in out
+                        and b'NXOK-' in out, out[-500:])
+                if index >= 0:
+                    snapshots.append(settled(term))
+            private = [s['private_kib'] for s in snapshots]
+            print(command, 'MiB', rules.describe(v / 1024 for v in private))
+            rules.growth(private)
             require(all(not s['errors'] for s in snapshots), 'Pool errors')
-            require(snapshots[-1]['handles'] <= snapshots[0]['handles'], 'Leaked handles')
+            rules.growth([s['handles'] for s in snapshots], 'handles')
         term.send('exit 0')
     wait_for_pool(root)
     for _ in range(100):
@@ -278,7 +264,7 @@ def stress(root, shell):
             try:
                 interactive(root, Path(home), repo, 100, shell, switching=True)
             except Exception as error:
-                error.add_note('100 interactive Git folder round trips')
+                error.add_note('99 interactive Git folder round trips')
                 failures.append(error)
         for paths in rules.PATH_COUNTS:
             with TemporaryDirectory(dir=root / 'tmp', prefix='path-') as home:

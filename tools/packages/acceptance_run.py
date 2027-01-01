@@ -131,7 +131,9 @@ class Acceptance:
         if state == 'START' and name in ('Clean install', 'Upgrade'):
             self.phase = name + ' '
         if state == 'ERROR' and reason:
-            self.errors.append(f'{self.phase}{name} {" ".join(reason.split())[:140]}')
+            if name != 'Runtime' or not any(e.startswith('Runtime ') for e in self.errors):
+                detail = ' '.join(reason.split())
+                self.errors.append(f'{self.phase}{name} {detail[:640]}')
         if name not in ('Benchmarks', 'Runtime', 'Split packages and SDK', 'Clean install', 'Upgrade',
                         'fish_sessions.check', '__main__.lightweight', 'fish stress', 'zsh stress',
                         'fish memory', 'zsh memory', '__main__.maven'):

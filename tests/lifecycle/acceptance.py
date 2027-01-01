@@ -17,7 +17,13 @@ PREFIX = 'NX-ACCEPT '
 REPORT = Path('build/acceptance.jsonl')
 
 
+class ChildFailure(RuntimeError):
+    pass
+
+
 def short(error):
+    if isinstance(error, ChildFailure):
+        return str(error)
     if isinstance(error, sp.TimeoutExpired):
         return f'TIMEOUT {error.timeout}s'
     if isinstance(error, sp.CalledProcessError):
@@ -84,7 +90,9 @@ def child(script, *args, timeout=600):
             frames = re.findall(r'File "([^"]+)", line (\d+)', '\n'.join(lines))
             where = ' > '.join(f'{Path(file).name}:{n}' for file, n in frames[-2:])
             detail = next((s for s in reversed(lines) if s.startswith('ERROR ') or re.match(r'^[\w.]+(?:Error|Exception)\b', s)), '')
-            raise RuntimeError(f'{Path(script).name} exit {proc.returncode} {where} {detail[:90]}')
+            if detail.startswith('ERROR '):
+                raise ChildFailure(detail.removeprefix('ERROR '))
+            raise ChildFailure(f'{where or Path(script).name} exit {proc.returncode} {detail[:320]}')
 
 
 def kill_tree(pid):

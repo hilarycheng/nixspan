@@ -37,8 +37,9 @@ def failure(script, error, log):
         if any('File "' in line for line in lines):
             frames = [f'{Path(path).name}:{n}' for path, n in re.findall(
                 r'File "([^"]+)", line (\d+)', '\n'.join(lines))]
-    where = ' > '.join(frames[-3:])
-    return code, f'ERROR {script.name} exit {code} {where} {" ".join(reason.split())[:180]}'.rstrip()
+    where = ' > '.join(frames[-3:]) or script.name
+    reason = ' '.join(reason.split())
+    return code, f'ERROR {where} exit {code} {reason[:480]}'.rstrip()
 
 
 def run(filename):
@@ -52,7 +53,8 @@ def run(filename):
         paths.extend((tests.parent / 'tools/packages', tests.parent / 'tools/cross'))
     sys.path[:0] = [str(path) for path in paths]
     build = Path('build').resolve()
-    with tempfile.TemporaryDirectory(prefix='nx-test-') as tmp, tempfile.TemporaryFile() as log:
+    # Native children only accept write-only output handles. Read failures separately.
+    with tempfile.TemporaryDirectory(prefix='nx-test-') as tmp, (Path(tmp) / 'output').open('wb') as log:
         scratch = Path(tmp)
         os.environ['NX_TEST_SCRATCH'] = tmp
         if script.name not in ('access-report.py', 'effective-report.py'):
@@ -80,7 +82,9 @@ def run(filename):
             except BaseException as error:
                 sys.stdout.flush()
                 sys.stderr.flush()
-                code, message = failure(script, error, log)
+                with open(log.name, 'rb') as reader:
+                    reader.seek(0, os.SEEK_END)
+                    code, message = failure(script, error, reader)
                 err.write((message + '\n').encode(errors='replace'))
                 raise SystemExit(code) from None
             finally:

@@ -45,7 +45,7 @@ def split(source, target):
         manifest = root / 'manifest.json'
         report = json.loads(manifest.read_bytes())
         rules.require(report['release'] == identity, 'Only split this MINI build')
-        rules.check_install(root, report)
+        rules.check_install(root, report, base_only=True)
         report['preinstalled'] = sorted([*report['base'], 'coreutils'])
         manifest.write_bytes((json.dumps(report, indent=2, sort_keys=True) + '\n').encode())
         repo = work / 'repo'

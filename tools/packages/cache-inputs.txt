@@ -410,3 +410,10 @@ ac3b87c63620426dd9b991e5ce0329eff545bccbbb34f3be09ff6fb6ab51b7b6  win-tools-src/
 753b33d20371fc0765e202763ef7771000b255fcb0b73951cf8c2baa86be47d2  win-tools-src/xz-5.8.5.tar.xz
 bc6737138e68aba0647b4f776a8e2785c750fb545af6e6a7d6d554e72d1b4c37  win-tools-src/zsh_5.9.2.orig.tar.xz
 2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8  win-tools-src/zstd-1.6.0.tar.gz
+d9e79c79748f58817e1b74dcf9b6d838b6079e4b6a5065bb8a2dd8dcc4e62629  ssh-host/bcrypt-5.1.0-cp39-abi3-win_amd64.whl
+f53e442b08449d42821fa4a4fba000095af9f62742a500f978a9f557ec44339a  ssh-host/cffi-2.1.1-cp312-cp312-win_amd64.whl
+4cff43c6fde29acf0466adca952a9be5832e08fc4486d2e2bc500578b15c4854  ssh-host/cryptography-51.0.1-cp311-abi3-win_amd64.whl
+cc0ccc3e4a49f14532a0ae27a37ce0fbfdf0589e6e4124c525b154e7fbd4b6ce  ssh-host/invoke-3.0.4-py3-none-any.whl
+0e20e00ac666503bf0b4eda3b6d833465a2b7aff2e2b3d79a8bba5ef144ee3b9  ssh-host/paramiko-4.0.0-py3-none-any.whl
+45f3f62c019d9db141bffdf06f487b8c9407ba655e03e2718ef4e7f9b53b71d0  ssh-host/pycparser-3.13-py3-none-any.whl
+62985f233210dee6548c223301b6c25440852e13d59a8b81490203c3227c5ba0  ssh-host/pynacl-1.6.2-cp38-abi3-win_amd64.whl

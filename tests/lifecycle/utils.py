@@ -51,7 +51,7 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
 
 # Keep the shared pool alive across separate shell invocations.
 owner = sp.Popen([*fish, 'echo ready > owner; read -l done'], stdin=sp.PIPE,
-                 stdout=sp.DEVNULL, **options)
+                 stdout=sp.DEVNULL, stderr=sp.PIPE, **options)
 
 
 def shutdown():
@@ -64,11 +64,15 @@ def shutdown():
 
 
 atexit.register(shutdown)
-for _ in range(200):
-    if (cwd/'owner').exists():
-        break
+deadline = time.monotonic() + 15
+while not (cwd / 'owner').exists():
+    if owner.poll() is not None:
+        atexit.unregister(shutdown)
+        _, err = owner.communicate()
+        raise RuntimeError(f'Fish owner exit {owner.returncode}: {err[-300:]!r}')
+    if time.monotonic() >= deadline:
+        raise TimeoutError('Fish owner did not create its readiness file within 15s')
     time.sleep(.02)
-assert (cwd/'owner').exists()
 
 if phase == 1:
     check('command ps --version', b'ps from procps-ng')

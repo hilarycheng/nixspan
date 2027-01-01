@@ -28,6 +28,8 @@ INTERPRETERS = ('fish', 'bash', 'zsh')
 SHELL_IMAGES = tuple(f'bin/{shell}{ext}' for shell in INTERPRETERS for ext in ('.exe', '.nx.dll'))
 GIT_COMMANDS = ('git', 'git-upload-pack', 'git-receive-pack', 'git-upload-archive',
                 'git-remote-http', 'git-remote-https')
+BASE_IMAGES = (*POOL, *(f'bin/{name}{ext}' for name in ('fish', 'bash', 'pacman', 'stty')
+                        for ext in ('.exe', '.nx.dll')))
 REQUIRED_IMAGES = (*POOL, *SHELL_IMAGES, *(f'bin/{name}{ext}' for name in (*GIT_COMMANDS, 'pacman', 'stty')
                                           for ext in ('.exe', '.nx.dll')))
 VERSION = Path(__file__).resolve().parents[2] / 'VERSION'
@@ -209,7 +211,7 @@ def retire_shells(root, previous):
             dest.unlink()
 
 
-def check_install(root, report):
+def check_install(root, report, *, base_only=False):
     installed_tools(root)
     require((root / 'VERSION.txt').read_text('ascii') == report['release']['version'] + '\n',
             'Installed version mismatch')
@@ -223,6 +225,8 @@ def check_install(root, report):
             require(not path.is_symlink() and path.resolve() == path.absolute(),
                     'Redirected installed image ' + name)
     for name in REQUIRED_IMAGES:
+        require(name in images, 'Missing release image ' + name)
+    for name in (BASE_IMAGES if base_only else REQUIRED_IMAGES):
         require(name in images and (root / name).is_file(), 'Missing installed ' + name)
     for name, expected in images.items():
         if (root / name).exists():

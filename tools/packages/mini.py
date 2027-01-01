@@ -26,7 +26,7 @@ def cache_manifest():
         sha, name = line.split('  ', 1)
         require(re.fullmatch('[0-9a-f]{64}', sha) and name not in entries and
                 name.split('/')[0] in ('upstream', 'win-tools-src', 'bash', 'git', 'fish', 'interop',
-                                       'clients', 'libcurl', 'openssh', 'openssl') and
+                                       'clients', 'libcurl', 'openssh', 'openssl', 'ssh-host') and
                 not set(name.split('/')) & {'', '.', '..'} and not re.search(r'[:\\]', name),
                 f'Invalid cache entry: {name}')
         entries[name] = sha
@@ -47,6 +47,23 @@ def check_cache(cache, entries):
     for tool in LLVM_TOOLS:
         exe = cache / 'llvm-host/clang64/bin' / (tool + '.exe')
         require(exe.is_file() and exe.stat().st_size, f'Missing LLVM tool: {tool}')
+
+
+def prepare_ssh_host(build, entries):
+    """Install only locked Host Python wheels in the disposable workspace."""
+    from zipfile import ZipFile
+    site = (build / 'ssh-site').resolve()
+    site.mkdir()
+    for name, expected in entries.items():
+        if not name.startswith('ssh-host/'):
+            continue
+        wheel = build / name
+        require(wheel.suffix == '.whl' and digest(wheel) == expected, f'Invalid host wheel: {name}')
+        with ZipFile(wheel) as archive:
+            archive.extractall(site)
+    sys.path.insert(0, str(site))
+    import paramiko
+    require(Path(paramiko.__file__).resolve().is_relative_to(site), 'Unexpected Paramiko location')
 
 
 def check_java():
@@ -102,6 +119,7 @@ def main(commit, job, source_hash):
     check_cache(cache, entries)
     check_java()
     copy_inputs(cache, build, entries)
+    prepare_ssh_host(build, entries)
     # Keep the private key in the persistent signing directory.
     signing = Path.home() / 'src/nxutils26/build/signing'
     require((signing / 'repository.pem').is_file(), 'Missing signing key')

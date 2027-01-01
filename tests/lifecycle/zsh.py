@@ -42,7 +42,10 @@ print DONE
     p = subprocess.run([*args, '-c', "zsh -f 'from file.zsh' 'hello \u9999\u6e2f'"], cwd=cwd,
                        env=env_for(root, cwd), creationflags=subprocess.CREATE_NO_WINDOW,
                        input=b'', capture_output=True, timeout=20)
-    assert p.returncode == 0 and not p.stderr, (shell, p.returncode, p.stdout, p.stderr)
+    if p.returncode or p.stderr:
+        detail = p.stderr.decode('utf-8', 'replace').strip()
+        raise AssertionError(f'{shell} -> zsh script exit {p.returncode}, stderr={detail[:320]!r}, '
+                             f'stdout tail={p.stdout[-60:]!r}')
     assert p.stdout.splitlines() == ['HELLO \u9999\u6e2f'.encode(), b'9', b'sample-data', b'abcd',
                                     b'0 0', b'ABCD', b'DONE'], p.stdout
 

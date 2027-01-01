@@ -526,7 +526,9 @@ class Boundary(unittest.TestCase):
         runner.event(b'NX-ACCEPT ["ERROR","Runtime",""]')
         self.assertEqual(messages, ['Runtime', 'ERROR Runtime'])
         self.assertEqual(len(errors), 1)
-        self.assertLess(len(errors[0]), 160)
+        self.assertLess(len(errors[0]), 680)
+        runner.event(b'NX-ACCEPT ["ERROR","Runtime","installation checks failed"]')
+        self.assertEqual(len(errors), 1)
         runner.deadline = monotonic()
         with self.assertRaises(TimeoutError):
             runner.remaining(7200)
@@ -690,6 +692,17 @@ class Archives(unittest.TestCase):
                 report['image_sha256'][name] = sha256(b'git').hexdigest()
         rules.check_install(self.folder, report)
         return report
+
+    def test_split_base_install(self):
+        report = self.installation()
+        for name in set(rules.REQUIRED_IMAGES) - set(rules.BASE_IMAGES):
+            (self.folder / name).unlink()
+        rules.check_install(self.folder, report, base_only=True)
+        with self.assertRaisesRegex(ValueError, 'Missing installed bin/zsh.exe'):
+            rules.check_install(self.folder, report)
+        (self.folder / 'bin/stty.exe').unlink()
+        with self.assertRaisesRegex(ValueError, 'Missing installed bin/stty.exe'):
+            rules.check_install(self.folder, report, base_only=True)
 
     def test_image_and_install(self):
         report = self.installation()

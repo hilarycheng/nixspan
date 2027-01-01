@@ -67,13 +67,26 @@ def exercise(root, work, server, shell):
         term = zsh_terminal(root, work, work, f'NX{work.name}>'.encode())
     else:
         term = Terminal(root, work, shell)
+    def diagnostic(label, output):
+        # Never include the disposable password or its Basic authentication value.
+        clean = output.replace(secret.encode(), b'[redacted]').replace(server.expected.encode(), b'[redacted]')
+        return f'{shell} {label}: {clean.decode("utf-8", "replace")[-320:]!r}'
+
     def prompt(label):
         # Git repeats the prompt in fatal errors. Never type into the shell after a failed prompt.
-        output, found = term.until(rb"fatal:[^\n]*\n|" + label + rb" for '[^']+': ?", 35)
+        try:
+            output, found = term.until(rb"fatal:[^\n]*\n|" + label + rb" for '[^']+': ?", 35)
+        except TimeoutError:
+            raise TimeoutError(diagnostic(label.decode(), term.pending)) from None
         if not found.startswith(label) or b'could not read ' in output:
-            raise AssertionError((shell, output[-300:]))
+            raise AssertionError(diagnostic(label.decode(), output))
 
     with term.stack:
+        # Use the same isolated config for the interactive and non-interactive requests.
+        if shell == 'fish':
+            term.run('set -gx GIT_CONFIG_GLOBAL /dev/null; set -gx GIT_CONFIG_NOSYSTEM 1; set -gx GIT_TERMINAL_PROMPT 1')
+        else:
+            term.run('export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=1')
         for cancel in (False, True):
             term.send(command)
             prompt(b'Username')
@@ -83,7 +96,10 @@ def exercise(root, work, server, shell):
                 term.write(b'\x03')
             else:
                 term.send(secret)
-            output = term.until(term.prompt, 30)[0]
+            try:
+                output = term.until(term.prompt, 30)[0]
+            except TimeoutError:
+                raise TimeoutError(diagnostic('return to shell', term.pending)) from None
             assert secret.encode() not in output, 'Git echoed the temporary password'
             assert (b'refs/heads/demo' in output) != cancel, (shell, cancel, output[-300:])
             status = '$status' if shell == 'fish' else '$?'

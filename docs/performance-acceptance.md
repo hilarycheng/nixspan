@@ -50,7 +50,23 @@ The preinstalled LLVM toolchain, JDK and Maven launchers have separate presence 
 The Linux Fish builder independently verifies its pinned Rust and LLVM inputs with `inputs.sha256`.
 The standalone LLVM bootstrap uses the MSYS2 package database. Acceptance uses the installed toolchain.
 
+### Host Python and installation checks
+
+MINI checks the SHA-256 of the Windows CPython 3.12 wheels under `ssh-host/`.
+Preflight extracts them into the disposable `build/ssh-site` and imports Paramiko before compilation.
+These dependencies support the loopback OpenSSH peer. They stay outside the release packages.
+
+Split validation checks the pool, Fish, Bash, pacman and stty in Base with coreutils.
+The release inventory must still contain Zsh and Git. Full installation checks require their installed binaries and hashes.
+Both modes check all installed images and package ownership records.
+
 ### Build diagnostics
+
+Silent tests redirect output to write-only handles and open a separate reader on failure.
+The utility fixtures capture Fish startup errors and wait up to 15 seconds for readiness.
+Runtime reports keep the child traceback and reason together. The controller suppresses duplicate runtime summaries.
+Git HTTPS diagnostics identify the shell and prompt and redact the temporary password.
+Zsh script checks report stderr before stdout and still require clean stderr.
 
 The SDK reports runtime, Fish ABI and utilities separately. Utility failures identify the active dependency.
 MINI captures each recipe locally and discards successful logs without reading them.

@@ -13,6 +13,9 @@ import tempfile
 import threading
 import time
 
+_host_site = Path(__file__).resolve().parents[3] / 'build/ssh-site'
+if _host_site.is_dir():
+    sys.path.insert(0, str(_host_site))
 import paramiko
 from winpty import PtyProcess
 from verify import Peer

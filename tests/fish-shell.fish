@@ -88,5 +88,4 @@ command true $too_big 2>/dev/null
 test $status -ne 0; or exit 61
 set -e too_big
 command true; or exit 62
-echo PASS fish-shell
 exit 0

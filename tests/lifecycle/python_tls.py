@@ -1,4 +1,9 @@
 """Check CPython's default TLS verification with a short-lived loopback certificate."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import socket
 import ssl
@@ -73,7 +78,6 @@ with socket.create_connection(('127.0.0.1', {listener.getsockname()[1]}), timeou
                         client.stdout.strip() != expected[mode] or
                         status != (['exchanged'] if mode == 'trusted' else ['rejected'])):
                     raise AssertionError((shell, mode, status, client.returncode, client.stdout, client.stderr))
-                print('PASS', shell, 'Python TLS', mode, flush=True)
 
 
 if __name__ == '__main__':

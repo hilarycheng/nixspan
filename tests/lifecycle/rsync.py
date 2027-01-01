@@ -1,4 +1,9 @@
 """Verify Native rsync in a disposable Nixspan prefix under both shells."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import subprocess
@@ -17,7 +22,6 @@ def run(root, here, shell, command, code=0, contains=b''):
                           capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
     assert proc.returncode == code and contains in proc.stdout + proc.stderr, (
         shell, command, proc.returncode, proc.stdout[:380], proc.stderr[:600])
-    print('PASS', shell, command, flush=True)
     return proc.stdout
 
 

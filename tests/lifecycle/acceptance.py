@@ -1,6 +1,12 @@
 """Bounded messages from the serial Windows acceptance job."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import json
 import os
+import re
 from pathlib import Path
 import subprocess as sp
 import sys
@@ -28,10 +34,19 @@ def short(error):
 
 def emit(kind, label, detail=''):
     if os.environ.get('NIXSPAN_ACCEPTANCE') == '1':
-        print(PREFIX + json.dumps([kind, label, detail]), flush=True)
+        print(PREFIX + json.dumps([kind, label, detail]), file=getattr(sys, 'nx_events', sys.stdout), flush=True)
 
 
 def record(label, **data):
+    if os.environ.get('NIXSPAN_ACCEPTANCE') != '1':
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        import perf
+        if 'benchmark' in data:
+            perf.save(label, data['benchmark'])
+        for unit in ('ms', 'mib'):
+            if unit in data:
+                perf.save(f'{label} {unit}', perf.describe(data[unit]))
+        return
     with REPORT.open('a', encoding='ascii') as stream:
         print(json.dumps(dict(label=label, **data)), file=stream)
 
@@ -66,8 +81,10 @@ def child(script, *args, timeout=600):
             raise
         if proc.returncode:
             lines = err.decode(errors='replace').splitlines()
-            detail = next((s for s in reversed(lines) if 'Error:' in s), f'exit {proc.returncode}')
-            raise RuntimeError(f'{Path(script).name} {detail[:110]}')
+            frames = re.findall(r'File "([^"]+)", line (\d+)', '\n'.join(lines))
+            where = ' > '.join(f'{Path(file).name}:{n}' for file, n in frames[-2:])
+            detail = next((s for s in reversed(lines) if s.startswith('ERROR ') or re.match(r'^[\w.]+(?:Error|Exception)\b', s)), '')
+            raise RuntimeError(f'{Path(script).name} exit {proc.returncode} {where} {detail[:90]}')
 
 
 def kill_tree(pid):
@@ -92,5 +109,7 @@ if __name__ == '__main__':
     try:
         child(Path(sys.argv[1]), *sys.argv[2:], timeout=900)
     except Exception as error:
+        if os.environ.get('NIXSPAN_ACCEPTANCE') != '1':
+            raise
         emit('ERROR', Path(sys.argv[1]).stem, short(error))
         raise SystemExit(1)

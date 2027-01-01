@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Other upstream commands use the same freestanding target and gnulib ABI.
 upstream_source(){
     local package=$1 version=$2 digest=$3 compression=xz

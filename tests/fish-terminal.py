@@ -3,6 +3,11 @@
 Pass a launcher for an interactive private Fish session. The optional observer
 runs Windows PowerShell through a second connection to the same ordinary user.
 """
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 import argparse
 import errno
 import os
@@ -155,7 +160,6 @@ def exercise_theme(tty, observer, light):
     prompt('echo first >? completed.txt; echo NEW=$status', r'NEW=0\n')
     prompt('cat compl\t', r'\nfirst\n')
     theme = 'Lightweight' if light else 'Oh My Fish'
-    print(f'PASS {theme} prompt, interactive editing, history recall and tab completion', flush=True)
     prompt('git init -q -b test-prompt; echo INIT=$status', r'INIT=0\n.* on test-prompt')
     prompt('git add -- completed.txt; echo ADD=$status', r'ADD=0\n')
     clean = prompt('git -c user.name=Nixspan -c user.email=test@example.invalid commit -q -m first; echo SAVE=$status',
@@ -172,12 +176,10 @@ def exercise_theme(tty, observer, light):
         if ' on test-prompt' in prompt('set -e NIXSPAN_GIT_PROMPT').rsplit('⋊>', 1)[-1]:
             raise RuntimeError('Erasing the opt-in should turn off Git lookup')
         prompt('set -g NIXSPAN_GIT_PROMPT 1', r'\n.* on test-prompt')
-        print('PASS session Git prompt off and on in the same working tree', flush=True)
     prompt('echo changed >> completed.txt; git diff --quiet; echo DIRTY=$status',
            r'DIRTY=1\n.* on test-prompt .*⨯')
     prompt('git status --short | grep -F completed.txt; echo PIPE=$pipestatus',
            r'\n M completed.txt\nPIPE=0 PIPE=0\n')
-    print('PASS Git for Windows, clean and dirty branch prompts and Native grep', flush=True)
     if 'PORT=0\n' in prompt('command -q awk; echo PORT=$status'):
         prompt('printf "\u9999\u6e2f 4\\nHK 8\\n\u9999\u6e2f 11\\n" | awk \'$1=="\u9999\u6e2f"{s+=$2} END{print "\u9999\u6e2f",s}\'; echo A=$pipestatus',
                '\\n\u9999\u6e2f 15\\nA=0 A=0\\n')
@@ -185,7 +187,6 @@ def exercise_theme(tty, observer, light):
         tty.send("""awk 'BEGIN{print "WAIT" "2026"; fflush()} {print "READ=" length($0) ":" $0 "."; exit}'""")
         tty.read_until(rb'WAIT2026')
         prompt('\u9999\u6e2f', '\\nREAD=2:\u9999\u6e2f\\.\\n')
-        print('PASS Awk UTF-8 console input, output and Native pipe', flush=True)
     if observer:
         tty.send('sleep 90 | git check-ignore --stdin')
         # The observer opens a different connection. It can arrive before
@@ -202,7 +203,6 @@ def exercise_theme(tty, observer, light):
         ids = [pid for _, pid in procs]
         if observe(observer, shell, ids) != {('fish', shell)}:
             raise RuntimeError('Client pipeline cleanup failed')
-        print('PASS mixed Native and Windows foreground interrupt', flush=True)
     tty.exit()
     if observer and observe(observer, shell, ids):
         raise RuntimeError('A tested client process remained after exit')
@@ -226,7 +226,6 @@ def exercise(tty, observer):
                 '\\n\u9999\u6e2f\\nRESULT=0 RESULT=0 RESULT=0')
     tty.command('echo fail | grep absent; echo NO_MATCH=$pipestatus',
                 r'NO_MATCH=0 NO_MATCH=1')
-    print(f'PASS Fish {shell} default prompt, input, Unix cwd, ls, confinement and pipelines', flush=True)
 
     # The command names and argument values are generated here. No user file is overwritten.
     name = 'ns-heartbeat-' + secrets.token_hex(8)
@@ -241,7 +240,6 @@ def exercise(tty, observer):
         if (('fish', shell) not in procs or ('tail', heartbeat) not in procs or
                 len(active) != 2 or {a for a, _ in procs} != {'fish', 'tail', 'sleep', 'cat'}):
             raise RuntimeError(f'Expected one foreground pair and a live background job. Got {procs}')
-        print('PASS simultaneous processes', sorted(procs), flush=True)
     else:
         select.select([], [], [], 1)
     os.write(tty.fd, b'\x03')
@@ -256,12 +254,10 @@ def exercise(tty, observer):
         alive = observe(observer, shell, ids)
         if alive != {('fish', shell), ('tail', heartbeat)}:
             raise RuntimeError(f'Unexpected survivors {alive}')
-    print('PASS Ctrl+C, both stage statuses, same Fish and independent heartbeat', flush=True)
     tty.command(f'command rm {name}.in {name}.out; echo CLEAN=$status', r'CLEAN=0')
     tty.exit()
     if observer and observe(observer, shell, ids):
         raise RuntimeError('A tested process remained after exit')
-    print('PASS normal exit' + (' and Windows process cleanup' if observer else ''))
 
 
 if __name__ == '__main__':

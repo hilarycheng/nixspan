@@ -1,4 +1,9 @@
 """Check the packaged Fish command table without launching a network client."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 import os
 from pathlib import Path
@@ -72,7 +77,6 @@ def check(args):
                 path.unlink()
             if result.returncode != 37:
                 raise RuntimeError(f'Expected clients {names}, Fish returned {result.returncode}')
-    print('PASS hosted client lookup, completion and shadow files in the working directory')
 
 
 if __name__ == '__main__':

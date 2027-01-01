@@ -1,4 +1,9 @@
 """Exercise Byobu through its launcher, actual function keys and the installed tmux."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import subprocess
 import sys
@@ -29,7 +34,6 @@ def interrupt_menu(root, cwd, shell):
             t.until(t.prompt)
         finish(t)
     wait_for_pool(root)
-    print('PASS', shell, 'byobu-config Ctrl+C, Escape and terminal restoration', flush=True)
 
 
 def settings(root, cwd, tmux, config):
@@ -79,7 +83,6 @@ def settings(root, cwd, tmux, config):
             t.write(b'\x0bc')  # Ctrl+K, then c
             eventually(lambda: len(tmux('list-windows').splitlines()) == 2)
             stop(t)
-        print('PASS F9 settings, new session, date and live Ctrl+K prefix', flush=True)
     finally:
         if in_use(root / 'bin/tmux.nx.dll'):
             tmux('kill-server', False)
@@ -123,14 +126,12 @@ def exercise(root, cwd):
             t.send('echo "BYO-$TMUX_PANE"')
             t.until(rb'BYO-%0')
             assert pane() == b'%0'
-            print('PASS Byobu startup and server-rendered status', flush=True)
             t.write(b'\x1bOQ')  # F2
             eventually(lambda: count('windows') == 2)
             t.send('echo "SECOND-$TMUX_PANE"')
             t.until(rb'SECOND-%1')
             t.write(b'\x1bOR')  # F3
             eventually(lambda: pane() == b'%0')
-            print('PASS F2 new window, F3 previous window', flush=True)
             t.write(b'\x1b[1;2Q')  # Shift+F2
             eventually(lambda: count('panes') == 2)
             t.send('echo "SPLIT-$TMUX_PANE"')
@@ -139,14 +140,12 @@ def exercise(root, cwd):
             eventually(lambda: pane() == b'%0')
             t.resize(102, 29)
             eventually(lambda: tmux("display-message -p '#{window_width}'") == b'102')
-            print('PASS Shift+F2 split, Shift+F3 navigate and resize', flush=True)
             t.write(b'\x1b[17~')  # F6
             t.until(t.prompt, 12)
             finish(t)
         assert count('windows') == 2
         assert b'SPLIT-%2' in tmux('capture-pane -t %2 -p')
         saved = (config / 'profile.tmux').read_bytes()
-        print('PASS F6 detach and close original terminal', flush=True)
         t = Terminal(root, cwd, 'bash')
         with t.stack:
             t.send('byobu')
@@ -155,7 +154,6 @@ def exercise(root, cwd):
             assert (config / 'profile.tmux').read_bytes() == saved
             t.send('echo "RETURN-$TMUX_PANE"')
             t.until(rb'RETURN-%0')
-            print('PASS Bash reattaches to the existing Fish session', flush=True)
             t.send("PS1='NX-ZS> ' zsh -f -i")
             t.until(rb'NX-ZS>')
             t.send('print -r -- "BYOBU-ZSH-$ZSH_VERSION-$TMUX_PANE"')
@@ -163,7 +161,6 @@ def exercise(root, cwd):
             t.send('exit 0')
             t.send('echo "BACK-$TMUX_PANE"')
             t.until(rb'BACK-%0')
-            print('PASS interactive Zsh and return to pane', flush=True)
             # The upstream selector can attach a grouped client (0-1).
             # Closing the shared windows ends both views of this session.
             tmux('kill-window -t 0:1')
@@ -184,7 +181,6 @@ def exercise(root, cwd):
                      'python3.nx.dll'):
             eventually(lambda: not in_use(root / 'bin' / name), 15)
     assert not list((root / 'tmp/byobu').rglob('*.lock'))
-    print('PASS Byobu shutdown, shell profile and resource cleanup', flush=True)
 
 
 if __name__ == '__main__':

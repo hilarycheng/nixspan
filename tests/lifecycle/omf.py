@@ -1,4 +1,9 @@
 """Check Oh My Fish package operations against two offline Git repositories."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from hashlib import sha256
 from pathlib import Path
 import subprocess
@@ -55,7 +60,6 @@ def exercise(root, work):
             cmd, result.returncode, result.stdout[:550], result.stderr[:820])
         if not reject:
             assert not result.stderr, (cmd, result.stderr[:750])
-        print('PASS', cmd, flush=True)
         return result.stdout
 
     def publish(directory, version):
@@ -108,7 +112,6 @@ def exercise(root, work):
     assert (user / 'theme').read_text().strip() == 'default'
     assert b'nxdemo' not in run('omf list', b'bobthefish')
     assert initial == snapshot(root)
-    print('PASS offline OMF discovery, updates, themes and package ownership', flush=True)
 
 
 if __name__ == '__main__':

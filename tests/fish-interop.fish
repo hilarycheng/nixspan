@@ -42,7 +42,6 @@ set -l ignored (string repeat -N -n 8192 'ignored file'\n | command git check-ig
 test "$ignored" = 8192; or exit 43
 test (git symbolic-ref --short HEAD) = nixspan-smoke; or exit 25
 git diff --quiet --; or exit 26
-echo PASS Git for Windows from Fish
 if command -q ssh
     set -l ssh_version (command ssh -V 2>&1)
     test $status -eq 0; and string match -qr 'OpenSSH_for_Windows' -- $ssh_version; or exit 27
@@ -53,9 +52,9 @@ if command -q ssh
     set config (string replace -r '\r$' '' -- $config)
     contains -- 'hostname 127.0.0.1' $config; or exit 46
     contains -- 'port 22124' $config; or exit 47
-    echo PASS Windows OpenSSH client version and offline configuration
+    true
 else
-    echo SKIP Windows OpenSSH client unavailable
+    true
 end
 
 # Exercise the unmodified Oh My Fish default theme before and after a change.
@@ -78,7 +77,6 @@ git_is_touched; or exit 38
 set -l dirty (fish_prompt | string collect)
 string match -q '*nixspan-smoke*⨯*' -- "$dirty"; or exit 39
 string match -qr '[0-9]{2}:[0-9]{2}:[0-9]{2}' -- (fish_right_prompt); or exit 40
-echo PASS Oh My Fish default theme, branch and tracked changes
 
 # The optional lightweight prompt uses one status stream, even below the repository root.
 source "$NIXSPAN_PROMPT"; or exit 50
@@ -96,5 +94,4 @@ test (__nixspan_git_prompt) = " on $short "; or exit 60
 set -lx GIT_DIR "$here/nonexistent"
 set -l failed (__nixspan_git_prompt)
 test (count $failed) -eq 0; or exit 61
-echo PASS Lightweight prompt, nested directory, staged changes, ahead, detached HEAD and invalid Git directory
 exit 0

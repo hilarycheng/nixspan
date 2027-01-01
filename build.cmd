@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
+if not "%NX_BUILD_STREAM%"=="1" goto quiet_build
 cd /d "%~dp0" || exit /b 1
 if not "%~2"=="" exit /b 2
 if not "%~1"=="" if /i not "%~1"=="nsh" if /i not "%~1"=="process" if /i not "%~1"=="libc" if /i not "%~1"=="lib" if /i not "%~1"=="launchers" exit /b 2
@@ -55,3 +56,7 @@ dumpbin /dependents build\native\fd-test.exe build\native\process-test.exe build
 :runner
 %CC% /MT /Isrc /Fo:build\native\runner.obj /Fe:build\runner.exe tests\runner.c %LD% advapi32.lib ntdll.lib bcrypt.lib dbghelp.lib || exit /b 1
 exit /b 0
+
+:quiet_build
+call "%~dp0tools\quiet-build.cmd" "%~f0" %*
+exit /b %errorlevel%

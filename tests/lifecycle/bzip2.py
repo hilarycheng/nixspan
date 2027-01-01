@@ -1,4 +1,9 @@
 """Test bzip2 pipes, lossless file conversion, aliases and block recovery."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import bz2
 import os
 from pathlib import Path
@@ -39,7 +44,6 @@ def exercise(root, shell, cwd):
     (cwd / 'blocks.bz2').write_bytes(encoded)
     run('bzip2recover blocks.bz2')
     assert bz2.decompress((cwd / 'rec00001blocks.bz2').read_bytes()) == data
-    print('PASS', shell, 'bzip2, bunzip2, bzcat, bzip2recover', flush=True)
 
 
 if __name__ == '__main__':

@@ -49,7 +49,7 @@ for tag in ${NX_ABC_TAGS:-A B C D D0 pA pB pC pD pD0}; do
             export MSYS2_ARG_CONV_EXCL='-Wl,;/subsystem:;/nologo;/dll;/noentry;/nodefaultlib;/guard:;/entry:;/out:;-D'
             dest="$PWD/$native"
             cd build/git/git-2.56.1
-            NIXSPAN_TOOL_MODULES=1 "$compiler" -o "$dest/git.exe" git.o builtin/*.o common-main.o libgit.a ../zlib.lib ../local.obj
+            NIXSPAN_TOOL_MODULES=1 "$compiler" -o "$dest/git.exe" git.o builtin/*.o common-main.o libgit.a ../zlib.lib
         fi
     )
     echo "$tag ready"

@@ -1,4 +1,9 @@
 """Test the installed Nixspan clients against one-shot Windows loopback peers."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import socket
@@ -79,7 +84,6 @@ def negotiate(root, directory, shell, listener, action):
         term.until(term.prompt, 6)
         term.send('exit 0')
         assert K.WaitForSingleObject(term.process, 6000) == 0
-        print('PASS', shell, 'telnet negotiation, input and', action, flush=True)
 
 
 def check(root, shell, name):
@@ -116,7 +120,6 @@ def check(root, shell, name):
             assert b'TELNET_OK' in result.stdout, result.stdout[:180]
         else:
             assert result.stdout == payload, len(result.stdout)
-        print('PASS', shell, name, 'loopback', flush=True)
 
 
 if __name__ == '__main__':

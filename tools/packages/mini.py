@@ -80,15 +80,24 @@ def main(commit, job, source_hash):
                     source_sha256=source_hash, patches=patches, fish_inputs_sha256=inputs_hash)
     (build / 'identity.json').write_text(json.dumps(identity), encoding='ascii')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('NX_', 'NIXSPAN_', 'PYTHONOPTIMIZE'))}
-    env.update(NIXSPAN_ACCEPTANCE='1', NIXSPAN_RELEASE_TAG=version, NIXSPAN_BUILD_ID=job, NIXSPAN_SIGNING=str(signing))
+    env.update(NX_BUILD_STREAM='1', NIXSPAN_ACCEPTANCE='1', NIXSPAN_RELEASE_TAG=version, NIXSPAN_BUILD_ID=job, NIXSPAN_SIGNING=str(signing))
     subprocess.run(['cmd.exe', '/d', '/c', 'llvm.cmd', 'packages'], env=env, check=True)
 
 
 if __name__ == '__main__':
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tools/quiet_build.py'))['quiet_build']()
     sys.path.insert(0, str(Path('tests/lifecycle').resolve()))
-    from acceptance import watchdog
+    from acceptance import watchdog, emit, short
     timer = watchdog(int(sys.argv[4]), 'Windows build and runtime')
     try:
         main(*sys.argv[1:4])
+    except subprocess.CalledProcessError as error:
+        # The failing recipe already sent its package diagnostic.
+        sys.exit(error.returncode)
+    except Exception as error:
+        os.environ['NIXSPAN_ACCEPTANCE'] = '1'
+        emit('ERROR', 'MINI setup', short(error))
+        sys.exit(1)
     finally:
         timer.cancel()

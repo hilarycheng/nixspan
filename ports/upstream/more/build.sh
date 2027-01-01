@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Use the signal-based pager. Later util-linux releases require Linux signalfd.
 prepare_more(){
     local archive=build/upstream/util-linux-2.32.1.tar.xz dir=$work/util-linux-2.32.1

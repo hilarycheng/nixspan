@@ -1,4 +1,9 @@
 """Exercise the real interactive shells in a private Windows pseudoconsole."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import contextlib
 import ctypes as c
 from ctypes import wintypes as w
@@ -196,7 +201,6 @@ class Terminal:
         result = self.until(marker.encode() + rb'[0-9 ]+ END', 7)[1]
         self.until(self.prompt, 7)
         assert result == marker.encode() + expected + b' END', (self.shell, command, result)
-        print('PASS', self.shell, 'Ctrl+C', command, result, flush=True)
 
 
 def in_use(path):
@@ -232,8 +236,6 @@ def interrupt_make(term):
         assert time.monotonic() - start < 2, 'make left a recipe running'
         time.sleep(.01)
     assert not (term.cwd / 'late').exists()
-    print('PASS', term.shell, 'parallel recipes released stdout in',
-          round((time.monotonic() - start) * 1000), 'ms', flush=True)
 
 
 def pool_status(term):
@@ -268,7 +270,6 @@ def owner_cleanup(term):
     assert counts[-1]['leased'] - counts[0]['leased'] >= 68, counts
     assert handles[-1] <= handles[0] + 4, handles
     assert all(s['errors'] == 0 for s in counts), counts
-    print('PASS', term.shell, 'owner cleanup, idle pool handle counts', handles, flush=True)
 
 
 def interrupt_rsync(term):
@@ -288,7 +289,6 @@ def interrupt_rsync(term):
         assert time.monotonic() < deadline, 'rsync still owns a transfer file'
         time.sleep(.01)
     assert dst.stat().st_size < src.stat().st_size
-    print('PASS', term.shell, 'rsync released both transfer files', flush=True)
 
 
 def exercise(root, shell, tests):
@@ -313,7 +313,6 @@ def exercise(root, shell, tests):
             with term.stack:
                 if 'logname' in tests or (not tests and (root / 'bin/logname.exe').exists()):
                     assert b'\nnixspan\n' in term.run('command logname')
-                    print('PASS', shell, 'interactive logname', flush=True)
                 if 'owners' in tests:
                     owner_cleanup(term)
                 if 'make' in tests or (not tests and (root / 'bin/make.exe').exists()):
@@ -342,7 +341,6 @@ def exercise(root, shell, tests):
                     result = term.run('wait $other; echo NX_BG $status END' if shell == 'fish'
                                       else 'wait "$other"; echo NX_BG $? END')
                     assert b'NX_BG 0 END' in result and time.monotonic() - start > 2, result[-170:]
-                    print('PASS', shell, 'background job survives Ctrl+C', flush=True)
                 term.send('exit 0')
                 assert K.WaitForSingleObject(term.process, 6000) == 0
         finally:

@@ -1,3 +1,7 @@
+if [[ ${NX_TEST_STREAM:-} != 1 ]]; then
+    export NX_TEST_STREAM=1
+    exec bash "$(dirname "$0")/../tools/quiet-build.sh" "$0" "$@"
+fi
 # Run with Bash on the build host. Use disposable marker files for every image.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -38,7 +42,6 @@ if publish > "$work/result" 2>&1; then exit 1; fi
 rm -- "$work/alias.exe"
 verify "$slot" old
 verify "$stage" old
-echo "PASS identical package hashes do not hide a hard link"
 prepare new
 (
     stat(){ return 1; }
@@ -49,7 +52,6 @@ for entry in bash.exe bin/bash.exe bin/cat.exe; do
     reject
     rm -- "$work/alias.exe"
 done
-echo "PASS hard-linked launchers and Native commands are rejected"
 for entry in gr_console.exe gr_data.exe gr.dot.exe .extra.exe; do
     printf unexpected > "$slot/bin/$entry"
     reject
@@ -66,7 +68,6 @@ if MSYS=winsymlinks:nativestrict ln -s "$stage/bin/cat.exe" "$slot/bin/link.exe"
     reject
     rm -- "$slot/bin/link.exe"
 fi
-echo "PASS unrelated entries and completion fixtures stay out of Bash packages"
 
 # Inject rename failures on each side of the directory exchange.
 for blocked in "$slot" "$stage"; do
@@ -78,11 +79,9 @@ for blocked in "$slot" "$stage"; do
         reject
     )
 done
-echo "PASS failed directory renames preserve the earlier Bash package"
 publish
 verify "$slot" new
 verify "$slot".previous.*/package old
-echo "PASS complete Bash package replacement and retained prior version"
 
 # A separate package opts into a fixed adapter set and two console images.
 slot="$work/clients"
@@ -106,7 +105,6 @@ for entry in bin/curl.exe ports/nc.exe ports/telnet.exe; do
         rm -- "$work/alias.exe"
     done
 done
-echo "PASS hard links in either client package prevent replacement"
 for entry in ports/curl.exe ports/.other bin/other.exe; do
     printf unexpected > "$stage/$entry"
     reject
@@ -124,4 +122,3 @@ mv "$work/real" "$stage/ports"
 publish
 verify "$slot" new
 [[ $(<"$slot/ports/nc.exe") == new && $(<"$slot/bin/curl.exe") == new ]]
-echo "PASS opt-in client package checks missing, extra and redirected entries"

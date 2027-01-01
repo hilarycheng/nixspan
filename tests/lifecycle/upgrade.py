@@ -1,4 +1,9 @@
 """Exercise a signed package update between two releases with the same base."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from contextlib import contextmanager
 from hashlib import file_digest
 import json
@@ -98,7 +103,6 @@ def installed_files(root, manifest, changed):
                 if item.name.startswith('bin/') and item.name.endswith('.nx.dll'):
                     verify_pair(target.with_suffix('').with_suffix('.exe'), target)
                 total += 1
-    print('PASS', total, 'updated files match the signed archives', flush=True)
 
 
 def exercise(root, old, new, next_base, shell):
@@ -130,7 +134,6 @@ def exercise(root, old, new, next_base, shell):
             assert not list(root.rglob('.nixspan-*'))
         finally:
             path.write_bytes(saved)
-    print('PASS', shell, 'truncated old signature and new database rejected', flush=True)
     run(root, 'pacman -Sy', b'Synchronizing', shell=shell)
     assert checksum(live) == new['database_sha256']
     # The first transaction waits for confirmation. The second must leave
@@ -140,7 +143,6 @@ def exercise(root, old, new, next_base, shell):
         assert db_lock.exists()
     assert not db_lock.exists()
     verify(root, old)
-    print('PASS', shell, 'concurrent transaction refused and cancelled update preserved old versions', flush=True)
     dll = root / 'bin/rev.nx.dll'
     before = checksum(dll)
     run(root, 'pacman -Qo /bin/rev.nx.dll', b'owned by util-linux', shell=shell)
@@ -149,7 +151,6 @@ def exercise(root, old, new, next_base, shell):
     assert checksum(dll) == before and not db_lock.exists()
     verify_pair(root / 'bin/rev.exe', dll)
     verify(root, old)
-    print('PASS', shell, 'active DLL blocked replacement without disturbing its caller', flush=True)
     run(root, 'pacman -Syu --noconfirm', b'upgrading', shell=shell, timeout=300)
     verify(root, new)
     installed_files(root, new, changed)
@@ -163,7 +164,6 @@ def exercise(root, old, new, next_base, shell):
     assert (root / 'var/log/pacman.log').stat().st_size
     assert original == {name: checksum(root / name) for name in keep}
     assert not db_lock.exists() and not list(root.rglob('.nixspan-*'))
-    print('PASS', shell, 'package ownership, repeat update, profiles, mounts and locks', flush=True)
 
 
 def check(previous, current, shells):

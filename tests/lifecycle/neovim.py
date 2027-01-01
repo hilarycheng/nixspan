@@ -1,4 +1,9 @@
 """Exercise the installed console editor in both supported launch paths."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import sys
 import time
@@ -65,7 +70,6 @@ vim.cmd("qa!")
     finally:
         init.unlink(missing_ok=True)
         config.rmdir()
-    print('PASS portable config, seven parsers, UTF-8, external job and embedded terminal')
 
 
 def interactive(root, shell):
@@ -89,7 +93,6 @@ def interactive(root, shell):
             term.until(b'DONE-STATUS-0')
             term.send('exit 0')
             assert K.WaitForSingleObject(term.process, 6000) == 0
-        print('PASS interactive resize, UTF-8 and exit', shell, flush=True)
 
 
 if __name__ == '__main__':

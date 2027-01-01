@@ -1,4 +1,9 @@
 """Exercise native image locks and pool resource use in a disposable Full installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from pathlib import Path
 import sys
@@ -54,7 +59,6 @@ def isolation(root, directory):
     for shell in ('fish', 'bash'):
         with launch(root, shell, 'command printenv NX_LEASE_CASE') as fresh:
             assert fresh.communicate(b'', timeout=10) == (b'', b'') and fresh.returncode == 1
-    print('PASS concurrent shells have independent pipes, output files, environments and cwd', flush=True)
 
 
 def check_locks(term, command, answer, expected, count):
@@ -91,11 +95,10 @@ def check_locks(term, command, answer, expected, count):
             time.sleep(.001)
             delay = (time.perf_counter() - start) * 1000
         if not count:
-            print('PASS', shell, tool, 'active images locked, released after exit', flush=True)
             return
         if index >= 0:
             samples.append(delay)
-    print(shell, tool, 'ms', describe(samples), flush=True)
+    record(f'{shell} {tool} release ms', benchmark=describe(samples))
 
 
 def resources(term):

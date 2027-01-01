@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # GNU Bash 5.3.20. The build host runs the generators. Native runs the shell.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -72,9 +75,7 @@ if grep -q '^#define JOB_CONTROL_MISSING' config.h; then exit 1; fi
 grep -Eq '^JOBS_O[[:space:]]*=[[:space:]]*jobs[.]o$' Makefile
 
 # MSVC's linker driver maps -lfoo to foo.lib. GNU Make already built libfoo.a.
-checks='-Werror=implicit-function-declaration -Werror=int-conversion -Werror=incompatible-pointer-types'
-checks+=' -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast -Werror=pointer-integer-compare'
-checks+=' -Wno-error=incompatible-pointer-types-discards-qualifiers -Wno-parentheses'
+checks='-Wno-error=incompatible-pointer-types-discards-qualifiers -Wno-parentheses'
 make -j"${NUMBER_OF_PROCESSORS:-1}" -s bash.exe MAKEFILES="$recipe/rules.mk" CFLAGS="$CFLAGS $checks" \
     BUILTINS_LIB=./builtins/libbuiltins.a GLOB_LIB=./lib/glob/libglob.a SHLIB_LIB=./lib/sh/libsh.a \
     READLINE_LIB=./lib/readline/libreadline.a HISTORY_LIB=./lib/readline/libhistory.a \

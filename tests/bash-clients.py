@@ -1,4 +1,9 @@
 """Test the opt-in Native Bash package against the same loopback peers as Fish."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from importlib import import_module
 import os
@@ -21,12 +26,10 @@ def exercise(tty, connect):
     # The nested interpreter must receive the same launch capability.
     tty.command("bash -c 'curl -q --version >version' && grep -q Windows version; echo NEST=$?",
                 r'\nNEST=0\n')
-    print('PASS Bash client discovery, closed input rejection and nested launch in a Unicode cwd', flush=True)
     tty.command(r"printf 'A\x00\r\n\x1aZ%131073s' '' >data; wc -c <data", r'\n131079\n')
     with peer(connect, clients.BINARY) as port:
         tty.command(f'cat data | nc 127.0.0.1 {port} | cmp - data; echo DATA="${{PIPESTATUS[*]}}"',
                     r'\nDATA=0 0 0\n')
-    print('PASS Bash binary echo and half-close across two Native pipes', flush=True)
     clients.telnet_checks(tty, connect, 'echo TEL="${PIPESTATUS[*]}"',
                           '\nTEL=0\n', '\nTEL=0 0\n', '\nTEL=1 0\n')
     clients.curl_checks(tty, connect, 'echo HTTP="${PIPESTATUS[*]}"',
@@ -40,7 +43,6 @@ def exercise(tty, connect):
         tty.command('echo INT=$? "${PIPESTATUS[*]}" PID=$$', rf'\nINT=130 130 130 PID={pid}\n')
     tty.command('rm data errors version && cd .. && rmdir "\u9999\u6e2f test"; echo CLEAN=$?', r'\nCLEAN=0\n')
     tty.exit(37, marker=rb'NS_EXIT_37')
-    print('PASS Ctrl+C stops both stages, closes the socket and preserves Bash', flush=True)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,9 @@
 """Split stat/lstat inclusive time into header detection and remaining work."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import sys
 import csv
 from pathlib import Path
@@ -12,7 +17,8 @@ lazy='--lazy' in sys.argv
 lx='--lx' in sys.argv
 shared=lx or '--shared' in sys.argv
 compat=shared or lazy or '--compat' in sys.argv
-with Path('build/lx-profile.csv' if lx else 'build/shared-profile.csv' if shared else 'build/lazy-profile.csv' if lazy else 'build/compat-profile.csv' if compat else 'build/abc-profile.csv').open('w',newline='') as f:
+prefix = 'lx' if lx else 'shared' if shared else 'lazy' if lazy else 'compat' if compat else 'abc'
+with (m.perf.PROFILE/f'{prefix}-profile.csv').open('w',newline='') as f:
     writer=csv.writer(f)
     writer.writerow(['variant','command','stat_lstat_fstat_ms' if compat else 'stat_lstat_ms','excluding_script_mode_ms','script_mode_ms',
                      'header_ms','header_nested_nt' if compat else 'header_reads','NtCreateFile','NtClose','NtReadFile','all_Nt','EA_reads','directory_queries','scans']+(['cache_checks','stat_EA_lookups'] if shared else []))
@@ -36,6 +42,8 @@ with Path('build/lx-profile.csv' if lx else 'build/shared-profile.csv' if shared
                            get('NtReadFile',0),get('[module]',3),get('NtQueryEaFile',0),get('NtQueryDirectoryFile',0),get('ea_scan',0)]+([get('ea_empty',0),get('ea_cached',0)] if shared else []))
         for i,name in enumerate(m.COMMANDS+['[prompt]']):
             samples=frames[i::7] if i<7 else [[sum(c) for c in zip(*frames[j+1:j+7])] for j in range(0,len(frames),7)]
+            for field, values in enumerate(zip(*samples)):
+                m.perf.series(f'{tag} {name} metric {field}', values)
             row=[tag,name,*[round(median(c),4) for c in zip(*samples)]]
             writer.writerow(row)
             if i==7:

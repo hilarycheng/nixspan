@@ -1,4 +1,9 @@
 """Local shell scripts in an isolated SDK installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import subprocess as sp
@@ -20,7 +25,6 @@ def run(cmd, expected=0, output=None, data=b'', directory=cwd):
         shell, cmd, p.returncode, p.stdout, p.stderr)
     if output is not None:
         assert p.stdout==output, (shell,cmd,p.stdout,p.stderr)
-    print('PASS', shell[0].stem, ascii(cmd), flush=True)
 
 (cwd/'mvnw').write_bytes(b'#!/bin/sh\nprintf "%s|%s|%s|%s\\n" "$0" "$1" "$2" "$NX_TEST"\n')
 (cwd/'gradlew').write_bytes(b'#!/usr/bin/env bash\nexit 37\n')

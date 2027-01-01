@@ -1,4 +1,9 @@
 """Generate instrumented Nixspan sources inside a private Windows build tree."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import json
 import re

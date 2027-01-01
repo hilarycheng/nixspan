@@ -1,4 +1,9 @@
 """Round-trip binary pipes through the installed Windows clients and their DLLs."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import lzma
 import os
 from pathlib import Path
@@ -46,9 +51,7 @@ def exercise(root, cwd, shell):
         if compressor.startswith('zstd'):
             assert run('unzstd -c', encoded) == data
             assert run('zstdcat', encoded) == data
-        print('PASS', shell, compressor, 'binary, pipeline, aliases, truncated input', flush=True)
     assert run("awk '{print $2}'", b'one two\n').strip() == b'two'
-    print('PASS', shell, 'awk', flush=True)
 
 
 if __name__ == '__main__':

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Terminal devices and manual-page preprocessors, built on Windows.
 set -euo pipefail
 root=$PWD

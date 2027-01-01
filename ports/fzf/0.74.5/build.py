@@ -46,5 +46,7 @@ def build(work):
 
 
 if __name__ == '__main__':
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tools/quiet_build.py'))['quiet_build']()
     with tempfile.TemporaryDirectory(dir='build') as scratch:
         build(Path(scratch).resolve())

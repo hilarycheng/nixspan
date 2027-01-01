@@ -1,4 +1,9 @@
 """Loopback rsync transport test. Paramiko runs only on the test host."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tests/quiet.py'))['run'](__file__)
+
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -102,7 +107,6 @@ def exercise(root, shell):
             # Do not let the next rsync skip identical files.
             (server / 'received/data').unlink()
             (here / 'target/data').unlink()
-        print('PASS', shell, 'rsync host key rejection, plain and compressed SSH transfers', flush=True)
 
 
 if __name__ == '__main__':

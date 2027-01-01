@@ -1,4 +1,9 @@
 """Check script discovery, option boundaries and argv in a disposable prefix."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import subprocess
 import sys
@@ -75,7 +80,6 @@ def exercise(root, cwd, shell):
         installed.unlink()
         created.remove(installed)
         run('nx-script-check', None)
-        print('PASS', shell, 'script argv, errexit, invalid options, image priority, replace and remove', flush=True)
     finally:
         for target in created:
             target.unlink(missing_ok=True)

@@ -1,10 +1,16 @@
-param([string]$Baseline,[ValidateRange(3,1001)][int]$Samples=21)
+param([string]$Baseline,[ValidateSet(99)][int]$Samples=99)
 Set-StrictMode -Version Latest
 $ErrorActionPreference='Stop'
+trap {
+    $reason=$_.Exception.Message -replace '\s+', ' '
+    $reason=$reason.Substring(0,[Math]::Min(180,$reason.Length))
+    [Console]::Error.WriteLine("ERROR $PSCommandPath line $($_.InvocationInfo.ScriptLineNumber) $reason")
+    exit 1
+}
 if(!(whoami.exe /groups | Select-String 'S-1-16-8192\b')){throw 'Medium integrity required'}
 $repo=Split-Path $PSScriptRoot -Parent
 $work=(New-Item -ItemType Directory -Path (Join-Path $repo ('build\mount-'+[guid]::NewGuid().ToString('N')))).FullName
-$root=& "$repo\tools\stage-unix.ps1" -Prefix "$work\root"
+$root=& "$repo\tools\stage-unix.ps1" -Prefix "$work\root" -PassThru
 $cwd=(New-Item -ItemType Directory "$work\work").FullName
 $projects=(New-Item -ItemType Directory "$work\project files").FullName
 $nested=(New-Item -ItemType Directory "$work\nested").FullName
@@ -55,6 +61,15 @@ function Invoke-TestShell($Image,$Line,$Expected=0){
         [pscustomobject]@{Output=$stdout.Result.TrimEnd().Replace([string][char]13,'');Ms=$watch.Elapsed.TotalMilliseconds}
     }finally{$p.Dispose()}
 }
+function Save-Measurement($Label,$Values){
+    $t=@($Values | Sort-Object)
+    if($t.Count -ne 99){throw "Incomplete measurement $Label"}
+    $stats=[ordered]@{mean=($t | Measure-Object -Average).Average; median=$t[49]; low=$t[0]; high=$t[98]
+        p90=$t[89]; p95=$t[94]; p99=$t[98]}
+    $row=@{label=$Label;benchmark=$stats} | ConvertTo-Json -Compress
+    $file=if($env:NX_PERF_FILE){$env:NX_PERF_FILE}else{Join-Path $repo 'build/performance.jsonl'}
+    [IO.File]::AppendAllText($file,$row+[Environment]::NewLine,[Text.UTF8Encoding]::new($false))
+}
 function Measure-Lookup($Image,$Path){
     $line=if($Image.EndsWith('fish.exe')){
         'while read -l request; '+("test -f $Path; or exit 3; "*100)+'echo done; end'
@@ -64,7 +79,7 @@ function Measure-Lookup($Image,$Path){
     $p=Start-TestShell $Image $line
     try {
         $err=$p.StandardError.ReadToEndAsync()
-        $times=for($i=-3;$i -lt $Samples;$i++){
+        $times=for($i=-10;$i -lt $Samples;$i++){
             $watch=[Diagnostics.Stopwatch]::StartNew()
             $p.StandardInput.WriteLine('check')
             $reply=$p.StandardOutput.ReadLineAsync()
@@ -73,9 +88,8 @@ function Measure-Lookup($Image,$Path){
         }
         $p.StandardInput.Close()
         if(!$p.WaitForExit(10000) -or $p.ExitCode -or $err.Result){throw "Lookup exit $Image"}
-        $t=$times | Sort-Object
-        '{0} {1} x100 n={2} p50={3:F2} us/check p95={4:F2}' -f $Image,$Path,$Samples,
-            $t[[math]::Floor($Samples/2)],$t[([math]::Ceiling(.95*$Samples)-1)]
+        $variant=if($Image -eq $old){'before'}else{'after'}
+        Save-Measurement "mount $shell $variant $Path us" $times
     }finally{$p.StandardInput.Close();$p.Dispose()}
 }
 function Assert-Line($Line,$Value){
@@ -129,7 +143,6 @@ try {
         [IO.File]::WriteAllText($conf,"[user]"+[char]10+'home = /home/../etc')
         $null=Invoke-TestShell $exe 'echo invalid' 125
         [IO.File]::WriteAllText($conf,"[user]"+[char]10+'home = /home/%USERNAME%')
-        "PASS $shell session, HOME, mount precedence, snapshot and rejection"
     }
     if($Baseline){
         foreach($shell in 'fish','bash'){
@@ -140,7 +153,7 @@ try {
             Measure-Lookup $pair[1] '/projects/marker'
             foreach($cmd in 'exit 0','cat marker'){
                 $times=@{0=@();1=@()}
-                for($i=-3;$i -lt $Samples;$i++){
+                for($i=-10;$i -lt $Samples;$i++){
                     foreach($j in 0,1){
                         $k=($i+$j) -band 1
                         $run=Invoke-TestShell $pair[$k] $cmd
@@ -149,11 +162,14 @@ try {
                     }
                 }
                 foreach($k in 0,1){
-                    $t=$times[$k] | Sort-Object
-                    '{0} {1} {2} n={3} p50={4:F3} ms p95={5:F3} ms' -f $shell,$cmd,@('before','after')[$k],
-                        $Samples,$t[[math]::Floor($Samples/2)],$t[([math]::Ceiling(.95*$Samples)-1)]
+                    $variant=@('before','after')[$k]
+                    Save-Measurement "mount $shell $cmd $variant ms" $times[$k]
                 }
             }
         }
     }
-}finally{foreach($h in $locks){$h.Dispose()}}
+}finally{
+    foreach($h in $locks){$h.Dispose()}
+    if(Test-Path -LiteralPath $link){[IO.Directory]::Delete($link)}
+    Remove-Item -LiteralPath $work -Recurse -Force
+}

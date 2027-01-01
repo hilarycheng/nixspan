@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # GNU make with either Windows Clang64 or a MinGW-w64 cross toolchain.
 set -euo pipefail
 repo=$PWD

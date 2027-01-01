@@ -65,8 +65,8 @@ int main(void)
     for(int i=0;i<128;i++)
         if(swprintf_s(entries[i],40,L"KEY%d=value=0123456789",i)<0) return 2;
     puts("sample,variables,work,prewarm_us,bind_us,dispatch_to_exit_us,stat_us,lstat_us,fgets_us");
-    for(int i=-5;i<31;i++) for(int k=0;k<3;k++){
-        int mode=(i+6+k)%3,count=mode?128:8;
+    for(int i=-10;i<99;i++) for(int k=0;k<3;k++){
+        int mode=(i+12+k)%3,count=mode?128:8;
         for(int j=0;j<count;j++) env[j]=entries[j];
         env[count]=NULL;
         const WCHAR *args[]={mode==2?L"io":L"empty",mode?L"KEY127":L"KEY7",NULL};

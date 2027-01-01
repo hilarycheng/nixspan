@@ -1,9 +1,16 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 import csv
 import os
 import ctypes
 import subprocess
-import sys
 from statistics import mean, median
 
 root = Path.cwd()
@@ -25,18 +32,18 @@ def measure(target, mode, path):
     exe = target/'bin/compare.exe'
     if exe.resolve(strict=True) != exe or (target/'home').resolve(strict=True) != target/'home':
         raise ValueError('Unexpected executable or working directory')
-    print(target.name, mode, flush=True)
     with path.open('xb') as out:
         subprocess.run([exe, mode], cwd=target/'home', env=env, stdin=subprocess.DEVNULL,
-                       stdout=out, check=True, timeout=45)
+                       stdout=out, check=True, timeout=120)
 
 
-def run():
+def run(scratch):
+    (scratch/'timing').mkdir()
     timed = lab/'timing'
     for mode in ('generic', 'parallel', 'p2'):
-        measure(lab, mode, lab/(mode+'.csv'))
+        measure(lab, mode, scratch/(mode+'.csv'))
     for mode in ('p2', 'parallel', 'generic', 'serial', 'exit'):
-        measure(timed, mode, timed/(mode+'.csv'))
+        measure(timed, mode, scratch/'timing'/(mode+'.csv'))
 
 
 def unpack(fields, values):
@@ -96,8 +103,8 @@ def analyze(lab):
         with (timed/(case+'.csv')).open(newline='') as stream:
             data = list(csv.reader(stream))
             rows = [unpack(fields, v) for v in data]
-        expected = [(m, p, 'date' if (i//2) % 2 else 'true', i)
-                    for m in (exits if case == 'exit' else (case,)) for p in plans[m] for i in range(80)]
+        expected = [(m, p, 'date' if ((i//2) % 2) ^ (i == 197) else 'true', i)
+                    for m in (exits if case == 'exit' else (case,)) for p in plans[m] for i in range(198)]
         if [(r['mode'], r['paced'], r['command'], r['index']) for r in rows] != expected:
             raise ValueError('Incomplete or unordered run')
         samples.extend(rows)
@@ -139,13 +146,13 @@ def analyze(lab):
         for paced in intervals:
             for command in ('true', 'date'):
                 group = [r for r in samples if (r['mode'],r['paced'],r['command']) == (mode, paced, command)]
+                for key in list(group[0])[5:]:
+                    perf.series(f'{mode} {paced} {command} {key} ms', (r[key] for r in group))
                 hits = [r for r in group if r['hit']]
                 control = base.get((paced, command), [])
-                if mode in ('p2', 'parallel', 'generic') and len(control) != 40:
+                if mode in ('p2', 'parallel', 'generic') and len(control) != 99:
                     raise ValueError('Incomplete control')
                 control_ms = round(median(control), 4) if control else ''
-                print(mode, 'paced' if paced else 'burst', command, f'hits={len(hits)}/40',
-                      f'control={control_ms}', f'timed={median(r["total"] for r in group):.4f}')
                 for name, subset in [('all', group), ('hit', hits), ('wait', [r for r in group if not r['hit']])]:
                     if not subset:
                         continue
@@ -154,7 +161,7 @@ def analyze(lab):
                         output.append((mode, paced, command, name, len(times), stage, median(times),
                                        mean(times), times[(95*len(times)-1)//100], control_ms if stage == 'total' and name == 'all' else ''))
     triplets = {(r['mode'], r['index']): r for r in samples if r['mode'] in exits}
-    matched = [i for i in range(80) if all(triplets[m, i]['hit'] for m in exits)]
+    matched = [i for i in range(198) if all(triplets[m, i]['hit'] for m in exits)]
     if not matched:
         raise ValueError('No matched warm workers')
     keys = ['total', 'run', 'exit_tail', 'returned_to_report', 'report_to_thread']
@@ -164,7 +171,6 @@ def analyze(lab):
         for i in matched:
             writer.writerow([i, triplets['normal', i]['command']] +
                             [triplets[m, i].get(k, '') for m in exits for k in keys])
-    print(f'Matched warm exits {len(matched)}/80')
     with (lab/'summary-ms.csv').open('x', newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(('mode','paced','command','group','n','stage','median_ms','mean_ms','p95_ms','control_median_ms'))
@@ -172,5 +178,6 @@ def analyze(lab):
 
 
 if __name__ == '__main__':
-    run()
-    analyze(lab)
+    scratch = Path(os.environ['NX_TEST_SCRATCH'])
+    run(scratch)
+    analyze(scratch)

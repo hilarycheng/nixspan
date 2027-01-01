@@ -1,4 +1,9 @@
 """Integration test against Maven Central in an isolated installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import hashlib
 import os
 from pathlib import Path
@@ -22,7 +27,6 @@ def run(cmd, expected=0):
     p = sp.run([*shell,'-c',cmd], cwd=cwd, env=env, input=b'', capture_output=True,
                creationflags=sp.CREATE_NO_WINDOW, timeout=90)
     assert p.returncode == expected, (shell,cmd,p.returncode,p.stdout[:250],p.stderr[-1200:])
-    print('PASS', shell[0].stem, cmd, flush=True)
     return p.stdout
 
 (cwd/'mvnw').write_text('#!/bin/sh\nset -e\ntest "$MVNW_VERBOSE" = true\n'
@@ -39,4 +43,3 @@ for shell in [[root/'bin/fish.exe','-N','-P'],[root/'bin/bash.exe']]:
     (cwd/'curl sum').unlink()
     payload = run('env MVNW_VERBOSE=true ./mvnw '+url)
     assert hashlib.sha512(payload).hexdigest() == digest, len(payload)
-    print('PASS Maven distribution SHA-512',flush=True)

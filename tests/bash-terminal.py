@@ -2,6 +2,11 @@
 
 The optional rendering pass starts a separate xterm on a private Xvfb display.
 """
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from importlib import import_module
 import os
@@ -65,15 +70,12 @@ def interrupt(tty, prompt, observer):
         os.write(tty.fd, eof)
         prompt()
         prompt(check, rf'\nINT=0 0 0 SAME={shell}\n{heart}\n')
-    print('PASS Ctrl+Z and Ctrl+D with Enter produce EOF in cooked input', flush=True)
     prompt('echo third >> pulse.in; sleep 2; cat pulse.out', r'\nfirst\nsecond\nthird\n')
     prompt('echo back | grep back | cat; echo AGAIN="${PIPESTATUS[*]}"', r'\nback\nAGAIN=0 0 0\n')
-    print('PASS foreground interrupts, console input, stage statuses, same Bash and separate heartbeat', flush=True)
     tty.exit()
     if observer:
         if observe(observer, shell, ids):
             raise RuntimeError('A tested process survived normal exit')
-        print('PASS Windows process cleanup', flush=True)
 
 
 def check_reader(launcher, observer, fd_test=False):
@@ -99,7 +101,6 @@ def check_reader(launcher, observer, fd_test=False):
                             f'echo pipe | {probe} output', f'{probe} alias 3<&0 </dev/null',
                             f'{probe} cloexec'):
                 prompt(command + '; echo FDS=$?', r'\nFDS=0\n')
-            print('PASS terminal input event follows dup, pipe, close and FD_CLOEXEC', flush=True)
         # Type an extra CJK scalar, erase it, and check the executed command.
         prompt('echo \u9999\u6e2f\u6e2c\x7f', '\\n\u9999\u6e2f\\n')
         for prefix, name in [('\u9999', '\u9999\u6e2f \u76ee\u9304'), ('Dott', 'Dotted Dir')]:
@@ -111,13 +112,11 @@ def check_reader(launcher, observer, fd_test=False):
         prompt("specword () { echo \"WORD=$1\"; }; complete -W 'branch-ready other' specword; echo DEF=$?",
                r'\nDEF=0\n')
         prompt('specword br\t', r'\nWORD=branch-ready\n')
-        print('PASS GNU Bash, prompt, history, UTF-8 erase, programmable and directory Tab, cd', flush=True)
 
         prompt('echo MATCHED | gr\tMATCH; echo TAB=$?', r'\nMATCHED\nTAB=0\n')
         prompt('echo DIRECTORY | /bin/gr\tDIR; echo ABS=$?', r'\nDIRECTORY\nABS=0\n')
         prompt('compgen -c gr; compgen -f /bin/gr; echo /bin/gr*',
                r'\ngrep\n/bin/grep\n/bin/grep\n')
-        print('PASS command Tab and executable-only /bin listing', flush=True)
         prompt('echo READY | grep READY | cat; echo RC=$?', r'\nREADY\nRC=0\n')
         prompt('echo READY | grep absent; echo RC=$?', r'\nRC=1\n')
         prompt('false | true; echo OFF=$? "${PIPESTATUS[*]}"', r'\nOFF=0 1 0\n')
@@ -126,7 +125,6 @@ def check_reader(launcher, observer, fd_test=False):
         prompt('(exit 17) | (exit 23) | true; echo LAST=$? "${PIPESTATUS[*]}"; set +o pipefail',
                r'\nLAST=23 17 23 0\n')
         prompt('(exit 28) & bg=$!; wait "$bg"; echo WAIT=$?', r'\nWAIT=28\n')
-        print('PASS GNU Bash per-stage status, pipefail and background wait', flush=True)
         prompt("test \"$(command ls -d 'Dotted Dir' | cat)\" = 'Dotted Dir'; echo PIPE=$?", r'\nPIPE=0\n')
         prompt("command ls -d 'Dotted Dir' > capture; read -r name < capture; "
                "test \"$name\" = 'Dotted Dir'; echo FILE=$?", r'\nFILE=0\n')
@@ -136,7 +134,6 @@ def check_reader(launcher, observer, fd_test=False):
         if '\nHIDDEN\n' in muted or 'Permission denied' in muted:
             raise RuntimeError('Unexpected output from /dev/null')
         prompt('bash -c "exit 37" 2>/dev/null; echo INNER=$?', r'\nINNER=37\n')
-        print('PASS Native pipeline, exit status, real /dev/null redirects, plain output and noclobber', flush=True)
 
         prompt('ls ..; echo PARENT=$?', r'Permission denied\nPARENT=1\n')
         prompt('cd ..; echo ESCAPE=$?; test "$PWD" = "$base"; echo SAME=$?',
@@ -149,13 +146,11 @@ def check_reader(launcher, observer, fd_test=False):
         prompt("bash -c 'echo NESTED | grep NES | cat'; echo CHILD=$?", r'\nNESTED\nCHILD=0\n')
         prompt('test -x /bin/' + 'n' * 69 + '; echo LONG=$?', r'\nLONG=1\n')
         prompt('test -x /bin/cat:other; echo ADS=$?', r'\nADS=1\n')
-        print('PASS Native boundary, nested shell and executable-only /bin lookup', flush=True)
 
         os.write(tty.fd, b'echo CANCELLED\x03')
         if '\nCANCELLED\n' in prompt():
             raise RuntimeError('A cancelled command ran')
         prompt('echo SURVIVED=$?', r'\nSURVIVED=130\n')
-        print('PASS Ctrl+C while editing, status 130 and same shell', flush=True)
         interrupt(tty, prompt, observer)
     finally:
         tty.close()

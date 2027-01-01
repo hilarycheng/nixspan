@@ -1,5 +1,13 @@
 """Profile the installed default OMF theme using the Windows Native test fixture."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 from statistics import median
 import csv
 import json
@@ -11,7 +19,7 @@ import time
 LAB = Path('build/trace7').resolve()
 REPO = LAB/'home/case-io/repo'
 LOG = LAB/'trace.bin'
-WARM, N = 5, 30
+WARM, N = perf.WARMUP, perf.ROUNDS
 COMMANDS = ['ls', 'git symbolic-ref', 'git rev-parse', 'git diff-index', 'git diff', 'git rev-list', 'date']
 
 
@@ -47,12 +55,16 @@ def run(run_process=subprocess.run):
         names = {line.split()[-1] for line in listing.splitlines() if line.strip()}
         if not {b'.git',*(f'entry{i}'.encode() for i in range(32))} <= names or b'nxbranch' not in prompt:
             raise ValueError('invalid listing or prompt')
+    # The instrumented module uses a fixed path. Keep only the current trace in memory.
+    global trace_data
+    trace_data = LOG.read_bytes()
+    LOG.unlink()
 
 
 def decode():
     names = json.loads((LAB/'names.json').read_text())
     fmt = struct.Struct('<128sQQQQ'+'QQQQ'*len(names))
-    records = list(fmt.iter_unpack(LOG.read_bytes()))
+    records = list(fmt.iter_unpack(trace_data))
     size = len(COMMANDS)
     if len(records)<(WARM+N)*size:
         raise ValueError('missing traces')
@@ -81,13 +93,15 @@ def summarize():
             for api,values in frame.items():
                 samples = group.setdefault(api,[[0]*4 for _ in range(N)])
                 samples[i//7] = [a+b for a,b in zip(samples[i//7],values)]
-    with (LAB/'profile.csv').open('w',newline='') as out:
+    with (perf.PROFILE/'profile.csv').open('w',newline='') as out:
         writer = csv.writer(out)
         writer.writerow(['command','function','rounds','calls_total','inclusive_us_total','self_us_total',
                          'nt_calls_total','calls_p50','inclusive_us_p50','self_us_p50','nt_calls_p50'])
         for cmd,group in groups.items():
             for api,rows in sorted(group.items()):
                 cols = list(zip(*rows))
+                for field, values in zip(('calls', 'inclusive us', 'self us', 'NT calls'), cols):
+                    perf.series(f'libc {cmd} {api} {field}', values)
                 writer.writerow([cmd,api,N,*[round(sum(x),3) for x in cols],
                                  *[round(median(x),3) for x in cols]])
 

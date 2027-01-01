@@ -2,7 +2,19 @@
 
 Run [full acceptance](../docs/performance-acceptance.md) with `./test.sh` on the Linux controller.
 Use `--local` for controller tests and `--progress` for stage updates.
+Standalone test scripts return 0 with empty stdout and stderr on success.
+Failures return a nonzero code and a short message with relevant traceback locations.
+The SSH launcher, compiler wrapper and native probes exchange data with their callers.
+Run `./test.sh --report` for stage updates and the report path. Statistics stay in the report.
+Standalone benchmarks append successful measurements to `build/performance.jsonl`.
+Full acceptance writes `build/acceptance-summary.json`. Offline comparisons write `build/offline-summary.json`.
+Temporary captures and intermediate CSV files are removed after their consumers finish.
+
 The individual Windows commands below are dedicated diagnostics.
+Windows lifecycle and prompt measurements use the installed Native Fish pair and its worker pool.
+The creation benchmark measures direct process creation and Native Fish prompt execution.
+The runner stages the installation from `build/newinstall` and verifies the pair before measurement.
+Linux and MSYS2 Fish provide separate reference measurements.
 
 Use the [full build](../README.md#build). Run the following commands from the project root in a non-elevated PowerShell session. Keep Windows protection features enabled.
 
@@ -161,11 +173,11 @@ $env:NIXSPAN_EXEC_BENCH = '1'
 try { .\llvm.cmd generic-warm } finally { Remove-Item Env:NIXSPAN_EXEC_BENCH }
 ```
 
-Open `execution.csv` in the directory printed as `READY`.
-Each workload gets five warmups and 31 measured runs in rotating order.
+Read the execution metrics in `build/performance.jsonl` after the standalone run.
+Each workload gets 10 warm-ups and 99 measured rounds in rotating order.
 Compare the median and P95 for each combination of `variables` and `work`.
 The host measures prewarming separately. The dispatch interval includes binding, resume and waiting for exit.
-Add `prewarm_us` and `dispatch_to_exit_us` within each row to include worker creation.
+The report separates prewarming from dispatch and exit.
 
 The empty command checks the final variable in an environment of 8 or 128 entries.
 The I/O command uses 128 entries and times 32 calls each to `stat` and `lstat` on one mounted text file.
@@ -397,7 +409,7 @@ wsl.exe -e bash --noprofile --norc tests/compare.sh bench
 
 Use `check` instead of `bench` for correctness checks alone on Linux or MSYS2. The script compiles fresh executables in a private directory under `/tmp` on Linux or `build/` on MSYS2 and prints the directory for inspection.
 
-All three platforms compile the same [benchmark](bench.c). Each process alternates the order of two workloads, discards five warmups per workload, and reports the nearest-rank P50 and P95 of 101 samples in microseconds.
+All three platforms compile the same [benchmark](bench.c). Each process alternates the order of two workloads, discards 10 warm-ups per workload and measures 99 rounds in microseconds.
 
 | Workload | Timed work |
 | --- | --- |
@@ -896,18 +908,10 @@ The system MSYS2 installation remains unchanged. Cache both package archives und
 The recipe checks the pinned SHA-256 values before extraction.
 Keep other builds idle during the measurement. Use one CPU at low priority for all runs.
 
-```bat
-set NIXSPAN_BENCH_RUNS=21
-set NIXSPAN_BENCH_REPEAT=3
-llvm.cmd fish-bench > fish-bench.log
-if errorlevel 1 exit /b 1
-```
-
-Use an ASCII or UTF-8 log. Summarize it on the build host.
-
-```sh
-python3 tests/fish-bench.py --runs 21 --repeat 3 < fish-bench.log
-```
+Run `./test.sh --report` on the controller.
+The runner captures 10 warm-ups and 99 measured sessions per configuration.
+Each measured session contributes one sample per phase.
+Historical tables retain their original sample counts.
 
 The [driver](fish-bench.c) measures the time from CreateProcessW to the end of Fish's OSC 133 prompt.
 It uses a fresh 160 by 32 Windows pseudoconsole for each process.
@@ -921,7 +925,7 @@ One unmeasured `true` warms each directory state. Later samples include sending 
 Working set and private committed memory come from the test job after 200 ms of inactivity.
 The totals include the console and any surviving child helpers. They exclude the measurement driver.
 Summed working sets can count shared pages twice.
-The [summary](fish-bench.py) reports medians and nearest-rank P95, rejecting incomplete pairs.
+The [summary](fish-bench.py) validates pairs and records mean, median, low, high, P90, P95 and P99.
 
 #### Windows VM sample, 2026-12-19
 

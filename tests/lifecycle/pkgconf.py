@@ -1,4 +1,9 @@
 """Resolve real pkg-config dependencies using the Nixspan filesystem."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import subprocess
@@ -35,7 +40,6 @@ def exercise(root, shell):
                                capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
             assert p.returncode == code and all(x in p.stdout for x in expected), (
                 shell, cmd, p.returncode, p.stdout[:260], p.stderr[:260])
-            print('PASS', shell, cmd, flush=True)
 
 
 if __name__ == '__main__':

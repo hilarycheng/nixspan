@@ -27,7 +27,7 @@ def run_case(name, timeout):
         return 'TIMEOUT'
     if child.returncode:
         lines = stderr.decode(errors='replace').splitlines()
-        return next((line[:160] for line in lines if 'Error:' in line or 'Exception:' in line),
+        return next((line[:160] for line in lines if line.startswith('ERROR ') or 'Error:' in line or 'Exception:' in line),
                     f'exit {child.returncode}')
 
 
@@ -67,6 +67,7 @@ def main(argv=None, *, publish=False):
     local_limit = min(600, args.timeout)
     start = monotonic()
     errors = []
+    details = []
     stages = {'Unit': [], 'Boundary': [], 'Performance': [], 'Memory': []}
     for suite in unittest.defaultTestLoader.loadTestsFromModule(release_rules):
         for case in suite:
@@ -103,18 +104,15 @@ def main(argv=None, *, publish=False):
                 data = json.loads(source.read_bytes())
                 if stage == 'Memory':
                     stats = rules.round_stats(data)
-                    if args.report:
-                        print('Private MiB', stats)
+                    details.append(('Private MiB', stats))
                     rules.growth(data, 'private MiB')
                 else:
                     result = rules.compare_interactive(data.get('linux'), data.get('mini'))
                     if result.startswith('NOT'):
                         errors.append(f'Performance {result}')
-                    if args.report:
-                        for key in ('linux', 'mini'):
-                            if data.get(key):
-                                print(key, 'ms', rules.round_stats(data[key]['ms']))
-                        print(result)
+                    for key in ('linux', 'mini'):
+                        if data.get(key):
+                            details.append((key + ' ms ' + result, rules.round_stats(data[key]['ms'])))
             except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
                 errors.append(f'{stage} {str(exc)[:160]}')
         status(('ERROR ' if len(errors) > before else 'DONE ') + stage)
@@ -122,6 +120,12 @@ def main(argv=None, *, publish=False):
             if not errors or not errors[-1].startswith('TIMEOUT'):
                 errors.append(f'TIMEOUT {total-ran} tests NOT RUN')
             break
+    if details:
+        path = Path('build/offline-summary.json')
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(json.dumps(details, indent=2) + '\n', encoding='utf-8')
+        if args.report:
+            status(f'{len(details)} measurements in {path}')
     if not args.local:
         if monotonic() - start >= args.timeout:
             errors.append('MINI NOT RUN (timeout)')

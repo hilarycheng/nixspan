@@ -3,6 +3,11 @@
 The Linux launcher must allocate an SSH PTY and start the packaged profile.
 The optional pixel checks run xterm on a new Xvfb server with no desktop access.
 """
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from importlib import import_module
 import os
@@ -42,7 +47,6 @@ def check_reader(launcher, packaged=False):
                    'echo STYLE=$status', r'\nSTYLE=0\n')
             prompt('set -q __ns_unwanted_startup; echo STARTUP=$status; cd; and test (pwd) = "$HOME"; '
                    'echo HOME=$status; cd "$base"', r'\nSTARTUP=1\nHOME=0\n')
-            print('PASS packaged private Fish, session HOME, adjacent settings, /bin and Git prompt opt-in', flush=True)
         os.write(tty.fd, b'cd /c/\t')
         try:
             tty.read_until(rb'(?:^|\s|\x1b\[[\d;]*m)Users/', timeout=10)
@@ -55,7 +59,6 @@ def check_reader(launcher, packaged=False):
             prompt('cd "$base"/' + prefix + '\t')
             verify_cd('$base/' + name)
         prompt('ls .. >/dev/null 2>&1; echo PARENT=$status', r'\nPARENT=1\n')
-        print('PASS Fish /c/ Tab menu, /c/Users, space and Unicode completions, cd, Native confinement', flush=True)
 
         # Fish compares the bytes before any terminal can interpret ANSI.
         prompt("set text (command ls -d 'Dotted Dir' | cat); test \"$text\" = 'Dotted Dir'; echo PIPE=$status",
@@ -64,10 +67,8 @@ def check_reader(launcher, packaged=False):
                r'\nFILE=0\n')
         prompt('set -g fish_color_quote magenta; source $NIXSPAN_STYLE; echo QUOTE=$fish_color_quote',
                r'\nQUOTE=magenta\n')
-        print('PASS escape-free pipe and redirect, existing Fish color preserved', flush=True)
         if packaged:
             tty.exit(37, marker=rb'NS_EXIT_37\b')
-            print('PASS Windows parent observes Fish exit 37', flush=True)
         else:
             tty.exit()
     finally:

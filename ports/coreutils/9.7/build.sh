@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 gnu_programs=(true false echo cat pwd wc rmdir basename dirname unlink head printenv paste cut tr expand unexpand fold comm join uname hostname whoami tty stty yes tee chmod chown groups nproc
     pathchk readlink realpath id base64 md5sum sha256sum nohup uniq tsort mktemp uptime touch mkdir rm date kill env sleep tail ls nl tac od du sort split printf seq cp mv ln df stat
     arch b2sum base32 basenc cksum csplit dd dir dircolors fmt install logname numfmt pr sha1sum sha224sum sha384sum sha512sum shuf sum test truncate vdir)

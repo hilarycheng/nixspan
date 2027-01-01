@@ -1,4 +1,9 @@
 """Exercise libc from packaged shells in a disposable Windows installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from contextlib import contextmanager
 import shlex
 import ctypes as c
@@ -68,7 +73,6 @@ def shell_command(root, shell, text, status=0):
 
 def allocation(root, shell):
     assert shell_command(root, shell, 'command sdk-session memory').strip() == b'PASS memory'
-    print('PASS', shell, '64, 128 and 256 MiB allocation and page checks', flush=True)
 
 
 def test(root, shells=('fish', 'bash')):
@@ -106,7 +110,6 @@ def test(root, shells=('fish', 'bash')):
             assert (folder / 'final').read_bytes() == b'preserved\n'
             (folder / 'final').unlink()
             run("command bash -c 'exit 37'", 37)
-            print('PASS', shell, 'user SID, no elevation, sharing, byte locks, drive, mount, rename, pipe, exit', flush=True)
 
 
 if __name__ == '__main__':

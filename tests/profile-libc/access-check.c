@@ -6,7 +6,7 @@
 #include "metrics.h"
 
 #define CHECK(c) do { if(!(c)) return __LINE__; } while(0)
-enum { FILES=16, RUNS=35, KINDS=10 };
+enum { FILES=16, RUNS=109, KINDS=10 };
 static char files[FILES][24],aliases[FILES][24],missing[FILES][24];
 static unsigned long long times[RUNS][KINDS];
 
@@ -116,7 +116,7 @@ int main(int argc,char **argv)
         }
         CHECK(resources_match(start));
     }
-    for(int j=5;j<RUNS;j++)
+    for(int j=10;j<RUNS;j++)
         for(int k=0;k<KINDS;k++)
             printf("%llu%c",times[j][k],k==KINDS-1?'\n':',');
     return 0;

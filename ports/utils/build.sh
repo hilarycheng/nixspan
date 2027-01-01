@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Single package list for the Native build and the standalone Bash installation.
 utility_programs=(true false echo cat pwd wc mkdir rm ls cp mv touch rmdir
                 basename dirname unlink head tail rev uniq printenv sleep

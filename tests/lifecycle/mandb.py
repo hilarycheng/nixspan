@@ -1,4 +1,9 @@
 """Check the offline man-db index, Native lookups and console pager."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import gzip
 from pathlib import Path
 import subprocess
@@ -108,7 +113,6 @@ def pager(root, work, shell):
         while in_use(root / 'ports' / (name + '.exe')):
             assert time.monotonic() < deadline, name
             time.sleep(.05)
-    print('PASS', shell, 'manual lookup, database, pager exit and cancellation', flush=True)
 
 
 if __name__ == '__main__':

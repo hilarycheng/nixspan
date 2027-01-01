@@ -1,4 +1,9 @@
 """Exercise an installed upstream tmux in separate Windows terminals."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import re
@@ -67,7 +72,6 @@ def exercise(root, cwd):
             run('has-session -t nested')
             run('kill-session -t nested')
             eventually(lambda: not in_use(root / 'bin/tmux.nx.dll'), 15)
-            print('PASS', shell, 'nested shell session and server cleanup', flush=True)
         term = Terminal(root, cwd, 'bash')
         with term.stack:
             term.send(start + 'new-session -s demo')
@@ -100,7 +104,6 @@ def exercise(root, cwd):
             term.send('echo BACK-$((6+9))')
             term.until(rb'BACK-15')
             detach(term)
-        print('PASS Bash terminal, Unicode, color, resize, Ctrl+C, detach and shell exit', flush=True)
         # No launching terminal remains. A new Fish client must reach the same server.
         time.sleep(.8)
         assert b'demo:' in run('list-sessions', 'fish')
@@ -129,7 +132,6 @@ def exercise(root, cwd):
             term.send('exit 0')
             term.until(term.prompt)
             finish(term)
-        print('PASS Fish reattach, split, send-keys, multiple shells and final pane exit', flush=True)
         eventually(lambda: not in_use(root / 'bin/tmux.nx.dll'))
         run('new-session -d -s cleanup "sleep 30 > interrupted"')
         lock = cwd / 'interrupted'
@@ -137,14 +139,12 @@ def exercise(root, cwd):
         run('kill-server', 'fish')
         eventually(lambda: not in_use(lock))
         eventually(lambda: not in_use(root / 'bin/tmux.nx.dll'))
-        print('PASS explicit server shutdown with a running pane', flush=True)
     finally:
         if in_use(root / 'bin/tmux.nx.dll'):
             run('kill-server', expect=None)
         for file in ('tmux.nx.dll', 'nxworker.exe', 'nxpool.exe', 'bash.exe', 'bash.nx.dll', 'fish.exe', 'fish.nx.dll'):
             eventually(lambda: not in_use(root / 'bin' / file), 15)
     assert not list((root / 'tmp').glob('tmux-*/' + label + '*'))
-    print('PASS server, worker, shell, PTY and lock cleanup', flush=True)
 
 
 if __name__ == '__main__':

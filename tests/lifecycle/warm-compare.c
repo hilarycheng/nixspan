@@ -134,7 +134,7 @@ int main(void)
     }
     puts("batch,mode,warmed,seed_ms,first_pair_ms,wait_ms,bind_ms,ready_ms,total_ms");
     static const int order[][3]={{0,1,2},{2,1,0},{1,2,0},{0,2,1},{2,0,1},{1,0,2}};
-    for(int i=-2;i<36;i++)
+    for(int i=-10;i<99;i++)
         for(int j=0;j<3;j++) run(i,i<0?j:order[i%6][j]);
     return 0;
 }

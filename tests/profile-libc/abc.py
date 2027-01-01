@@ -1,11 +1,18 @@
 """Run serial Windows comparisons in private, disposable install trees."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import csv
 import importlib.util
 import os
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 from statistics import median
 import subprocess
-import sys
 import time
 
 def load(path):
@@ -17,7 +24,7 @@ def load(path):
 timer=load('../profile-prompt/measure.py')
 fixture=timer.fixture
 
-def bench(tag,repo=None,samples=30,warmup=5):
+def bench(tag,repo=None,samples=perf.ROUNDS,warmup=perf.WARMUP):
     root=Path('build/abc-'+tag).resolve()
     msys=tag=='msys'
     env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
@@ -55,7 +62,7 @@ def bench(tag,repo=None,samples=30,warmup=5):
         assert {f'entry{i}'.encode() for i in range(32)} <= {line.split()[-1] for line in files.splitlines() if line.strip()}
         assert b'nxbranch' in prompt and b'\xe2\x97\xa6' in prompt
     times=timer.wall[warmup:]
-    print(tag,median(times),sorted(times)[(95*samples-1)//100],flush=True)
+    perf.series(f'libc {tag} prompt ms', times, samples)
     return times
 
 if __name__=='__main__':
@@ -70,7 +77,7 @@ if __name__=='__main__':
     }
     prefix,tags,rounds=next((v for k,v in comparisons.items() if k in sys.argv),
                             ('abc',['A','B','C','D0','D'],5))
-    with Path(f'build/{prefix}-times.csv').open('w',newline='') as f:
+    with (perf.PROFILE/f'{prefix}-times.csv').open('w',newline='') as f:
         w=csv.writer(f)
         w.writerow(['variant','round','sample','prompt_ms'])
         for i in range(1,rounds+1):

@@ -1,5 +1,11 @@
 param([ValidateRange(1,6)][int]$Phase=1,[switch]$ClangFirst)
 $ErrorActionPreference='Stop'
+trap {
+    $reason=$_.Exception.Message -replace '\s+', ' '
+    $reason=$reason.Substring(0,[Math]::Min(180,$reason.Length))
+    [Console]::Error.WriteLine("ERROR $PSCommandPath line $($_.InvocationInfo.ScriptLineNumber) $reason")
+    exit 1
+}
 Set-StrictMode -Version Latest
 if(-not (whoami.exe /groups | Select-String 'S-1-16-8192\b')){throw 'Medium integrity required'}
 $root=Split-Path $PSScriptRoot -Parent
@@ -45,9 +51,16 @@ try {
     }
     $order=if($ClangFirst){@($clang,$build)}else{@($build,$clang)}
     foreach($base in $order){
-        if($base -eq $build){'MSVC'}else{'Clang + LLD'}
-        & "$base\runner.exe" $case[0]
-        if($LASTEXITCODE){throw "Phase $Phase failed in $base"}
+        $compiler=if($base -eq $build){'MSVC'}else{'Clang + LLD'}
+        $result=& "$base\runner.exe" $case[0] 2>&1
+        if($LASTEXITCODE){throw "Phase $Phase failed in $base exit $LASTEXITCODE"}
+        if($env:NX_BENCH_STREAM -eq '1'){
+            $compiler
+            $result
+        }else{
+            $result | python.exe -B "$root\tests\native-report.py" "$compiler phase $Phase"
+            if($LASTEXITCODE){throw "Phase $Phase report failed"}
+        }
     }
 }finally{
     $env:PATH=$oldPath

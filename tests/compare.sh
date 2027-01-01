@@ -1,6 +1,21 @@
 set -euo pipefail
-export PATH=/usr/bin:/bin
 cd "$(dirname "$0")/.."
+if [[ ${NX_BENCH_STREAM:-} != 1 ]]; then
+    log=$(mktemp)
+    trap 'rm -f -- "$log"' EXIT
+    NX_BENCH_STREAM=1 bash tests/compare.sh "$@" > "$log" 2>&1 || {
+        rc=$?
+        printf 'ERROR compare %s exit %d %s\n' "${1:-check}" "$rc" "$(tail -1 "$log" | cut -c1-160)" >&2
+        exit "$rc"
+    }
+    if [[ ${1:-check} != check ]]; then
+        python=python3
+        if [[ $OSTYPE == msys* ]]; then python=python.exe; fi
+        "$python" -B tests/native-report.py "$OSTYPE $1" < "$log"
+    fi
+    exit 0
+fi
+export PATH=/usr/bin:/bin
 if [[ $EUID == 0 || $(id -u) == 0 ]]; then exit 3; fi
 mode=${1:-check}
 case "$mode" in check|bench|alloc|fs|process|fd|libc) ;; *) exit 2 ;; esac
@@ -20,6 +35,7 @@ case "$OSTYPE" in
         ;;
     *) exit 2 ;;
 esac
+trap 'rm -rf -- "$dest"' EXIT
 printf '%s uid=%s gcc=%s dir=%s\n' "$(uname -sr)" "$(id -u)" "$(gcc -dumpfullversion)" "$dest"
 if [[ $mode == libc ]]; then
     gcc "${flags[@]}" -fno-builtin -DLIBC_BENCH tests/libc-test.c tests/metrics-posix.c -o "$dest/libc-test.exe"
@@ -54,12 +70,9 @@ gcc "${flags[@]}" tests/fork.c -o "$dest/fork.exe"
 gcc "${flags[@]}" tests/check-main.c tests/check.c -o "$dest/check.exe"
 gcc "${flags[@]}" tests/bench.c tests/metrics-posix.c -o "$dest/bench.exe"
 "$dest/fork.exe"
-echo "fork: PASS"
 "$dest/check.exe"
-echo "check: PASS"
 gcc "${flags[@]}" tests/alloc.c -o "$dest/alloc.exe"
 "$dest/alloc.exe"
-echo "alloc: PASS"
 if [[ $mode == alloc ]]; then
     gcc "${flags[@]}" -DALLOC_BENCH tests/bench.c tests/metrics-posix.c -o "$dest/alloc-bench.exe"
     "$dest/alloc-bench.exe"

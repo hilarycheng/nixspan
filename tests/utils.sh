@@ -1,3 +1,7 @@
+if [[ ${NX_TEST_STREAM:-} != 1 ]]; then
+    export NX_TEST_STREAM=1
+    exec bash "$(dirname "$0")/../tools/quiet-build.sh" "$0" "$@"
+fi
 set -euo pipefail
 cd "$1"
 bin=$(cygpath -am utils)
@@ -27,7 +31,7 @@ check(){
         cat "$tmp/out" "$tmp/err" >&2
         exit 1
     fi
-    echo "PASS $line"
+    :
 }
 if [[ -z ${2-} || ${2-} == uname ]]; then
     check "uname" 0 $'Windows_NT\n'
@@ -141,7 +145,6 @@ check 'kill 2147483648' 2 '' $'nsh: Command syntax error\n'
 check 'kill -1' 2 '' $'nsh: Command syntax error\n'
 check 'sleep 1 | cat &' 2 '' $'nsh: Command syntax error\n'
 check 'sleep 1 > out &' 2 '' $'nsh: Command syntax error\n'
-echo 'PASS session-local background jobs'
 if [[ ${2-} == jobs ]]; then exit 0; fi
 
 # Text and field operations run through the same Native shell as interactive use.
@@ -199,7 +202,6 @@ dd if=/dev/zero bs=8192 count=5 status=none > "$tmp/in"
 printf '\000\r\n\032\377end' >> "$tmp/in"
 check "cat $tmp/in | cat > $tmp/copy" 0
 same "$tmp/in" "$tmp/copy" || { echo 'Binary copy mismatch' >&2; exit 1; }
-echo 'PASS binary copy'
 
 tree=$tmp/tree
 check "mkdir -p ./$tmp/another/child/" 0
@@ -247,7 +249,6 @@ check "rm -r $tree/sub/" 0
 [[ ! -e $tree/sub && -d $tree/.hidden && -d "$tree/"$'\xe9\xa6\x99\xe6\xb8\xaf'" "$'\xe6\xb8\xac\xe8\xa9\xa6'"" ]]
 check "rm -rf $tree" 0
 [[ ! -e $tree && $(<"$tmp/keep") == keep ]]
-echo 'PASS recursive removal preserved sibling'
 
 # Run upstream file utilities inside a private test tree.
 work=$tmp/ops
@@ -300,7 +301,6 @@ check "head -n 1 \"$tmp/two words\"" 0 $'one\n'
 check "cat \"$tmp/two words\" | head -1" 0 $'one\n'
 check "head -n 1 $tmp/in > $work/prefix" 0
 [[ $(stat -c %s "$work/prefix") == 40963 ]]
-echo 'PASS upstream file utilities'
 printf 'one\none\ntwo\nthree\nthree\n' > "$work/lines"
 check "tail -n 2 $work/lines" 0 $'three\nthree\n'
 check "tail -c 4 $work/lines" 0 $'ree\n'

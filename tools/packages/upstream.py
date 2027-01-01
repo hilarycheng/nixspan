@@ -71,7 +71,7 @@ def check_build(text, name=''):
         # GNU's pinned maintenance series defines the upstream Bash release.
         if (name == 'ports/bash/5.3.20/build.sh' and
                 line.startswith('    patch ') and
-                sha256(text.encode()).hexdigest() == '19c31ee2ef98bfdb4771cb0a3b0d56cb880299c319a34e8188530b9088cbdac2'):
+                sha256(text.encode()).hexdigest() == 'fd26ba72f291c63557369ad6e9b66a743a84cab5948ce2b46c6e162549595ab2'):
             continue
         if WRITE.search(line) or re.search(r'\b(?:fs::write|writeFileSync|writeFile)\s*\(', line):
             dest = line.split()[-1].strip("'\"").split('/')[-1]

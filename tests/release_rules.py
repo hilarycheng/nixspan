@@ -1,4 +1,9 @@
 """Run on the release controller without a VM or build cache."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 from contextlib import chdir
 from hashlib import sha256
 from io import BytesIO
@@ -21,7 +26,7 @@ sys.path.insert(0, str(ROOT / "tests/lifecycle"))
 import developer_repo
 import prompt_probe
 from packages.acceptance_run import Acceptance
-from packages import mini, rules, sign, upstream
+from packages import build_error, mini, rules, sign, upstream
 
 
 class Upstream(unittest.TestCase):
@@ -512,6 +517,22 @@ class Boundary(unittest.TestCase):
         runner.deadline = monotonic()
         with self.assertRaises(TimeoutError):
             runner.remaining(7200)
+
+    def test_build_failure_summary(self):
+        lines = ['clang -c upstream.c', 'upstream.c:4: warning: unused variable',
+                 'Traceback (most recent call last):', '  File "tools/packages/release.py", line 51',
+                 'ValueError: missing image']
+        self.assertEqual(build_error.diagnostic(lines, 2),
+                         'exit 2 tools/packages/release.py:51 ValueError: missing image')
+        self.assertEqual(build_error.diagnostic(lines[:2], 1), 'exit 1')
+
+    def test_package_status(self):
+        messages, errors = [], []
+        runner = Acceptance(SimpleNamespace(timeout=600), messages.append, errors, monotonic())
+        runner.event(b'NX-ACCEPT ["SUCCESS","gawk",""]')
+        runner.event(b'NX-ACCEPT ["FAILED","git","exit 2 tools/build.py:12"]')
+        self.assertEqual(messages, ['AWK SUCCESS', 'git FAILED'])
+        self.assertEqual(errors, ['git FAILED exit 2 tools/build.py:12'])
 
     def test_missing_installations(self):
         with TemporaryDirectory() as tmp, chdir(tmp):

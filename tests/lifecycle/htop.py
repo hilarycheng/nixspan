@@ -1,4 +1,9 @@
 """Verify htop in a private Windows console without touching the user terminal."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import ctypes as c
 import msvcrt
 import os
@@ -15,7 +20,8 @@ if not __debug__ or root.parent!=Path.cwd()/'build' or not root.name.startswith(
 if len(sys.argv)==2:
     r=sp.run([sys.executable,'-B',__file__,str(root),'console'],capture_output=True,
              creationflags=sp.CREATE_NO_WINDOW,timeout=110)
-    print(r.stdout.decode(),r.stderr.decode())
+    if r.returncode:
+        sys.stderr.buffer.write(r.stderr)
     sys.exit(r.returncode)
 
 env={k:v for k,v in os.environ.items() if k.upper() in ('SYSTEMROOT','WINDIR','USERNAME','SYSTEMDRIVE','COMSPEC')}

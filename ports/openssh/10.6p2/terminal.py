@@ -1,4 +1,9 @@
 """Loopback interactive SSH test using Paramiko and pywinpty on Windows."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import socket
@@ -76,7 +81,6 @@ def test(lab, root, server):
                 raise RuntimeError('interactive client failed to exit cleanly')
     finally:
         proc.close()
-    print('PASS interactive SSH, raw input, resize and exit')
 
 
 if __name__ == '__main__':

@@ -1,9 +1,15 @@
 """Unpack the Windows distribution and test the installed packages in place."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from functools import partial
 import hashlib
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -48,7 +54,6 @@ def extract(folder, destination):
     assert checksum(prefix / 'repo/nixspan.db') == report['database_sha256']
     for item in report['packages'].values():
         assert checksum(prefix / 'repo' / item['FILENAME']) == item['SHA256SUM']
-    print('PASS ZIP and checksums', len(report['packages']), 'packages', flush=True)
     return prefix
 
 
@@ -69,7 +74,6 @@ def clients(root):
                                    timeout=30, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
                 assert not p.returncode and match in p.stdout + p.stderr, (
                     shell, command, p.returncode, p.stdout[:240], p.stderr[:240])
-                print('PASS', shell, command, flush=True)
 
             check('ssh -V', b'10.6p2')
             check('ssh -G -F /dev/null -o ConnectTimeout=3 localhost', b'connecttimeout 3')
@@ -112,9 +116,16 @@ def verify(root):
     run('git_https')
     run('git_gc')
     run('fish_input')
+    if os.environ.get('NIXSPAN_ACCEPTANCE') == '1':
+        os.environ['NX_PERF_FILE'] = str(Path('build/acceptance.jsonl').resolve())
+        try:
+            attempt(errors, 'Runtime prompt render', child, Path(__file__).with_name('prompt_render.py'),
+                    root, '--startup', '--git-times', timeout=1800)
+        finally:
+            os.environ.pop('NX_PERF_FILE')
     peer = Path(__file__).resolve().parents[2] / 'ports/openssh/10.6p2/verify.py'
     attempt(errors, 'Runtime OpenSSH', child, peer, root)
-    run('leases')
+    run('leases', '--rounds', '99')
     run('coreutils')
     run('neovim')
     run('vi')
@@ -140,7 +151,6 @@ def verify(root):
     assert actual == set(report['executables']), actual ^ set(report['executables'])
     if errors:
         raise ExceptionGroup('Runtime checks failed', errors)
-    print('PASS', len(actual), 'installed Windows images', flush=True)
 
 
 if __name__ == '__main__':
@@ -153,5 +163,7 @@ if __name__ == '__main__':
         source = extract(directory, Path(scratch))
         for item in source.iterdir():
             item.rename(Path(temp, item.name))
+        if os.environ.get('NIXSPAN_ACCEPTANCE') == '1':
+            for name in ('bin', 'usr', 'home', 'tmp', 'etc'):
+                shutil.copytree(Path(temp, name), Path('build/newinstall', name))
         verify(Path(temp).resolve())
-    print('PASS removed temporary installation')

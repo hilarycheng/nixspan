@@ -1,7 +1,15 @@
 """Measure a fixed serial OMF workload on Windows. Keep raw argv local."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import csv
 import importlib.util
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 from statistics import median
 import struct
 import subprocess
@@ -20,12 +28,13 @@ fields = ('spawn_pack verify claim validate bind monitor wake worker load import
           'main callbacks flush terminate collect reap').split()
 
 def read(path=log,detail=False):
-    data = path.read_bytes()
+    data = fixture.trace_data
     hz, = struct.unpack_from('<q',data)
     records = list(struct.iter_unpack('<21qII256s6q' if detail else '<21qII256s',data[8:]))
-    assert len(records)>=245 and hz>0
+    size = (fixture.WARM + fixture.N) * len(fixture.COMMANDS)
+    assert len(records)>=size and hz>0
     previous = 0
-    for i,row in enumerate(records[-245:],1):
+    for i,row in enumerate(records[-size:],1):
         t = list(row[:19])
         wait,connected,pid,handles,raw = row[19:24]
         line = raw.decode('utf-16le').split('\0')[0].replace('"','')
@@ -37,7 +46,7 @@ def read(path=log,detail=False):
             raise ValueError((i,name,t))
         gap=(t[0]-previous)*1000/hz
         previous=t[-1]
-        if i>35:
+        if i > fixture.WARM * len(fixture.COMMANDS):
             extra=[]
             if detail:
                 marks=[connected,*row[24:29],t[3]]
@@ -77,13 +86,15 @@ def timed_run(args, *, timeout, capture_output, check, **kwargs):
 if __name__=='__main__':
     wall=[]
     fixture.run(timed_run)
-    assert len(wall)==35
+    assert len(wall)==fixture.WARM+fixture.N
     rows=list(read())
     groups=[rows[k+1:k+7] for k in range(0,len(rows),7)]
-    with (lab/'phases.csv').open('w',newline='') as f:
+    with (perf.PROFILE/'phases.csv').open('w',newline='') as f:
         out=csv.writer(f)
         out.writerow(['command','handles','gap_before_ms','overlap_wait_ms','within_claim_connect_ms','total_ms',*[k+'_ms' for k in fields]])
         def emit(name,samples):
+            for field, series in zip(['handles','gap','overlap','connect','total',*fields], zip(*samples), strict=True):
+                perf.series(f'prompt {name} {field}', series)
             values=[round(median(c),4) for c in zip(*samples)]
             if name.startswith('['):
                 values[0]=''
@@ -93,6 +104,6 @@ if __name__=='__main__':
             emit(name,rows[i::7])
         for label,n in [('[git]',5),('[prompt children]',6)]:
             emit(label,[[sum(c) for c in zip(*g[:n])] for g in groups])
-    print('handles by round', [r[0] for r in rows[6::7]])
-    print('wall',median(wall[5:]),'outside children',median(
-        w-sum(r[4] for r in g) for w,g in zip(wall[5:],groups)))
+    perf.series('prompt wall ms', wall[fixture.WARM:])
+    perf.series('outside children ms',
+                (w-sum(r[4] for r in g) for w,g in zip(wall[fixture.WARM:],groups,strict=True)))

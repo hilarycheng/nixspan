@@ -1,4 +1,9 @@
 """Exercise GNU Awk extensions and text processing through the packaged shells."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import hashlib
 import os
 import shlex
@@ -43,7 +48,6 @@ def exercise(root, shell, tool):
                                capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
             assert p.returncode == code and (expected is None or p.stdout == expected), (
                 shell, command, p.returncode, p.stdout[:220], p.stderr[:310])
-            print('PASS', shell, command.encode('ascii', 'backslashreplace').decode(), flush=True)
             return p.stdout
 
         assert b'GNU Awk 5.3.2' in run('gawk --version')
@@ -83,7 +87,6 @@ def exercise(root, shell, tool):
                 expected = tar.extractfile(stem + '.ok').read()
                 csv = '--csv ' if name.startswith('csv') else ''
                 run(f'LC_ALL=C gawk {csv}-f {name}.awk', data, expected)
-        print('PASS', shell, len(cases), 'upstream GNU Awk cases', flush=True)
 
 
 if __name__ == '__main__':

@@ -1,5 +1,12 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 
 def generate(root, out):
     def patch(name, edits):
@@ -125,7 +132,7 @@ def analyze(profile, log):
     import statistics as st
     commands = re.findall(r'^\s*\d+\s+(\d+) -+> (command git .*)$',profile,re.M)
     lines = log.splitlines()
-    if len(commands)!=len(lines) or len(lines)%8 or len(lines)<16:
+    if len(commands)!=len(lines) or len(lines)!=8*(perf.WARMUP+perf.ROUNDS):
         raise ValueError('incomplete profile')
     rows = []
     expected = [(0,0),(3,0),(4,1),(5,0),(6,128),(7,0),(9,0),(10,0)]
@@ -138,7 +145,7 @@ def analyze(profile, log):
         if (not line.startswith('stages ') or not cmd.startswith('command git ' + names[i%8])
                 or (query,code) != expected[i%8] or freq <= 0):
             raise ValueError(line)
-        if i < 8:
+        if i < 8*perf.WARMUP:
             continue
         if not (begin <= pair_start <= pair_end <= pinned <= repository <= bound <= entry
                 <= fd <= env <= main <= ready <= start <= end <= finish <= exited):
@@ -153,7 +160,8 @@ def analyze(profile, log):
     print('id total pair pin repo bind load runtime setup builtin cleanup exit residual acquire metadata calls stats setup_acquire builtin_acquire')
     for i in range(9):
         part=rows[i::8] if i<8 else [[sum(col) for col in zip(*rows[j:j+8])] for j in range(0,len(rows),8)]
-        print(i if i<8 else 'sum',*[round(st.median(c),3) for c in zip(*part)])
+        for field, values in enumerate(zip(*part)):
+            perf.series(f'Git stages {i} {field}', values)
     print('sample totals', [round(sum(x[0] for x in rows[j:j+8]),2) for j in range(0,len(rows),8)])
 
 if __name__ == '__main__':

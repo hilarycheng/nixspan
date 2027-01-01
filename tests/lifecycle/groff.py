@@ -1,4 +1,9 @@
 """Windows terminal formatting through the installed Fish and Bash commands."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import subprocess
 import sys
@@ -66,7 +71,6 @@ def smoke(root, work, shell):
             wait_helpers(root, helpers, True)
         term.interrupt('groff -Kutf8 -Tutf8 -M. -msignal -man', b'130', started)
         wait_helpers(root, helpers, False)
-    print('PASS', shell, 'terminal devices, preprocessors, long pipeline, failure and cancellation', flush=True)
 
 
 if __name__ == '__main__':

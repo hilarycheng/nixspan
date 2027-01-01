@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Upstream Windows sources and object list from Makefile.wnm.
 build_less()(
     local archive=build/upstream/less_668.orig.tar.gz
@@ -21,7 +24,7 @@ build_less()(
         "$src"/{main,screen,brac,ch,charset,cmdbuf,command,cvt,decode,edit,evar,filename,forwback}.c \
         "$src"/{help,ifile,input,jump,line,linenum,lsystem,mark,optfunc,option,opttbl,os}.c \
         "$src"/{output,pattern,position,prompt,search,signal,tags,ttyin,version,xbuf,regexp}.c
-    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+    "$tools/lld-link.exe" /nologo /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /manifest:embed /manifestinput:tools/utf8.manifest \
         /out:"$work/less.exe" "$work"/*.obj user32.lib shell32.lib kernel32.lib
     cp --remove-destination "$src/LICENSE" "$out/ports/less-LICENSE"

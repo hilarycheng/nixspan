@@ -1,4 +1,9 @@
 """Exercise a disposable signed Nixspan repository with the installed shells."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from hashlib import sha256
 import os
 from pathlib import Path
@@ -72,7 +77,6 @@ def exercise(root, shell, images):
         ok = (process.returncode != 0) if fail else (process.returncode == 0 and not process.stderr)
         if not ok or expected not in process.stdout + process.stderr:
             raise AssertionError((cmd, process.returncode, process.stdout[-700:], process.stderr[-700:]))
-        print('PASS', shell, 'refused' if fail else 'ran', cmd, flush=True)
 
     def publish(release):
         data = root / 'tmp/data'
@@ -157,7 +161,6 @@ def exercise(root, shell, images):
     check('pacman -R --noconfirm trial trial-data', b'removing trial')
     assert not any(p.exists() for p in (installed, root / 'bin/rev.nx.dll', artifact, lock))
     assert (root / 'etc/fstab').read_bytes() == fstab and not list(root.rglob('.nixspan-*'))
-    print('PASS', shell, 'signed transactions and recovery')
 
 
 if __name__ == '__main__':

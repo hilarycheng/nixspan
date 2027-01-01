@@ -1,4 +1,9 @@
 """Exercise the native TCP client against a temporary local peer."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import socket
 import subprocess
 import sys
@@ -42,4 +47,3 @@ for family, host in [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")]:
         assert result.returncode == 0 and b"PASS TCP" in result.stdout, result
     refused = run(command)
     assert refused.returncode and b"errno 107" in refused.stderr, refused
-    print(host, "PASS TCP and refused connection")

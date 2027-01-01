@@ -1,5 +1,6 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
+if not "%NX_BUILD_STREAM%"=="1" goto quiet_build
 cd /d "%~dp0" || exit /b 1
 if not "%~2"=="" exit /b 2
 set "host=C:\msys64\usr\bin\bash.exe"
@@ -18,4 +19,8 @@ if not defined vsdir exit /b 2
 call "%vsdir%\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 2
 :compile
 "%host%" --noprofile --norc tools/llvm.sh "%~1"
+exit /b %errorlevel%
+
+:quiet_build
+call "%~dp0tools\quiet-build.cmd" "%~f0" %*
 exit /b %errorlevel%

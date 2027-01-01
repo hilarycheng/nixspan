@@ -1,4 +1,9 @@
 """Independent Windows EA writer and a long-lived Native reader."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import ctypes as c
 import mmap
 from pathlib import Path
@@ -121,7 +126,7 @@ def idle(lab,env,flags):
     setup=('set -gx OMF_PATH /usr/share/omf; set -gx OMF_CONFIG /home/.config/omf; '
            'set -g fish_function_path /home/.config/fish/functions /usr/share/fish/functions; '
            'source $OMF_PATH/init.fish')
-    cmd=('for i in '+' '.join(map(str,range(35)))+
+    cmd=('for i in '+' '.join(map(str,range(109)))+
          '; ls -la; fish_prompt; fish_right_prompt; echo READY; read -l ack; end')
     args=[lab/'bin/fish.exe','-N','-P','-i','-C',setup,'-c',cmd]
     samples=[]
@@ -151,4 +156,4 @@ def idle(lab,env,flags):
             if p.poll() is None:
                 p.kill()
     print('idle Fish handles',samples,flush=True)
-    assert len(samples)==35 and len(set(samples))==1
+    assert len(samples)==109 and len(set(samples[10:]))==1

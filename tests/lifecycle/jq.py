@@ -1,4 +1,9 @@
 """Exercise jq's interpreter and bundled dependencies through the SDK."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import hashlib
 import os
 from pathlib import Path
@@ -34,7 +39,6 @@ def exercise(root, shell):
             assert p.returncode == code and p.stdout.strip() == expected.encode(), (
                 shell, command, p.returncode, p.stdout[:240], p.stderr[:240])
             assert (b'parse error' in p.stderr) if code == 5 else not p.stderr, p.stderr
-            print('PASS', shell, ascii(command), flush=True)
 
         source = Path('build/win-tools-src/jq_1.8.2.orig.tar.gz')
         digest = '71b8d6e8f5fe81f6c6d0d110e3892251f6ce76ed095abd315e26e6e1193af3af'
@@ -52,7 +56,6 @@ def exercise(root, shell):
             failures = [s for s in p.stdout.splitlines() if s.startswith(b'***')]
             assert not p.returncode and expected.encode() in p.stdout, (
                 suite, p.returncode, failures[:5], p.stdout[-250:], p.stderr[:240])
-            print('PASS', shell, suite, expected, flush=True)
 
 
 if __name__ == '__main__':

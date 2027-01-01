@@ -1,10 +1,17 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import json
 import statistics
 from datetime import datetime
 import os
 from pathlib import Path
-import subprocess
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
+import subprocess
 import time
 
 queries = [
@@ -18,7 +25,7 @@ queries = [
     'rev-parse --show-toplevel',
 ]
 
-def linux(repo):
+def linux(repo, location):
     if os.geteuid() == 0:
         raise ValueError('Use an ordinary account')
     env = dict(PATH='/usr/bin:/bin', HOME='/nonexistent', LC_ALL='C',
@@ -26,7 +33,7 @@ def linux(repo):
                GIT_OPTIONAL_LOCKS='0', GIT_TERMINAL_PROMPT='0',
                GIT_NO_REPLACE_OBJECTS='1', GIT_NO_LAZY_FETCH='1')
     rows=[]
-    for i in range(13):
+    for i in range(-perf.WARMUP, perf.ROUNDS):
         for trace in (False, True):
             row=[]
             for j,q in enumerate(queries):
@@ -48,11 +55,12 @@ def linux(repo):
                     row.append(elapsed)
             if not trace:
                 base=row
-            elif i:
+            elif i >= 0:
                 rows.append([[t,*parts] for t,parts in zip(base,row)])
     for j in range(9):
         series=[row[j] if j<8 else [sum(col) for col in zip(*row)] for row in rows]
-        print(j, *[round(statistics.median(col),3) for col in zip(*series)])
+        for name, values in zip(('elapsed','setup','builtin'), zip(*series), strict=True):
+            perf.series(f'{location} Git {j} {name} ms', values)
 
 if __name__ == '__main__':
     import shutil
@@ -64,6 +72,6 @@ if __name__ == '__main__':
         copy=Path(tmp)/'repo'
         shutil.copytree(repo,copy,symlinks=True)
         print('WSL native',subprocess.check_output(['stat','-f','-c','%T',tmp]).decode().strip())
-        linux(copy)
+        linux(copy, "private")
     print('WSL mounted')
-    linux(repo)
+    linux(repo, "original")

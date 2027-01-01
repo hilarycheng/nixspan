@@ -1,4 +1,9 @@
 """Run installed Zsh in each interactive Windows shell and in redirected jobs."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import re
@@ -40,7 +45,6 @@ print DONE
     assert p.returncode == 0 and not p.stderr, (shell, p.returncode, p.stdout, p.stderr)
     assert p.stdout.splitlines() == ['HELLO \u9999\u6e2f'.encode(), b'9', b'sample-data', b'abcd',
                                     b'0 0', b'ABCD', b'DONE'], p.stdout
-    print('PASS', shell, 'Zsh modules, UTF-8, PATH, glob, pipeline and wait', flush=True)
 
 
 def until_file(path, expected, timeout=5):
@@ -124,7 +128,6 @@ print -r -- RC-$NX_RC-$options[zle]-$options[monitor]-${#_comps}-END
     history = cwd / '.zsh_history'
     assert b'print history-' + shell.encode() in history.read_bytes()
     assert not list(cwd.glob('.zsh_history.*'))
-    print('PASS', shell, 'Zsh startup, Tab, history and foreground Ctrl+C', flush=True)
 
 
 def launcher(root, shell):
@@ -164,7 +167,6 @@ def launcher(root, shell):
             clean(term.until(parent)[0])
             term.send('exit 0')
         assert K.WaitForSingleObject(term.process, 6000) == 0
-    print('PASS', shell + '.cmd', 'Zsh prompt, shortcuts, history, Tab and exit', flush=True)
 
 
 def shared_history(root, cwd):
@@ -191,7 +193,6 @@ print -r -- RC-$NX_RC-$options[zle]-$options[monitor]-${#_comps}-END
     history = (cwd / '.zsh_history').read_bytes()
     assert all(history.count(b'print shared-' + name) == 1 for name in (b'fish', b'bash')), history
     assert not list(cwd.glob('.zsh_history.*'))
-    print('PASS Zsh concurrent history writers and lock cleanup', flush=True)
 
 
 if __name__ == '__main__':

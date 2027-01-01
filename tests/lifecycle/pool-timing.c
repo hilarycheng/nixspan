@@ -7,7 +7,7 @@
 
 int ns_foreground(int pid){return pid>0;}
 
-enum { WARMUP_RUNS=8, COUNT=80 };
+enum { WARMUP_RUNS=20, COUNT=198 };
 
 typedef struct {
     RunClock run;
@@ -29,7 +29,7 @@ static void output(const char *mode,int paced,const Sample *samples)
         const RunClock *r=&s->run;
         const BirthClock *b=&r->born;
         const ChildClock *c=&s->child;
-        printf("%s,%d,%s,%d,%d,%lld",mode,paced,(i/2)%2?"date":"true",i,s->source,hz.QuadPart);
+        printf("%s,%d,%s,%d,%d,%lld",mode,paced,((i/2)%2 ^ (i==COUNT-1))?"date":"true",i,s->source,hz.QuadPart);
         long long fields[]={s->begin,s->end,r->wait,r->bind,r->dispatch,r->exited,r->closed,
             r->ipc[START],r->ipc[READY],r->ipc[CLAIM],r->ipc[CONSUME],
             b->queued,b->start,b->image,b->token,b->create,b->created,b->resume,b->ready,
@@ -67,12 +67,13 @@ static void measure(const char *mode,int pooled,int paced)
 
     const char *methods[]={"normal","direct","cexit"};
     int variants=!strcmp(mode,"exit")?3:1;
-    for(int i=0;i<WARMUP_RUNS+COUNT*variants;i++){
+    for(int i=0;i<(WARMUP_RUNS+COUNT)*variants;i++){
         if(paced) Sleep(60);
-        int step=i<WARMUP_RUNS?0:i-WARMUP_RUNS;
+        int step=i%(WARMUP_RUNS*variants);
+        if(i>=WARMUP_RUNS*variants) step=i-WARMUP_RUNS*variants;
         int sample=step/variants;
         exit_mode=(DWORD)((sample+step%variants)%variants);
-        int index=i%2,stamp=(sample/2)%2;
+        int index=i%2,stamp=(sample/2)%2 ^ (sample==COUNT-1);
         const WCHAR *const *args=stamp?date:yes;
         HANDLE r=NULL,w=NULL;
         NxSource source=NX_HIT;
@@ -130,7 +131,7 @@ static void measure(const char *mode,int pooled,int paced)
         s.end=life_now();
         s.source=(int)source;
         s.run=active;
-        if(i>=WARMUP_RUNS) rows[exit_mode][sample]=s;
+        if(i>=WARMUP_RUNS*variants) rows[exit_mode][sample]=s;
     }
 
     if(pooled){

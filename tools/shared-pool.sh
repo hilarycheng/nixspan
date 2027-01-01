@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/quiet-build.sh" "$0" "$@"
+fi
 set -eu
 lab=$(mktemp -d build/shared.XXXXXXXX)
 echo "LAB=$lab"
@@ -29,6 +32,9 @@ elif [[ -f build/git/git.nx.dll ]]; then
     check_native "$native/git.exe"
     check_native "$native/git.nx.dll"
     python.exe -B tools/cross/pair.py --verify "$native/git.exe" "$native/git.nx.dll"
+    if [[ -n ${NX_PERF_FILE:-} ]]; then
+        python.exe -B tests/lifecycle/shared-pool.py "$lab"
+    fi
 fi
 source tools/utility-shells.sh
 utility_shells

@@ -22,4 +22,3 @@ test (string join , $pipestatus) = 0,0; or exit 19
 command curl $options "$url/missing" 2>? diagnostic | cat | grep . >? empty
 test (string join , $pipestatus) = 37,0,1; or exit 20
 test -s diagnostic; and not test -s empty; or exit 21
-echo PASS system curl lookup, completion, UTF-8 and independent pipeline statuses

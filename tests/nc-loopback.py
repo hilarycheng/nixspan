@@ -1,4 +1,9 @@
 """Check the staged nc client with a one-shot IPv4 loopback peer."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -36,7 +41,6 @@ def check(command):
         denied = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         if denied.returncode != 1 or denied.stdout or not denied.stderr:
             raise RuntimeError(f'Unexpected refused connection status {denied.returncode}')
-        print('PASS nc reports a refused connection on stderr', flush=True)
         listener.listen(1)
         listener.settimeout(30)
         with ThreadPoolExecutor(1) as worker:
@@ -50,7 +54,6 @@ def check(command):
             peer.result(timeout=15)
         if child.returncode or child.stdout != response or child.stderr:
             raise RuntimeError(f'Invalid response of {len(child.stdout)} bytes, status {child.returncode}')
-    print(f'PASS nc sent {len(request)} bytes, half-closed and received {len(response)} bytes')
 
 
 if __name__ == '__main__':

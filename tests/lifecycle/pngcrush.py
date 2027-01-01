@@ -1,4 +1,9 @@
 """Compare decoded pixels, transparency and metadata after PNG optimization."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import struct
@@ -98,7 +103,6 @@ def test(root, shell, palette):
         # some errors. Check for a diagnostic and for the absence of output.
         assert bad.returncode == 0 and b'Could not find file: after edit.png' in bad.stderr, bad.stderr
         assert not optimized.exists() and original.read_bytes() == truncated
-        print('PASS', shell, 'palette' if palette else 'RGBA', len(data), len(output), flush=True)
 
 
 if __name__ == '__main__':

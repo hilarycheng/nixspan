@@ -61,7 +61,7 @@ int main(void)
     if(!lock || !QueryPerformanceFrequency(&freq) || !freq.QuadPart) return 13;
     printf("%lld\n",freq.QuadPart);
     static const int order[][4]={{0,1,3,2},{1,2,0,3},{2,3,1,0},{3,0,2,1}};
-    for(int i=0;i<24;i++) for(int j=0;j<4;j++){
+    for(int i=0;i<109;i++) for(int j=0;j<4;j++){
         int slot=order[i%4][j];
         int rc=sample(dir,&owner,i,slot);
         if(rc){fprintf(stderr,"slot %d, stage %d\n",slot,rc);return rc;}

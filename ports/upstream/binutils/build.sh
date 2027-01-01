@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Generate the same PE+ backend and target list as bfd/Makefile.am.
 prepare_binutils()(
     local dir=$work/binutils-2.47 bfd=$work/binutils-2.47/bfd recipe=ports/upstream/binutils

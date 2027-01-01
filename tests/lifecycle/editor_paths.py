@@ -1,4 +1,9 @@
 """Exercise installed Win32 editor operands through both Nixspan shells."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -53,7 +58,6 @@ qa!
         text = f"{args} -S check.vim -- '/projects/{part}{target}'"
         command(root, cwd, shell, text, expected=126)
         assert not (cwd / 'marker').exists(), part
-    print('PASS', shell, editor, 'nested mounts, literals, UTF-8, -- and ambiguous paths', flush=True)
 
 
 def run(root):

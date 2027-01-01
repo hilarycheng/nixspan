@@ -1,3 +1,8 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import os
 import shutil
@@ -19,6 +24,7 @@ def prepare(dest):
         shutil.copytree(ROOT/name, dest/name)
     for name in ('direct', 'control/bin', 'build/git'):
         (dest/name).mkdir(parents=True)
+    (dest/'control/bin/fish').symlink_to('/usr/bin/fish')
     for src, out in [('driver.c', 'direct/driver'), ('empty.c', 'direct/empty')]:
         subprocess.run(['gcc', '-std=c17', '-Wall', '-Wextra', '-Werror', '-O2', '-fstack-protector-strong',
                         '-fPIE', '-pie', '-Wl,-z,relro,-z,now', HERE/src, '-o', dest/out], check=True)
@@ -55,7 +61,7 @@ def build(dest, lab):
         subprocess.run(['bash', recipe], cwd=dest, check=True)
     subprocess.run([sys.executable, '-B', 'ports/git/2.56.1/native.py'], cwd=dest, check=True)
     for suffix in ('.exe', '.nx.dll'):
-        shutil.copyfile(cache/('git'+suffix), lab/'trace/bin'/('git'+suffix))
+        shutil.copyfile(cache/('git'+suffix), lab/'control/bin'/('git'+suffix))
 
 
 if __name__ == '__main__':

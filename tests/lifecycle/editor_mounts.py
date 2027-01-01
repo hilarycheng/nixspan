@@ -1,4 +1,9 @@
 """Open a mapped file in real editors, directly and inside an isolated tmux."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import sys
@@ -66,7 +71,6 @@ def exercise(root, cwd, project, editor, pane):
             term.until(term.prompt)
             finish(term)
         assert target.read_bytes() == '\u9999\u6e2f NXFIXTURE\n'.encode(), target.read_bytes()
-        print('PASS', editor, 'tmux' if pane else 'direct', 'resize, mapped UTF-8 save and exit', flush=True)
     finally:
         if pane:
             try:

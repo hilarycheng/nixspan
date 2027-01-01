@@ -1,4 +1,9 @@
 """Use a loopback Paramiko peer with Nixspan Git on both ends."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tests/quiet.py'))['run'](__file__)
+
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
@@ -275,7 +280,6 @@ def verify(lab, shell='fish'):
             assert received == (root / 'copy/payload.bin').read_bytes()
         finally:
             config.unlink()
-        print('PASS', shell, 'host keys, public key login, default and compressed SSH, SFTP, SCP and Git over SSH')
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Prefix)
+param([Parameter(Mandatory)][string]$Prefix,[switch]$PassThru)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
 if(!(whoami.exe /groups | Select-String 'S-1-16-8192\b')){throw 'Medium integrity required'}
@@ -50,4 +50,4 @@ foreach($name in 'interactive','prompt','session'){
 }
 [IO.File]::WriteAllText("$root\etc\fstab",'')
 [IO.File]::WriteAllText("$root\etc\nixspan.conf","[user]"+[char]10+'home = /home/%USERNAME%'+[char]10)
-$root
+if ($PassThru) { $root }

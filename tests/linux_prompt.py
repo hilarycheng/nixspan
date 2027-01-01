@@ -1,4 +1,9 @@
 """Collect a Linux baseline from an installation with the matching Fish profile."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 import json
 import os
 from pathlib import Path
@@ -76,4 +81,15 @@ def collect(work):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory(prefix='latency-') as tmp:
-        print(json.dumps(collect(Path(tmp))))
+        import argparse
+        parser = argparse.ArgumentParser()
+        parser.add_argument('--output', type=Path)
+        args = parser.parse_args()
+        results = collect(Path(tmp))
+        if args.output:
+            with args.output.open('x', encoding='utf-8') as dest:
+                json.dump(results, dest)
+        else:
+            import perf
+            for op, row in results.items():
+                perf.series(op + ' Linux ms', row['ms'])

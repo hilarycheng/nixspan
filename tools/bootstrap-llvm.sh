@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/quiet-build.sh" "$0" "$@"
+fi
 set -euo pipefail
 export PATH=/usr/bin:/bin
 cd "$(dirname "$0")/.."

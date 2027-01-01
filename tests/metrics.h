@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-enum { WARMUP=5, SAMPLES=101, CASES=2 };
+enum { WARMUP=10, SAMPLES=99, CASES=2 };
 typedef struct {
     uint64_t ns[CASES][SAMPLES];
 } Samples;

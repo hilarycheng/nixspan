@@ -219,9 +219,9 @@ static void bench(int pooled,int spaced)
     memory("memory",mode,"parent",GetCurrentProcess());
     if(pooled) memory("memory",mode,"daemon",p->daemon->process);
     for(int i=0;i<2;i++) memory("memory",mode,"worker",pooled?p->slots[i].worker->process:ns_process(ready[i]));
-    for(int i=0;i<84;i++){
+    for(int i=0;i<218;i++){
         if(spaced) Sleep(60);
-        int index=i%2,stamp=(i/2)%2;
+        int index=i%2,stamp=(i/2)%2 ^ (i==217);
         const WCHAR *const *args=stamp?date:yes;
         HANDLE r=NULL,w=NULL;
         start=tick();
@@ -250,7 +250,7 @@ static void bench(int pooled,int spaced)
             CloseHandle(r);
         }
         long long ns=elapsed(start);
-        if(i>=4) printf("time,%s,%s,%d,%lld,0\n",mode,stamp?"date":"true",pooled?(int)source:0,ns);
+        if(i>=20) printf("time,%s,%s,%d,%lld,0\n",mode,stamp?"date":"true",pooled?(int)source:0,ns);
     }
     if(pooled){
         CHECK(nx_pool_fill(p));

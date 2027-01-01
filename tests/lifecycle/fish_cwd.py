@@ -1,4 +1,9 @@
 """Run on a disposable Windows installation with Git, coreutils and OMF."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from pathlib import Path
 import subprocess as sp
@@ -73,7 +78,6 @@ def exercise(root, rounds, external):
                     assert out.count(b'## ' + branch + b'\n') == pairs, out[-350:]
                 assert out.count(b' on ') == pairs * 2, out[-350:]
                 assert out.count(b'git version') == 2
-                print('PASS mounts', n, 'repo changes', pairs * 2, flush=True)
         finally:
             config.write_bytes(original)
             wait_for_pool(root)
@@ -88,7 +92,6 @@ def exercise(root, rounds, external):
     assert b'pool-fail ls stage=tool-open errno=16 win32=32 ' in p.stderr, p.stderr[-800:]
     assert all(b'trace-private' not in line for line in p.stderr.splitlines() if line.startswith(b'pool-fail'))
     assert p.stdout.startswith(b'rc=1\n') and b'git version' in p.stdout, p.stdout
-    print('PASS sharing violation and next command', flush=True)
     wait_for_pool(root)
 
     # Stop the daemon with a worker blocked on stdin. Fish must recover
@@ -114,7 +117,6 @@ def exercise(root, rounds, external):
                 assert not p.returncode and not err and out.count(b'git version') == 2, (out, err)
                 assert not (here / 'captured').read_bytes()
                 assert (here / 'ran').read_bytes() == b'once\n'
-                print('PASS worker loss, session recovery and single execution', flush=True)
             finally:
                 if p.poll() is None:
                     p.kill()

@@ -1,9 +1,15 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 import ctypes
 import os
-import statistics
 import subprocess
-import sys
 
 root = Path.cwd()
 lab = Path(sys.argv[1]).resolve(strict=True)
@@ -15,18 +21,15 @@ def report(path):
     for line in path.read_text().splitlines():
         row = line.split(',')
         if row[0] != 'time':
-            print(line)
             continue
         _, mode, cmd, source, ns, rss = row
         samples.setdefault((mode, cmd), []).append((int(ns)/1e6, source, int(rss)))
     for (mode, cmd), values in samples.items():
-        if len(values) != 40:
+        if len(values) != perf.ROUNDS:
             raise RuntimeError('Incomplete measurements')
         timings = sorted(v[0] for v in values)
-        hits = sum(v[1] == '1' for v in values)
-        print(f'{mode} {cmd} median={statistics.median(timings):.3f} p95={timings[37]:.3f} '
-              f'mean={statistics.mean(timings):.3f} ms hits={hits if mode.startswith(("p2", "parallel")) else "-"} '
-              f'peak_rss_KiB={statistics.median(v[2] for v in values) or "-"}')
+        perf.series(f'pool {mode} {cmd} ms', timings)
+
 
 
 # The low-integrity token cannot traverse a user-private build tree.
@@ -43,6 +46,7 @@ for mode in ('check-cwd','check', 'check-parallel', 'stall', 'stall-parallel', '
         subprocess.run([exe, mode], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out,
                        check=True, timeout=50)
     report(path)
+    path.unlink()
 
 distro = os.environ.get('NIXSPAN_WSL_DISTRO')
 if distro:
@@ -61,3 +65,4 @@ gcc "$@" ../../../tests/lifecycle/pool-linux.c -o compare
         subprocess.run(['wsl.exe', '-d', distro, '--cd', str(work), '--exec', '/bin/sh', '-c', script],
                        stdin=subprocess.DEVNULL, stdout=out, check=True, timeout=40)
     report(path)
+    path.unlink()

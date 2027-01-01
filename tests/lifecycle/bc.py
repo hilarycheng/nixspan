@@ -1,4 +1,9 @@
 """Run both GNU arbitrary-precision calculators through each installed shell."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import math
 import os
 from pathlib import Path
@@ -22,7 +27,6 @@ def exercise(root, shell):
             assert not p.returncode and not p.stderr, (shell, command, p.returncode, p.stderr[:300])
             if expected is not None:
                 assert p.stdout == (expected + '\n').encode(), (shell, command, p.stdout, expected)
-            print('PASS', shell, command, flush=True)
             return p.stdout
 
         assert b'1.07.1' in run('bc --version')

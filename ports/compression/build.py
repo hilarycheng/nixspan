@@ -64,6 +64,8 @@ def build(name, scratch):
 
 
 if __name__ == '__main__':
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tools/quiet_build.py'))['quiet_build']()
     base = Path('build').resolve()
     llvm = Path(os.environ['NIXSPAN_LLVM_HOST']).resolve() / 'clang64/bin'
     with TemporaryDirectory(dir=base) as temp:

@@ -1,10 +1,16 @@
 """Time complete installed OMF prompt functions on a populated Git repository."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from pathlib import Path
-import re
-from statistics import median
-import subprocess
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
+import re
+import subprocess
 from tempfile import TemporaryDirectory
 import time
 
@@ -12,17 +18,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from interrupt import env_for
 from offline import wait_for_pool
 
-WARMUP = 3
+WARMUP = perf.WARMUP
 
 
 def report(label, samples):
     times = sorted(samples[WARMUP:])
-    p90 = times[(9 * len(times) - 1) // 10]
-    print(f'{label}, n={len(times)}, P50 {median(times):.3f} ms, P90 {p90:.3f} ms', flush=True)
+    perf.series(label + ' ms', times, args.rounds)
 
 
 def git_times(profile, totals, label):
-    """Compare individual commands with the slowest tenth of complete prompts."""
+    """Record each Git command across all measured prompts."""
     groups = []
     for line in profile.splitlines():
         match = re.match(r'^\s*\d+\s+(\d+) -*> (.*)$', line)
@@ -36,14 +41,11 @@ def git_times(profile, totals, label):
     times = totals[WARMUP:]
     if not groups or not groups[0] or len(groups) != len(times):
         raise ValueError((label, 'Missing Git commands'))
-    slow = sorted(range(len(times)), key=times.__getitem__)[9 * len(times) // 10:]
-    print(label, 'slowest', len(slow), 'prompts, P50', median(times[i] for i in slow), 'ms')
     for calls in zip(*groups, strict=True):
         commands, samples = zip(*calls)
+        perf.series(f'{label} {commands[0]} ms', samples, len(times))
         if len(set(commands)) != 1:
             raise ValueError((label, set(commands)))
-        print(f'  P50 {median(samples):.3f} ms, slow P50 {median(samples[i] for i in slow):.3f} ms, '
-              f'{commands[0]}', flush=True)
 
 
 def exercise(root, count, rounds, startup=False, breakdown=False):
@@ -114,7 +116,7 @@ def exercise(root, count, rounds, startup=False, breakdown=False):
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('prefix', type=Path)
-    parser.add_argument('--rounds', type=int, default=21)
+    parser.add_argument('--rounds', type=int, default=perf.ROUNDS)
     parser.add_argument('--files', type=int, nargs='+', default=[32, 1000, 10000])
     parser.add_argument('--startup', action='store_true', help='Also measure a fresh shell and warm ls -la')
     parser.add_argument('--git-times', action='store_true', help='Break down prompt time by nested Git command')
@@ -122,8 +124,8 @@ if __name__ == '__main__':
     root = args.prefix.resolve(strict=True)
     if not __debug__ or root.parent != Path.cwd() / 'build' or not root.name.startswith('pooltest-'):
         sys.exit('Use a disposable full installation under build/pooltest-*')
-    if not 1 <= args.rounds <= 100 or any(not 1 <= n <= 10000 for n in args.files):
-        parser.error('Use 1..100 rounds and 1..10000 tracked files')
+    if not 1 <= args.rounds <= 99 or any(not 1 <= n <= 10000 for n in args.files):
+        parser.error('Use 1..99 rounds and 1..10000 tracked files')
     try:
         for count in args.files:
             exercise(root, count, args.rounds, args.startup, args.git_times)

@@ -1,4 +1,9 @@
 """Exercise utilities in a private Nixspan installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import atexit
 import hashlib
 import os
@@ -27,7 +32,6 @@ def check(cmd, expect=None, code=0, data=b'', bash=False):
     r = sp.run([*shell, cmd], input=data, capture_output=True, timeout=15, **options)
     assert r.returncode == code and (expect is None or expect in r.stdout), (
         cmd, r.returncode, r.stdout[:400], r.stderr[:400])
-    print('PASS', cmd.encode('ascii', 'backslashreplace').decode(), flush=True)
     return r.stdout
 
 

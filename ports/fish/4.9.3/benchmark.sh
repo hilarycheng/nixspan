@@ -1,8 +1,8 @@
 # Sourced by tools/llvm.sh. Build and measure from a non-elevated Windows session.
 # Use the installed MSYS2 runtime with a private copy of the same upstream Fish.
 set -euo pipefail
-runs=${NIXSPAN_BENCH_RUNS:-5}
-repeat=${NIXSPAN_BENCH_REPEAT:-3}
+runs=${NIXSPAN_BENCH_RUNS:-99}
+repeat=${NIXSPAN_BENCH_REPEAT:-1}
 [[ $runs =~ ^[1-9][0-9]?$ && $repeat =~ ^[1-9][0-9]?$ ]] || exit 2
 exe=$(fish_test_image)
 [[ -f $exe && -f $out/interop/omf/init.fish && -f $out/interop/git/ucrt64/bin/git.exe ]]
@@ -55,7 +55,7 @@ sha256sum "$exe" "$work/reference/usr/bin/fish.exe" /usr/bin/msys-2.0.dll "$git_
         "$git_dir/git.exe" add -- .
         "$git_dir/git.exe" -c user.name=Nixspan -c user.email=test@example.invalid commit -qm base
     )
-    for ((i=1; i<=runs; i++)); do
+    for ((i=-9; i<=runs; i++)); do
         order=(nixspan msys2)
         if ((i%2==0)); then order=(msys2 nixspan); fi
         for theme in omf light; do
@@ -63,8 +63,12 @@ sha256sum "$exe" "$work/reference/usr/bin/fish.exe" /usr/bin/msys-2.0.dll "$git_
                 child_path=/bin
                 if [[ $engine == msys2 ]]; then child_path=$msys_path; fi
                 "$git_dir/git.exe" -C ''$'\xe9\xa6\x99\xe6\xb8\xaf'' git' update-index --refresh
-                PATH=$child_path "$runner" "$engine" "$theme" "$i" "$repeat" "${engines[$engine]}"
+                if (( i <= 0 )); then
+                    PATH=$child_path "$runner" "$engine" "$theme" 1 "$repeat" "${engines[$engine]}" >/dev/null
+                else
+                    PATH=$child_path "$runner" "$engine" "$theme" "$i" "$repeat" "${engines[$engine]}"
+                fi
             done
         done
     done
-)
+) | python.exe -B tests/fish-bench.py --runs "$runs" --repeat "$repeat"

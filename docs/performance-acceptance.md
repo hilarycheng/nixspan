@@ -11,8 +11,8 @@ Only `python3 -B tools/release.py build` promotes a verified release.
 | Option | Scope |
 | --- | --- |
 | Default | Full acceptance. Success produces no output and returns 0. |
-| `--progress` | Show major stages, DONE, ERROR and FINISH. |
-| `--report` | Show stages and final interactive P90 results. Save all statistics locally. |
+| `--progress` | Show major stages, package results, DONE, ERROR and FINISH. |
+| `--report` | Show stages and the report path. Statistics stay in the report. |
 | `--timeout SECONDS` | Set the overall deadline, including local tests, compilation and cleanup. |
 | `--local` | Run the controller suite only. This cannot certify a MINI installation. |
 | `--baseline FILE` | Use reviewed Linux measurements instead of running the Linux probe. |
@@ -22,6 +22,44 @@ The full run defaults to six hours including compilation. The Windows build allo
 The final installation and stress suite allows up to two hours, subject to the remaining overall budget.
 The controller reserves time for remote cleanup. Individual runtime scripts normally allow ten minutes.
 Maven allows thirty minutes. These deadlines protect the runner from hangs.
+
+## MINI build output
+
+The default run stays silent on success. Use `--progress` for package results such as `AWK SUCCESS`.
+MINI captures each recipe locally and discards successful logs without reading them.
+A failed recipe stops the build. MINI sends the package name, exit code and a short diagnostic.
+Relevant Python traceback locations appear with the failure. Compiler command lines stay on MINI.
+Nixspan applies strict warning checks to its own code. Upstream warnings do not trigger project lint failures.
+An actual dependency failure still blocks the build. The runner never retries a failed package.
+
+## Benchmark coverage
+
+Full acceptance runs the serial [benchmark driver](../tests/performance.py).
+Linux benchmarks require GCC, Git and Fish. They have 15 minutes. The Windows benchmark stage has 90 minutes after installation checks.
+Each command has a separate timeout. All stages share the overall deadline.
+The runner never retries a failure. Request approval before a detailed rerun.
+
+| Stage | Measurements |
+| --- | --- |
+| Linux and MSYS2 | Process creation, allocation, file access, process execution, descriptors and libc |
+| Linux Git and Fish | Trace2 stages, direct process creation and Fish command timings on disposable repositories |
+| Windows | MSVC and Clang comparisons, I/O, launch phases, suspended starts, memory writes, handles, scheduling and functions |
+| Installed shells | Fish, Git metadata, prompt rendering, command timing, paths and image lease release |
+| Lifecycle | Process creation, worker pools, warm execution and precreation |
+| Instrumentation | libc variants, access checks, lookup traces and prompt phases |
+
+Each timing series excludes 10 warm-ups and includes 99 measured rounds.
+Rotating comparisons repeat complete series for each variant.
+Save mean, median, low, high, P90, P95 and P99 for each series.
+The controller writes `build/acceptance-summary.json`. The summary includes Linux benchmark statistics.
+Sample output stays private. The default command returns 0 silently on success.
+Only validated interactive operations qualify for the 50 ms P90 limit.
+Memory usage fails acceptance only for leaks. Memory write timings are diagnostic.
+
+Native Fish uses the installed launcher and the private prompt profiler.
+Windows lifecycle tests verify the Native Fish executable and its paired module before measurement.
+The legacy Git stage decoder requires an external instrumented profile and daemon log.
+It is an offline analysis tool outside the automatic suite.
 
 Independent cases continue after failures. A failed prerequisite blocks dependent work.
 Errors return 1 with up to eight short messages. The runner never retries a failed test.
@@ -49,7 +87,7 @@ configuration, repository fixture identity and prompt setup. Run one isolated
 test job on MINI at a time.
 
 Run 10 warm-up rounds, then collect 99 measured rounds per operation.
-Use a monotonic clock and preserve all 99 raw durations. Record the exact
+Use a monotonic clock and keep all 99 raw durations until validation finishes. Record the exact
 command, exit status and output correctness for every repetition.
 Use nearest-rank percentiles. P90 is the 90th sorted duration out of 99.
 Report mean, median, low, high, P90, P95 and P99 in ms or MiB.
@@ -95,7 +133,7 @@ Run it on a matching Linux installation to prepare a baseline for another contro
 
 ```sh
 mkdir -p build
-python3 -B tests/linux_prompt.py > build/linux.json
+python3 -B tests/linux_prompt.py --output build/linux.json
 ./test.sh --baseline build/linux.json --progress
 ```
 
@@ -111,10 +149,26 @@ They run `cd dirty`, `git status` and `cd ..` with the real prompt.
 Each operation must return zero and restore the expected prompt.
 The status output must include the branch and modified file.
 
-The controller saves Linux samples in `build/acceptance-linux.json`.
-It saves Windows samples and stage durations in `build/acceptance.jsonl`.
-It writes statistics and heavy Git timings to `build/acceptance-summary.json`.
-These files stay outside the release archives.
+## Output and retention
+
+| Command | Saved measurements |
+| --- | --- |
+| Full acceptance | `build/acceptance-summary.json` |
+| Standalone benchmarks | `build/performance.jsonl` |
+| Local `--compare` or `--memory` | `build/offline-summary.json` |
+| Linux probe with `--output FILE` | Explicit baseline for later review |
+
+Standalone test scripts return 0 silently on success.
+The runner captures internal events, shell protocols and native timings without displaying sample output.
+On failure, read the script name, exit code, relevant traceback locations and short reason.
+The runner shows up to eight failures. It never requests a detailed rerun automatically.
+
+The controller validates raw samples in memory or temporary storage.
+Shared CSV files remain available until all dependent checks finish.
+Successful runs discard temporary logs, profiles and raw measurements.
+The summary includes heavy Git timings. Standalone measurements append one JSON record per series.
+Existing reports, input baselines and explicitly exported files remain outside temporary storage.
+The Linux probe requires a new path for each explicit baseline export.
 
 ## Offline measurement inputs
 

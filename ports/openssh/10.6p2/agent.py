@@ -1,4 +1,9 @@
 """Exercise a foreground agent from independent shell sessions."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import subprocess as sp
@@ -42,7 +47,6 @@ def main(lab):
                 agent.terminate()
             agent.wait(timeout=8)
         run('ssh-add -l', 2, retry=True)
-        print('PASS agent add, list, purge and disconnect across Bash and Fish')
 
 
 if __name__ == '__main__':

@@ -1,4 +1,9 @@
 """Verify GNU stty on a private Windows pseudoconsole for each shell."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import re
 import sys
@@ -38,7 +43,6 @@ def exercise(root, shell):
     assert quiet == (*sane[:3], sane[3] & ~8, *sane[4:]), (shell, modes)
     assert cooked[3] & 0xa == 2 and rejected == cooked, (shell, modes)
     assert echo == restored == final == sane, (shell, modes)
-    print('PASS', shell, 'GNU stty size, echo, raw, cooked, sane and rejected settings', flush=True)
 
 
 if __name__ == '__main__':

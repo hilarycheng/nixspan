@@ -1,4 +1,9 @@
 """Exercise cold session startup with the real client, server and worker."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import shutil
 import sys
@@ -27,7 +32,6 @@ def check(shell):
             run(root, 'echo ready', b'ready', shell=shell, timeout=30)
             elapsed = time.monotonic() - start
             assert elapsed >= 5.2, (shell, elapsed)
-            print('PASS', shell, 'cold startup', round(elapsed, 3), flush=True)
         finally:
             wait_for_pool(root)
 

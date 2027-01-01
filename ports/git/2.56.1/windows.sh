@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Windows Clang build of the pinned Native Git and its HTTPS transport.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -48,3 +51,10 @@ for ext in exe nx.dll; do
     for alias in upload-pack receive-pack upload-archive; do cp "git.$ext" "$out/git-$alias.$ext"; done
 done
 cp COPYING "$out/"
+if [[ ${NIXSPAN_ACCEPTANCE:-} == 1 ]]; then
+    mkdir "$out/git-2.56.1"
+    mkdir "$out/git-2.56.1/builtin"
+    cp git.o common-main.o libgit.a "$out/git-2.56.1/"
+    cp builtin/*.o "$out/git-2.56.1/builtin/"
+    cp ../zlib.lib "$out/"
+fi

@@ -1,4 +1,9 @@
 """Test pacman against a freshly unpacked release, with no host search path."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -59,7 +64,6 @@ def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90
     if result.returncode or expected not in result.stdout + result.stderr or result.stderr:
         print(display, result.returncode, repr(result.stdout[-500:]), repr(result.stderr[:1200]), flush=True)
         raise RuntimeError(command)
-    print('PASS', shell, display, flush=True)
     return result.stdout
 
 
@@ -192,7 +196,6 @@ def smoke(root):
     run(root, 'pacman -R --noconfirm telnet')
     assert not (root / 'bin/telnet.exe').exists() and not (root / 'ports/telnet.exe').exists()
     run(root, 'pacman -S --noconfirm nixspan-tools')
-    print('PASS installed', len(list((root / 'bin').glob('*.nx.dll'))), 'verified pairs', flush=True)
 
 
 if __name__ == '__main__':

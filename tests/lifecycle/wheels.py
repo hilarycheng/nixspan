@@ -1,4 +1,9 @@
 """Install a real offline library into isolated CPython environments on a custom mount."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from base64 import urlsafe_b64encode
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
@@ -104,7 +109,6 @@ print("ok")
     assert command(root, cwd, shell, text) == b'ok\n'
     isolation = 'import importlib.util as u; assert not any(u.find_spec(n) for n in ("packaging","installer","example"))'
     command(root, cwd, shell, f"python3 -B -c '{isolation}'")
-    print('PASS', shell, 'mapped venv, wheel metadata, rollback, concurrent install, subprocess and isolation', flush=True)
 
 
 def run(root):

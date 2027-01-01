@@ -1,4 +1,9 @@
 """Exercise simultaneous interactive Fish sessions in a disposable installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from contextlib import ExitStack
 import ctypes as c
 from pathlib import Path
@@ -118,7 +123,6 @@ def edit_history(root, work):
             require(expected in result, (command, result))
         stop(term)
     wait_for_pool(root)
-    print('PASS private history, exported scopes, grouped undo, redo and command recall', flush=True)
 
 
 def interrupt_owner(terms, pool, component):
@@ -135,7 +139,6 @@ def interrupt_owner(terms, pool, component):
         require(b'ALIVE-' + term.prompt[4:-1] in out, ('Interrupted sibling', out[-300:]))
     require(K.WaitForSingleObject(pool, 0) == 258, 'Original pool exited')
     batch(terms[1:])
-    print('PASS interrupted Fish', component, 'with nine siblings and original pool intact', flush=True)
 
 
 def check(root):
@@ -163,7 +166,6 @@ def concurrent(root):
         require(len({term.prompt for term in terms}) == 10, 'Expected ten distinct shells')
         batch(terms)
         pool = find_process(terms[1], "nxpool")
-        print('PASS ten Fish sessions and tools', TOOLS, flush=True)
         for component in ('launcher', 'interpreter'):
             interrupt_owner(terms, pool, component)
             terms[0] = launch(0)
@@ -190,7 +192,6 @@ def concurrent(root):
             stop(term)
     wait_for_pool(root)
     require(installed_tools(root) == inventory, 'Installed tools changed')
-    print('PASS closed all test sessions and checked installed tools again', flush=True)
     for name, rows in [('interpreter', interpreters), ('session', samples)]:
         for i, series in enumerate(zip(*rows[1:], strict=True)):
             if name == 'interpreter' and i >= 10:
@@ -199,4 +200,3 @@ def concurrent(root):
             record('Fish ' + label, mib=[v[0] / 1024 for v in series])
     session_growth(interpreters)
     session_growth(samples)
-    print('PASS concurrent Fish memory, handles, restart and clean shutdown', flush=True)

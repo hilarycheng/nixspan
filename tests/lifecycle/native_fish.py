@@ -1,4 +1,9 @@
 """Exercise the installed shell pair and worker dispatch in a disposable prefix."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import re
 import subprocess
@@ -26,7 +31,6 @@ def redirected_files(root, work, shell):
     require(proc.returncode == 0 and out.read_bytes() == source.read_bytes()
             and err.read_bytes() == b'diagnostic\n',
             (shell, proc.returncode, out.read_bytes()[:160], err.read_bytes()[:160]))
-    print('PASS', shell, 'inherited disk input, output and error handles', flush=True)
 
 
 def check(root):
@@ -93,7 +97,6 @@ def check(root):
         original.replace(module)
         backup.rmdir()
     verify(binary, module)
-    print('PASS installed Fish launcher, command lookup, scripts, spawn, fork and redirection', flush=True)
 
 
 if __name__ == '__main__':

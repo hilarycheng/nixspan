@@ -1,4 +1,9 @@
 """Exercise repeated pack replacement on NTFS using the installed Git."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import argparse
 from pathlib import Path
 import shlex
@@ -57,7 +62,6 @@ def collect(root, repo, files):
         assert original is None or original == current
         original = current
         assert not list(pack.glob('.tmp-*')) and not list((repo / '.git').rglob('*.lock'))
-        print('PASS', shell, 'git gc,', files, 'files, same pack, clean status and git fsck --full', flush=True)
 
 
 if __name__ == '__main__':

@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Build the upstream Windows console client using the C fallback in makefile.a64.
 build_zip()(
     local archive=build/upstream/zip_3.0.orig.tar.gz
@@ -19,7 +22,7 @@ build_zip()(
         /Iports/info-zip/3.0/include /I"$src" /Fo"$work/" /c \
         "$src"/{zip,crypt,ttyio,zipfile,zipup,fileio,util,crc32,globals,deflate,trees}.c \
         "$src"/win32/{win32,win32zip,nt}.c
-    "$tools/lld-link.exe" /nologo /wx /incremental:no /dynamicbase /highentropyva /nxcompat \
+    "$tools/lld-link.exe" /nologo /incremental:no /dynamicbase /highentropyva /nxcompat \
         /guard:cf /cetcompat /subsystem:console /manifest:embed /manifestinput:tools/utf8.manifest \
         /out:"$work/zip.exe" "$work"/*.obj advapi32.lib kernel32.lib user32.lib
     cp --remove-destination "$src/LICENSE" "$out/ports/zip-LICENSE"

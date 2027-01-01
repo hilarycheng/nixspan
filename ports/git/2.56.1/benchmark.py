@@ -1,4 +1,12 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'tests'))
+import perf
 import argparse
 import ctypes
 import json
@@ -7,7 +15,6 @@ import re
 import shutil
 import statistics
 import subprocess
-import sys
 import tempfile
 import time
 
@@ -48,7 +55,7 @@ def profile(engine, shell, repo, rounds, env):
         queries += [f'command {tool} {args} >/dev/null 2>/dev/null', 'echo NXRC$status']
     body = ['command ls -l >/dev/null; or exit 71', 'echo NXLS', *queries, 'echo GIT_DONE',
             'true', 'fish_prompt', 'echo', 'echo NXPROMPT']
-    cycles = ' '.join(map(str, range(rounds + 1)))
+    cycles = ' '.join(map(str, range(rounds + perf.WARMUP)))
     program = '\n'.join([*setup, 'for cycle in ' + cycles, *body, 'end'])
     commands = [str(shell), '-N', '-P', '-c', program]
     rows, codes, output, failures = [], [], [], []
@@ -71,7 +78,7 @@ def profile(engine, shell, repo, rounds, env):
                 queried = now
             elif line == 'NXPROMPT':
                 rows.append([(listed-start)/1e6, (queried-listed)/1e6, (now-queried)/1e6])
-                if len(rows) <= rounds:
+                if len(rows) < rounds + perf.WARMUP:
                     peak = max(peak, peak_kib(proc))
                 start = now
                 if codes != [0, 0, 0, 0, 1, 0, 128, 0, 0, 0, 0]:
@@ -81,12 +88,14 @@ def profile(engine, shell, repo, rounds, env):
         rc = proc.wait()
     (repo.parent / (engine + '.prompt')).write_text('\n'.join(output), encoding='utf-8')
     prompts = [s for s in output if s]
-    if (rc or len(rows) != rounds+1 or failures or len(prompts) != rounds+2 or
+    if (rc or len(rows) != rounds+perf.WARMUP or failures or len(prompts) != rounds+perf.WARMUP+1 or
             not all('nxbranch' in s for s in prompts) or
             (repo.parent / (engine + '.stderr')).stat().st_size):
         raise RuntimeError((engine, rc, len(rows), failures, output[:2], repo.parent))
-    medians = dict(zip(['ls_ms', 'queries_ms', 'prompt_ms'], map(statistics.median, zip(*rows[1:]))))
-    return dict(engine=engine, rows=rows[1:], shell_peak_kib=peak, **medians)
+    measured = rows[perf.WARMUP:]
+    stats = {k:perf.series(f'Git {engine} {k}', values, rounds)
+             for k, values in zip(('ls_ms', 'queries_ms', 'prompt_ms'), zip(*measured))}
+    return dict(engine=engine, rows=measured, shell_peak_kib=peak, **stats)
 
 
 def main():
@@ -96,7 +105,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('lab', type=Path)
     p.add_argument('theme', type=Path)
-    p.add_argument('--rounds', type=int, default=7)
+    p.add_argument('--rounds', type=int, default=perf.ROUNDS)
     args = p.parse_args()
     if not 1 <= args.rounds <= 99:
         p.error('Use 1 to 99 measured rounds')
@@ -143,19 +152,16 @@ def main():
         if engine != 'mingit':
             for binary in (['nxmeta','oldmeta'] if engine == 'native' else ['nxmeta']):
                 cmd = [shell, '-N', '-P', '-c', f'{binary} entry0']
-                run = subprocess.run(cmd, cwd=repo, env=e, text=True, capture_output=True)
-                if run.returncode:
-                    raise SystemExit((cmd,run.stderr,run.returncode))
-                samples = [list(map(int,line.split())) for line in run.stdout.splitlines()]
-                if len(samples)!=62:
-                    raise SystemExit(run.stdout[:200])
-                stats = [statistics.median(v for k,v in samples if k==j)/1000 for j in (0,1)]
-                report[engine + '-' + binary] = stats
-                print(engine, binary, stats, flush=True)
+                result = subprocess.run(cmd, cwd=repo, env=e, text=True, capture_output=True,
+                                        timeout=60, check=True)
+                samples = [list(map(int,line.split())) for line in result.stdout.splitlines()]
+                report[engine + '-' + binary] = [
+                    perf.series(f'Git {engine} {binary} {key} us',
+                                (v/1000 for k, v in samples if k == key)) for key in (0, 1)]
         data = profile(engine, shell, repo, args.rounds, e)
         report[engine] = data
         print({k:v for k,v in data.items() if k!='rows'}, flush=True)
-        (folder/'result.json').write_text(json.dumps(report, indent=2))
+    shutil.rmtree(folder)
 
 
 if __name__ == '__main__':

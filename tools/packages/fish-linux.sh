@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../quiet-build.sh" "$0" "$@"
+fi
 # The release controller supplies the same source archive to both sides of MINI.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

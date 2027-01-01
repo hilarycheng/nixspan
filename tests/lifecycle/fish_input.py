@@ -1,4 +1,9 @@
 """Time visible Fish input under ConPTY with OMF, Git and the host search path."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import argparse
 import os
 from pathlib import Path
@@ -173,7 +178,6 @@ def exercise(root, work, count, files):
         term.write(b'\x1b[C\r')
         term.until(rb'NX-history-\d+')
         term.until(rb'on demo')
-        print('PASS Fish lazy Git completion, Tab and history autosuggestion', flush=True)
         term.send('exit 0')
         assert K.WaitForSingleObject(term.process, 8000) == 0
     profile(root, work)

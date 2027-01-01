@@ -1,4 +1,9 @@
 """Check actual glyph colors in an isolated xterm. No desktop access."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import subprocess
@@ -93,10 +98,6 @@ def render(launcher, shell):
                          and max(a[0]['green']) < min(a[0]['yellow']) < max(a[0].get('cyan', [-1])))
         xdo('key', 'Return')
         await_pixels('output reset', lambda a: len(a) == 3 and normal(a[1]) and 'cyan' in a[2])
-        if shell == 'fish':
-            print('PASS rendered prompt, command, quote, parameter and reset', flush=True)
-        else:
-            print('PASS rendered Bash prompt, path and reset', flush=True)
         type_text('mkdir BlueDirectory; command ls; echo AFTER')
         xdo('key', 'Return')
         await_pixels('Native ls and reset', lambda a: len(a) == 6 and set(a[3]) == {'blue'}
@@ -105,7 +106,6 @@ def render(launcher, shell):
         xdo('key', 'Return')
         await_pixels('plain output', lambda a: len(a) == 10 and all(normal(row) for row in a[6:9])
                      and 'cyan' in a[9])
-        print('PASS rendered Native directory, reset, NO_COLOR, dumb terminal and pipe', flush=True)
         type_text('exit 0')
         xdo('key', 'Return')
         if proc.wait(timeout=15):

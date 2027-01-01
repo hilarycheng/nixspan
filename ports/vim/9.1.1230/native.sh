@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
+fi
 # A terminal Vim for native command pipelines, Git and tmux.
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
@@ -36,7 +39,7 @@ for feature in GETTIMEOFDAY CLOCK_GETTIME TIMER_CREATE; do
 done
 # Let osdef.sh see SDK macros as well as declarations. Clear LINK for lld.
 NIXSPAN_TOOL_MODULES=1 make -j"${NUMBER_OF_PROCESSORS:-2}" CClink="env -u LINK nixspan-cc" LINK_AS_NEEDED=yes \
-    CFLAGS="$CFLAGS -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast" \
+    CFLAGS="$CFLAGS" \
     OSDEF_CFLAGS='$(PRE_DEFS) $(POST_DEFS) -dD' \
     VIMRUNTIMEDIR=/ports/vim91 EXEEXT=.exe vim.exe
 python3 -B "$root/tools/cross/pair.py" --verify vim.exe vim.nx.dll

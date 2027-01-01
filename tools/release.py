@@ -134,6 +134,7 @@ def build(*, publish=True, monitor=None):
         version, old, commit, patches = preflight()
         if monitor:
             monitor.status('DONE Preflight')
+            monitor.linux_performance()
             monitor.baseline()
             monitor.begin('MINI startup')
         start_mini()
@@ -165,7 +166,8 @@ def build(*, publish=True, monitor=None):
                 require(monitor is not None, 'Missing acceptance supervisor')
                 monitor.begin('Windows build and runtime')
                 seconds = monitor.remaining(18000)
-                remote(cd + f"python.exe -B tools/packages/mini.py {commit} {job} {ident['source_sha256']} {seconds}",
+                remote(cd + 'set "NX_BUILD_STREAM=1" && ' +
+                       f"python.exe -B tools/packages/mini.py {commit} {job} {ident['source_sha256']} {seconds}",
                        input=approved, monitor=monitor)
                 # Previous binaries are unavailable during compilation or packaging.
                 remote(cd + 'mkdir previous')
@@ -173,10 +175,19 @@ def build(*, publish=True, monitor=None):
                     with (old / name).open('rb') as data:
                         remote(cd + f'python.exe -c "import sys,pathlib; pathlib.Path(\'previous/{name}\').write_bytes(sys.stdin.buffer.read())"', stdin=data)
                 monitor.begin('MINI acceptance')
-                seconds = monitor.remaining(7200)
+                gate_failed = False
                 try:
-                    remote(cd + 'set "NIXSPAN_ACCEPTANCE=1" && '
-                           f'python.exe -B tests/lifecycle/release_gate.py {seconds}', monitor=monitor)
+                    for script, limit in [('tests/lifecycle/release_gate.py', 7200), ('tests/performance.py', 5400)]:
+                        seconds = monitor.remaining(limit)
+                        before = len(monitor.errors)
+                        try:
+                            remote(cd + 'set "NIXSPAN_ACCEPTANCE=1" && '
+                                   f'python.exe -B {script} {seconds}', monitor=monitor)
+                        except RuntimeError as error:
+                            if len(monitor.errors) == before:
+                                monitor.errors.append(f'{script} {str(error)[:120]}')
+                            if script.endswith('release_gate.py'):
+                                gate_failed = True
                 finally:
                     with (work / 'measurements').open('wb') as data:
                         remote(cd + 'if exist build\\acceptance.jsonl type build\\acceptance.jsonl',
@@ -185,6 +196,7 @@ def build(*, publish=True, monitor=None):
                     if raw:
                         monitor.validate(raw, job)
                 require(raw, 'MINI measurements NOT RUN')
+                require(not gate_failed, 'Acceptance incomplete')
                 for name in sorted(rules.FILES):
                     with (output / name).open('xb') as data:
                         remote(cd + f'python.exe -c "import sys,pathlib; sys.stdout.buffer.write(pathlib.Path(\'verified/{name}\').read_bytes())"', stdout=data)

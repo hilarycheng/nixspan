@@ -23,11 +23,7 @@ Git diff issued 45 lstat calls totaling 6.81 ms. Separate shebang reads from met
 
 ## Reproduction
 
-Reuse the libc profiling environment. Build Fish with the instrumented backend. Place fish-shell.lib and pcre2-32.lib under build/fish/flowwork. [libc-profile.md](libc-profile.md)
-
-```cmd
-call llvm.cmd profile-prompt
-python -B tests\profile-prompt\measure.py
-```
+Run `./test.sh --report` on the release controller.
+The Windows profiler links Native Fish from `build/fish/native/fish.lib` and uses the [libc profiling fixture](libc-profile.md).
 
 Use a fresh build/flow for each baseline. Keep the private mailbox and instrumented module entry points together.

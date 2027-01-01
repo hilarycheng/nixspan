@@ -60,6 +60,14 @@ Native tools run on the Windows NT subsystem.
 
 See the [design notes](DESIGN.md) and [runtime limits](tests/README.md#native-runtime-boundaries).
 
+## Build
+
+Run `./test.sh` for [full acceptance](docs/performance-acceptance.md).
+Use `python3 -B tools/release.py build` to publish a verified release.
+Standalone builds return 0 without writing to stdout or stderr on success.
+Failures return a nonzero status and a short error.
+The controller captures internal stage events and benchmark data.
+
 ## License
 
 Nixspan uses the [MIT License](LICENSE). Third-party packages keep their own

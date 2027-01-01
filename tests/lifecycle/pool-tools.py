@@ -1,3 +1,8 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import ctypes
 import os
@@ -113,7 +118,6 @@ try:
     assert b'Usage:' in fish('command ps -z', 1).stderr
     reset = fish('command reset > redirected', 1)
     assert b'not a terminal' in reset.stderr and not (case/'redirected').read_bytes()
-    print('PASS shell startup, shared workers, pipeline, environment, redirection, late tool and mismatch')
 finally:
     try:
         owner.communicate(b'done\n', timeout=10)

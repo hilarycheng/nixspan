@@ -1,10 +1,17 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import concurrent.futures
 import ctypes
 import os
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 import statistics
 import subprocess
-import sys
 import time
 from measure import fixture
 
@@ -85,15 +92,16 @@ def check(depth):
             time.sleep(5.4)
             assert status()['created'] == depth
         measurements = []
-        for i in range(7):
+        for i in range(-perf.WARMUP, perf.ROUNDS):
             a, b = prompt(repo)
             n = wait_ready(child, depth)
             assert n['hits']-s['hits'] == 11 and n['waits'] == 0 and n['errors'] == 0, n
             assert n['created'] == s['created'] + 11 and n['refill_us'] > 0
-            measurements.append((a, b, n['refill_us']/1000))
+            if i >= 0:
+                measurements.append((a, b, n['refill_us']/1000))
             s = n
-        print('capacity', depth, 'n=7 median ms (request, CLI, refill)',
-              [statistics.median(v) for v in zip(*measurements)], 'samples', measurements, flush=True)
+        for name, values in zip(('request', 'CLI', 'refill'), zip(*measurements)):
+            perf.series(f'shared pool {depth} {name} ms', values)
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as threads:
             values = list(threads.map(lambda path: cli(
                 'git', 'rev-parse', '--show-prefix', cwd=path).stdout, [repo, sub]*2))
@@ -151,4 +159,3 @@ def interrupt():
 
 
 interrupt()
-print('PASS shared native pool')

@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/quiet-build.sh" "$0" "$@"
+fi
 set -euo pipefail
 export PATH=/usr/bin:/bin:$PATH
 cd "$(dirname "$0")/.."
@@ -280,6 +283,11 @@ bash_shell()(
     echo "PASS relocated Bash parent, clone, pipeline and nested shell"
 )
 # Optional interoperability tests run the same paired launcher as a release.
+stage_native_fish(){
+    local prefix=${NIXSPAN_TEST_PREFIX:-build/newinstall} dest=$1
+    cp -r "$prefix"/{bin,usr,etc} "$dest/"
+    python.exe -B tools/cross/pair.py --verify "$dest/bin/fish.exe" "$dest/bin/fish.nx.dll"
+}
 fish_test_image(){
     local dir=${NIXSPAN_TEST_PREFIX:-build/pooltest-fish}/bin
     python.exe -B tools/cross/pair.py --verify "$dir/fish.exe" "$dir/fish.nx.dll" >&2
@@ -338,7 +346,15 @@ case ${1:-all} in
     profile-prompt) source tests/profile-prompt/build.sh ;;
     generic-warm) source tests/lifecycle/generic-warm.sh ;;
     creation) source tests/lifecycle/creation.sh ;;
-    lifecycle|prompt-timing) source tests/lifecycle/build.sh ;;
+    lifecycle|prompt-timing|prompt-paths) source tests/lifecycle/build.sh ;;
+    metadata)
+        native=build/newinstall/bin
+        "${cc[@]}" "${sdk[@]}" /Fo"$obj/metadata.obj" tests/stat-latency.c
+        link_tool nxmeta "$obj/metadata.obj" "$sys/lib/crt0.obj" "$sys/lib/libc.lib" ntdll.lib libcmt.lib libvcruntime.lib
+        link_native oldmeta "$obj/metadata.obj"
+        mkdir -p build/newinstall/msys/usr/bin
+        /usr/bin/gcc -O2 tests/stat-latency.c -o build/newinstall/msys/usr/bin/nxmeta.exe
+        ;;
     precreate) source tests/lifecycle/precreate.sh ;;
     fish-curl) fish_curl ;;
     fish-interop) fish_interop ;;

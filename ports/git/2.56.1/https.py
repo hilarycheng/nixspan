@@ -1,4 +1,9 @@
 """Use host Git only as a loopback server and independent fixture verifier."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tests/quiet.py'))['run'](__file__)
+
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
@@ -94,7 +99,6 @@ def verify(lab):
             assert fixture('-C', 'test.git', 'rev-parse', 'webpush') == run('-C copy rev-parse HEAD')
         finally:
             server.shutdown()
-        print('PASS HTTPS trust, clone, fetch, pull and push')
 
 
 if __name__ == '__main__':

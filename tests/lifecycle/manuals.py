@@ -1,4 +1,9 @@
 """Exercise the offline command manuals from both installed shells."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -56,7 +61,6 @@ def check(root, shell):
                 term.until(b'NX_READ 0')
                 term.until(term.prompt)
                 assert not in_use(root / 'ports/less.exe')
-                print('PASS', shell, 'paged', name, flush=True)
 
 
 if __name__ == '__main__':

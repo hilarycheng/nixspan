@@ -42,8 +42,8 @@ int main(void)
 {
     if(!getuid() || !geteuid()) return 1;
     puts("1000000000");
-    for(int i=-5;i<51;i++) for(int j=0;j<2;j++)
-        if(run(i,(i+j+6)%2)) return 4;
+    for(int i=-10;i<99;i++) for(int j=0;j<2;j++)
+        if(run(i,(i+j+12)%2)) return 4;
     return 0;
 }
 #else
@@ -108,8 +108,8 @@ int main(void)
     LARGE_INTEGER frequency;
     if(!dir || !QueryPerformanceFrequency(&frequency)) return 13;
     printf("%lld\n",frequency.QuadPart);
-    for(int i=-5;i<51;i++) for(int j=0;j<3;j++){
-        int rc=run(i,(i+j+6)%3,path,&owner);
+    for(int i=-10;i<99;i++) for(int j=0;j<3;j++){
+        int rc=run(i,(i+j+12)%3,path,&owner);
         if(rc){fprintf(stderr,"stage %d, error %lu\n",rc,GetLastError());return rc;}
     }
     CloseHandle(dir);

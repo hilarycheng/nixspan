@@ -1,4 +1,9 @@
 """Test noncanonical POSIX control characters on a disposable ConPTY."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -73,7 +78,6 @@ def exercise(root):
                     t.until(b'CONTROLS-PASS')
                     t.until(t.prompt)
                     finish(t)
-                print('PASS', shell, 'custom VINTR, NOFLSH, disabled controls and restore', flush=True)
         finally:
             wait_for_pool(root)
 

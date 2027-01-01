@@ -1,4 +1,9 @@
 """Check the SDK Vim, swap recovery and Git editor in an isolated installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from contextlib import contextmanager
 from pathlib import Path
 import subprocess
@@ -53,7 +58,6 @@ qa!
         command(root, here, shell, base + "-S recover.vim -r 'test file.txt'")
         assert (here / 'result').read_bytes() == 'original line\nunsaved \u9999\u6e2f\n'.encode()
         assert source.read_bytes() == b'original line\n'
-        print('PASS', shell, editor, 'recovered the preserved swap without changing the source', flush=True)
 
 
 @contextmanager
@@ -100,7 +104,6 @@ def interactive(root, here, project, shell):
         term.until(term.prompt)
         assert target.read_bytes() == '\u9999\u6e2f start text\n'.encode(), target.read_bytes()
         assert list(project.iterdir()) == [target]
-        print('PASS', shell, 'vi keyboard, resize, mapped UTF-8 save and terminal restore', flush=True)
 
         term.send('git init -q -b main')
         term.until(term.prompt)
@@ -126,7 +129,6 @@ def interactive(root, here, project, shell):
     assert command(root, here, shell, 'git rev-list --count HEAD').strip() == b'1'
     assert not (here / '.git/index.lock').exists()
     assert not list((here / '.git').glob('*.sw?'))
-    print('PASS', shell, 'vi saved and cancelled Git commits and released both locks', flush=True)
 
 
 def timer_check(root):
@@ -149,7 +151,6 @@ qa!
 """)
         command(root, here, 'fish', 'vi -Nu NONE -U NONE -i NONE -es -S timer.vim')
         assert (here / 'timer-result').read_bytes().splitlines() == [b'fired']
-        print('PASS vi timers and relative clock', flush=True)
 
 
 def run(root):

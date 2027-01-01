@@ -1,4 +1,9 @@
 """Compare isolated J/K/L installs on Windows. Run from the project root."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from contextlib import ExitStack,contextmanager
 import csv
 import os
@@ -7,6 +12,8 @@ import runpy
 import shutil
 import subprocess
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 import tempfile
 import time
 
@@ -69,7 +76,7 @@ prefix='direct' if direct else 'effective'
 
 
 def matrix():
-    with Path(f'build/{prefix}-times.csv').open('w',newline='') as stream:
+    with (perf.PROFILE/f'{prefix}-times.csv').open('w',newline='') as stream:
         out=csv.writer(stream)
         out.writerow('files config variant round sample prompt_ms'.split())
         for n in (32,1000,10000):
@@ -94,7 +101,7 @@ def matrix():
                         for tag in order:
                             root,repo=cases[tag]
                             with configs(root,present):
-                                times=bench(tag,repo,samples=10,warmup=2)
+                                times=bench(tag,repo)
                             for j,t in enumerate(times,1):
                                 out.writerow([n,label,tag,i,j,t])
                             stream.flush()
@@ -102,7 +109,7 @@ def matrix():
 
 def trace():
     script=Path(__file__).with_name('paths.py')
-    with Path(f'build/{prefix}-counts.csv').open('w',newline='') as f:
+    with (perf.PROFILE/f'{prefix}-counts.csv').open('w',newline='') as f:
         out=csv.writer(f)
         out.writerow('variant config create open query successful_opens failed_opens access_read access_exists'.split())
         for tag in tags:
@@ -110,9 +117,9 @@ def trace():
             for present in (False,True):
                 with configs(root,present):
                     subprocess.run([sys.executable,'-B',script,tag],check=True)
-                with (root/'lookup.csv').open(encoding='utf8') as src:
+                with (perf.PROFILE/f'lookup-{tag}.csv').open(encoding='utf8') as src:
                     rows=[r for r in csv.DictReader(src) if r['command']!='ls']
-                assert all(r['samples']=='30' for r in rows)
+                assert all(r['samples']=='99' for r in rows)
                 calls=[sum(r['api']==api for r in rows) for api in
                        ('NtCreateFile','NtOpenFile','NtQueryInformationByName')]
                 opens=[r for r in rows if r['api']!='NtQueryInformationByName']

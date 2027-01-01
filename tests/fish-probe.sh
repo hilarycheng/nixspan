@@ -1,3 +1,7 @@
+if [[ ${NX_TEST_STREAM:-} != 1 ]]; then
+    export NX_TEST_STREAM=1
+    exec bash "$(dirname "$0")/../tools/quiet-build.sh" "$0" "$@"
+fi
 set -euo pipefail
 cd "$1"
 tmp=$(mktemp -d fish-test.XXXXXXXX)
@@ -15,7 +19,7 @@ cp utils/{tty-test,fish-probe,echo,false,grep,pwd}.exe "$tmp/"$'\xe9\xa6\x99\xe6
             cat out err >&2
             exit 1
         fi
-        echo "PASS $1"
+        :
     }
     check 'tty-test pipe' 0
     check 'tty-test poll' 0

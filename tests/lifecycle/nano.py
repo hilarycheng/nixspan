@@ -1,4 +1,9 @@
 """Drive the real editor and its shells through ConPTY on Windows."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import sys
 import tempfile
@@ -37,7 +42,6 @@ def exercise(root, shell):
             term.interrupt('command sleep 30', b'130')
             term.send('exit 0')
             assert K.WaitForSingleObject(term.process, 6000) == 0
-            print('PASS', shell, 'nano UTF-8 search, edit, save and terminal restoration', flush=True)
 
 
 if __name__ == '__main__':

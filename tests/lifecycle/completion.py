@@ -1,4 +1,9 @@
 """Exercise programmable completion by typing Tab in a Windows pseudoconsole."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import sys
 import tempfile
@@ -27,7 +32,6 @@ def exercise(root):
                                   'echo LENGTH-${#output}')
                 assert f'LENGTH-{size}'.encode() in result, result[-300:]
             assert set((root / 'tmp').iterdir()) == before
-            print('PASS Bash here-string pipe boundary and temporary file cleanup', flush=True)
             for partial, expected in ((b'rsync --dry-ru', b'rsync --dry-run'),
                                       (b'curl --user-ag', b'curl --user-agent')):
                 term.write(partial + b'\t')
@@ -42,7 +46,6 @@ def exercise(root):
             term.until(term.prompt)
             term.send('exit 0')
             assert K.WaitForSingleObject(term.process, 6000) == 0
-            print('PASS Bash completion for rsync, curl, Make targets and filenames', flush=True)
 
 
 if __name__ == '__main__':

@@ -24,9 +24,9 @@ int main(void)
     if(!info || fscanf(info,"%*d%ld",&resident)!=1) return 1;
     fclose(info);
     printf("memory,linux,parent,%ld,0\n",resident*(sysconf(_SC_PAGESIZE)/1024));
-    for(int paced=0;paced<=1;paced++) for(int i=0;i<84;i++){
+    for(int paced=0;paced<=1;paced++) for(int i=0;i<218;i++){
         if(paced && nanosleep(&(struct timespec){0,60000000},NULL)) return 1;
-        int fd[2],status,stamp=(i/2)%2;
+        int fd[2],status,stamp=(i/2)%2 ^ (i==217);
         long long start=tick();
         if(stamp && pipe(fd)) return 1;
         pid_t child=fork();
@@ -51,7 +51,7 @@ int main(void)
             close(fd[0]);
         }
         long long ns=tick()-start;
-        if(i>=4) printf("time,%s,%s,exec,%lld,%ld\n",paced?"linux-paced":"linux",stamp?"date":"true",ns,usage.ru_maxrss);
+        if(i>=20) printf("time,%s,%s,exec,%lld,%ld\n",paced?"linux-paced":"linux",stamp?"date":"true",ns,usage.ru_maxrss);
     }
     return 0;
 }

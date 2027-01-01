@@ -25,9 +25,9 @@ int main(int argc,char **argv)
 {
     if(argc!=2) return 2;
     struct stat st;
-    for(int i=-3;i<31;i++){
+    for(int i=-10;i<99;i++){
         for(int k=0;k<2;k++){
-            int which=(i+k+4)%2;
+            int which=(i+k+10)%2;
             uint64_t start=ticks();
             for(int j=0;j<64;j++){
                 if((which?lstat(argv[1],&st):stat(argv[1],&st)) || !S_ISREG(st.st_mode)) return 3;

@@ -1,4 +1,9 @@
 """Exercise the two downloadable ZIPs using a fresh Windows prefix and temporary SSH keys."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import json
 from pathlib import Path
 import runpy
@@ -20,7 +25,6 @@ def reject(root, command, reason):
         out, err = proc.communicate(b'', timeout=60)
         assert proc.returncode == 1 and reason in out + err, (command, proc.returncode, out, err)
     assert not (root / 'var/lib/pacman/db.lck').exists()
-    print('PASS refused', command, flush=True)
 
 
 def first_listing(root, packages):
@@ -31,7 +35,6 @@ def first_listing(root, packages):
     rows = [line.split()[:3] for line in prompt.stdout.decode().splitlines() if line.startswith('nixspan ')]
     expected = sorted(['nixspan', name, info['VERSION']] for name, info in packages.items())
     assert sorted(rows) == expected, (len(rows), prompt.stdout[:400], prompt.stderr[:400])
-    print('PASS fish.cmd first command pacman -Sl lists', len(rows), 'packages', flush=True)
 
 
 def check(folder):
@@ -73,7 +76,6 @@ def check(folder):
         assert not prompt.returncode and all(s in prompt.stdout for s in (b'LS-0', b'.bashrc', b'Windows_NT'))
         assert b'Unknown command' not in (
             prompt.stdout + prompt.stderr), (prompt.returncode, prompt.stdout[:400], prompt.stderr[:400])
-        print('PASS standalone Fish, coreutils and error prompt', flush=True)
         user = root / 'home/keep.txt'
         user.write_bytes(b'personal data')
         with ZipFile(repo) as store:
@@ -135,7 +137,6 @@ def check(folder):
         assert set(run(root, 'pacman -Q').decode().splitlines()) == expected
         assert user.read_bytes() == b'personal data'
         assert not (root / 'var/lib/pacman/db.lck').exists()
-        print('PASS restored base and preserved personal files', flush=True)
 
 
 if __name__ == '__main__':

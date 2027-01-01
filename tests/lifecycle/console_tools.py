@@ -1,4 +1,9 @@
 """Exercise installed console tools through the same command paths as a user."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import subprocess
@@ -94,7 +99,6 @@ def exercise(root, shell, tool):
                                timeout=25, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
             ok = 0 < p.returncode < 125 if reject else p.returncode == 0
             assert ok, (shell, command, p.returncode, p.stdout[:250], p.stderr[:320])
-            print('PASS', shell, ascii(command), flush=True)
             return p.stdout
 
         tool(run, Path(folder))

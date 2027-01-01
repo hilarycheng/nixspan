@@ -1,4 +1,9 @@
 """Compile, test, package and execute a real offline Maven project on MINI."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import os
 from pathlib import Path
 import re
@@ -68,7 +73,6 @@ def exercise(root, project, jdk, maven, version, shell, home):
     if not (project / 'target/helloworld.jar').is_file():
         raise RuntimeError('Missing JAR')
     check('java -jar target/helloworld.jar', rb'(?m)^Hello World!\r?$')
-    print('PASS Maven', version, shell, home, flush=True)
 
 
 def bash_drive_paths(root, project, jdk):
@@ -79,7 +83,6 @@ def bash_drive_paths(root, project, jdk):
                         env=env_for(root, project), input=b'', capture_output=True, timeout=30)
         if result.returncode or b'version "21' not in result.stderr:
             raise RuntimeError((path, result.returncode, result.stderr[-500:]))
-        print('PASS Bash Windows executable path', path, flush=True)
 
 
 def main(root):

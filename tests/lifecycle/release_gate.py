@@ -1,4 +1,9 @@
 """Final Windows checks against the exact ZIP pair, including the previous installation."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from concurrent.futures import ThreadPoolExecutor
 import ctypes
 import json
@@ -61,7 +66,6 @@ def switch_sample(term, handle):
 
 
 def measure_prompt(root, work, repo, paths, shell, *, switching=False):
-    print(shell, paths, 'PATH entries', flush=True)
     if shell == 'zsh':
         term = zsh_terminal(root, repo.parent, work, rb'')
     else:
@@ -225,7 +229,6 @@ end
     check(git(root, repo, 'rev-parse --short HEAD').decode('ascii'))
     git(root, repo, 'checkout -qb feature/path')
     check('feature/path')
-    print('PASS OMF clean, unstaged, staged, nested, detached and new branch', flush=True)
 
 
 def large_index(root, work, shell):
@@ -239,7 +242,6 @@ def large_index(root, work, shell):
     require(len(git(root, large, 'ls-files', shell).splitlines()) == 360001, 'Large index incomplete')
     for args in ('status --porcelain', 'gc', 'fsck --full'):
         git(root, large, args, shell)
-    print('PASS', shell, '360001 index entries, status, gc and fsck', flush=True)
 
 
 def installed_pool(root, report):
@@ -462,6 +464,8 @@ if __name__ == '__main__':
     try:
         main()
     except Exception as error:
+        if os.environ.get('NIXSPAN_ACCEPTANCE') != '1':
+            raise
         emit('ERROR', 'MINI acceptance', short(error))
         raise SystemExit(1)
     finally:

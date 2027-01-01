@@ -1,4 +1,9 @@
 """Check the staged Telnet client's output pipe against one-shot loopback peers."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -76,6 +81,4 @@ if __name__ == '__main__':
     args = parser.parse_args()
     launcher = ([args.wine] if args.wine else []) + [str(args.image.resolve(strict=True))]
     check(launcher, False)
-    print('PASS banner before EOF, option negotiation and multi-buffer Telnet output', flush=True)
     check(launcher, True)
-    print('PASS Telnet fails when its reader closes', flush=True)

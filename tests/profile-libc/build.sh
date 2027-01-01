@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Run via llvm.cmd profile-libc after a clean Fish, utilities and Git build.
 lab=build/trace7
 if [[ ${NX_TEST_VARIANT:-} =~ ^[pt]([ABCEFGHIJKLM]|D0?)$ ]]; then lab=build/abc-$NX_TEST_VARIANT; fi
@@ -32,7 +35,7 @@ compiler=$PWD/tools/cross/nixspan-cc
     llvm-ar rcs "$obj/utils/gnu.lib" "$out"/extra/*.c.obj
     dest="$PWD/$native"
     cd build/git/git-2.56.1
-    NIXSPAN_TOOL_MODULES=1 "$compiler" -o "$dest/git.exe" git.o builtin/*.o common-main.o libgit.a ../zlib.lib ../local.obj
+    NIXSPAN_TOOL_MODULES=1 "$compiler" -o "$dest/git.exe" git.o builtin/*.o common-main.o libgit.a ../zlib.lib
 )
 export NIXSPAN_TOOL_MODULES=1
 for name in ls date; do

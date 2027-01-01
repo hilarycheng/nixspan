@@ -1,4 +1,9 @@
 """Challenge the installed Git clients over loopback TLS with disposable credentials."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from base64 import b64encode
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
@@ -57,7 +62,6 @@ def exercise(root, work, server, shell):
         result = subprocess.run([*args, '-c', script], cwd=work, env=env, input=b'', capture_output=True,
                                 timeout=45, creationflags=subprocess.CREATE_NO_WINDOW)
         assert result.returncode and expected in result.stderr.lower(), (shell, result.returncode, result.stderr)
-    print('PASS', shell, 'reject untrusted TLS and disabled prompts', flush=True)
     if shell == 'zsh':
         from release_gate import zsh_terminal
         term = zsh_terminal(root, work, work, f'NX{work.name}>'.encode())
@@ -88,7 +92,6 @@ def exercise(root, work, server, shell):
             check = term.run("printf 'NX-%s\\n' echo-restored")
             assert b'NX-echo-restored' in check
         term.send('exit 0')
-    print('PASS', shell, 'HTTPS authentication, hidden input, cancellation and terminal recovery', flush=True)
 
 
 def check(root):

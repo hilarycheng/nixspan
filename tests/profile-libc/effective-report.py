@@ -1,9 +1,15 @@
 """Validate and summarize the Windows measurements without rounding inputs."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from collections import defaultdict
 import csv
 from pathlib import Path
-from statistics import median
 import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 
 
 def samples(name,groups,rounds,count):
@@ -19,18 +25,21 @@ def samples(name,groups,rounds,count):
 
 
 args=[s for s in sys.argv[1:] if s!='--direct']
-base=Path(args[0] if args else 'build')
+base=Path(args[0]) if args else perf.PROFILE
 tags='KLM' if '--direct' in sys.argv else 'JKL'
 prefix='direct' if '--direct' in sys.argv else 'effective'
-times=samples('times',['files','config','variant'],3,10)
+times=samples('times',['files','config','variant'],3,99)
 assert len(times)==18
-for n in ['32','1000','10000']:
-    for config in ['missing','present']:
-        series=[[float(r['prompt_ms']) for r in times[n,config,t]] for t in tags]
-        first,second,last=map(median,series)
-        print(n,config,'P50',*(round(x,3) for x in (first,second,last)),
-              f'{tags[2]} vs {tags[1]} %',round(100*(second-last)/second,2),'P95',*(round(sorted(x)[28],2) for x in series))
-exe=samples('exe',['variant'],6,30)
-for key in exe[tags[0],][0]:
-    if key.endswith('_us'):
-        print(key,*(round(median(float(r[key]) for r in exe[tag,]),3) for tag in tags))
+for (files, config, tag), rows in times.items():
+    assert files in ('32', '1000', '10000') and config in ('missing', 'present') and tag in tags
+    for offset in range(0, len(rows), perf.ROUNDS):
+        perf.series(f'{prefix} {files} {config} {tag} prompt ms batch {offset//perf.ROUNDS+1}',
+                    (float(row['prompt_ms']) for row in rows[offset:offset+perf.ROUNDS]))
+exe=samples('exe',['variant'],6,99)
+for tag in tags:
+    rows=exe[tag,]
+    for key in rows[0]:
+        if key.endswith('_us'):
+            for offset in range(0, len(rows), perf.ROUNDS):
+                perf.series(f'{prefix} {tag} {key} batch {offset//perf.ROUNDS+1}',
+                            (float(row[key]) for row in rows[offset:offset+perf.ROUNDS]))

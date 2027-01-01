@@ -1,10 +1,17 @@
 """Exercise Native access checks in disposable Windows benchmark directories."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import csv
 import ctypes
 from contextlib import ExitStack
-import sys
 import os
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 import shutil
 from statistics import median
 import subprocess
@@ -103,7 +110,9 @@ def run(tag,round_id):
                         print(tag,'ACL, sharing, link and resource checks passed',flush=True)
                 lines=check('access-check bench').decode('ascii').splitlines()
                 samples=[[int(t)/16000 for t in line.split(',')] for line in lines]
-                assert len(samples)==30 and all(len(row)==len(names) and min(row)>0 for row in samples)
+                assert len(samples)==99 and all(len(row)==len(names) and min(row)>0 for row in samples)
+                for field, values in zip(names, zip(*samples)):
+                    perf.series(f'{round_id} {tag} {field} us', values)
                 print(round_id,tag,[round(median(v),2) for v in zip(*samples)],flush=True)
                 return samples
             finally:
@@ -116,7 +125,7 @@ def run(tag,round_id):
 
 if __name__=='__main__':
     prefix='direct' if '--direct' in sys.argv else 'effective' if '--effective' in sys.argv else 'access'
-    with Path(f'build/{prefix}-exe.csv').open('w',newline='') as f:
+    with (perf.PROFILE/f'{prefix}-exe.csv').open('w',newline='') as f:
         out=csv.writer(f)
         out.writerow(['variant','round','sample',*[key+'_us' for key in names]])
         for i in range(1,7):

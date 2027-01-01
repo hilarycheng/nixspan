@@ -1,4 +1,9 @@
 """Run with an isolated installation, a JDK and a trusted Maven wrapper directory."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -40,7 +45,6 @@ def exercise(root, jdk, work, offline):
         p = sp.run([*shell, '-c', prefix + cmd], cwd=work, env=env, input=b'A', capture_output=True,
                    timeout=100, creationflags=sp.CREATE_NO_WINDOW)
         assert p.returncode == code, (shell, cmd, p.returncode, p.stdout[-500:], p.stderr[-800:])
-        print('PASS exit status', shell[0].stem, ascii(cmd), flush=True)
         return p.stdout, p.stderr
 
     for shell in [[root / 'bin/fish.exe', '-N', '-P'], [root / 'bin/bash.exe']]:
@@ -65,7 +69,6 @@ def exercise(root, jdk, work, offline):
             assert b'Apache Maven' in out and b'Java version:' in out, (out[-500:], err[-500:])
             if offline:
                 assert b'Apache Maven 3.9.16' in out and b'Java version: 25.0.5.1' in out, out[-500:]
-        print('PASS', shell[0].stem, 'Windows Java and Maven Wrapper', flush=True)
 
 
 if __name__ == '__main__':

@@ -68,4 +68,6 @@ def split(source, target):
 
 
 if __name__ == '__main__':
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tools/quiet_build.py'))['quiet_build']()
     split(Path(sys.argv[1]).resolve(strict=True), Path(sys.argv[2]).resolve())

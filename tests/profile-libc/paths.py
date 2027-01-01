@@ -1,4 +1,9 @@
 """Audit each Native libc lookup. Keep original paths and handles on the VM."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 from collections import Counter,defaultdict
 import csv
 import importlib.util
@@ -19,7 +24,7 @@ def decode(lab,tag):
     names=json.loads((lab/'names.json').read_text())
     base=header.size+32*len(names)
     size=base+8+256*event.size
-    data=(lab/'trace.bin').read_bytes()
+    data=(lab/'trace.bin').read_bytes() if '--decode' in sys.argv else m.trace_data
     assert len(data)%size==0 and len(data)>=size*7*(m.N+m.WARM)
     for j in range(m.N*7):
         offset=len(data)-(m.N*7-j)*size
@@ -51,20 +56,24 @@ if __name__=='__main__':
     if '--decode' not in sys.argv:
         m.run()
     headers='variant sample command order api function line outer_span status root path access disposition options us'.split()
+    durations={cmd:[0.0]*m.N for cmd in m.COMMANDS}
     totals=Counter()
     groups=defaultdict(list)
-    with (lab/'paths.csv').open('w',newline='',encoding='utf8') as f:
+    with (m.perf.PROFILE/f'paths-{tag}.csv').open('w',newline='',encoding='utf8') as f:
         out=csv.writer(f)
         out.writerow(headers)
         for row in decode(lab,tag):
             out.writerow(row)
+            durations[row[2]][row[1]-1]+=row[-1]
             if row[2]!='ls':
                 totals[row[4],row[8]]+=1
             path=row[10].replace('\\','/').replace(lab.as_posix(),'<lab>')
             key=(*row[2:6],row[7],row[8],bool(int(row[9],16)),path,*row[11:14])
             groups[key].append(row[-1])
+    for command, values in durations.items():
+        m.perf.series(f"{tag} {command} lookup us", values)
     print(tag,{k:v/m.N for k,v in totals.items()},flush=True)
-    with (lab/'lookup.csv').open('w',newline='',encoding='utf8') as f:
+    with (m.perf.PROFILE/f'lookup-{tag}.csv').open('w',newline='',encoding='utf8') as f:
         out=csv.writer(f)
         out.writerow(['command','order','api','caller','outer_span','ntstatus','relative','path',
                       'access','disposition','options','samples','median_us'])

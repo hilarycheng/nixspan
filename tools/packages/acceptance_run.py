@@ -1,5 +1,7 @@
 """Supervise one serial acceptance run on the Linux controller."""
 import json
+import os
+import tempfile
 from pathlib import Path
 import signal
 import subprocess as sp
@@ -15,6 +17,8 @@ def summary(error):
     if isinstance(error, (TimeoutError, sp.TimeoutExpired)):
         return 'TIMEOUT'
     if isinstance(error, sp.CalledProcessError):
+        if error.stderr and isinstance(error.stderr, bytes) and error.stderr.startswith(b'ERROR '):
+            return error.stderr.decode(errors='replace').splitlines()[0][:180]
         return f'{Path(error.cmd[0]).name} exit {error.returncode}'
     return ' '.join(str(error).split())[:160] or type(error).__name__
 
@@ -49,8 +53,11 @@ class Acceptance:
             else:
                 if not Path('/etc/fish/nixspan.fish').is_file():
                     raise ValueError('NOT RUN (missing Linux Fish profile)')
-                raw = sp.check_output([sys.executable, '-B', 'tests/linux_prompt.py'],
-                                      timeout=self.remaining(180), stderr=sp.DEVNULL)
+                with tempfile.TemporaryDirectory() as tmp:
+                    path = Path(tmp) / 'baseline.json'
+                    sp.run([sys.executable, '-B', 'tests/linux_prompt.py', '--output', path],
+                           check=True, timeout=self.remaining(180), stderr=sp.PIPE)
+                    raw = path.read_bytes()
             data = json.loads(raw)
             rules.require(isinstance(data, dict) and set(data) == set(OPERATIONS),
                           'NOT VALIDATED (expected three Linux operations)')
@@ -61,13 +68,46 @@ class Acceptance:
                 rules.round_stats(run['ms'])
             self.baselines = data
             self.report.parent.mkdir(exist_ok=True)
-            self.report.with_name('acceptance-linux.json').write_bytes(raw)
             self.status('DONE Linux baseline')
         except (OSError, ValueError, TypeError, KeyError, sp.SubprocessError) as error:
             if isinstance(error, TimeoutError):
                 raise
             self.errors.append('Linux baseline ' + summary(error))
             self.status('ERROR Linux baseline')
+
+    def linux_performance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self._linux_performance(Path(tmp) / 'measurements.jsonl')
+
+    def _linux_performance(self, report):
+        self.begin('Linux benchmarks')
+        budget = self.remaining(900)
+        with sp.Popen([sys.executable, '-B', 'tests/performance.py'],
+                      env=dict(os.environ, NX_LINUX_REPORT=str(report)),
+                      stdout=sp.DEVNULL, stderr=sp.PIPE) as result:
+            try:
+                _, errors = result.communicate(timeout=budget)
+            except sp.TimeoutExpired:
+                self.errors.append(f'Linux benchmarks TIMEOUT {budget}s')
+                self.status('ERROR Linux benchmarks')
+                return
+            finally:
+                if result.poll() is None:
+                    result.terminate()
+                    try:
+                        result.wait(timeout=3)
+                    except sp.TimeoutExpired:
+                        result.kill()
+        if result.returncode:
+            reasons = errors.decode(errors='replace').splitlines()
+            self.errors.extend(line[:160] for line in reasons[:7] or ['Linux benchmarks failed'])
+        if not report.exists() or not report.stat().st_size:
+            self.errors.append('Linux benchmarks NOT RUN')
+        else:
+            for line in report.read_bytes().splitlines():
+                row = json.loads(line)
+                self.details.append((row['label'], row['benchmark']))
+        self.status(('ERROR' if result.returncode else 'DONE') + ' Linux benchmarks')
 
     def event(self, line):
         if not line.startswith(b'NX-ACCEPT '):
@@ -79,11 +119,17 @@ class Acceptance:
         if not all(isinstance(v, str) for v in (state, name, reason)):
             return
         name = ' '.join(name.split())[:64]
+        if state in ('SUCCESS', 'FAILED'):
+            package = 'AWK' if name == 'gawk' else name
+            self.status(f'{package} {state}')
+            if state == 'FAILED':
+                self.errors.append(f'{package} FAILED {" ".join(reason.split())[:320]}')
+            return
         if state == 'START' and name in ('Clean install', 'Upgrade'):
             self.phase = name + ' '
         if state == 'ERROR' and reason:
             self.errors.append(f'{self.phase}{name} {" ".join(reason.split())[:140]}')
-        if name not in ('Runtime', 'Split packages and SDK', 'Clean install', 'Upgrade',
+        if name not in ('Benchmarks', 'Runtime', 'Split packages and SDK', 'Clean install', 'Upgrade',
                         'fish_sessions.check', '__main__.lightweight', 'fish stress', 'zsh stress',
                         'fish memory', 'zsh memory', '__main__.maven'):
             return
@@ -101,6 +147,7 @@ class Acceptance:
                 if payload is not None:
                     process.stdin.write(payload)
                     process.stdin.close()
+                before = len(self.errors)
                 tail = ''
                 while line := process.stdout.readline(16384):
                     if line.startswith(b'NX-ACCEPT '):
@@ -108,6 +155,8 @@ class Acceptance:
                     elif b'error' in line.lower() or b'failed' in line.lower():
                         tail = ' '.join(line.decode(errors='replace').split())[:140]
                 if process.wait():
+                    if len(self.errors) > before:
+                        raise RuntimeError('Acceptance incomplete')
                     raise RuntimeError(tail or f'MINI exit {process.returncode}')
             finally:
                 if process.poll() is None:
@@ -115,7 +164,6 @@ class Acceptance:
 
     def validate(self, raw, build):
         self.report.parent.mkdir(exist_ok=True)
-        self.report.write_bytes(raw)
         self.begin('Performance and memory validation')
         seen = set()
         memory = set()
@@ -128,7 +176,12 @@ class Acceptance:
             label = row['label']
             name = f'{self.install} {label}'
             try:
-                if 'interactive' in row:
+                if 'benchmark' in row:
+                    stats = row['benchmark']
+                    rules.require(set(stats) == {'mean','median','low','high','p90','p95','p99'},
+                                  'Incomplete benchmark statistics')
+                    self.details.append((label, stats))
+                elif 'interactive' in row:
                     mini = row['interactive']
                     key = self.install, label
                     rules.require(key in required and key not in seen and mini['operation'] == label
@@ -190,6 +243,3 @@ class Acceptance:
             path.write_text(json.dumps(self.details, indent=2) + '\n', encoding='utf-8')
             if self.args.report:
                 self.status(f'{len(self.details)} measurements in {path}')
-                for label, stats in self.details:
-                    if ' MINI ms ' in label:
-                        self.status(f"{label} p90={stats['p90']:.3f}")

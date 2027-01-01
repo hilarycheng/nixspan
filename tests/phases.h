@@ -15,8 +15,8 @@ typedef struct {
     unsigned child_handles;
 } PhaseSample;
 
-#define HANDLE_SAMPLES 21
-enum { HANDLE_WARMUP=3, MAX_TEST_HANDLES=16384 };
+#define HANDLE_SAMPLES SAMPLES
+enum { HANDLE_WARMUP=WARMUP, MAX_TEST_HANDLES=16384 };
 static const unsigned handle_counts[]={0,16,64,256,1024,4096,MAX_TEST_HANDLES};
 #define HANDLE_LEVELS (sizeof(handle_counts)/sizeof(handle_counts[0]))
 _Static_assert(HANDLE_SAMPLES<=SAMPLES,"handle sample storage");
@@ -25,8 +25,8 @@ typedef struct {
     uint64_t enable,restore;
 } InheritTimes;
 
-#define MEMORY_SAMPLES 21
-enum { MEMORY_WARMUP=3, PAGE_BYTES=4096, MIB=1048576 };
+#define MEMORY_SAMPLES SAMPLES
+enum { MEMORY_WARMUP=WARMUP, PAGE_BYTES=4096, MIB=1048576 };
 static const unsigned memory_mib[]={0,1,16,64,256,512};
 #define MEMORY_LEVELS (sizeof(memory_mib)/sizeof(memory_mib[0]))
 _Static_assert(MEMORY_SAMPLES<=SAMPLES,"sample storage");

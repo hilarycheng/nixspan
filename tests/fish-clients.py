@@ -1,4 +1,9 @@
 """Exercise Fish clients with one-shot, loopback-only peers in the Windows guest."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 from argparse import ArgumentParser
 from contextlib import contextmanager
 from importlib import import_module
@@ -120,7 +125,6 @@ def telnet_checks(tty, connect, status, direct, piped, broken):
         session = tty.command(f'telnet 127.0.0.1 {port} | head -n 1; {status}')
     if 'Connected to 127.0.0.1' not in session or broken not in session:
         raise RuntimeError(f'Expected a broken output pipe {session[-320:]!r}')
-    print('PASS Telnet negotiation, terminal input, Native cat and a closed reader', flush=True)
 
 
 def curl_checks(tty, connect, status, ok, fail):
@@ -129,7 +133,6 @@ def curl_checks(tty, connect, status, ok, fail):
             url = f'http://127.0.0.1:{port}/fixture'
             curl = f"curl -q -fsS --proto =http --noproxy '*' --max-time 15 {url}"
             tty.command(f'{curl} 2>errors | cat | grep loopback; {status}', expected)
-    print('PASS Windows curl through Native cat and grep, HTTP 200 and 404', flush=True)
 
 
 def exercise(tty, connect):
@@ -140,13 +143,11 @@ def exercise(tty, connect):
     tty.command('command -s nc; command -s telnet', r'\n/bin/nc\n/bin/telnet\n')
     tty.command("nc -l invalid 2>/dev/null; echo REFUSED=$status", r'\nREFUSED=1\n')
     tty.command("telnet -a 2>/dev/null; echo REFUSED=$status", r'\nREFUSED=1\n')
-    print('PASS client discovery and disabled server and autologin options', flush=True)
     tty.command(r"printf 'A\x00\r\n\x1aZ' >? data; string repeat -n 131072 x >>data; wc -c <data",
                 r'\n131079\n')
     with peer(connect, BINARY) as port:
         tty.command(f'cat data | nc 127.0.0.1 {port} | cmp - data; echo DATA=$pipestatus',
                     r'DATA=0 DATA=0 DATA=0')
-    print('PASS Native cat through nc and Native cmp, binary echo and half-close', flush=True)
     telnet_checks(tty, connect, 'echo TEL=$pipestatus',
                   '\nTEL=0\n', '\nTEL=0 TEL=0\n', '\nTEL=1 TEL=0\n')
     curl_checks(tty, connect, 'echo HTTP=$pipestatus',
@@ -160,7 +161,6 @@ def exercise(tty, connect):
         tty.command('echo STOP=$pipestatus', r'\nSTOP=130 STOP=130\n')
     tty.command('command rm data errors; echo CLEAN=$status PID=$fish_pid', 'CLEAN=0 PID=' + pid)
     tty.exit(37, marker=rb'NS_EXIT_37')
-    print('PASS Ctrl+C stops nc and cat, closes the connection and preserves Fish')
 
 
 if __name__ == '__main__':

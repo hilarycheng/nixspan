@@ -524,6 +524,8 @@ def assemble(prefix, trial, output):
 
 
 if __name__ == '__main__':
+    import runpy
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tools/quiet_build.py'))['quiet_build']()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('prefix', type=Path)
     parser.add_argument('--output', type=Path, default=BUILD / 'releases')

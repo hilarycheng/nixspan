@@ -1,17 +1,17 @@
 """Summarize complete paired output from llvm.cmd fish-bench on stdin."""
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / 'tests/quiet.py'))['run'](__file__)
+
 import argparse
 from collections import defaultdict
-from math import ceil, isfinite
-from statistics import median
+from math import isfinite
+import perf
 import sys
 
 PHASES = ('plain', 'clean', 'dirty')
 GROUPS = [(theme, engine) for theme in ('omf', 'light') for engine in ('nixspan', 'msys2')]
-
-
-def summary(items):
-    ordered = sorted(items)
-    return f'{median(ordered):.2f}/{ordered[ceil(0.95 * len(items)) - 1]:.2f}'
 
 
 def report(lines, rounds, repeat):
@@ -35,7 +35,6 @@ def report(lines, rounds, repeat):
             if phase not in PHASES or name not in ('fish', 'console', 'helper') or min(int(ws), int(private)) <= 0:
                 raise ValueError(f'Invalid memory sample {key}')
             samples[key].append((name, int(ws), int(private)))
-    rows = []
     for theme, engine in GROUPS:
         for phase in ('first', *PHASES):
             elapsed = []
@@ -55,17 +54,17 @@ def report(lines, rounds, repeat):
                     for item in (1, 2):
                         value = sum(p[item] for p in processes if role == 'total' or role == p[0])
                         memory[role, item].append(value / 2**20)
-            rows.append([theme, engine, phase, str(len(elapsed)), summary(elapsed),
-                         *(summary(items) for items in memory.values())])
-    print('P50/P95. Times in ms. Idle working set and private bytes in MiB.')
-    print('theme engine phase n time fishWS fishPrivate consoleWS consolePrivate totalWS totalPrivate')
-    for row in rows:
-        print(*row)
+            label = f'Fish {theme} {engine} {phase}'
+            n = rounds if phase == 'first' else rounds * repeat
+            perf.series(label + ' ms', elapsed, n)
+            for (role, item), values in memory.items():
+                kind = 'working set' if item == 1 else 'private'
+                perf.series(f'{label} {role} {kind} MiB', values, rounds)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--runs', type=int, choices=range(1, 100), metavar='N', default=5)
-    parser.add_argument('--repeat', type=int, choices=range(1, 100), metavar='N', default=3)
+    parser.add_argument('--runs', type=int, choices=range(1, 100), metavar='N', default=perf.ROUNDS)
+    parser.add_argument('--repeat', type=int, choices=range(1, 100), metavar='N', default=1)
     args = parser.parse_args()
     report(sys.stdin, args.runs, args.repeat)

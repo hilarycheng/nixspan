@@ -1,12 +1,18 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[2] / 'tests/quiet.py'))['run'](__file__)
+
 import argparse
 import ctypes
 import json
 import os
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import perf
 from statistics import median, mean
 import subprocess
-import sys
-import tempfile
 
 sys.dont_write_bytecode = True
 from measure import ROOT, fixture
@@ -42,22 +48,20 @@ def metrics(row):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('lab', type=Path)
-    p.add_argument('--rounds', type=int, choices=range(1, 6), default=3)
+    p.add_argument('--rounds', type=int, choices=range(1, 100), default=perf.ROUNDS)
     args = p.parse_args()
     if os.name != 'nt' or ctypes.windll.shell32.IsUserAnAdmin():
         raise SystemExit('Requires an ordinary Windows user')
     lab = args.lab.resolve(strict=True)
     if lab.parent != ROOT/'build' or not lab.name.startswith('precreate.'):
         raise SystemExit('Use the output of llvm.cmd precreate')
-    output = Path(tempfile.mkdtemp(prefix='results-', dir=lab))
-    print(output, flush=True)
     env = {k:v for k,v in os.environ.items() if k.upper() in
            ('SYSTEMROOT','WINDIR','SYSTEMDRIVE','USERNAME','COMSPEC')}
     env.update(GIT_CONFIG_NOSYSTEM='1', GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0',
                LC_ALL='C.UTF-8', TERM='xterm-256color')
     cwd, env = fixture(lab, env)
     results = {}
-    for r in range(args.rounds):
+    for r in range(-perf.WARMUP, args.rounds):
         order = [SIZES[(r*2+i)%len(SIZES)] for i in range(len(SIZES))]
         for i,depth in enumerate(order):
             for work in (('empty','git') if (i+r)%2==0 else ('git','empty')):
@@ -70,15 +74,14 @@ def main():
                     abs(sum(row['latency_ms'])-row['active_ms']) > 5 or
                     len(row.get('refill_ms', [])) != (110 if depth else 0)):
                     raise ValueError('Incomplete benchmark')
+                if r < 0:
+                    continue
                 key = f'{work}-{depth}'
-                (output/f'{key}-{r}.json').write_bytes(run.stdout)
                 data = metrics(row)
                 results.setdefault(key, []).append(data)
-                print(r, key, round(data['first_11_ms'], 2), round(data['active_ms'], 2),
-                      data['misses'], flush=True)
-    summary = {key:{k:median(row[k] for row in values) for k in values[0]}
-               for key,values in results.items()}
-    (output/'summary.json').write_text(json.dumps(summary,indent=2))
+    for key, values in results.items():
+        for metric in values[0]:
+            perf.series(f'precreate {key} {metric}', (row[metric] for row in values), args.rounds)
 
 
 if __name__ == '__main__':

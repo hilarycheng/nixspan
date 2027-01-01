@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../tools/quiet-build.sh" "$0" "$@"
+fi
 # Build standalone Windows clients with Clang64 or a MinGW cross compiler.
 set -euo pipefail
 root=$PWD

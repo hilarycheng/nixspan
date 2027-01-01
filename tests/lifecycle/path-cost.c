@@ -30,9 +30,9 @@ int main(void)
     };
     int rc=spellings();
     if(rc) return rc;
-    for(int i=0;i<16;i++){
+    for(int i=-10;i<99;i++){
         for(int j=0;j<3;j++){
-            int entry=(i+j)%3;
+            int entry=(i+j+12)%3;
             long long begin,end,freq;
             if(NtQueryPerformanceCounter(&begin,&freq)<0 || freq<=0) return 4;
             for(int k=0;k<32;k++){
@@ -41,7 +41,7 @@ int main(void)
                 if(entry?(result!=-1 || errno!=ENOENT):(result || !S_ISREG(st.st_mode))) return 5;
             }
             if(NtQueryPerformanceCounter(&end,NULL)<0 || end<begin) return 6;
-            if(i) printf("%d %lld\n",entry,(end-begin)*1000000000/freq/32);
+            if(i>=0) printf("%d %lld\n",entry,(end-begin)*1000000000/freq/32);
         }
     }
     return 0;

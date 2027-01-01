@@ -1,3 +1,6 @@
+if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
+    exec bash "$(dirname "$0")/../../tools/quiet-build.sh" "$0" "$@"
+fi
 set -eu
 lab=$(mktemp -d build/generic.XXXXXXXX)
 echo "LAB=$lab"
@@ -62,5 +65,9 @@ with (lab/'compare.csv').open('xb') as stream:
     subprocess.run([lab/'bin/warm-compare.exe'], cwd=repo, env=env, stdin=subprocess.DEVNULL,
                    stdout=stream, check=True, timeout=260)
 PY
+fi
+if [[ -f $lab/execution.csv || -f $lab/compare.csv ]]; then
+    python.exe -B tests/native-report.py --warm "$lab"
+    rm -f -- "$lab/execution.csv" "$lab/compare.csv"
 fi
 echo "READY=$lab"

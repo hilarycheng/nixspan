@@ -1,3 +1,8 @@
+if __name__ == '__main__' and '_nx_quiet' not in globals():
+    import runpy
+    from pathlib import Path
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / 'tests/quiet.py'))['run'](__file__)
+
 from pathlib import Path
 import json
 import os
@@ -97,7 +102,6 @@ def verify(image, shell, reference):
     run([fish, '-N', '-P', '-c', '/bin/git config demo.test changed'], True, True)
     if run([reference, 'config', 'demo.test'], check=True).stdout.strip() != 'changed':
         raise SystemExit('Git configuration did not persist')
-    (lab / 'checks.json').write_text(json.dumps(checks, indent=2))
     passed = sum(r['ok'] for r in checks)
     print(f'{passed}/{len(checks)}')
     return passed == len(checks)

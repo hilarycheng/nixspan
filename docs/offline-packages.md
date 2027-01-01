@@ -360,6 +360,11 @@ python3 -B tools/release.py check
 python3 -B tools/release.py build
 ```
 
+Successful standalone builds return 0 with empty stdout and stderr.
+Failures return a nonzero status and a short error. The runner never retries a failed build.
+Nested tools send required paths, artifacts and progress events to the controller.
+Use `./test.sh --report` for the benchmark summary after 10 warm-ups and 99 measured rounds.
+
 Keep the original signing key on MINI.
 The controller tests both a clean installation and an upgrade using the previous release.
 The suite also checks interactive Ctrl+C, package ownership, client loopback transfers and shell cleanup.

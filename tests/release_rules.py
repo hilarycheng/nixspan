@@ -8,6 +8,8 @@ import subprocess as sp
 import sys
 import tarfile
 from tempfile import TemporaryDirectory
+from time import monotonic
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -17,6 +19,8 @@ sys.path.insert(0, str(ROOT / 'tools'))
 import release
 sys.path.insert(0, str(ROOT / "tests/lifecycle"))
 import developer_repo
+import prompt_probe
+from packages.acceptance_run import Acceptance
 from packages import mini, rules, sign, upstream
 
 
@@ -372,7 +376,7 @@ class Policy(unittest.TestCase):
                 developer_repo.verify(lambda _: next(invalid))
 
     def test_concurrent_fish_sessions(self):
-        samples = [[(20000, 100)] * 12 for _ in range(21)]
+        samples = [[(20000, 100)] * 12 for _ in range(rules.ROUNDS + 1)]
         rules.session_growth(samples)
         for bad in (samples[:-1], [row[:-1] for row in samples]):
             with self.assertRaises(ValueError):
@@ -494,6 +498,43 @@ class Policy(unittest.TestCase):
 
 
 class Boundary(unittest.TestCase):
+    def test_progress_filters_raw_output(self):
+        messages, errors = [], []
+        runner = Acceptance(SimpleNamespace(timeout=600), messages.append, errors, monotonic())
+        runner.event(b'compiler log' * 1000)
+        runner.event(b'NX-ACCEPT ["START","Runtime",""]')
+        runner.event(b'NX-ACCEPT ["DONE","Runtime gawk",""]')
+        runner.event(b'NX-ACCEPT ' + json.dumps(['ERROR', 'Runtime gawk', 'x'*3000]).encode())
+        runner.event(b'NX-ACCEPT ["ERROR","Runtime",""]')
+        self.assertEqual(messages, ['Runtime', 'ERROR Runtime'])
+        self.assertEqual(len(errors), 1)
+        self.assertLess(len(errors[0]), 160)
+        runner.deadline = monotonic()
+        with self.assertRaises(TimeoutError):
+            runner.remaining(7200)
+
+    def test_missing_installations(self):
+        with TemporaryDirectory() as tmp, chdir(tmp):
+            errors = []
+            runner = Acceptance(SimpleNamespace(timeout=600), lambda _: None, errors, monotonic())
+            runner.validate(b'', 'test')
+            self.assertIn('Upgrade git status NOT RUN', errors)
+            self.assertIn('Clean install Fish host memory NOT RUN', errors)
+
+    def test_shared_interactive_rounds(self):
+        sent = []
+        def receive(check, timeout):
+            data = b'NX0:fixture>'
+            if sent and sent[-1] != 'cd ..':
+                data = 'On branch demo file-1 demo ⨯ NX0:dirty>'.encode()
+            self.assertTrue(check(data))
+        rows = prompt_probe.measure(Path('fixture'), {}, sent.append, receive, rules)
+        self.assertEqual(sent[:-1], list(prompt_probe.OPERATIONS) * 109)
+        for row in rows.values():
+            self.assertEqual(len(row['ms']), 99)
+            self.assertEqual(row['exit'], [0]*99)
+            self.assertEqual(row['correct'], [True]*99)
+
     def test_statistics(self):
         self.assertEqual(rules.describe(range(1, 100)),
                          dict(mean=50, median=50, low=1, high=99, p90=90, p95=95, p99=99))

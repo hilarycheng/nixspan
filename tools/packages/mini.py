@@ -80,9 +80,15 @@ def main(commit, job, source_hash):
                     source_sha256=source_hash, patches=patches, fish_inputs_sha256=inputs_hash)
     (build / 'identity.json').write_text(json.dumps(identity), encoding='ascii')
     env = {k: v for k, v in os.environ.items() if not k.startswith(('NX_', 'NIXSPAN_', 'PYTHONOPTIMIZE'))}
-    env.update(NIXSPAN_RELEASE_TAG=version, NIXSPAN_BUILD_ID=job, NIXSPAN_SIGNING=str(signing))
-    subprocess.run(['cmd.exe', '/d', '/c', 'llvm.cmd', 'packages'], env=env, check=True, timeout=18000)
+    env.update(NIXSPAN_ACCEPTANCE='1', NIXSPAN_RELEASE_TAG=version, NIXSPAN_BUILD_ID=job, NIXSPAN_SIGNING=str(signing))
+    subprocess.run(['cmd.exe', '/d', '/c', 'llvm.cmd', 'packages'], env=env, check=True)
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    sys.path.insert(0, str(Path('tests/lifecycle').resolve()))
+    from acceptance import watchdog
+    timer = watchdog(int(sys.argv[4]), 'Windows build and runtime')
+    try:
+        main(*sys.argv[1:4])
+    finally:
+        timer.cancel()

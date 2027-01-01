@@ -1,14 +1,35 @@
 # Performance acceptance criteria
 
-This document defines the current acceptance scope for interactive latency,
-heavy Git operations, stress checks and the installed `nxpool` upgrade test.
-Run `./test.sh` from the checkout for the local unit and boundary suite.
-Success is silent (exit 0). Failures produce a short summary (exit 1).
-Use `--progress` for stage updates or `--report` for measurement summaries.
-The runner allows 10 seconds per unit test, 30 seconds per other test and
-10 minutes total. It continues after individual failures without retries.
-Obtain approval before any detailed rerun. MINI installation, heavy Git and
-multi-session stress tests run separately in the Windows release workflow.
+## Run acceptance
+
+Run `./test.sh` on the Linux release controller from a clean, committed checkout.
+This runs local tests, upstream and release checks, Linux timing and a fresh MINI build.
+It uses the configured signing key on MINI and previous release for the Windows installation tests.
+It does not publish the candidate or change `dist/latest`.
+Only `python3 -B tools/release.py build` promotes a verified release.
+
+| Option | Scope |
+| --- | --- |
+| Default | Full acceptance. Success produces no output and returns 0. |
+| `--progress` | Show major stages, DONE, ERROR and FINISH. |
+| `--report` | Show stages and final interactive P90 results. Save all statistics locally. |
+| `--timeout SECONDS` | Set the overall deadline, including local tests, compilation and cleanup. |
+| `--local` | Run the controller suite only. This cannot certify a MINI installation. |
+| `--baseline FILE` | Use reviewed Linux measurements instead of running the Linux probe. |
+
+Local tests allow 10 seconds per unit case and 30 seconds per other case, up to ten minutes total.
+The full run defaults to six hours including compilation. The Windows build allows up to five hours.
+The final installation and stress suite allows up to two hours, subject to the remaining overall budget.
+The controller reserves time for remote cleanup. Individual runtime scripts normally allow ten minutes.
+Maven allows thirty minutes. These deadlines protect the runner from hangs.
+
+Independent cases continue after failures. A failed prerequisite blocks dependent work.
+Errors return 1 with up to eight short messages. The runner never retries a failed test.
+Get approval before any detailed rerun.
+
+The Windows workflow checks relocated runtime packages, split packages, SDK sessions and installed images.
+Both clean and upgraded installations exercise client tools, shell isolation, Git stress, Maven and memory checks.
+A failed runtime check prevents promotion even if the later installation tests pass.
 
 ## Lightweight interactive latency
 
@@ -67,7 +88,35 @@ the new package manifest. Start or restart the pool after upgrade before
 checking its running process identity. A build-tree hash alone does not verify
 the installed upgrade.
 
-## Measurement inputs
+## Live measurements and reports
+
+The [Linux probe](../tests/linux_prompt.py) uses the installed `/etc/fish/nixspan.fish` profile and OMF files.
+Run it on a matching Linux installation to prepare a baseline for another controller.
+
+```sh
+mkdir -p build
+python3 -B tests/linux_prompt.py > build/linux.json
+./test.sh --baseline build/linux.json --progress
+```
+
+Keep the baseline outside the checkout or in ignored `build/` storage.
+The release build also accepts a file through `NIXSPAN_LINUX_BASELINE`.
+The baseline maps each operation to its Linux record.
+The controller compares each operation against both Windows installations.
+It checks Git and Fish versions, profile and prompt hashes, PATH and fixture identity.
+Missing or incomparable baselines block acceptance. Independent MINI checks still run.
+
+Both probes create a three-file repository on branch `demo` and modify `file-1`.
+They run `cd dirty`, `git status` and `cd ..` with the real prompt.
+Each operation must return zero and restore the expected prompt.
+The status output must include the branch and modified file.
+
+The controller saves Linux samples in `build/acceptance-linux.json`.
+It saves Windows samples and stage durations in `build/acceptance.jsonl`.
+It writes statistics and heavy Git timings to `build/acceptance-summary.json`.
+These files stay outside the release archives.
+
+## Offline measurement inputs
 
 Local tests exercise the acceptance rules with fixtures. They do not certify
 a live MINI installation. Use `./test.sh --report --compare pair.json` to
@@ -82,9 +131,9 @@ The JSON object contains `linux` and `mini` records. Each record includes
 Only lightweight `cd dirty`, `cd ..` and `git status` qualify. Other operations
 and slower Linux baselines receive INFO. Supply reviewed environment metadata.
 The controller checks the records for consistency but cannot verify their origin.
-The Windows large-checkout prompt probe runs separately from Git maintenance.
-It reports NOT VALIDATED without a comparable baseline.
+The large-checkout prompt probe runs separately from Git maintenance. Its timings are informational.
 
+The `--compare` and `--memory` options select local analysis only.
 Use `--memory private.json` with 99 post-warm-up private memory readings in MiB.
 Five successive windows with strictly increasing medians flag a suspected leak.
 There is no absolute memory cap. A plateau or isolated spike alone does not fail.

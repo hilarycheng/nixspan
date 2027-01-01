@@ -100,7 +100,11 @@ def start_mini():
 
 
 def remote(command, **kwargs):
-    sp.run([*MINI, command], check=True, timeout=6 * 3600, **kwargs)
+    monitor = kwargs.pop('monitor', None)
+    if monitor:
+        monitor.stream([*MINI, command], kwargs.get('input'))
+    else:
+        sp.run([*MINI, command], check=True, timeout=kwargs.pop('timeout', 6 * 3600), **kwargs)
 
 
 def mini_fish(source, archive, approved, source_hash):
@@ -120,7 +124,7 @@ def mini_fish(source, archive, approved, source_hash):
     return rules.fish_archive(archive)
 
 
-def build():
+def build(*, publish=True, monitor=None):
     import fcntl
     DIST.mkdir(exist_ok=True)
     with ExitStack() as stack:
@@ -128,6 +132,10 @@ def build():
         stack.callback(os.close, lock)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         version, old, commit, patches = preflight()
+        if monitor:
+            monitor.status('DONE Preflight')
+            monitor.baseline()
+            monitor.begin('MINI startup')
         start_mini()
         job = secrets.token_hex(8)
         ident = dict(version=version, commit=commit, build=job, builder='MINI', patches=patches)
@@ -149,30 +157,51 @@ def build():
                       'set "PYTHONDONTWRITEBYTECODE=1" && ')
                 approved = json.dumps(sorted(upstream.approvals())).encode('ascii')
                 cross = work / 'fish.tar.gz'
+                if monitor:
+                    monitor.begin('Linux Fish build')
                 ident['fish_inputs_sha256'] = mini_fish(archive, cross, approved, ident['source_sha256'])
                 with cross.open('rb') as stream:
                     remote(f'cd /d {dest} && mkdir fish-input && tar.exe -xzf - -C fish-input', stdin=stream)
-                remote(cd + f"python.exe -B tools/packages/mini.py {commit} {job} {ident['source_sha256']}",
-                       input=approved)
+                require(monitor is not None, 'Missing acceptance supervisor')
+                monitor.begin('Windows build and runtime')
+                seconds = monitor.remaining(18000)
+                remote(cd + f"python.exe -B tools/packages/mini.py {commit} {job} {ident['source_sha256']} {seconds}",
+                       input=approved, monitor=monitor)
                 # Previous binaries are unavailable during compilation or packaging.
                 remote(cd + 'mkdir previous')
                 for name in sorted(rules.FILES):
                     with (old / name).open('rb') as data:
                         remote(cd + f'python.exe -c "import sys,pathlib; pathlib.Path(\'previous/{name}\').write_bytes(sys.stdin.buffer.read())"', stdin=data)
-                remote(cd + 'python.exe -B tests/lifecycle/release_gate.py')
+                monitor.begin('MINI acceptance')
+                seconds = monitor.remaining(7200)
+                try:
+                    remote(cd + 'set "NIXSPAN_ACCEPTANCE=1" && '
+                           f'python.exe -B tests/lifecycle/release_gate.py {seconds}', monitor=monitor)
+                finally:
+                    with (work / 'measurements').open('wb') as data:
+                        remote(cd + 'if exist build\\acceptance.jsonl type build\\acceptance.jsonl',
+                               stdout=data, timeout=10)
+                    raw = (work / 'measurements').read_bytes()
+                    if raw:
+                        monitor.validate(raw, job)
+                require(raw, 'MINI measurements NOT RUN')
                 for name in sorted(rules.FILES):
                     with (output / name).open('xb') as data:
                         remote(cd + f'python.exe -c "import sys,pathlib; sys.stdout.buffer.write(pathlib.Path(\'verified/{name}\').read_bytes())"', stdout=data)
             finally:
-                remote(f'rmdir /s /q {dest} && if exist {dest} exit /b 1')
+                remote(f'rmdir /s /q {dest} && if exist {dest} exit /b 1', timeout=20)
             rules.inspect_pair(output, ident, json.loads((old / 'manifest.json').read_bytes()))
             require(preflight() == (version, old, commit, patches), 'Inputs changed during release')
+            require(not monitor.errors, 'Acceptance incomplete')
+            if not publish:
+                monitor.status('DONE MINI acceptance')
+                return
             # Both moves are on the distribution filesystem. Keep old releases immutable.
             output.rename(DIST / version)
             pointer = work / 'latest'
             pointer.symlink_to(version, target_is_directory=True)
             pointer.replace(DIST / 'latest')
-            print('RELEASE READY', version, commit, DIST / version)
+            monitor.status(f'RELEASE READY {version} {commit}')
 
 
 def main():
@@ -187,7 +216,7 @@ def main():
     record.add_argument('expected', help='Exact path-bound patch ID from the upstream check')
     record.add_argument('--discussion', required=True)
     record.add_argument('--verbal-approval', required=True)
-    commands.add_parser('test', help='Run the release policy tests')
+    commands.add_parser('test', help='Run full acceptance without publishing')
     commands.add_parser('check', help='Check local release inputs without contacting MINI')
     commands.add_parser('build', help='Build and verify on MINI, then update dist/latest')
     args = parser.parse_args()
@@ -210,16 +239,22 @@ def main():
         require(existing.stdout.strip() in (b'', b'.githooks'), 'A different hooks path is active')
         sp.run(['git', 'config', '--local', 'core.hooksPath', '.githooks'], check=True)
     else:
-        if sp.call([sys.executable, '-B', 'tests/run.py']):
+        sys.path.insert(0, str(ROOT / 'tests'))
+        from run import main as run_tests
+        options = ['--local'] if args.command == 'check' else []
+        if run_tests(options, publish=args.command == 'build'):
             raise SystemExit(1)
         if args.command == 'check':
-            print(preflight())
-        elif args.command == 'build':
-            build()
+            try:
+                preflight()
+            except Exception as error:
+                from packages.acceptance_run import summary
+                raise SystemExit('ERROR Preflight ' + summary(error)) from None
 
 
 if __name__ == '__main__':
     try:
         main()
     except (OSError, ValueError, sp.SubprocessError) as error:
-        sys.exit(f'BLOCKED: {error}')
+        from packages.acceptance_run import summary
+        sys.exit('BLOCKED ' + summary(error))

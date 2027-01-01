@@ -99,10 +99,30 @@ package_windows()(
     sha256sum -c "$host/pool.sha256"
     python.exe -B tools/packages/rules.py capture
     python.exe -B tools/packages/release.py "$prefix" --output "$release"
-    python.exe -B tests/lifecycle/release.py "$release"
+    local failed=0
+    echo 'NX-ACCEPT ["START","Runtime",""]'
+    python.exe -B tests/lifecycle/release.py "$release" || failed=1
+    if ((failed)); then
+        echo 'NX-ACCEPT ["ERROR","Runtime","installation checks failed"]'
+    else
+        echo 'NX-ACCEPT ["DONE","Runtime",""]'
+    fi
     python.exe -B tools/packages/split.py "$release" "$split"
-    python.exe -B tests/lifecycle/split_packages.py "$split"
-    python.exe -B tests/lifecycle/sdk_session.py "$split"
+    echo 'NX-ACCEPT ["START","Split packages and SDK",""]'
+    python.exe -B tests/lifecycle/acceptance.py tests/lifecycle/split_packages.py "$split" || {
+        echo 'NX-ACCEPT ["ERROR","Split packages","validation failed"]'
+        failed=1
+    }
+    python.exe -B tests/lifecycle/acceptance.py tests/lifecycle/sdk_session.py "$split" || {
+        echo 'NX-ACCEPT ["ERROR","SDK","session checks failed"]'
+        failed=1
+    }
+    if ((failed)); then
+        [[ ${NIXSPAN_ACCEPTANCE:-} == 1 ]] || exit 1
+        touch build/runtime-failed
+    else
+        echo 'NX-ACCEPT ["DONE","Split packages and SDK",""]'
+    fi
     echo "Candidate only. Waiting for mandatory installation and stress checks."
 )
 

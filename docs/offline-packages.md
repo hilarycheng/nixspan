@@ -351,6 +351,8 @@ The controller forwards the checked library, entry object, ABI probes and checks
 Run the [release controller](../tools/release.py) from a clean Linux checkout.
 Both builders verify source paths and bytes against the same Git archive.
 The controller compares the build identity and image hashes before updating the local release directory.
+Use [full acceptance](performance-acceptance.md) for the Linux baseline requirements.
+Run `./test.sh --progress` for a non-publishing candidate. The build command runs acceptance before publication.
 
 ```sh
 python3 -B tools/release.py install

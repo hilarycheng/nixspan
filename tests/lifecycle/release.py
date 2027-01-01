@@ -11,6 +11,8 @@ import tempfile
 from threading import Thread
 import zipfile
 
+from acceptance import attempt, child
+
 
 def checksum(file):
     with file.open('rb') as stream:
@@ -100,16 +102,18 @@ def clients(root):
 
 
 def verify(root):
+    errors = []
+
     def run(name, *args):
         path = Path(__file__).with_name(name + '.py')
-        subprocess.run([sys.executable, '-B', path, root, *args], check=True, timeout=600)
+        attempt(errors, 'Runtime ' + ' '.join((name, *args)), child, path, root, *args)
     run('offline')
-    clients(root)
+    attempt(errors, 'Runtime Git clients', clients, root)
     run('git_https')
     run('git_gc')
     run('fish_input')
     peer = Path(__file__).resolve().parents[2] / 'ports/openssh/10.6p2/verify.py'
-    subprocess.run([sys.executable, '-B', peer, root], check=True, timeout=600)
+    attempt(errors, 'Runtime OpenSSH', child, peer, root)
     run('leases')
     run('coreutils')
     run('neovim')
@@ -134,6 +138,8 @@ def verify(root):
               for item in root.rglob('*')
               if item.suffix.lower() in ('.exe', '.dll')}
     assert actual == set(report['executables']), actual ^ set(report['executables'])
+    if errors:
+        raise ExceptionGroup('Runtime checks failed', errors)
     print('PASS', len(actual), 'installed Windows images', flush=True)
 
 

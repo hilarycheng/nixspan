@@ -1,0 +1,195 @@
+"""Supervise one serial acceptance run on the Linux controller."""
+import json
+from pathlib import Path
+import signal
+import subprocess as sp
+import sys
+import time
+
+from . import rules
+
+OPERATIONS = ('cd dirty', 'git status', 'cd ..')
+
+
+def summary(error):
+    if isinstance(error, (TimeoutError, sp.TimeoutExpired)):
+        return 'TIMEOUT'
+    if isinstance(error, sp.CalledProcessError):
+        return f'{Path(error.cmd[0]).name} exit {error.returncode}'
+    return ' '.join(str(error).split())[:160] or type(error).__name__
+
+
+class Acceptance:
+    def __init__(self, args, status, errors, start):
+        self.args, self.status, self.errors = args, status, errors
+        self.deadline = start + args.timeout
+        self.stage = 'Preflight'
+        self.details = []
+        self.baselines = {}
+        self.install = ''
+        self.phase = ''
+        self.report = Path('build/acceptance.jsonl')
+
+    def remaining(self, limit):
+        # Leave enough time to remove the isolated remote workspace.
+        seconds = min(limit, int(self.deadline - time.monotonic()) - 35)
+        if seconds < 1:
+            raise TimeoutError()
+        return seconds
+
+    def begin(self, name):
+        self.stage = name
+        self.status(name)
+
+    def baseline(self):
+        self.begin('Linux baseline')
+        try:
+            if self.args.baseline:
+                raw = self.args.baseline.read_bytes()
+            else:
+                if not Path('/etc/fish/nixspan.fish').is_file():
+                    raise ValueError('NOT RUN (missing Linux Fish profile)')
+                raw = sp.check_output([sys.executable, '-B', 'tests/linux_prompt.py'],
+                                      timeout=self.remaining(180), stderr=sp.DEVNULL)
+            data = json.loads(raw)
+            rules.require(isinstance(data, dict) and set(data) == set(OPERATIONS),
+                          'NOT VALIDATED (expected three Linux operations)')
+            for key, run in data.items():
+                rules.require(isinstance(run, dict) and run.get('operation') == key and
+                              run.get('os') == 'Linux' and run.get('lightweight') is True
+                              and run.get('validated') is True, f'{key} NOT VALIDATED')
+                rules.round_stats(run['ms'])
+            self.baselines = data
+            self.report.parent.mkdir(exist_ok=True)
+            self.report.with_name('acceptance-linux.json').write_bytes(raw)
+            self.status('DONE Linux baseline')
+        except (OSError, ValueError, TypeError, KeyError, sp.SubprocessError) as error:
+            if isinstance(error, TimeoutError):
+                raise
+            self.errors.append('Linux baseline ' + summary(error))
+            self.status('ERROR Linux baseline')
+
+    def event(self, line):
+        if not line.startswith(b'NX-ACCEPT '):
+            return
+        try:
+            state, name, reason = json.loads(line[10:])
+        except (ValueError, TypeError):
+            return
+        if not all(isinstance(v, str) for v in (state, name, reason)):
+            return
+        name = ' '.join(name.split())[:64]
+        if state == 'START' and name in ('Clean install', 'Upgrade'):
+            self.phase = name + ' '
+        if state == 'ERROR' and reason:
+            self.errors.append(f'{self.phase}{name} {" ".join(reason.split())[:140]}')
+        if name not in ('Runtime', 'Split packages and SDK', 'Clean install', 'Upgrade',
+                        'fish_sessions.check', '__main__.lightweight', 'fish stress', 'zsh stress',
+                        'fish memory', 'zsh memory', '__main__.maven'):
+            return
+        name = name.replace('__main__.', '').replace('fish_sessions.check', 'Ten Fish sessions')
+        if state == 'START':
+            self.begin(name)
+        elif state in ('DONE', 'ERROR'):
+            self.status(f'{state} {name}')
+
+    def stream(self, command, payload=None):
+        # Consume the build stream without retaining normal compiler or test output.
+        with sp.Popen(command, stdin=sp.PIPE if payload is not None else sp.DEVNULL,
+                      stdout=sp.PIPE, stderr=sp.STDOUT) as process:
+            try:
+                if payload is not None:
+                    process.stdin.write(payload)
+                    process.stdin.close()
+                tail = ''
+                while line := process.stdout.readline(16384):
+                    if line.startswith(b'NX-ACCEPT '):
+                        self.event(line)
+                    elif b'error' in line.lower() or b'failed' in line.lower():
+                        tail = ' '.join(line.decode(errors='replace').split())[:140]
+                if process.wait():
+                    raise RuntimeError(tail or f'MINI exit {process.returncode}')
+            finally:
+                if process.poll() is None:
+                    process.kill()
+
+    def validate(self, raw, build):
+        self.report.parent.mkdir(exist_ok=True)
+        self.report.write_bytes(raw)
+        self.begin('Performance and memory validation')
+        seen = set()
+        memory = set()
+        required = {(mode, op) for mode in ('Clean install', 'Upgrade') for op in OPERATIONS}
+        for line in raw.splitlines():
+            row = json.loads(line)
+            if 'installation' in row:
+                self.install = row['installation']
+                continue
+            label = row['label']
+            name = f'{self.install} {label}'
+            try:
+                if 'interactive' in row:
+                    mini = row['interactive']
+                    key = self.install, label
+                    rules.require(key in required and key not in seen and mini['operation'] == label
+                                  and mini['build'].endswith('/' + build) and mini['lightweight'] is True,
+                                  'Unexpected or duplicate MINI measurement')
+                    seen.add(key)
+                    linux = self.baselines.get(label)
+                    if linux:
+                        self.details.append((name + ' Linux ms', rules.round_stats(linux['ms'])))
+                    stats = rules.round_stats(mini['ms'])
+                    try:
+                        result = rules.compare_interactive(linux, mini)
+                    except ValueError:
+                        self.details.append((name + ' MINI ms FAIL', stats))
+                        raise
+                    if result.startswith('NOT') and self.baselines:
+                        self.errors.append(f'{name} {result}')
+                    self.details.append((name + ' MINI ms ' + result, stats))
+                elif 'mib' in row:
+                    values = row['mib']
+                    memory.add((self.install, label))
+                    self.details.append((name + ' MiB', rules.round_stats(values)))
+                    rules.growth(values, name)
+                elif 'ms' in row:
+                    self.details.append((name + ' ms INFO', rules.round_stats(row['ms'])))
+                elif 'seconds' in row and 'git ' in label:
+                    self.details.append((name + ' seconds INFO', row['seconds']))
+            except (ValueError, TypeError, KeyError) as error:
+                self.errors.append(f'{name} {summary(error)}')
+        for mode, op in sorted(required - seen):
+            self.errors.append(f'{mode} {op} NOT RUN')
+        for mode in ('Clean install', 'Upgrade'):
+            for label in ['pool', 'host'] + [f'{kind} {i}' for kind in ('session', 'interpreter') for i in range(10)]:
+                if (mode, f'Fish {label}') not in memory:
+                    self.errors.append(f'{mode} Fish {label} memory NOT RUN')
+            for shell in rules.SHELLS:
+                for name in ('switch shell', 'switch pool', 'switch host',
+                             'cd ..; and cd dirty', 'git status >/dev/null'):
+                    if (mode, f'{shell} {name}') not in memory:
+                        self.errors.append(f'{mode} {shell} {name} memory NOT RUN')
+
+    def execute(self, release, publish):
+        def expired(*_):
+            raise TimeoutError('Acceptance deadline')
+        original = signal.signal(signal.SIGALRM, expired)
+        signal.setitimer(signal.ITIMER_REAL, max(.01, self.deadline - time.monotonic() - 30))
+        try:
+            self.begin('Preflight')
+            release.build(publish=publish, monitor=self)
+        except Exception as error:
+            self.status('ERROR ' + self.stage)
+            if not self.errors or str(error) != 'Acceptance incomplete':
+                self.errors.append(f'{self.stage} {summary(error)}')
+        finally:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, original)
+        if self.details:
+            path = self.report.with_name('acceptance-summary.json')
+            path.write_text(json.dumps(self.details, indent=2) + '\n', encoding='utf-8')
+            if self.args.report:
+                self.status(f'{len(self.details)} measurements in {path}')
+                for label, stats in self.details:
+                    if ' MINI ms ' in label:
+                        self.status(f"{label} p90={stats['p90']:.3f}")

@@ -1,7 +1,9 @@
 """Final Windows checks against the exact ZIP pair, including the previous installation."""
 from concurrent.futures import ThreadPoolExecutor
+import ctypes
 import json
 import os
+import platform
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -12,6 +14,7 @@ from zipfile import ZipFile
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / 'tools/packages')]
+from acceptance import attempt, child, emit, record, short, watchdog
 from fish_input import cursor, search_path, setup, typing
 from git_gc import fixture, git
 from interrupt import Terminal, env_for, in_use
@@ -20,7 +23,8 @@ from offline import run, wait_for_pool
 import developer_repo
 import fish_sessions
 import native_fish
-from process_memory import pool_counters, shell_counters, shell_processes
+import prompt_probe
+from process_memory import find_process, pool_counters, shell_counters, shell_processes
 import rules
 import sdk_session
 from rules import require
@@ -113,11 +117,13 @@ def measure_prompt(root, work, repo, paths, shell, *, switching=False):
         if not switching:
             for index, series in enumerate(zip(*keys, strict=True)):
                 data[f'key {index+1}'] = series
-        # This large dirty checkout has no validated Linux counterpart.
-        print(shell, paths, 'NOT VALIDATED', {k: rules.round_stats(v) for k, v in data.items()})
+        for name, series in data.items():
+            rules.round_stats(series)
+            mode = 'switch' if switching else 'typing'
+            record(f'{shell} {mode} PATH={paths} {name}', ms=series)
         if switching:
             for name, values in zip(('shell', 'pool', 'host'), list(zip(*snapshots[1:]))[::2]):
-                print(name, 'MiB', rules.describe(v / 1024 for v in values))
+                record(f'{shell} switch {name}', mib=[v / 1024 for v in values])
         term.send('exit 0')
     wait_for_pool(root)
     if switching:
@@ -162,7 +168,7 @@ def memory(root, repo, shell):
                 if index >= 0:
                     snapshots.append(settled(term))
             private = [s['private_kib'] for s in snapshots]
-            print(command, 'MiB', rules.describe(v / 1024 for v in private))
+            record(f'{shell} {command}', mib=[v / 1024 for v in private])
             rules.growth(private)
             require(all(not s['errors'] for s in snapshots), 'Pool errors')
             rules.growth([s['handles'] for s in snapshots], 'handles')
@@ -236,14 +242,69 @@ def large_index(root, work, shell):
     print('PASS', shell, '360001 index entries, status, gc and fsck', flush=True)
 
 
+def installed_pool(root, report):
+    term = Terminal(root, root / 'home', 'fish')
+    with term.stack:
+        settled(term)
+        # find_process matches the full path returned by QueryFullProcessImageNameW.
+        find_process(term, 'nxpool')
+        require(rules.digest(root / 'bin/nxpool.exe') == report['image_sha256']['bin/nxpool.exe'],
+                'Running pool differs from installed release')
+        term.send('exit 0')
+
+
+def interactive_environment(root):
+    kernel = ctypes.windll.kernel32
+    affinity, system = ctypes.c_size_t(), ctypes.c_size_t()
+    require(kernel.GetProcessAffinityMask(ctypes.c_void_p(-1), ctypes.byref(affinity),
+                                          ctypes.byref(system)), 'Missing CPU affinity')
+    memory = (ctypes.c_uint64 * 8)()
+    memory[0] = ctypes.sizeof(memory)
+    require(kernel.GlobalMemoryStatusEx(ctypes.byref(memory)), 'Missing memory information')
+    return dict(os='MINI', build=platform.platform() + '/' + os.environ['NIXSPAN_BUILD_ID'],
+                cpu=platform.processor() or platform.machine(), memory=memory[1], affinity=hex(affinity.value),
+                load={'memory_percent': memory[0] >> 32, 'available_bytes': memory[2]}, jobs=1,
+                git=run(root, 'git --version').decode().strip(),
+                shell=run(root, 'fish --version').decode().strip(), path='/bin',
+                fixture='demo-3-dirty-v1', prompt=prompt_probe.prompt_id(root), lightweight=True,
+                warmup=rules.WARMUP, validated=True)
+
+
+def lightweight(root):
+    environment = interactive_environment(root)
+    with TemporaryDirectory(dir=root / 'tmp', prefix='latency-') as tmp:
+        work = Path(tmp)
+        repo = work / 'dirty'
+        fixture(root, repo, 3)
+        (repo / 'file-1').write_bytes(b'changed\n')
+        prompt_probe.prepare(work)
+        init = setup(work) + '; ' + prompt_probe.PROMPT
+        cmd = [root / 'bin/fish.exe', '-N', '-P', '-i', '-C', init]
+        term = Terminal(root, work, 'fish', command=cmd, ready=rb'')
+
+        def receive(painted, timeout):
+            cursor(term, lambda data, y, x: x > 1 and painted(data), timeout)
+
+        with term.stack:
+            rows = prompt_probe.measure(work, environment, term.send, receive, rules)
+        for op, row in rows.items():
+            record(op, interactive=row)
+
+
 def stress(root, shell):
     with TemporaryDirectory(dir=root / 'tmp', prefix='stress-') as tmp:
         work = Path(tmp)
+        failures = []
         if shell == 'fish':
-            check_prompt(root, work)
+            attempt(failures, 'OMF', check_prompt, root, work)
         repo = work / 'dirty'
+
         def command(text):
-            return git(root, repo, text, shell)
+            start = time.monotonic()
+            result = git(root, repo, text, shell)
+            if text in ('gc', 'repack -ad', 'fsck --full'):
+                record(shell + ' git ' + text, seconds=round(time.monotonic() - start, 3))
+            return result
 
         # Creating tens of thousands of loose objects is setup, outside all timing samples.
         developer_repo.populate(repo, lambda text: git(root, repo, text, shell, timeout=900))
@@ -259,32 +320,21 @@ def stress(root, shell):
             require(all(data == dirty for data in jobs.map(command, ['status --porcelain --untracked-files=all'] * 3)),
                     'Concurrent status mismatch')
         wait_for_pool(root)
-        failures = []
         with TemporaryDirectory(dir=root / 'tmp', prefix='switch-') as home:
-            try:
-                interactive(root, Path(home), repo, 100, shell, switching=True)
-            except Exception as error:
-                error.add_note('99 interactive Git folder round trips')
-                failures.append(error)
+            attempt(failures, shell + ' folder stress', interactive, root, Path(home), repo, 100,
+                    shell, switching=True)
         for paths in rules.PATH_COUNTS:
             with TemporaryDirectory(dir=root / 'tmp', prefix='path-') as home:
-                try:
-                    interactive(root, Path(home), repo, paths, shell)
-                except Exception as error:
-                    error.add_note(f'PATH length {paths}')
-                    failures.append(error)
+                attempt(failures, f'{shell} PATH {paths}', interactive, root, Path(home), repo, paths, shell)
         for _ in range(2):
             command('gc')
-        try:
-            memory(root, repo, shell)
-        except Exception as error:
-            failures.append(error)
+        attempt(failures, shell + ' memory', memory, root, repo, shell)
         require(command('rev-parse HEAD') == head and command('status --porcelain --untracked-files=all') == dirty, 'Git data changed')
         command('fsck --full')
         require(not list((repo / '.git').rglob('*.lock')), 'Git locks remain')
 
         require(developer_repo.verify(command) == branches, 'Branch tips changed')
-        large_index(root, work, shell)
+        attempt(failures, shell + ' large index', large_index, root, work, shell)
         if failures:
             raise ExceptionGroup('Performance checks failed', failures)
     wait_for_pool(root)
@@ -306,7 +356,8 @@ def extract(folder, root):
 
 def check(candidate, report):
     failures = []
-    for upgrade in (False, True):
+
+    def installation(upgrade):
         with TemporaryDirectory(dir='build', prefix='pooltest-release-') as tmp:
             root = Path(tmp).resolve()
             try:
@@ -332,28 +383,34 @@ def check(candidate, report):
                     run(root, 'pacman -S --noconfirm awk', b'installing gawk')
                     run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
                     installed(root, report)
+                attempt(failures, 'Installed pool', installed_pool, root, report)
+                wait_for_pool(root)
                 for test in (awk_commands, network_clients, stty_commands, native_fish.check,
-                             fish_sessions.check, shell_tests, maven):
-                    try:
-                        test(root)
-                    except Exception as error:
-                        error.add_note(f'{test.__name__}, upgrade={upgrade}')
-                        failures.append(error)
+                             fish_sessions.check, lightweight, shell_tests, maven):
+                    attempt(failures, test.__module__ + '.' + test.__name__, test, root)
                     wait_for_pool(root)
             finally:
                 if (root / 'bin/nxpool.exe').exists():
                     wait_for_pool(root)
 
+    for upgrade in (False, True):
+        name = 'Upgrade' if upgrade else 'Clean install'
+        record(name, installation=name)
+        attempt(failures, name, installation, upgrade)
     if failures:
         raise ExceptionGroup('Release blocked', failures)
 
 
 def shell_tests(root):
-    def check_shell(shell):
+    def sdk(shell):
         with sdk_session.probe(root):
             sdk_session.test(root, (shell,))
-        stress(root, shell)
-    rules.both_shells(check_shell)
+    errors = []
+    for shell in rules.SHELLS:
+        attempt(errors, shell + ' SDK', sdk, shell)
+        attempt(errors, shell + ' stress', stress, root, shell)
+    if errors:
+        raise ExceptionGroup('Shell checks', errors)
 
 
 def awk_commands(root):
@@ -362,23 +419,23 @@ def awk_commands(root):
     for cmd in ('awk', 'gawk'):
         for ext in ('.exe', '.nx.dll'):
             run(root, 'pacman -Qo /bin/' + cmd + ext, b'owned by gawk ')
-    sp.run([sys.executable, '-B', HERE / 'gawk.py', root], check=True, timeout=600)
+    child(HERE / 'gawk.py', root, timeout=600)
 
 
 def network_clients(root):
-    sp.run([sys.executable, '-B', HERE / 'clients.py', root], check=True, timeout=300)
-    sp.run([sys.executable, '-B', HERE.parent / 'fish-client-lookup.py',
-            root / 'bin/fish.exe', root / 'ports'], check=True, timeout=300)
+    child(HERE / 'clients.py', root, timeout=300)
+    child(HERE.parent / 'fish-client-lookup.py',
+          root / 'bin/fish.exe', root / 'ports', timeout=300)
 
 
 def stty_commands(root):
     for ext in ('.exe', '.nx.dll'):
         run(root, 'pacman -Qo /bin/stty' + ext, b'owned by coreutils ')
-    sp.run([sys.executable, '-B', HERE / 'stty.py', root], check=True, timeout=180)
+    child(HERE / 'stty.py', root, timeout=180)
 
 
 def maven(root):
-    sp.run([sys.executable, '-B', HERE / 'maven_build.py', root], check=True, timeout=1800)
+    child(HERE / 'maven_build.py', root, timeout=1800)
 
 
 def main():
@@ -396,8 +453,16 @@ def main():
     check(folder, report)
     require(info == rules.identity(), 'Build identity changed during acceptance')
     rules.verify_runtime(rules.inspect_pair(folder, info, previous)['image_sha256'])
+    require(not Path('build/runtime-failed').exists(), 'Runtime checks failed')
     folder.rename('verified')
 
 
 if __name__ == '__main__':
-    main()
+    timer = watchdog(int(sys.argv[1]) if len(sys.argv) > 1 else 7200, 'MINI acceptance')
+    try:
+        main()
+    except Exception as error:
+        emit('ERROR', 'MINI acceptance', short(error))
+        raise SystemExit(1)
+    finally:
+        timer.cancel()

@@ -9,7 +9,8 @@ from interrupt import K, Terminal, pool_status
 from leases import settled
 from offline import wait_for_pool
 from process_memory import counters, find_process, pool_counters, shell_counters, shell_processes
-from rules import installed_tools, require, session_growth
+from rules import installed_tools, require, session_growth, ROUNDS, WARMUP
+from acceptance import record
 
 TASKS = (
     'command git --version',
@@ -167,19 +168,16 @@ def concurrent(root):
             interrupt_owner(terms, pool, component)
             terms[0] = launch(0)
             batch(terms)
-        # Fill the bounded undo history and let the restarted Windows launcher
-        # finish its first idle thread-pool transition before sampling handles.
-        cold = [counters(term.shell_handles[-1])[0] for term in terms]
+        # Allow the restarted launcher to finish its first idle thread-pool transition.
         started = time.monotonic()
-        for _ in range(64):
+        for _ in range(WARMUP):
             batch(terms)
         time.sleep(max(0, started + 35 - time.monotonic()))
         batch(terms)
         samples, interpreters = [], []
-        for i in range(21):
+        for i in range(ROUNDS + 1):
             if i:
-                for _ in range(5):
-                    batch(terms)
+                batch(terms)
             # Let Fish finish asynchronous highlighting and release idle I/O threads.
             time.sleep(1.25)
             state = settled(terms[1])
@@ -188,16 +186,17 @@ def concurrent(root):
             row.extend(pool_counters(state))
             interpreters.append([counters(term.shell_handles[-1]) for term in terms] + row[-2:])
             samples.append(row)
-            print('Fish, pool total and nxpool host KiB/handles', i, row, flush=True)
-        for i, initial in enumerate(cold):
-            peak = max(row[i][0] for row in interpreters)
-            require(peak <= initial + 1024, ('Fish memory since launch', i, initial, peak))
         for term in terms:
             stop(term)
     wait_for_pool(root)
     require(installed_tools(root) == inventory, 'Installed tools changed')
     print('PASS closed all test sessions and checked installed tools again', flush=True)
-    print('Fish interpreter KiB/handles', interpreters, flush=True)
+    for name, rows in [('interpreter', interpreters), ('session', samples)]:
+        for i, series in enumerate(zip(*rows[1:], strict=True)):
+            if name == 'interpreter' and i >= 10:
+                continue
+            label = f'{name} {i}' if i < 10 else ('pool' if i == 10 else 'host')
+            record('Fish ' + label, mib=[v[0] / 1024 for v in series])
     session_growth(interpreters)
     session_growth(samples)
     print('PASS concurrent Fish memory, handles, restart and clean shutdown', flush=True)

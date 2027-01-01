@@ -250,8 +250,10 @@ WARMUP = 10
 
 
 def describe(values):
-    ordered = sorted(values)
-    require(ordered and all(isfinite(t) and t >= 0 for t in ordered), 'Invalid sample')
+    ordered = list(values)
+    require(ordered and all(type(t) in (int, float) and isfinite(t) and t >= 0 for t in ordered),
+            'Invalid sample')
+    ordered.sort()
     return dict(mean=mean(ordered), median=median(ordered), low=ordered[0], high=ordered[-1],
                 **{f'p{p}': ordered[ceil(len(ordered) * p / 100) - 1] for p in (90, 95, 99)})
 
@@ -267,7 +269,9 @@ def compare_interactive(linux, mini):
         return 'NOT RUN'
     baseline, actual = round_stats(linux['ms']), round_stats(mini['ms'])
     for run in (linux, mini):
-        require(run.get('correct') == [True] * ROUNDS and run.get('exit') == [0] * ROUNDS,
+        correct, exits = run.get('correct', []), run.get('exit', [])
+        require(len(correct) == len(exits) == ROUNDS and all(v is True for v in correct)
+                and all(type(v) is int and v == 0 for v in exits),
                 'Incorrect or missing command results')
     for run in (linux, mini):
         if (run.get('validated') is not True or run.get('warmup') != WARMUP
@@ -295,8 +299,8 @@ def growth(samples, label='private KiB'):
 
 def session_growth(samples):
     labels = [f'Fish {i}' for i in range(10)] + ['pool', 'nxpool host']
-    require(len(samples) == 21 and all(len(row) == len(labels) for row in samples),
-            'Expected ten shells, pool totals and host counters over twenty rounds')
+    require(len(samples) == ROUNDS + 1 and all(len(row) == len(labels) for row in samples),
+            'Expected ten shells, pool totals and host counters over 99 rounds')
     for label, series in zip(labels, zip(*samples, strict=True), strict=True):
         for kind, values in zip(('KiB', 'handles'), zip(*series, strict=True), strict=True):
             growth(values[1:], f'{label} {kind}')

@@ -1,5 +1,9 @@
 # Runtime checks
 
+Run [full acceptance](../docs/performance-acceptance.md) with `./test.sh` on the Linux controller.
+Use `--local` for controller tests and `--progress` for stage updates.
+The individual Windows commands below are dedicated diagnostics.
+
 Use the [full build](../README.md#build). Run the following commands from the project root in a non-elevated PowerShell session. Keep Windows protection features enabled.
 
 ## API checks
@@ -195,7 +199,7 @@ python -B tests/lifecycle/leases.py build/pooltest-full
 The test keeps a shell open while another runs `rev` or `git hash-object --stdin`.
 It checks both images while the command waits for input.
 After exit, both files must allow an exclusive open. The probe never writes file data.
-The release suite checks output, handle counts, worker reuse and shutdown without benchmarking.
+The release suite checks output, handle trends, private memory, worker reuse and shutdown.
 For optional timing measurements, add `--rounds 24`. Pool status queries run outside the timed section.
 Use `--rounds 24 --baseline` for older builds that release the pins on the periodic sweep.
 The isolation check also runs concurrent Fish and Bash commands in separate directories.
@@ -626,8 +630,8 @@ It verifies that the original pool and the other nine shells remain usable.
 
 The [interactive test](lifecycle/release_gate.py) measures the visible prompt under ConPTY.
 It keeps the OMF left and right prompts, autosuggestions and Git indicators enabled.
-It records each transition and tracks memory and handle counts across 100 round trips.
-It also measures key echoes during Git maintenance with 100, 300 and 600 PATH entries.
+It records each transition and tracks memory and handle counts across 99 measured round trips after ten warm-ups.
+It measures key echoes with 100, 300 and 600 PATH entries. Git maintenance runs separately.
 
 ### Packaged shells over SSH
 

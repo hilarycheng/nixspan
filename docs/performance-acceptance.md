@@ -65,7 +65,10 @@ Both modes check all installed images and package ownership records.
 Silent tests redirect output to write-only handles and open a separate reader on failure.
 The utility fixtures capture Fish startup errors and wait up to 15 seconds for readiness.
 Runtime reports keep the child traceback and reason together. The controller suppresses duplicate runtime summaries.
-Git HTTPS diagnostics identify the shell and prompt and redact the temporary password.
+Git HTTPS acceptance requires network access to GitHub.
+Installed Git runs one shallow clone of [octocat/Hello-World](https://github.com/octocat/Hello-World) through Fish.
+It uses the packaged CA bundle and checks the README in a disposable checkout.
+The clone times out after 90 seconds. Success is silent. Failures include a short diagnostic.
 Zsh script checks report stderr before stdout and still require clean stderr.
 
 The SDK reports runtime, Fish ABI and utilities separately. Utility failures identify the active dependency.

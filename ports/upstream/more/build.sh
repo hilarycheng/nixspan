@@ -3,6 +3,7 @@ if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
 fi
 # Use the signal-based pager. Later util-linux releases require Linux signalfd.
 prepare_more(){
+    if declare -F sdk_component >/dev/null; then sdk_component more; fi
     local archive=build/upstream/util-linux-2.32.1.tar.xz dir=$work/util-linux-2.32.1
     local digest=86e6707a379c7ff5489c218cfaf1e3464b0b95acf7817db0bc5f179e356a67b2
     [[ ! -L $archive ]]

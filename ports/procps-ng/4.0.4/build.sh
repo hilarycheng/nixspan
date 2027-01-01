@@ -2,6 +2,7 @@ if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
     exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
 fi
 procps_prepare()(
+    if declare -F sdk_component >/dev/null; then sdk_component procps; fi
     local recipe=ports/procps-ng/4.0.4 archive=build/upstream/procps_4.0.4.orig.tar.xz
     local digest=22870d6feb2478adb617ce4f09a787addaf2d260c5a8aa7b17d889a962c5e42e
     local work src resource

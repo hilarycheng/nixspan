@@ -1,36 +1,38 @@
 # Sourced by llvm.cmd packages inside the Windows build environment.
 # Each invocation gets fresh host tools, a new installation and new ZIPs.
-# Keep errexit active inside sourced recipes. The outer EXIT trap reports failures.
+# MINI reads the failed stage after Bash exits, before the controller removes the workspace.
+record_failure(){
+    if [[ -s $stage_dir/current && ! -s $stage_dir/command ]]; then
+        printf '%s:%s %s\n' "${1##*/}" "$2" "${3%% *}" > "$stage_dir/command"
+    fi
+}
+sdk_component(){
+    printf 'SDK/%s\n' "$1" > "$stage_dir/current"
+}
+
 build_step(){
     local step=$1
     shift
     printf '%s\n' "$step" > "$stage_dir/current"
+    printf 'NX-ACCEPT ["BUILD","%s",""]\n' "$step"
+    case $1 in
+        bash|source) printf '%s %s\n' "$1" "$2" ;;
+        python.exe) printf '%s %s\n' "$1" "${3:-}" ;;
+        *) printf '%s\n' "$1" ;;
+    esac > "$stage_dir/entry"
     "$@" > "$stage_dir/output" 2>&1
-    rm -f -- "$stage_dir/output" "$stage_dir/current"
+    rm -f -- "$stage_dir/output" "$stage_dir/current" "$stage_dir/command" "$stage_dir/entry"
     printf 'NX-ACCEPT ["SUCCESS","%s",""]\n' "$step"
 }
 
-finish_build(){
-    local rc=$1
-    trap - EXIT
-    if ((rc)) && [[ -s $stage_dir/current ]]; then
-        local name
-        read -r name < "$stage_dir/current"
-        python.exe -B tools/packages/build_error.py "$name" "$rc" < "$stage_dir/output" ||
-            printf 'NX-ACCEPT ["FAILED","%s","exit %d"]\n' "$name" "$rc"
-    fi
-    rm -rf -- "$host" "$stage_dir"
-    exit "$rc"
-}
-
 package_sdk()(
-    runtime
+    build_step SDK/runtime runtime
     source tools/utility-shells.sh
-    fish_sdk
+    build_step SDK/fish-abi fish_sdk
     sha256sum "$out/pool/"{nxpool,nxworker}.exe > "$host/pool.sha256"
     unset NX_UTILS
     source ports/utils/build.sh
-    utils
+    build_step SDK/utilities utils
 )
 
 package_native()(
@@ -96,8 +98,11 @@ package_windows()(
     export RUSTUP_NO_UPDATE_CHECK=1 CARGO_NET_OFFLINE=true PYTHONDONTWRITEBYTECODE=1 LC_ALL=C
     export PATH="$PWD/$tools:$PATH"
     host=$(mktemp -d "$PWD/build/host.XXXXXXXX")
-    stage_dir=$(mktemp -d "$PWD/build/stages.XXXXXXXX")
-    trap 'finish_build "$?"' EXIT
+    stage_dir=$PWD/build/stages
+    mkdir "$stage_dir"
+    set -E
+    trap 'record_failure "${BASH_SOURCE[0]}" "$LINENO" "$BASH_COMMAND"' ERR
+    trap 'rm -rf -- "$host"' EXIT
     source tools/host/packages.sh
     build_step host-tools package_host_tools "$host"
     # Rust's Windows host tools need the PE linker before MSYS /usr/bin/link.
@@ -111,7 +116,7 @@ package_windows()(
     build_step signing python.exe -B tools/packages/sign.py --key-dir "$NIXSPAN_SIGNING" --public-dir build/signing \
         --config ports/pacman/7.1.0/pacman.conf
     # Parallelize within individual recipes. Keep compilers out of release tests.
-    build_step sdk package_sdk
+    package_sdk
     package_native
     package_shells
     package_console

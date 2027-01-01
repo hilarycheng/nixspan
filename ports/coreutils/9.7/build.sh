@@ -8,6 +8,7 @@ external_programs=(cmp rev grep sed find strings xxd tree which column file more
 
 # Use the Native linker and PE checks shared by the other utilities.
 gnu_prepare()(
+    if declare -F sdk_component >/dev/null; then sdk_component coreutils; fi
     local recipe=ports/coreutils/9.7 archive=build/upstream/coreutils_9.7.orig.tar.xz
     local digest=e8bb26ad0293f9b5a1fc43fb42ba970e312c66ce92c1b0b16713d7500db251bf
     local work src resource unit

@@ -6,6 +6,7 @@ upstream_source(){
     local package=$1 version=$2 digest=$3 compression=xz
     case $package in tree|gnu-which) compression=gz ;; esac
     shift 3
+    if declare -F sdk_component >/dev/null; then sdk_component "$package"; fi
     local file=${package}_$version.orig.tar.$compression
     local archive=build/upstream/$file
     [[ ! -L $archive ]]

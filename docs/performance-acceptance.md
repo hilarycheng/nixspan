@@ -33,9 +33,15 @@ Host Python runs the controller, build tools and test drivers. The upstream sour
 ## MINI build output
 
 The default run stays silent on success. Use `--progress` for package results such as `AWK SUCCESS`.
+Before compilation, MINI checks the archives listed in `tools/packages/mini.py` and the [cache manifest](../tools/packages/cache-inputs.txt).
+A trailing slash denotes a required nonempty directory. Recipes verify their pinned hashes before using inputs.
+Keep binutils, Vim, util-linux and the CA bundle under `upstream/` in the MINI input cache.
+The SDK reports runtime, Fish ABI and utilities separately. Utility failures identify the active dependency.
 MINI captures each recipe locally and discards successful logs without reading them.
 A failed recipe stops the build. MINI sends the package name, exit code and a short diagnostic.
-Relevant Python traceback locations appear with the failure. Compiler command lines stay on MINI.
+MINI reads the failed stage after Bash exits, before workspace cleanup.
+The controller saves concise failures in `build/acceptance-errors.txt` and removes that report after a successful full run.
+Diagnostics include the command or entry point and relevant Python traceback locations. Compiler command lines stay on MINI.
 Nixspan applies strict warning checks to its own code. Upstream warnings do not trigger project lint failures.
 An actual dependency failure still blocks the build. The runner never retries a failed package.
 

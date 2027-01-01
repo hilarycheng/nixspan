@@ -17,6 +17,21 @@ else:
     import upstream
 
 
+ARCHIVES = ('fish/fish-4.9.3.tar.xz', 'git/git-2.56.1.tar.xz', 'git/zlib-1.3.1.tar.gz',
+            'interop/omf.tar.gz', 'interop/theme.tar.gz',
+            'openssl/openssl-3.6.3.tar.gz', 'openssh/openssh-10.6p2.tar.gz',
+            'clients/busybox-w32-FRP-6354-g5f09fb446.tgz', 'libcurl/curl-8.24.0.tar.xz',
+            'bash/upstream/bash-5.3.tar.gz', *(f'bash/upstream/bash53-{i:03d}' for i in range(1, 21)))
+
+
+def check_cache(cache):
+    manifest = Path(__file__).with_name('cache-inputs.txt')
+    for name in (*ARCHIVES, *manifest.read_text().splitlines(), 'llvm-host/clang64/bin/clang.exe'):
+        path = cache / name
+        valid = path.is_dir() and any(path.iterdir()) if name.endswith('/') else path.is_file() and path.stat().st_size
+        require(valid and path.resolve() == path.absolute(), f'Missing, empty or redirected cache input: {name}')
+
+
 def copy_inputs(cache, build):
     # Packages and previous outputs can share the cache parent. Only import
     # the dedicated toolchains, dependency caches and named source archives.
@@ -43,16 +58,8 @@ def copy_inputs(cache, build):
         source = cache / name
         require(source.is_dir() and source.resolve() == source.absolute(), f'Missing or redirected cache {name}')
         shutil.copytree(source, build / name, ignore=exclude)
-    required = ('fish/fish-4.9.3.tar.xz', 'git/git-2.56.1.tar.xz', 'git/zlib-1.3.1.tar.gz',
-                'interop/omf.tar.gz', 'interop/theme.tar.gz')
-    # These recipes can fetch and verify a missing archive themselves.
-    optional = ('openssl/openssl-3.6.3.tar.gz', 'openssh/openssh-10.6p2.tar.gz',
-                'clients/busybox-w32-FRP-6354-g5f09fb446.tgz', 'libcurl/curl-8.24.0.tar.xz',
-                'bash/upstream/bash-5.3.tar.gz', *(f'bash/upstream/bash53-{i:03d}' for i in range(1, 21)))
-    for name in (*required, *optional):
+    for name in ARCHIVES:
         source = cache / name
-        if name in optional and not source.exists():
-            continue
         require(source.is_file() and source.resolve() == source.absolute(), f'Missing or redirected input {name}')
         target = build / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -78,6 +85,7 @@ def main(commit, job, source_hash):
     patches = upstream.tree(Path('.'), approved)
     # Copy only the builder's offline inputs. Never clone a previous build tree.
     cache = Path(os.environ.get('NIXSPAN_INPUTS', Path.home() / 'src/nxutils26/build')).resolve(strict=True)
+    check_cache(cache)
     copy_inputs(cache, build)
     # Keep the private key in the persistent signing directory.
     signing = Path.home() / 'src/nxutils26/build/signing'
@@ -100,7 +108,22 @@ if __name__ == '__main__':
     try:
         main(*sys.argv[1:4])
     except subprocess.CalledProcessError as error:
-        # The failing recipe already sent its package diagnostic.
+        # Read the failed recipe only after Bash closes its redirected output.
+        from build_error import diagnostic
+        os.environ['NIXSPAN_ACCEPTANCE'] = '1'
+        stage = Path('build/stages')
+        name = 'llvm.cmd packages'
+        detail = f'exit {error.returncode}'
+        if (stage / 'current').is_file():
+            name = (stage / 'current').read_text().strip()
+            if (stage / 'output').is_file():
+                with (stage / 'output').open(encoding='utf-8', errors='replace') as log:
+                    detail = diagnostic(log, error.returncode)
+            marker = stage / 'command'
+            context = ' '.join(path.read_text(errors='replace').strip() for path in
+                               (stage / 'entry', marker) if path.is_file())
+            detail = context[:90] + ' ' + detail
+        emit('FAILED', name, detail)
         sys.exit(error.returncode)
     except Exception as error:
         os.environ['NIXSPAN_ACCEPTANCE'] = '1'

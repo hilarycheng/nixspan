@@ -14,10 +14,13 @@ def diagnostic(lines, code):
     cause = ''
     exception = ''
     fallback = ''
+    last = ''
     for line in lines:
         line = ' '.join(line.split())
         if not line:
             continue
+        if len(line) <= 150 and 'warning:' not in line.lower() and not line.startswith(('PASS ', 'clang ', 'gcc ')):
+            last = line
         if line.startswith('Traceback ('):
             frames.clear()
             exception = ''
@@ -33,6 +36,8 @@ def diagnostic(lines, code):
             continue
         if frames and re.match(r'^[\w.]+(?:Error|Exception)\b', line):
             exception = line[:150]
+        if line.startswith(('curl:', 'sha256sum:', 'tar:', 'bsdtar:', 'make: ***')):
+            cause = cause or line[:150]
         if not cause and ERROR.search(line) and 'warning:' not in line.lower():
             cause = line[:150]
         if 'failed' in line.lower() or 'missing' in line.lower():
@@ -40,6 +45,7 @@ def diagnostic(lines, code):
     detail = exception or cause or fallback
     if not detail and frames:
         detail = 'Python build failed'
+    detail = detail or last
     trace = ' > '.join(frames)
     return ' '.join(filter(None, (f'exit {code}', trace[:150], detail)))
 

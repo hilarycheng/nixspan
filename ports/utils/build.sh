@@ -91,6 +91,7 @@ utils()(
     if [[ -z ${NX_UTILS:-} || " $NX_UTILS " =~ [[:space:]](ps|top|pgrep|pkill|free)[[:space:]] ]]; then
         procps_prepare
     fi
+    if declare -F sdk_component >/dev/null; then sdk_component utilities; fi
     local jobs=() pid failed=0
     for name in "${utility_programs[@]}"; do
         local_source "$name" >/dev/null || { echo "Missing recipe for $name" >&2; exit 1; }

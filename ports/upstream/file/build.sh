@@ -2,6 +2,7 @@ if [[ $BASH_SOURCE == "$0" && ${NX_BUILD_STREAM:-} != 1 ]]; then
     exec bash "$(dirname "$0")/../../../tools/quiet-build.sh" "$0" "$@"
 fi
 prepare_file(){
+    if declare -F sdk_component >/dev/null; then sdk_component file; fi
     local archive=build/upstream/file-5.48.tar.gz dir=$work/file-5.48 name
     local digest=ed14656883b23a364b4057c05595d93252da9bc473d30106519519d0da141283
     [[ ! -L $archive ]]

@@ -30,6 +30,7 @@ class Acceptance:
         self.stage = 'Preflight'
         self.details = []
         self.baselines = {}
+        self.active_build = ''
         self.install = ''
         self.phase = ''
         self.report = Path('build/acceptance.jsonl')
@@ -117,7 +118,11 @@ class Acceptance:
         if not all(isinstance(v, str) for v in (state, name, reason)):
             return
         name = ' '.join(name.split())[:64]
+        if state == 'BUILD':
+            self.active_build = name
+            return
         if state in ('SUCCESS', 'FAILED'):
+            self.active_build = ''
             package = 'AWK' if name == 'gawk' else name
             self.status(f'{package} {state}')
             if state == 'FAILED':
@@ -146,16 +151,20 @@ class Acceptance:
                     process.stdin.write(payload)
                     process.stdin.close()
                 before = len(self.errors)
-                tail = ''
+                tail = last = ''
                 while line := process.stdout.readline(16384):
                     if line.startswith(b'NX-ACCEPT '):
                         self.event(line)
-                    elif b'error' in line.lower() or b'failed' in line.lower():
-                        tail = ' '.join(line.decode(errors='replace').split())[:140]
+                    elif line.strip():
+                        last = ' '.join(line.decode(errors='replace').split())[:140]
+                        if b'error' in line.lower() or b'failed' in line.lower():
+                            tail = last
                 if process.wait():
                     if len(self.errors) > before:
                         raise RuntimeError('Acceptance incomplete')
-                    raise RuntimeError(tail or f'MINI exit {process.returncode}')
+                    stage = self.active_build or 'MINI'
+                    reason = tail or last or 'no diagnostic received'
+                    raise RuntimeError(f'{stage} exit {process.returncode} {reason}')
             finally:
                 if process.poll() is None:
                     process.kill()

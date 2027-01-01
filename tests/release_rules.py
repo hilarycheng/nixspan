@@ -118,10 +118,8 @@ class Policy(unittest.TestCase):
     def test_mini_cache_cannot_overlay_outputs(self):
         with TemporaryDirectory() as tmp:
             cache, build = Path(tmp) / 'cache', Path(tmp) / 'build'
-            required = ('git/git-2.56.1.tar.xz', 'git/zlib-1.3.1.tar.gz', 'fish/fish-4.9.3.tar.xz',
-                        'interop/omf.tar.gz', 'interop/theme.tar.gz', 'upstream/stb_sprintf.h',
-                        'llvm-host/clang64/bin/clang.exe', 'win-tools-src/sphinx/dependency.whl',
-                        'bash/upstream/bash53-020')
+            required = (*mini.ARCHIVES, 'upstream/stb_sprintf.h',
+                        'llvm-host/clang64/bin/clang.exe', 'win-tools-src/sphinx/dependency.whl')
             old = ('git/git.exe', 'git/previous.tar.gz', 'fish/offline/fish.exe', 'interop/fish-pool.exe',
                    'releases/old.tar.gz', 'bash/upstream/script.sh', 'foreign/upstream/old.patch',
                    'upstream/nxpool.exe', 'win-tools-src/old/nxworker.exe', 'signing/repository.pem')
@@ -129,6 +127,8 @@ class Policy(unittest.TestCase):
                 path = cache / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(b'input')
+            with self.assertRaisesRegex(ValueError, 'cache input'):
+                mini.check_cache(cache)
             mini.copy_inputs(cache, build)
             self.assertEqual({p.relative_to(build).as_posix() for p in build.rglob('*') if p.is_file()},
                              set(required))
@@ -525,6 +525,8 @@ class Boundary(unittest.TestCase):
         self.assertEqual(build_error.diagnostic(lines, 2),
                          'exit 2 tools/packages/release.py:51 ValueError: missing image')
         self.assertEqual(build_error.diagnostic(lines[:2], 1), 'exit 1')
+        reason = 'curl: (6) Could not resolve host: deb.debian.org'
+        self.assertEqual(build_error.diagnostic([reason], 6), 'exit 6 ' + reason)
 
     def test_package_status(self):
         messages, errors = [], []

@@ -135,6 +135,13 @@ def main(argv=None, *, publish=False):
                 Acceptance(args, status, errors, start).execute(release_rules.release, publish)
             output = sys.stdout
     status(f'FINISH local={ran}/{total} errors={len(errors)} {monotonic()-start:.1f}s')
+    if not args.local:
+        report = Path('build/acceptance-errors.txt')
+        if errors:
+            report.parent.mkdir(exist_ok=True)
+            report.write_text('\n'.join(errors) + '\n', encoding='utf-8')
+        else:
+            report.unlink(missing_ok=True)
     if errors:
         print(f'FAIL {len(errors)}', *errors[:8], sep='\n', file=sys.stderr)
     return int(bool(errors))

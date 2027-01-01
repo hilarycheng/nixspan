@@ -135,7 +135,9 @@ the installed upgrade.
 
 ## Live measurements and reports
 
-The [Linux probe](../tests/linux_prompt.py) uses the installed `/etc/fish/nixspan.fish` profile and OMF files.
+The [Linux probe](../tests/linux_prompt.py) stages the repository profile from `tools/packages/base/nixspan.fish` in a temporary home.
+It uses the packaged Fish settings and OMF overrides without changing the host configuration.
+It downloads missing OMF and default theme archives into `build/interop` and verifies their pinned SHA-256 hashes.
 Run it on a matching Linux installation to prepare a baseline for another controller.
 
 ```sh

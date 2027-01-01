@@ -51,8 +51,6 @@ class Acceptance:
             if self.args.baseline:
                 raw = self.args.baseline.read_bytes()
             else:
-                if not Path('/etc/fish/nixspan.fish').is_file():
-                    raise ValueError('NOT RUN (missing Linux Fish profile)')
                 with tempfile.TemporaryDirectory() as tmp:
                     path = Path(tmp) / 'baseline.json'
                     sp.run([sys.executable, '-B', 'tests/linux_prompt.py', '--output', path],

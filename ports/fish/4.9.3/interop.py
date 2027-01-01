@@ -55,7 +55,7 @@ def stage(data, prefix, key):
             write(root, f.name[len(package):], archive.extractfile(f))
 
 
-def prepare(prefix, cache, offline):
+def prepare(prefix, cache, offline, *, omf_only=False):
     if prefix.exists() or prefix.is_symlink():
         raise SystemExit('Choose a new interop directory')
     cache.mkdir(parents=True, exist_ok=True)
@@ -63,6 +63,8 @@ def prepare(prefix, cache, offline):
     with tempfile.TemporaryDirectory(dir=prefix.parent) as d:
         work = Path(d)
         for name, (url, digest) in ARCHIVES.items():
+            if omf_only and name == GIT:
+                continue
             source = cache / name
             if not source.exists():
                 if offline:
@@ -78,7 +80,8 @@ def prepare(prefix, cache, offline):
             if source.parent == work:
                 shutil.copyfile(source, cache / name)
         (work / 'interop').rename(prefix)
-    print(f'Staged {GIT}, Oh My Fish {OMF} and default theme {THEME} in {prefix}')
+    if not omf_only:
+        print(f'Staged {GIT}, Oh My Fish {OMF} and default theme {THEME} in {prefix}')
 
 
 if __name__ == '__main__':

@@ -1,4 +1,4 @@
-"""Collect a Linux baseline from an installation with the matching Fish profile."""
+"""Collect a Linux baseline with the repository Fish profile."""
 if __name__ == '__main__' and '_nx_quiet' not in globals():
     import runpy
     from pathlib import Path
@@ -9,7 +9,9 @@ import os
 from pathlib import Path
 import platform
 import pty
+import runpy
 import select
+import shutil
 import signal
 import subprocess as sp
 import sys
@@ -22,7 +24,31 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from packages import rules
 
 
+def stage_profile(work):
+    repo = Path(__file__).resolve().parents[1]
+    fish = repo / 'ports/fish/4.9.3'
+    port = repo / 'ports/oh-my-fish/043699af'
+    root = work / 'profile'
+    share = root / 'usr/share'
+    interop = runpy.run_path(str(fish / 'interop.py'))
+    interop['prepare'](share, repo / 'build/interop', offline=False, omf_only=True)
+    shutil.copytree(port / 'git', share / 'omf/lib/git', dirs_exist_ok=True)
+    shutil.copy2(port / 'fish_right_prompt.fish', root / probe.THEME.lstrip('/'))
+    config = root / 'etc/fish'
+    (config / 'omf').mkdir(parents=True)
+    shutil.copy2(port / 'omf.fish', config / 'omf')
+    shutil.copy2(fish / 'interactive.fish', config)
+    profile = config / 'nixspan.fish'
+    shutil.copy2(repo / 'tools/packages/base/nixspan.fish', profile)
+    # Hash the original package inputs. Relocate only the temporary Linux copy.
+    identity = probe.prompt_id(root)
+    text = profile.read_text().replace('/etc/fish/', '$HOME/profile/etc/fish/')
+    profile.write_text(text.replace('/usr/share/omf', '$HOME/profile/usr/share/omf'))
+    return identity
+
+
 def collect(work):
+    identity = stage_profile(work)
     probe.prepare(work)
     repo = work / 'dirty'
     repo.mkdir()
@@ -42,10 +68,10 @@ def collect(work):
                        memory=os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE'),
                        affinity=sorted(os.sched_getaffinity(0)), load=os.getloadavg(), jobs=1,
                        git=run('git', '--version'), shell=run('fish', '--version'), path='/bin',
-                       fixture='demo-3-dirty-v1', prompt=probe.prompt_id(Path('/')), lightweight=True,
+                       fixture='demo-3-dirty-v1', prompt=identity, lightweight=True,
                        warmup=rules.WARMUP, validated=True)
-    init = (f'source {probe.PROFILE}; source $HOME/path.fish; set -g fish_autosuggestion_enabled 1; '
-            f'test (functions --details fish_prompt) = {probe.THEME}/fish_prompt.fish; or exit 1; '
+    init = (f'source $HOME/profile{probe.PROFILE}; or exit 1; source $HOME/path.fish; set -g fish_autosuggestion_enabled 1; '
+            f'test (functions --details fish_prompt) = $HOME/profile{probe.THEME}/fish_prompt.fish; or exit 1; '
             + probe.PROMPT)
     pid, fd = pty.fork()
     if pid == 0:

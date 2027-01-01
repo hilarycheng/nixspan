@@ -11,6 +11,8 @@ if __package__:
     from . import upstream
     from .rules import current, fish_inputs, require, verify_source
 else:
+    # Embedded Windows Python can omit the script directory from sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
     from rules import current, fish_inputs, require, verify_source
     import upstream
 

@@ -20,7 +20,7 @@ Only `python3 -B tools/release.py build` promotes a verified release.
 Local tests allow 10 seconds per unit case and 30 seconds per other case, up to ten minutes total.
 The full run defaults to six hours including compilation. The Windows build allows up to five hours.
 The final installation and stress suite allows up to two hours, subject to the remaining overall budget.
-The controller reserves time for remote cleanup. Individual runtime scripts normally allow ten minutes.
+The controller reserves 135 seconds for remote cleanup. Individual runtime scripts normally allow ten minutes.
 Maven allows thirty minutes. These deadlines protect the runner from hangs.
 
 ## Python scope
@@ -43,7 +43,7 @@ The short report includes the failure count and examples. Individual recipes sti
 
 - Keep htop and PDCurses under `upstream/`, alongside the MSYS2 Fish and PCRE2 benchmark packages.
 - Keep MinGit, OMF and the default theme under `interop/`. The benchmark uses offline staging.
-- Lock individual Cargo crates, Go proxy files, Neovim dependencies and Sphinx distributions under `win-tools-src/`.
+- Lock individual Cargo crates, Go proxy files and Neovim dependencies under `win-tools-src/`.
 - Update the manifest with every direct or indirect dependency change. Verify new files against the upstream recipe or lockfile.
 
 The preinstalled LLVM toolchain, JDK and Maven launchers have separate presence checks.
@@ -69,7 +69,10 @@ Git HTTPS acceptance requires network access to GitHub.
 Installed Git runs one shallow clone of [octocat/Hello-World](https://github.com/octocat/Hello-World) through Fish.
 It uses the packaged CA bundle and checks the README in a disposable checkout.
 The clone times out after 90 seconds. Success is silent. Failures include a short diagnostic.
-Zsh script checks report stderr before stdout and still require clean stderr.
+Zsh disables BG_NICE for background jobs. Script checks still require clean stderr.
+The profiling fixture keeps the original home and temporary directories.
+The runner copies installed programs and themes after the offline installation completes.
+Version mismatches identify the affected metadata fields. They cannot establish a 50 ms result.
 
 The SDK reports runtime, Fish ABI and utilities separately. Utility failures identify the active dependency.
 MINI captures each recipe locally and discards successful logs without reading them.

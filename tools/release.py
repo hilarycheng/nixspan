@@ -179,6 +179,9 @@ def build(*, publish=True, monitor=None):
                 gate_failed = False
                 try:
                     for script, limit in [('tests/lifecycle/release_gate.py', 7200), ('tests/performance.py', 5400)]:
+                        if script == 'tests/performance.py':
+                            monitor.phase = ''
+                            monitor.begin('MINI performance')
                         seconds = monitor.remaining(limit)
                         before = len(monitor.errors)
                         try:
@@ -202,7 +205,10 @@ def build(*, publish=True, monitor=None):
                     with (output / name).open('xb') as data:
                         remote(cd + f'python.exe -c "import sys,pathlib; sys.stdout.buffer.write(pathlib.Path(\'verified/{name}\').read_bytes())"', stdout=data)
             finally:
-                remote(f'rmdir /s /q {dest} && if exist {dest} exit /b 1', timeout=20)
+                try:
+                    remote(f'rmdir /s /q {dest} && if exist {dest} exit /b 1', timeout=120)
+                except sp.TimeoutExpired as error:
+                    raise RuntimeError(f'MINI cleanup timed out after 120s ({dest})') from error
             rules.inspect_pair(output, ident, json.loads((old / 'manifest.json').read_bytes()))
             require(preflight() == (version, old, commit, patches), 'Inputs changed during release')
             require(not monitor.errors, 'Acceptance incomplete')

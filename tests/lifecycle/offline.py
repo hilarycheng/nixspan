@@ -62,8 +62,8 @@ def run(root, command, expected=b'', shell='fish', interactive=False, timeout=90
                             env=env, timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW)
     display = command if command.isascii() else ascii(command)
     if result.returncode or expected not in result.stdout + result.stderr or result.stderr:
-        print(display, result.returncode, repr(result.stdout[-500:]), repr(result.stderr[:1200]), flush=True)
-        raise RuntimeError(command)
+        detail = (result.stderr or result.stdout).decode(errors='replace').strip()
+        raise RuntimeError(f'{display[:100]} exit {result.returncode} {detail[-240:]}')
     return result.stdout
 
 
@@ -97,22 +97,6 @@ def smoke(root):
     run(root, 'groff --version', b'1.25.0', shell='bash')
     run(root, 'pacman -Qo /usr/share/groff/font/devutf8/DESC', b'owned by groff 1.25.0-2')
     run(root, 'pacman -Qo /ports/troff.exe', b'owned by groff')
-    run(root, 'pacman -S --noconfirm man-db', b'installing man-db')
-    run(root, 'pacman -Qo /bin/man', b'owned by man-db 2.13.3-2')
-    run(root, 'pacman -Qo /bin/mandb.nx.dll', b'owned by man-db')
-    run(root, 'man 1 groff', b'front end')
-    run(root, 'pacman -S --noconfirm nixspan-man-pages', b'installing nixspan-man-pages')
-    for page in ('ls.1', 'git.1', 'echo.1', 'echo.1fish'):
-        run(root, 'pacman -Qo /usr/share/man/man1/' + page, b'owned by nixspan-man-pages')
-    run(root, 'man -w git-status', b'/usr/share/man/man1/git-status.1')
-    run(root, 'pacman -Qo /usr/share/man/man7/nixspan.7', b'owned by nixspan-man-pages')
-    run(root, 'pacman -R --noconfirm nixspan-man-pages', b'removing nixspan-man-pages')
-    assert not (root / 'usr/share/man/man1/ls.1').exists()
-    assert not (root / 'usr/share/man/man7/nixspan.7').exists()
-    assert (root / 'usr/share/man/man1/groff.1').exists()
-    run(root, 'pacman -R --noconfirm man-db', b'removing man-db')
-    for path in ('bin/man', 'bin/man-db.exe', 'bin/mandb.nx.dll', 'etc/man_db.conf', 'usr/share/man/man1/man.1'):
-        assert not (root / path).exists(), path
     run(root, 'pacman -R --noconfirm groff', b'removing groff')
     for path in ('bin/groff.exe', 'bin/groff.nx.dll', 'ports/troff.exe', 'usr/share/groff/tmac/man.tmac'):
         assert not (root / path).exists(), path

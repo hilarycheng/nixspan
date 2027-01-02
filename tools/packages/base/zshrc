@@ -1,4 +1,5 @@
 # Initial settings for a new portable home. Pacman leaves this file alone.
+unsetopt BG_NICE
 HISTFILE=${ZDOTDIR:-$HOME}/.zsh_history
 HISTSIZE=2000
 SAVEHIST=1000

@@ -250,10 +250,7 @@ BOOL pool_lease(Launch *c,HANDLE pipe,const WCHAR *name)
              !wcscmp(name,L"git-receive-pack") || !wcscmp(name,L"git-upload-archive");
     git=git || !wcscmp(name,L"git-remote-http") || !wcscmp(name,L"git-remote-https");
     BOOL tmux=!wcscmp(name,L"tmux");
-    /* man-db scans each page in a libpipeline child. These workers never
-       need to add processes to their job or detach from the shell. */
-    BOOL manuals=!wcscmp(name,L"mandb") || !wcscmp(name,L"lexgrog");
-    BOOL helpers=git || tmux || manuals || !wcscmp(name,L"ssh") || !wcscmp(name,L"sftp") || !wcscmp(name,L"scp") ||
+    BOOL helpers=git || tmux || !wcscmp(name,L"ssh") || !wcscmp(name,L"sftp") || !wcscmp(name,L"scp") ||
                  !wcscmp(name,L"make") || !wcscmp(name,L"rsync") || !wcscmp(name,L"zsh") ||
                  !wcscmp(name,L"python") || !wcscmp(name,L"python3");
     if(helpers){

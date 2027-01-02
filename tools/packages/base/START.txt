@@ -15,15 +15,6 @@ Install the Neovim console editor
 Install terminal Vim and its console runtime
     pacman -S vi
     git -c core.editor=vi commit
-Read manuals and refresh keyword search after package changes
-    pacman -S nixspan-man-pages
-    mandb -q
-    man 7 nixspan
-    man groff
-    man ls
-    man git-status
-    man 1fish echo
-    whatis groff
 Install the complete bundled tool set
     pacman -S nixspan-tools
 Inspect installed packages and ownership

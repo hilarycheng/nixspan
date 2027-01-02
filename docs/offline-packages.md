@@ -103,72 +103,7 @@ Each server uses a local worker job with a 16-process limit and a 256 MiB budget
 Panes use Windows pseudoconsoles. Bash and Fish can start a pane directly.
 Other commands run through Bash. Use `tmux kill-session -t work` to close all panes in that session.
 
-## Terminal manuals
-
-Install `man-db` for offline manuals. Pacman also installs groff, gzip and less.
-The reader supports section numbers, path lookup and local files.
-Run `mandb -q` after adding or removing packages to refresh keyword search.
-
-```sh
-pacman -S man-db
-man groff
-man -w 5 manpath
-man -l /usr/share/man/man1/groff.1
-mandb -q
-whatis groff
-apropos formatter
-```
-
-Press `q` to leave less. Use `man -P cat groff` for plain text.
-Set `MANWIDTH` to override the column count. Set `MAN_KEEP_STDERR=1` to show groff diagnostics.
-The Bash entry point runs the upstream Native lookup engine with `-w`.
-It passes filenames to the installed groff and less through the shell's console adapters.
-Piped output uses plain UTF-8. Pager environment variables never run shell commands.
-The supported option set appears in `man --help`.
-
-The Native tools link GDBM and libpipeline statically. They run under the current user.
-The index lives under `/var/cache/man` in the installation. Rebuild it with `mandb -qc`.
-Only mandb and lexgrog need a 16-process job for their page readers.
-They share a 256 MiB aggregate limit and inherit the existing per-process limit.
-Neither tool can detach a service. The other database tools keep single-process jobs.
-
-Place the original man-db 2.13.3, GDBM 1.26 and libpipeline 1.5.8 archives in `build/win-tools-src`.
-Use the upstream tarballs from the Debian pools for [man-db](https://deb.debian.org/debian/pool/main/m/man-db/),
-[GDBM](https://deb.debian.org/debian/pool/main/g/gdbm/) and [libpipeline](https://deb.debian.org/debian/pool/main/libp/libpipeline/).
-Add [pkgconf 3.0.11-1](https://repo.msys2.org/msys/x86_64/pkgconf-3.0.11-1-x86_64.pkg.tar.zst) for configure on Windows.
-The port recipes verify the archives with SHA-256. The host pkgconf stays in the temporary build directory.
-
-### Offline command reference
-
-Full includes the command manuals and their search index.
-On Base, install the separate data package to pull in the reader automatically.
-
-```sh
-pacman -S nixspan-man-pages
-mandb -q
-man 7 nixspan
-man ls
-man git-status
-man 1 echo
-man 1fish echo
-whatis ls
-```
-
-Use section `1fish` when a Fish builtin shares its name with an external command.
-Upstream manuals may describe options outside the scope of the Windows port.
-Installing the manuals does not install every command they document.
-
-The Windows recipe reads the original tool archives under `build`.
-Use [sources.txt](../ports/manuals/sources.txt) for paths and SHA-256 hashes, including Debian's original release archives.
-Retain the Bash, Fish, coreutils, Git, htop and OpenSSH inputs in their build locations.
-Place [Git manuals](https://www.kernel.org/pub/software/scm/git/git-manpages-2.56.1.tar.xz)
-and [GNU Make](https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz) under `build/win-tools-src`.
-Run `python.exe -B ports/manuals/fish.py --list-inputs` with the Fish source archive present.
-Save those distributions in `build/win-tools-src/sphinx` under their original filenames.
-The recipe checks them against Fish's lockfile and uses them in a temporary directory.
-Perl generates the curl and wget pages. The installed documentation needs neither Perl nor Sphinx.
-
-### Terminal typesetting
+## Terminal typesetting
 
 For direct typesetting, install `pacman -S groff less`.
 Both Fish and Bash accept the same paths.
@@ -289,7 +224,6 @@ Close all shells, editors and tmux sessions. Extract the new ZIP separately.
 Move the old `repo` directory aside. Copy the complete new `repo` directory into the old prefix.
 Never merge the two directories. Leave `etc`, `home`, `var` and the base launchers alone.
 Start one shell in the old installation and run `pacman -Syu`.
-Run `mandb -q` to refresh manual searches. Check `pacman -Q nixspan-man-pages` and `man 7 nixspan`.
 The embedded manifest describes the original ZIP. Query pacman for the installed versions.
 
 Pacman authenticates its existing sync database before it fetches the replacement.
@@ -419,7 +353,7 @@ The adapters leave the Windows token and file permissions unchanged.
 
 ## Offline build inputs
 
-Rebuild OpenSSH, rsync, tmux, terminal Vim, groff and man-db before packaging the manuals and Oh My Fish.
+Rebuild OpenSSH, rsync, tmux, terminal Vim and groff before packaging Oh My Fish.
 The terminal Vim recipe is `ports/vim/9.1.1230/native.sh`. Build ncurses and libm first.
 OpenSSH needs both OpenSSL and the SDK zlib from the libarchive build.
 Keep the OMF and default theme archives from [the pinned inputs](../ports/fish/4.9.3/interop.py) under `build/interop`.

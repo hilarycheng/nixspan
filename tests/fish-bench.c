@@ -195,7 +195,8 @@ int wmain(int argc,WCHAR **argv)
     if(!strcmp(theme,"omf"))
         command("contains -- $OMF_PATH/pkg/omf $omf_init_path; and functions -q omf.version omf.command; echo OMF-$status\r",
                 NULL,0,0,"OMF-0");
-    command("git --version\r",NULL,0,0,"git version 2.56.1.windows.2");
+    command("git --version\r",NULL,0,0,!strcmp(engine,"nixspan")?
+            "git version 2.56.1":"git version 2.56.1.windows.2");
     samples("plain",0,0,count);
     command("cd '\u9999\u6e2f git'\r",NULL,1,0,NULL);
     samples("clean",1,0,count);

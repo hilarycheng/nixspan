@@ -1,5 +1,5 @@
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd -P "$(dirname "$0")/.."
 if [[ ${NX_BENCH_STREAM:-} != 1 ]]; then
     log=$(mktemp)
     trap 'rm -f -- "$log"' EXIT
@@ -26,8 +26,9 @@ case "$OSTYPE" in
         ;;
     msys*|cygwin*)
         mkdir -p build
-        dest=$(mktemp -d "$PWD/build/msys.XXXXXXXX")
-        sdk="$PWD/build/msys-sdk/usr"
+        dest=$(mktemp -d build/msys.XXXXXXXX)
+        dest=$(cd "$dest" && pwd -P)
+        sdk="$(pwd -P)/build/msys-sdk/usr"
         if [[ -x "$sdk/bin/gcc.exe" ]]; then
             export PATH="$sdk/bin:/usr/bin"
             flags+=("-B$sdk/bin/" "-B$sdk/lib/" -isystem "$sdk/include" -isystem "$sdk/include/w32api" "-L$sdk/lib" "-L$sdk/lib/w32api")

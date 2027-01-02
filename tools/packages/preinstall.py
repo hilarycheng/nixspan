@@ -93,12 +93,6 @@ def build(folder):
                     if item.filename.startswith(prefix):
                         archive.extract(item, work)
                 (work / 'nixspan' / directory).rename(sub)
-            if 'man-db' in manifest['packages']:
-                # Build from the final installed set. Only portable manual paths
-                # belong in the index. Verify it again after moving the ZIP.
-                run(root, 'mandb -qc', timeout=300)
-                run(root, 'whatis groff', b'front end')
-                wait_for_pool(root)
             output = work / target.name
             bundle(root, output, 'nixspan')
         with ZipFile(output) as archive, installation(archive, work) as moved:
@@ -114,14 +108,6 @@ def build(folder):
             ssh_prompt(moved)
             if (moved / 'usr/libexec/omf/query.awk').is_file():
                 run(moved, 'omf list', b'bobthefish', interactive=True)
-            if 'man-db' in manifest['packages']:
-                run(moved, 'man -w groff', b'/usr/share/man/man1/groff.1')
-                run(moved, 'apropos multiplexer', b'tmux', shell='bash')
-            if 'nixspan-man-pages' in manifest['packages']:
-                run(moved, 'man -w 1fish echo', b'/usr/share/man/man1/echo.1fish')
-                run(moved, 'whatis ls', b'list directory contents', shell='bash')
-                if manifest['packages']['nixspan-man-pages']['VERSION'] != '1-1':
-                    run(moved, 'man -w 7 nixspan', b'/usr/share/man/man7/nixspan.7')
             if 'neovim' in manifest['packages']:
                 neovim.smoke(moved)
             if 'vi' in manifest['packages']:

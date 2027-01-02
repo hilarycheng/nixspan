@@ -37,7 +37,7 @@ class Acceptance:
 
     def remaining(self, limit):
         # Leave enough time to remove the isolated remote workspace.
-        seconds = min(limit, int(self.deadline - time.monotonic()) - 35)
+        seconds = min(limit, int(self.deadline - time.monotonic()) - 135)
         if seconds < 1:
             raise TimeoutError()
         return seconds
@@ -207,7 +207,9 @@ class Acceptance:
                         self.details.append((name + ' MINI ms FAIL', stats))
                         raise
                     if result.startswith('NOT') and self.baselines:
-                        self.errors.append(f'{name} {result}')
+                        keys = ('operation', 'lightweight', 'git', 'shell', 'path', 'fixture', 'prompt')
+                        mismatch = ', '.join(k for k in keys if linux.get(k) != mini.get(k))
+                        self.errors.append(f'{name} {result} ({mismatch or "incomplete metadata"})')
                     self.details.append((name + ' MINI ms ' + result, stats))
                 elif 'mib' in row:
                     values = row['mib']
@@ -236,7 +238,7 @@ class Acceptance:
         def expired(*_):
             raise TimeoutError('Acceptance deadline')
         original = signal.signal(signal.SIGALRM, expired)
-        signal.setitimer(signal.ITIMER_REAL, max(.01, self.deadline - time.monotonic() - 30))
+        signal.setitimer(signal.ITIMER_REAL, max(.01, self.deadline - time.monotonic() - 125))
         try:
             self.begin('Preflight')
             release.build(publish=publish, monitor=self)

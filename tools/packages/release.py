@@ -389,21 +389,6 @@ def finish_catalogue(repo, work, include_downloads):
         **pairs(UTILS, commands),
         **tree(roff / 'ports', 'ports'),
         **tree(roff / 'usr', 'usr')}, [ABI, 'bash>=5.3.20-7', 'fish>=4.9.3-6'])
-    manuals = BUILD / 'man-db/stage'
-    port = Path('ports/man-db/2.13.3')
-    repo.add('man-db', '2.13.3-2', 'Manual lookup, indexing and keyword search', 'GPL-3.0-or-later', {
-        **pairs(manuals / 'bin', 'man-db manpath mandb whatis apropos lexgrog accessdb'),
-        **tree(manuals / 'usr', 'usr'),
-        'bin/man': port / 'man',
-        'etc/man_db.conf': port / 'man_db.conf'},
-        [ABI, 'nixspan-runtime>=1-9', 'bash>=5.3.20-7', 'fish>=4.9.3-6', 'groff', 'less', 'gzip'])
-    pages = BUILD / 'manuals/stage'
-    for page in ('man1/ls.1', 'man1/git.1', 'man1/echo.1fish', 'man5/ssh_config.5', 'man7/gitcli.7'):
-        if not (pages / 'man' / page).is_file():
-            raise ValueError('Missing command manual ' + page)
-    repo.add('nixspan-man-pages', '1-3', 'Offline command manuals for Nixspan', 'custom',
-             {**tree(pages, 'usr/share'), 'usr/share/man/man7/nixspan.7': Path('ports/manuals/nixspan.7')},
-             [ABI, 'man-db'])
     wanted = set(rules.programs('ports/utils/build.sh', 'utility_programs'))
     actual = {key[4:-4] for key in repo.owners if key.startswith('bin/') and key.endswith('.exe')}
     if not include_downloads:
@@ -413,7 +398,7 @@ def finish_catalogue(repo, work, include_downloads):
     meta = work / 'packages.txt'
     items = sorted(repo.records)
     meta.write_bytes(('\n'.join(items) + '\n').encode())
-    repo.add('nixspan-tools', '1-16', 'All bundled Nixspan utilities', 'MIT',
+    repo.add('nixspan-tools', '1-17', 'All bundled Nixspan utilities', 'MIT',
              {'usr/share/nixspan/packages.txt': meta}, items)
     return repo.database()
 

@@ -45,7 +45,7 @@ package_native()(
         bash/5.3.20 openssh/10.6p2 ncurses/6.6 nano/9.3 make/4.4.1 gawk/5.3.2 jq/1.8.2 \
         bzip2/1.0.8 pkgconf/2.5.1 bc/1.07.1 pngcrush/1.8.13 popt/1.19 rsync/3.5.2 \
         zsh/5.9.2 libevent/2.1.13 tmux/3.8a \
-        groff/1.25.0 gdbm/1.26 libpipeline/1.5.8 man-db/2.13.3; do
+        groff/1.25.0; do
         if [[ $recipe == bash/* ]]; then
             NIXSPAN_SHELL_MODULES=1 build_step "${recipe%%/*}" bash "ports/$recipe/build.sh"
         else
@@ -57,7 +57,6 @@ package_native()(
 )
 
 package_shells()(
-    build_step manuals bash ports/manuals/build.sh
     source tools/utility-shells.sh
     build_step fish fish_module
     native=$out/utility-shells build_step bash-module shell_module bash build/bash/bash.nx.dll

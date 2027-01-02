@@ -111,7 +111,16 @@ def verify(root):
     def run(name, *args):
         path = Path(__file__).with_name(name + '.py')
         attempt(errors, 'Runtime ' + ' '.join((name, *args)), child, path, root, *args)
+    profiling = os.environ.get('NIXSPAN_ACCEPTANCE') == '1'
+    if profiling:
+        # Preserve a clean home before the offline test creates a repository.
+        for name in ('home', 'tmp'):
+            shutil.copytree(root / name, Path('build/newinstall', name))
     run('offline')
+    # The bootstrap ZIP lacks Git and Oh My Fish until offline installs nixspan-tools.
+    if profiling and not errors:
+        for name in ('bin', 'usr', 'etc', 'ports'):
+            shutil.copytree(root / name, Path('build/newinstall', name))
     attempt(errors, 'Runtime Git clients', clients, root)
     run('git_https')
     run('git_gc')
@@ -132,8 +141,6 @@ def verify(root):
     run('editor_mounts')
     run('editor_paths')
     run('groff')
-    run('mandb')
-    run('manuals')
     run('omf')
     for phase in range(1, 7):
         run('utils', str(phase))
@@ -159,7 +166,4 @@ if __name__ == '__main__':
         source = extract(directory, Path(scratch))
         for item in source.iterdir():
             item.rename(Path(temp, item.name))
-        if os.environ.get('NIXSPAN_ACCEPTANCE') == '1':
-            for name in ('bin', 'usr', 'home', 'tmp', 'etc'):
-                shutil.copytree(Path(temp, name), Path('build/newinstall', name))
         verify(Path(temp).resolve())

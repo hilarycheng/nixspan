@@ -29,8 +29,9 @@ def git(root, repo, args, shell='fish', *, path_file=None, timeout=300):
     result = subprocess.run([root / 'bin' / (launcher + '.exe'), *flags, '-c', command],
                             cwd=repo, env=env, input=b'', capture_output=True, timeout=timeout,
                             creationflags=subprocess.CREATE_NO_WINDOW)
-    assert result.returncode == 0 and not result.stderr, (
-        shell, command, result.returncode, result.stdout[-400:], result.stderr[-900:])
+    if result.returncode or result.stderr:
+        detail = (result.stderr or result.stdout).decode(errors='replace').strip()
+        raise RuntimeError(f'{shell} git {args[:80]} exit {result.returncode} {detail[-240:]}')
     return result.stdout.strip()
 
 

@@ -35,6 +35,7 @@ cat sample-data | tr A-Z a-z
 print "${pipestatus[*]}"
 value=$(cat sample-data)
 print -r -- "$value"
+unsetopt BG_NICE
 sleep 0.1 & child=$!
 wait $child
 print DONE
@@ -105,7 +106,7 @@ print -r -- RC-$NX_RC-$options[zle]-$options[monitor]-${#_comps}-END
         assert b'ABCD' in prompt(term)
         term.send('autoload -Uz compaudit; compaudit; print AUDIT-$?')
         assert b'AUDIT-0' in prompt(term)
-        term.send('sleep .25 & pid=$!; wait $pid; print WAIT-$?')
+        term.send('unsetopt BG_NICE; sleep .25 & pid=$!; wait $pid; print WAIT-$?')
         assert b'WAIT-0' in prompt(term)
         for seq, command in enumerate(('sleep 20', 'cat', 'sleep 20 | cat')):
             path = cwd / f'active-{seq}'

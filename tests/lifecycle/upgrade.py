@@ -162,9 +162,6 @@ def exercise(root, old, new, next_base, shell):
     run(root, 'pacman -Syu --noconfirm', b'nothing to do', shell=other)
     run(root, 'pacman -Qo /bin/rev.nx.dll', b'owned by util-linux', shell=other)
     run(root, 'echo abc | rev', b'cba', shell=shell)
-    run(root, 'pacman -Qo /usr/share/man/man7/nixspan.7', b'owned by nixspan-man-pages', shell=shell)
-    run(root, 'mandb -q', shell=shell, timeout=300)
-    run(root, 'man -w 7 nixspan', b'/usr/share/man/man7/nixspan.7', shell=other)
     assert run(root, 'cat /projects/unchanged', shell=other) == b'project data'
     assert (root / 'var/log/pacman.log').stat().st_size
     assert original == {name: checksum(root / name) for name in keep}

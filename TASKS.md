@@ -220,13 +220,6 @@ JPEG tools are on hold, including jpegtrans and the previously proposed jpegcrus
       loopback. Test Ctrl+C in top and htop in both shells.
 - [x] Package GNU groff for ASCII and UTF-8 terminals. Verify manual pages,
       tables, equations, diagrams, helper isolation and Ctrl+C in both shells.
-- [x] Package man-db with GDBM and libpipeline. Verify lookup, keyword
-      search, index updates under file sharing restrictions, UTF-8 pages
-      and interactive pager cancellation in Fish and Bash.
-- [x] Ship offline command manuals, including Git, Fish and GNU coreutils.
-      Preserve both builtin and external pages. Test lookup, rendering and
-      paging in both shells after extracting the archive to a new location.
-
 ## Release checks for each milestone
 
 - [ ] Build from pinned upstream sources and run package-specific checks in

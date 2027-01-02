@@ -33,7 +33,9 @@ if [[ ${NIXSPAN_TOOL_MODULES:-0} == 1 && $output == *.exe ]] ||
         -Wl,/incremental:no,/opt:ref,/guard:cf,/cetcompat,/threads:1 \
         "$lib/crt0.obj" "$lib/posix.lib" "$lib/libc.lib" "$lib/ntdll.lib" "$lib/jump.lib" "$lib/support.lib"
     [[ $module != "$output" ]] || exit 0
-    python3 -B "$root/tools/cross/pair.py" --stub "$lib/tool-stub.exe" "$output" "$module"
+    python=python3
+    if [[ $OSTYPE == msys* ]]; then python=python.exe; fi
+    "$python" -B "$root/tools/cross/pair.py" --stub "$lib/tool-stub.exe" "$output" "$module"
 else
     "$cc" "${args[@]}" -nostdlib -fuse-ld=lld "$@" \
         -Wl,/subsystem:native,/entry:entry,/nodefaultlib,/dynamicbase,/highentropyva,/nxcompat \

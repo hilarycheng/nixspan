@@ -35,12 +35,16 @@ def run(*cmd, timeout=300, capture=None, **env):
                     else:
                         os.killpg(proc.pid, signal.SIGKILL)
             if rc:
-                log = err if err.tell() else out
-                log.seek(max(0, log.tell()-4096))
-                lines = log.read().decode(errors='replace').splitlines()
-                reason = next((s for s in reversed(lines) if s.startswith('ERROR ')),
-                              next((s for s in reversed(lines) if s.strip()), ''))
-                raise RuntimeError(f'{Path(str(cmd[0])).name} exit {rc} {reason[:110]}')
+                lines = []
+                for log in (out, err):
+                    log.seek(max(0, log.tell() - 8192))
+                    lines.extend(log.read().decode(errors='replace').splitlines())
+                reason = next((s for s in lines if any(tag in s.lower() for tag in
+                               ('error:', 'error c', 'error lnk', 'fatal:', 'fish-bench line'))),
+                              next((s for s in reversed(lines) if s.startswith('ERROR ')),
+                                   next((s for s in reversed(lines) if s.strip() and not s.startswith('PASS ')),
+                                        'no diagnostic')))
+                raise RuntimeError(f'{Path(str(cmd[0])).name} exit {rc} {reason[:360]}')
         if capture is None:
             return
         out.seek(max(0, out.tell()-512) if capture == 'ready' else 0)

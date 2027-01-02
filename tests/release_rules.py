@@ -145,6 +145,8 @@ class Policy(unittest.TestCase):
 
     def test_mini_downloads(self):
         entries = mini.cache_manifest()
+        self.assertFalse(any(path.startswith(('win-tools-src/man-db_', 'win-tools-src/git-manpages-',
+                                              'win-tools-src/sphinx/')) for path in entries))
         for path in ('upstream/PDCurses-3.9.tar.gz', 'upstream/fish-4.9.3-1-x86_64.pkg.tar.zst',
                      'upstream/libpcre2_32-10.49-1-x86_64.pkg.tar.zst', 'interop/MinGit-2.56.1.2-64-bit.zip'):
             self.assertIn(path, entries)
@@ -344,7 +346,7 @@ class Policy(unittest.TestCase):
             expected = rules.runtime_hashes()
             Path('build/runtime-hashes.json').write_text(json.dumps(expected))
             rules.verify_runtime(expected)
-            for name in (*rules.REQUIRED_IMAGES, 'bin/ls.exe', 'bin/ssh.nx.dll', 'bin/awk.exe', 'bin/man-db.exe',
+            for name in (*rules.REQUIRED_IMAGES, 'bin/ls.exe', 'bin/ssh.nx.dll', 'bin/awk.exe', 'bin/tmux.exe',
                          'ports/telnet.exe', 'ports/libzstd.dll', 'lib/nvim/parser/lua.dll'):
                 with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'stale runtime image'):
                     rules.verify_runtime(expected | {name: 'old'})

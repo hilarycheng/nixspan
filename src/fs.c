@@ -2118,7 +2118,8 @@ int fchdir(int fd)
     if(acquire_mode(fs->expanded,&check,FILE_TRAVERSE|FILE_READ_ATTRIBUTES,FILE_OPEN,FILE_DIRECTORY_FILE,0))
         return -1;
     ino_t before,after;
-    int rc=file_id(parent,&before) || file_id(check,&after);
+    if(file_id(parent,&before)){NtClose(check);return -1;}
+    int rc=file_id(check,&after);
     NtClose(check);
     if(rc) return -1;
     return before==after?set_cwd():fail(EACCES);

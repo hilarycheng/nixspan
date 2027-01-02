@@ -35,7 +35,7 @@ def short(error):
         frame = frame.tb_next
     where = f'{Path(frame.tb_frame.f_code.co_filename).name}:{frame.tb_lineno}' if frame else ''
     reason = str(error).splitlines() if error.args and isinstance(error.args[0], str) else []
-    return f'{where} {type(error).__name__} {(reason or [""])[0][:120]}'.strip()
+    return f'{where} {type(error).__name__} {(reason or [""])[0][:420]}'.strip()
 
 
 def emit(kind, label, detail=''):

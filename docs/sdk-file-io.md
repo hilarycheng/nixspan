@@ -17,9 +17,13 @@ The SDK never retries these checks against the working directory.
 ## Memory mappings
 
 `mmap` accepts private and shared mappings. File offsets must be multiples of 4096 bytes.
-File mappings cover existing data only. The caller must extend the file before mapping it.
+Shared mappings must fit within the file. Private mappings must start before EOF.
+A private window may request up to 4096 extra bytes for unwritten data, including Git pack checksums.
+The SDK uses the zero-filled final page when the window fits.
+If the window crosses that page, the SDK copies existing bytes into zeroed private memory using `pread`.
+Neither path extends the file or changes the descriptor offset.
 Shared writes require a read/write descriptor without append mode.
-Private writes use copy-on-write pages. The SDK rejects executable pages and fixed addresses.
+File-backed private writes use copy-on-write pages. The SDK rejects executable pages and fixed addresses.
 
 The SDK maps a Windows section with an aligned offset.
 It protects any prefix before the requested offset and tracks only the requested pages.

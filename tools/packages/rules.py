@@ -460,7 +460,6 @@ def runtime_files():
         ('git', GIT_COMMANDS),
         ('clang/utils', programs('ports/utils/build.sh', 'utility_programs')),
         ('openssh', ('ssh', 'ssh-add', 'ssh-agent', 'ssh-keygen', 'scp', 'sftp')),
-        ('man-db/stage/bin', ('man-db', 'manpath', 'mandb', 'whatis', 'apropos', 'lexgrog', 'accessdb')),
         ('bzip2', ('bzip2', 'bunzip2', 'bzcat', 'bzip2recover')),
         ('pkgconf', ('pkgconf', 'pkg-config')),
         ('bc', ('bc', 'dc')),

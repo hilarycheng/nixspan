@@ -20,7 +20,7 @@ API NtFlushVirtualMemory(HANDLE,PVOID *,PSIZE_T,PIO_STATUS_BLOCK);
 typedef struct Range {
     uintptr_t start,end;
     void *base;
-    int flags,writable;
+    int flags,writable,allocation;
     struct Range *next;
 } Range;
 
@@ -44,6 +44,38 @@ static size_t rounded(size_t n)
     return (n+MASK)&~MASK;
 }
 
+/* Git fast-import reserves an unwritten checksum after the last object.
+   When it crosses a page boundary, an NT file view cannot cover the tail.
+   Copy only this private window and leave the committed suffix zeroed. */
+static int private_tail(Range *r,size_t len,ULONG mode,int fd,off_t offset,size_t available)
+{
+    SIZE_T bytes=rounded(len);
+    void *base=NULL;
+    if(NtAllocateVirtualMemory(SELF,&base,0,&bytes,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE)<0)
+        return fail(ENOMEM);
+    for(size_t done=0;done<available;){
+        ssize_t got=pread(fd,(char *)base+done,available-done,offset+(off_t)done);
+        if(got<=0){
+            int error=got?errno:EIO;
+            bytes=0;
+            NtFreeVirtualMemory(SELF,&base,&bytes,MEM_RELEASE);
+            return fail(error);
+        }
+        done+=(size_t)got;
+    }
+    ULONG old;
+    if(mode!=PAGE_READWRITE && NtProtectVirtualMemory(SELF,&base,&bytes,mode,&old)<0){
+        bytes=0;
+        NtFreeVirtualMemory(SELF,&base,&bytes,MEM_RELEASE);
+        return fail(EACCES);
+    }
+    r->allocation=1;
+    r->base=base;
+    r->start=(uintptr_t)base;
+    r->end=r->start+bytes;
+    return 0;
+}
+
 /* Map only an already open descriptor. No name, PID or external mapping
    handle is accepted. Do not extend the file when creating the section.
    NT views start on a 64 KiB boundary even for 4 KiB POSIX offsets. */
@@ -64,7 +96,14 @@ static int section_view(Range *r,size_t len,ULONG mode,int fd,off_t offset)
         struct stat st;
         if(fstat(fd,&st)) return -1;
         if(!S_ISREG(st.st_mode)) return fail(ENODEV);
-        if(offset>st.st_size || len>(size_t)(st.st_size-offset)) return fail(EINVAL);
+        if(offset>=st.st_size) return fail(EINVAL);
+        size_t available=(size_t)(st.st_size-offset);
+        if(len>available){
+            if(!copy || len-available>MASK+1) return fail(EINVAL);
+            if(len>rounded(available)) return private_tail(r,len,mode,fd,offset,available);
+            /* The last partial page of a file view already has a zero tail. */
+            len=available;
+        }
     }
     ULONG maximum=copy?PAGE_WRITECOPY:r->writable?PAGE_READWRITE:PAGE_READONLY;
     ACCESS_MASK rights=SECTION_MAP_READ;
@@ -109,7 +148,8 @@ void *mmap(void *hint,size_t n,int prot,int flags,int fd,off_t offset)
     Range *r=malloc(sizeof *r);
     if(!r) return MAP_FAILED;
     r->flags=flags;
-    if(flags==(MAP_PRIVATE|MAP_ANONYMOUS)){
+    r->allocation=flags==(MAP_PRIVATE|MAP_ANONYMOUS);
+    if(r->allocation){
         void *base=NULL;
         if(NtAllocateVirtualMemory(SELF,&base,0,&n,MEM_RESERVE|MEM_COMMIT,mode)<0){
             free(r);
@@ -154,7 +194,7 @@ int mprotect(void *p,size_t n,int prot)
     if(!link) return -1;
     if(mode==PAGE_READWRITE){
         if(!(*link)->writable) return fail(EACCES);
-        if((*link)->flags==MAP_PRIVATE) mode=PAGE_WRITECOPY;
+        if((*link)->flags==MAP_PRIVATE && !(*link)->allocation) mode=PAGE_WRITECOPY;
     }
     return NtProtectVirtualMemory(SELF,&p,&n,mode,&old)<0?fail(EACCES):0;
 }
@@ -176,8 +216,8 @@ int munmap(void *p,size_t n)
     Range *r=*link;
     uintptr_t a=(uintptr_t)p,b=a+n;
     int whole=a==r->start && b==r->end;
-    if(r->flags!=(MAP_PRIVATE|MAP_ANONYMOUS)){
-        if(!whole) return fail(ENOTSUP);
+    if(!whole && r->flags!=(MAP_PRIVATE|MAP_ANONYMOUS)) return fail(ENOTSUP);
+    if(!r->allocation){
         if(NtUnmapViewOfSection(SELF,r->base)<0) return fail(EINVAL);
         *link=r->next;
         free(r);

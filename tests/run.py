@@ -78,8 +78,13 @@ def main(argv=None, *, publish=False):
     output = sys.stdout
 
     def status(message):
-        if args.progress or args.report:
+        if args.progress:
             print(message, file=output, flush=True)
+        elif args.report:
+            if message.startswith('DONE '):
+                print(message[5:] + ' SUCCESS', file=output, flush=True)
+            elif ' measurements in ' in message:
+                print(message, file=output, flush=True)
 
     total = sum(map(len, stages.values()))
     ran = 0

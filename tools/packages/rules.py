@@ -197,6 +197,39 @@ def installed_tools(root):
     return tools
 
 
+def installation_inventory(root):
+    """Compare installed package versions, ownership and content without user data or timestamps."""
+    inventory = {}
+    local = root / 'var/lib/pacman/local'
+    for package in local.iterdir():
+        if not package.is_dir():
+            continue
+        files = (package / 'files').read_text(encoding='utf-8').splitlines()
+        require(files and files[0] == '%FILES%', f'Invalid inventory for {package.name}')
+        inventory[package.name] = {}
+        for name in files[1:]:
+            if not name:
+                break
+            if name.endswith('/'):
+                continue
+            allowed(name)
+            path = root / name
+            require(path.is_file() and path.resolve() == path.absolute(), f'Missing or redirected {name}')
+            inventory[package.name][name] = digest(path)
+    require(inventory, 'Empty installation inventory')
+    return inventory
+
+
+def verify_upgrade(root, clean):
+    upgraded = installation_inventory(root)
+    changed = clean.keys() ^ upgraded.keys()
+    require(not changed, 'Upgrade package mismatch ' + ', '.join(sorted(changed)[:4]))
+    for package, files in clean.items():
+        actual = upgraded[package]
+        for name in files.keys() | actual.keys():
+            require(files.get(name) == actual.get(name), f'Upgrade mismatch {package} {name}')
+
+
 def retire_shells(root, previous):
     """Remove obsolete base shell executables only if they still match the old ZIP."""
     with ZipFile(previous / BASE) as archive:

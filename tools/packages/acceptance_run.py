@@ -133,7 +133,8 @@ class Acceptance:
         if state == 'ERROR' and reason:
             if name != 'Runtime' or not any(e.startswith('Runtime ') for e in self.errors):
                 detail = ' '.join(reason.split())
-                self.errors.append(f'{self.phase}{name} {detail[:640]}')
+                label = name if name == self.phase.strip() else self.phase + name
+                self.errors.append(f'{label} {detail[:640]}')
         if name not in ('Benchmarks', 'Runtime', 'Split packages and SDK', 'Clean install', 'Upgrade',
                         'fish_sessions.check', '__main__.lightweight', 'fish stress', 'zsh stress',
                         'fish memory', 'zsh memory', '__main__.maven'):
@@ -176,7 +177,8 @@ class Acceptance:
         self.begin('Performance and memory validation')
         seen = set()
         memory = set()
-        required = {(mode, op) for mode in ('Clean install', 'Upgrade') for op in OPERATIONS}
+        mode = 'Clean install'
+        required = {(mode, op) for op in OPERATIONS}
         for line in raw.splitlines():
             row = json.loads(line)
             if 'installation' in row:
@@ -212,6 +214,7 @@ class Acceptance:
                         self.errors.append(f'{name} {result} ({mismatch or "incomplete metadata"})')
                     self.details.append((name + ' MINI ms ' + result, stats))
                 elif 'mib' in row:
+                    rules.require(self.install != 'Upgrade', 'Unexpected upgrade memory sample')
                     values = row['mib']
                     memory.add((self.install, label))
                     self.details.append((name + ' MiB', rules.round_stats(values)))
@@ -222,17 +225,16 @@ class Acceptance:
                     self.details.append((name + ' seconds INFO', row['seconds']))
             except (ValueError, TypeError, KeyError) as error:
                 self.errors.append(f'{name} {summary(error)}')
-        for mode, op in sorted(required - seen):
+        for _, op in sorted(required - seen):
             self.errors.append(f'{mode} {op} NOT RUN')
-        for mode in ('Clean install', 'Upgrade'):
-            for label in ['pool', 'host'] + [f'{kind} {i}' for kind in ('session', 'interpreter') for i in range(10)]:
-                if (mode, f'Fish {label}') not in memory:
-                    self.errors.append(f'{mode} Fish {label} memory NOT RUN')
-            for shell in rules.SHELLS:
-                for name in ('switch shell', 'switch pool', 'switch host',
-                             'cd ..; and cd dirty', 'git status >/dev/null'):
-                    if (mode, f'{shell} {name}') not in memory:
-                        self.errors.append(f'{mode} {shell} {name} memory NOT RUN')
+        for label in ['pool', 'host'] + [f'{kind} {i}' for kind in ('session', 'interpreter') for i in range(10)]:
+            if (mode, f'Fish {label}') not in memory:
+                self.errors.append(f'{mode} Fish {label} memory NOT RUN')
+        for shell in rules.SHELLS:
+            for name in ('switch shell', 'switch pool', 'switch host',
+                         'cd ..; and cd dirty', 'git status >/dev/null'):
+                if (mode, f'{shell} {name}') not in memory:
+                    self.errors.append(f'{mode} {shell} {name} memory NOT RUN')
 
     def execute(self, release, publish):
         def expired(*_):

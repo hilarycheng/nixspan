@@ -12,7 +12,7 @@ Only `python3 -B tools/release.py build` promotes a verified release.
 | --- | --- |
 | Default | Full acceptance. Success produces no output and returns 0. |
 | `--progress` | Show major stages, package results, DONE, ERROR and FINISH. |
-| `--report` | Show stages and the report path. Statistics stay in the report. |
+| `--report` | Show completed stages and the report path. Statistics stay in the report. |
 | `--timeout SECONDS` | Set the overall deadline, including local tests, compilation and cleanup. |
 | `--local` | Run the controller suite only. This cannot certify a MINI installation. |
 | `--baseline FILE` | Use reviewed Linux measurements instead of running the Linux probe. |
@@ -117,7 +117,9 @@ Errors return 1 with up to eight short messages. The runner never retries a fail
 Get approval before any detailed rerun.
 
 The Windows workflow checks relocated runtime packages, split packages, SDK sessions and installed images.
-Both clean and upgraded installations exercise client tools, shell isolation, Git stress, Maven and memory checks.
+Only the clean installation runs client tests, shell isolation, Git stress, Maven, performance and memory checks.
+Upgrade checks compare installed package versions, file ownership and SHA-256 hashes with the clean installation.
+The upgrade must preserve user data. It produces no performance samples.
 A failed runtime check prevents promotion even if the later installation tests pass.
 
 ## Lightweight interactive latency

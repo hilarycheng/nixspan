@@ -558,8 +558,28 @@ class Boundary(unittest.TestCase):
             errors = []
             runner = Acceptance(SimpleNamespace(timeout=600), lambda _: None, errors, monotonic())
             runner.validate(b'', 'test')
-            self.assertIn('Upgrade git status NOT RUN', errors)
+            self.assertIn('Clean install git status NOT RUN', errors)
+            self.assertFalse(any(message.startswith('Upgrade ') for message in errors))
             self.assertIn('Clean install Fish host memory NOT RUN', errors)
+
+    def test_upgrade_inventory(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            package = root / 'var/lib/pacman/local/demo-1-1'
+            package.mkdir(parents=True)
+            (package / 'files').write_text('%FILES%\nbin/\nbin/demo\n\n')
+            (root / 'bin').mkdir()
+            tool = root / 'bin/demo'
+            tool.write_bytes(b'current')
+            clean = rules.installation_inventory(root)
+            (root / 'keep').write_bytes(b'user data')
+            rules.verify_upgrade(root, clean)
+            tool.write_bytes(b'stale')
+            with self.assertRaisesRegex(ValueError, 'bin/demo'):
+                rules.verify_upgrade(root, clean)
+            package.rename(package.with_name('demo-2-1'))
+            with self.assertRaisesRegex(ValueError, 'package mismatch'):
+                rules.verify_upgrade(root, clean)
 
     def test_shared_interactive_rounds(self):
         sent = []

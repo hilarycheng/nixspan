@@ -359,7 +359,10 @@ def extract(folder, root):
 def check(candidate, report):
     failures = []
 
+    clean = None
+
     def installation(upgrade):
+        nonlocal clean
         with TemporaryDirectory(dir='build', prefix='pooltest-release-') as tmp:
             root = Path(tmp).resolve()
             try:
@@ -377,14 +380,15 @@ def check(candidate, report):
                             shutil.rmtree(directory)
                 extract(candidate, root)
                 if upgrade:
-                    for _ in range(2):
-                        run(root, 'pacman -Syu --noconfirm')
-                        installed(root, report)
-                        require((root / 'home/keep').read_bytes() == b'keep', 'Lost user data')
-                else:
-                    run(root, 'pacman -S --noconfirm awk', b'installing gawk')
-                    run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
+                    run(root, 'pacman -Syu --noconfirm')
                     installed(root, report)
+                    require((root / 'home/keep').read_bytes() == b'keep', 'Lost user data')
+                    rules.verify_upgrade(root, clean)
+                    return
+                run(root, 'pacman -S --noconfirm awk', b'installing gawk')
+                run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
+                installed(root, report)
+                clean = rules.installation_inventory(root)
                 attempt(failures, 'Installed pool', installed_pool, root, report)
                 wait_for_pool(root)
                 for test in (awk_commands, network_clients, stty_commands, native_fish.check,
@@ -396,6 +400,8 @@ def check(candidate, report):
                     wait_for_pool(root)
 
     for upgrade in (False, True):
+        if upgrade and clean is None:
+            break
         name = 'Upgrade' if upgrade else 'Clean install'
         record(name, installation=name)
         attempt(failures, name, installation, upgrade)

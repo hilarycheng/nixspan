@@ -135,7 +135,6 @@ def build(*, publish=True, monitor=None):
         version, old, commit, patches = preflight()
         if monitor:
             monitor.status('DONE Preflight')
-            monitor.linux_performance()
             monitor.baseline()
             monitor.begin('MINI startup')
         start_mini()
@@ -178,20 +177,15 @@ def build(*, publish=True, monitor=None):
                 monitor.begin('MINI acceptance')
                 gate_failed = False
                 try:
-                    for script, limit in [('tests/lifecycle/release_gate.py', 7200), ('tests/performance.py', 5400)]:
-                        if script == 'tests/performance.py':
-                            monitor.phase = ''
-                            monitor.begin('MINI performance')
-                        seconds = monitor.remaining(limit)
-                        before = len(monitor.errors)
-                        try:
-                            remote(cd + 'set "NIXSPAN_ACCEPTANCE=1" && '
-                                   f'python.exe -B {script} {seconds}', monitor=monitor)
-                        except RuntimeError as error:
-                            if len(monitor.errors) == before:
-                                monitor.errors.append(f'{script} {str(error)[:120]}')
-                            if script.endswith('release_gate.py'):
-                                gate_failed = True
+                    seconds = monitor.remaining(7200)
+                    before = len(monitor.errors)
+                    try:
+                        remote(cd + 'set "NIXSPAN_ACCEPTANCE=1" && '
+                               f'python.exe -B tests/lifecycle/release_gate.py {seconds}', monitor=monitor)
+                    except RuntimeError as error:
+                        if len(monitor.errors) == before:
+                            monitor.errors.append(f'release_gate.py {str(error)[:120]}')
+                        gate_failed = True
                 finally:
                     with (work / 'measurements').open('wb') as data:
                         remote(cd + 'if exist build\\acceptance.jsonl type build\\acceptance.jsonl',

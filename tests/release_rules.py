@@ -561,6 +561,7 @@ class Boundary(unittest.TestCase):
             self.assertIn('Clean install git status NOT RUN', errors)
             self.assertFalse(any(message.startswith('Upgrade ') for message in errors))
             self.assertIn('Clean install Fish host memory NOT RUN', errors)
+            self.assertEqual(len(errors), 6)
 
     def test_upgrade_inventory(self):
         with TemporaryDirectory() as tmp:
@@ -588,7 +589,10 @@ class Boundary(unittest.TestCase):
             if sent and sent[-1] != 'cd ..':
                 data = 'On branch demo file-1 demo ⨯ NX0:dirty>'.encode()
             self.assertTrue(check(data))
-        rows = prompt_probe.measure(Path('fixture'), {}, sent.append, receive, rules)
+        samples = []
+        rows = prompt_probe.measure(Path('fixture'), {}, sent.append, receive, rules,
+                                    lambda: samples.append(len(sent)))
+        self.assertEqual(samples, list(range(33, 328, 3)))
         self.assertEqual(sent[:-1], list(prompt_probe.OPERATIONS) * 109)
         for row in rows.values():
             self.assertEqual(len(row['ms']), 99)

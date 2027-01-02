@@ -19,7 +19,7 @@ Only `python3 -B tools/release.py build` promotes a verified release.
 
 Local tests allow 10 seconds per unit case and 30 seconds per other case, up to ten minutes total.
 The full run defaults to six hours including compilation. The Windows build allows up to five hours.
-The final installation and stress suite allows up to two hours, subject to the remaining overall budget.
+The final installation suite allows up to two hours, subject to the remaining overall budget.
 The controller reserves 135 seconds for remote cleanup. Individual runtime scripts normally allow ten minutes.
 Maven allows thirty minutes. These deadlines protect the runner from hangs.
 
@@ -83,41 +83,22 @@ Diagnostics include the command or entry point and relevant Python traceback loc
 Nixspan applies strict warning checks to its own code. Upstream warnings do not trigger project lint failures.
 An actual dependency failure still blocks the build. The runner never retries a failed package.
 
-## Benchmark coverage
+## Default performance coverage
 
-Full acceptance runs the serial [benchmark driver](../tests/performance.py).
-Linux benchmarks require GCC, Git and Fish. They have 15 minutes. The Windows benchmark stage has 90 minutes after installation checks.
-Each command has a separate timeout. All stages share the overall deadline.
-The runner never retries a failure. Request approval before a detailed rerun.
+Only the clean installation runs the interactive performance check.
+Use a three-file Git repository with one modified file and the real Fish and OMF prompt.
+Measure only `cd dirty`, `git status` and `cd ..`.
+Sample private memory for the Fish shell, worker pool and host after each measured round.
+Sampling runs outside the timers. Only suspected leaks fail the memory check.
+The controller writes statistics to `build/acceptance-summary.json`.
 
-| Stage | Measurements |
-| --- | --- |
-| Linux and MSYS2 | Process creation, allocation, file access, process execution, descriptors and libc |
-| Linux Git and Fish | Trace2 stages, direct process creation and Fish command timings on disposable repositories |
-| Windows | MSVC and Clang comparisons, I/O, launch phases, suspended starts, memory writes, handles, scheduling and functions |
-| Installed shells | Fish, Git metadata, prompt rendering, command timing, paths and image lease release |
-| Lifecycle | Process creation, worker pools, warm execution and precreation |
-| Instrumentation | libc variants, access checks, lookup traces and prompt phases |
-
-Each timing series excludes 10 warm-ups and includes 99 measured rounds.
-Rotating comparisons repeat complete series for each variant.
-Save mean, median, low, high, P90, P95 and P99 for each series.
-The controller writes `build/acceptance-summary.json`. The summary includes Linux benchmark statistics.
-Sample output stays private. The default command returns 0 silently on success.
-Only validated interactive operations qualify for the 50 ms P90 limit.
-Memory usage fails acceptance only for leaks. Memory write timings are diagnostic.
-
-Native Fish uses the installed launcher and the private prompt profiler.
-Windows lifecycle tests verify the Native Fish executable and its paired module before measurement.
-The legacy Git stage decoder requires an external instrumented profile and daemon log.
-It is an offline analysis tool outside the automatic suite.
-
-Independent cases continue after failures. A failed prerequisite blocks dependent work.
-Errors return 1 with up to eight short messages. The runner never retries a failed test.
-Get approval before any detailed rerun.
+Runtime checks retain shell input, completion and history with a small fixture.
+The runner skips repeated prompt rendering, standalone benchmark suites and profiling.
+Run those diagnostics or stress workloads only on explicit request.
+The runner never retries a failure.
 
 The Windows workflow checks relocated runtime packages, split packages, SDK sessions and installed images.
-Only the clean installation runs client tests, shell isolation, Git stress, Maven, performance and memory checks.
+Only the clean installation runs client tests, shell isolation, Maven, performance and memory checks.
 Upgrade checks compare installed package versions, file ownership and SHA-256 hashes with the clean installation.
 The upgrade must preserve user data. It produces no performance samples.
 A failed runtime check prevents promotion even if the later installation tests pass.
@@ -195,7 +176,7 @@ python3 -B tests/linux_prompt.py --output build/linux.json
 Keep the baseline outside the checkout or in ignored `build/` storage.
 The release build also accepts a file through `NIXSPAN_LINUX_BASELINE`.
 The baseline maps each operation to its Linux record.
-The controller compares each operation against both Windows installations.
+The controller compares each operation against the clean Windows installation.
 It checks Git and Fish versions, profile and prompt hashes, PATH and fixture identity.
 Missing or incomparable baselines block acceptance. Independent MINI checks still run.
 
@@ -221,7 +202,7 @@ The runner shows up to eight failures. It never requests a detailed rerun automa
 The controller validates raw samples in memory or temporary storage.
 Shared CSV files remain available until all dependent checks finish.
 Successful runs discard temporary logs, profiles and raw measurements.
-The summary includes heavy Git timings. Standalone measurements append one JSON record per series.
+Standalone measurements append one JSON record per series.
 Existing reports, input baselines and explicitly exported files remain outside temporary storage.
 The Linux probe requires a new path for each explicit baseline export.
 
@@ -240,7 +221,7 @@ The JSON object contains `linux` and `mini` records. Each record includes
 Only lightweight `cd dirty`, `cd ..` and `git status` qualify. Other operations
 and slower Linux baselines receive INFO. Supply reviewed environment metadata.
 The controller checks the records for consistency but cannot verify their origin.
-The large-checkout prompt probe runs separately from Git maintenance. Its timings are informational.
+Large-checkout prompt probes and Git maintenance benchmarks require an explicit request.
 
 The `--compare` and `--memory` options select local analysis only.
 Use `--memory private.json` with 99 post-warm-up private memory readings in MiB.

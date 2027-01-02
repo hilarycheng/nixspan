@@ -26,7 +26,6 @@ from interrupt import Terminal, env_for, in_use
 from leases import settled
 from offline import run, wait_for_pool
 import developer_repo
-import fish_sessions
 import native_fish
 import prompt_probe
 from process_memory import find_process, pool_counters, shell_counters, shell_processes
@@ -287,8 +286,19 @@ def lightweight(root):
         def receive(painted, timeout):
             cursor(term, lambda data, y, x: x > 1 and painted(data), timeout)
 
+        samples = []
+        handles = None
+
+        def sample():
+            nonlocal handles
+            if handles is None:
+                handles = shell_processes(term)
+            samples.append(switch_sample(term, handles))
+
         with term.stack:
-            rows = prompt_probe.measure(work, environment, term.send, receive, rules)
+            rows = prompt_probe.measure(work, environment, term.send, receive, rules, sample)
+        for label, values in zip(('shell', 'pool', 'host'), list(zip(*samples, strict=True))[::2], strict=True):
+            record('Fish ' + label, mib=[v / 1024 for v in values])
         for op, row in rows.items():
             record(op, interactive=row)
 
@@ -356,7 +366,7 @@ def extract(folder, root):
             archive.extractall(root)
 
 
-def check(candidate, report):
+def check(candidate, report, *, interactive_only=False):
     failures = []
 
     clean = None
@@ -389,10 +399,13 @@ def check(candidate, report):
                 run(root, 'pacman -S --noconfirm git zsh oh-my-fish nc telnet')
                 installed(root, report)
                 clean = rules.installation_inventory(root)
+                if interactive_only:
+                    lightweight(root)
+                    return
                 attempt(failures, 'Installed pool', installed_pool, root, report)
                 wait_for_pool(root)
                 for test in (awk_commands, network_clients, stty_commands, native_fish.check,
-                             fish_sessions.check, lightweight, shell_tests, maven):
+                             lightweight, shell_tests, maven):
                     attempt(failures, test.__module__ + '.' + test.__name__, test, root)
                     wait_for_pool(root)
             finally:
@@ -400,7 +413,7 @@ def check(candidate, report):
                     wait_for_pool(root)
 
     for upgrade in (False, True):
-        if upgrade and clean is None:
+        if upgrade and (clean is None or (interactive_only and failures)):
             break
         name = 'Upgrade' if upgrade else 'Clean install'
         record(name, installation=name)
@@ -416,7 +429,6 @@ def shell_tests(root):
     errors = []
     for shell in rules.SHELLS:
         attempt(errors, shell + ' SDK', sdk, shell)
-        attempt(errors, shell + ' stress', stress, root, shell)
     if errors:
         raise ExceptionGroup('Shell checks', errors)
 

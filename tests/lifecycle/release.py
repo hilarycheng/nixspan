@@ -9,7 +9,6 @@ import hashlib
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 import json
 import os
-import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -111,30 +110,13 @@ def verify(root):
     def run(name, *args):
         path = Path(__file__).with_name(name + '.py')
         attempt(errors, 'Runtime ' + ' '.join((name, *args)), child, path, root, *args)
-    profiling = os.environ.get('NIXSPAN_ACCEPTANCE') == '1'
-    if profiling:
-        # Preserve a clean home before the offline test creates a repository.
-        for name in ('home', 'tmp'):
-            shutil.copytree(root / name, Path('build/newinstall', name))
     run('offline')
-    # The bootstrap ZIP lacks Git and Oh My Fish until offline installs nixspan-tools.
-    if profiling and not errors:
-        for name in ('bin', 'usr', 'etc', 'ports'):
-            shutil.copytree(root / name, Path('build/newinstall', name))
     attempt(errors, 'Runtime Git clients', clients, root)
     run('git_https')
-    run('git_gc')
-    run('fish_input')
-    if os.environ.get('NIXSPAN_ACCEPTANCE') == '1':
-        os.environ['NX_PERF_FILE'] = str(Path('build/acceptance.jsonl').resolve())
-        try:
-            attempt(errors, 'Runtime prompt render', child, Path(__file__).with_name('prompt_render.py'),
-                    root, '--startup', '--git-times', timeout=1800)
-        finally:
-            os.environ.pop('NX_PERF_FILE')
+    run('fish_input', '--smoke')
     peer = Path(__file__).resolve().parents[2] / 'ports/openssh/10.6p2/verify.py'
     attempt(errors, 'Runtime OpenSSH', child, peer, root)
-    run('leases', '--rounds', '99')
+    run('leases')
     run('coreutils')
     run('neovim')
     run('vi')

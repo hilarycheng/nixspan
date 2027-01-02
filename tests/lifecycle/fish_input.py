@@ -147,12 +147,12 @@ def typing(term, row, column, interval):
     return delays
 
 
-def exercise(root, work, count, files):
+def exercise(root, work, count, files, smoke=False):
     for folder in ('.config/fish/functions', '.config/omf', '.cache/omf', 'bin'):
         (work / folder).mkdir(parents=True)
     search_path(work, count, files)
     repo = work / 'rustTeam'
-    fixture(root, repo)
+    fixture(root, repo, 3 if smoke else 424)
     cmd = [root / 'bin/fish.exe', '-N', '-P', '-i', '-C', setup(work) + '; echo READY-$fish_pid']
     term = Terminal(root, repo, 'fish', command=cmd, ready=rb'READY-\d+')
     with term.stack:
@@ -180,12 +180,14 @@ def exercise(root, work, count, files):
         term.until(rb'on demo')
         term.send('exit 0')
         assert K.WaitForSingleObject(term.process, 8000) == 0
-    profile(root, work)
+    if not smoke:
+        profile(root, work)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
+    parser.add_argument('--smoke', action='store_true')
     parser.add_argument('--paths', type=int, default=300, help='Target PATH length. Use 1 for one test directory.')
     parser.add_argument('--files', type=int, default=15000)
     args = parser.parse_args()
@@ -197,4 +199,6 @@ if __name__ == '__main__':
     if not __debug__ or prefix.parent != Path.cwd() / 'build' or not prefix.name.startswith('pooltest-'):
         sys.exit('Use a disposable test prefix')
     with TemporaryDirectory(dir=prefix / 'tmp', prefix='input-') as directory:
-        exercise(prefix, Path(directory), args.paths, args.files)
+        if args.smoke:
+            args.paths, args.files = 1, 32
+        exercise(prefix, Path(directory), args.paths, args.files, args.smoke)

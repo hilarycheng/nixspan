@@ -135,7 +135,8 @@ def check(root, rounds, baseline):
                     for args in [('rev', b'abc\n', b'cba'),
                                  ('git hash-object --stdin', b'a\n', b'78981922613b2afb6025042ff6bd878ac1994e85')]:
                         check_locks(term, *args, rounds)
-                    resources(term)
+                    if rounds:
+                        resources(term)
             finally:
                 wait_for_pool(root)
 

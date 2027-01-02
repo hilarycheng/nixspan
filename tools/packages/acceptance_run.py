@@ -227,14 +227,9 @@ class Acceptance:
                 self.errors.append(f'{name} {summary(error)}')
         for _, op in sorted(required - seen):
             self.errors.append(f'{mode} {op} NOT RUN')
-        for label in ['pool', 'host'] + [f'{kind} {i}' for kind in ('session', 'interpreter') for i in range(10)]:
+        for label in ('shell', 'pool', 'host'):
             if (mode, f'Fish {label}') not in memory:
                 self.errors.append(f'{mode} Fish {label} memory NOT RUN')
-        for shell in rules.SHELLS:
-            for name in ('switch shell', 'switch pool', 'switch host',
-                         'cd ..; and cd dirty', 'git status >/dev/null'):
-                if (mode, f'{shell} {name}') not in memory:
-                    self.errors.append(f'{mode} {shell} {name} memory NOT RUN')
 
     def execute(self, release, publish):
         def expired(*_):

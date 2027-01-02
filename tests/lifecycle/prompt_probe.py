@@ -27,7 +27,7 @@ def prepare(work):
     (work / 'path.fish').write_bytes(b'set -gx PATH /bin\n')
 
 
-def measure(work, environment, send, receive, rules):
+def measure(work, environment, send, receive, rules, after_round=None):
     rows = {op: dict(environment, operation=op, ms=[], exit=[], correct=[]) for op in OPERATIONS}
     receive(lambda data: work.name.encode() + b'>' in data, 60)
     for index in range(-rules.WARMUP, rules.ROUNDS):
@@ -61,5 +61,7 @@ def measure(work, environment, send, receive, rules):
                 rows[op]['ms'].append(elapsed)
                 rows[op]['exit'].append(0)
                 rows[op]['correct'].append(True)
+        if index >= 0 and after_round is not None:
+            after_round()
     send('exit 0')
     return rows
